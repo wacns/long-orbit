@@ -52,8 +52,6 @@ Play the built game (portrait window):
 & "Build\Windows\ProjectFrontier.exe"
 ```
 
-Add `-debugtools` to get "pretend I was away" buttons on the Command tab for testing idle income.
-
 Run the rules tests:
 
 ```powershell
@@ -111,6 +109,19 @@ switches it back and re-imports assets, which takes a few extra minutes.
 
 In the Unity editor: open `Client.Unity`, run **Frontier > Setup Project** once, open
 `Assets/Frontier/Scenes/Main.unity` and press Play.
+
+## Releasing
+
+```powershell
+python tools\release.py
+```
+
+One command builds Windows, Android and iOS from the current commit, runs every check, and
+publishes a GitHub pre-release named after `VERSION`. Before running it: bump `VERSION`, add the
+matching `## vX.Y.Z` entry to `../CHANGELOG.md` (it becomes the release notes) and commit.
+`--dry-run` builds and checks without publishing; `--resume` reuses files already built for the
+same commit after an interrupted run. The script refuses to publish if the working tree is dirty,
+if a build's version is wrong, or if the local Windows account name appears inside any file.
 
 ## How the economy is computed
 
@@ -207,7 +218,6 @@ Known gaps and open issues:
 | Commands run on the device | `Core/Game.cs` called from the HUD | Same rules behind an authoritative API (M5) |
 | World traits derivable from the local seed | `Core/WorldGenerator.cs` | Server-held economic seed (M5) |
 | English text only, inline strings | `Client/Hud.cs`, `Core/Definitions.cs` | String tables, Arabic shaping and mirrored layout (M7) |
-| "Pretend I was away" buttons | Command tab, only with `-debugtools` or in the editor | Remove from release builds |
 | All balance numbers | `Core/Definitions.cs` | Player-tested tuning |
 | No-display HUD fallback | `Client/SmokeRunner.cs` | Test harness only; never part of normal play |
 

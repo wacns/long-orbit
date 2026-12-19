@@ -45,7 +45,10 @@ namespace Frontier.Client
             _app = GameApp.I;
             Directory.CreateDirectory(OutputDir);
             Application.logMessageReceived += OnLog;
-            IEnumerator script = _app.Smoke == SmokePhase.Save ? RunSave() : _app.Smoke == SmokePhase.Load ? RunLoad() : Run();
+            IEnumerator script = _app.Smoke == SmokePhase.Save ? RunSave()
+                : _app.Smoke == SmokePhase.Load ? RunLoad()
+                : _app.Smoke == SmokePhase.Recover ? RunRecover()
+                : Run();
             yield return RunSafely(script);
         }
 
@@ -472,6 +475,30 @@ namespace Frontier.Client
             _summary = "relaunched after " + (report != null ? Format.Duration(report.ElapsedMs) : "?") + " away";
         }
 
+        /// <summary>
+        /// Launched after the newest save has been deliberately corrupted. The game must fall back
+        /// to the previous save and keep the unreadable file instead of overwriting it.
+        /// </summary>
+        private IEnumerator RunRecover()
+        {
+            var hud = _app.Hud;
+            yield return Prepare();
+            _hudStart = hud.Diagnostics();
+            Check(_app.LoadedFromSave, "game started from a save despite the corrupted file");
+            Check(_app.RecoveredFromBackup, "the previous save was used");
+            Check(G.State.UniverseSeed == 12345, "the recovered game is the player's game");
+            Check(G.State.Colonies.Count == 1, "the outpost is still there");
+            Check(_app.UnreadableSaveCopy != null && File.Exists(_app.UnreadableSaveCopy), "the unreadable save was kept, not overwritten");
+            yield return Shot("recover");
+            // The welcome-back overlay dims the resource bar; close it before measuring the text.
+            if (_app.OfflineReport != null) Check(hud.Click("offline-ok"), "return summary dismissed");
+            yield return Frames(3);
+            _hudEnd = hud.Diagnostics();
+            yield return MeasureText();
+            Check(_textPixels > 110, "HUD text is legible (" + _textPixels + " bright pixels in the resource bar)");
+            _summary = "recovered from the previous save";
+        }
+
         // ------------------------------------------------------------------ result
 
         private void Finish()
@@ -501,7 +528,10 @@ namespace Frontier.Client
             sb.Append("  ],\n  \"errors\": [\n");
             for (int i = 0; i < _errors.Count; i++) sb.Append("    \"").Append(Escape(_errors[i])).Append(i < _errors.Count - 1 ? "\",\n" : "\"\n");
             sb.Append("  ]\n}\n");
-            string file = _app.Smoke == SmokePhase.Save ? "result_save.json" : _app.Smoke == SmokePhase.Load ? "result_load.json" : "smoke_result.json";
+            string file = _app.Smoke == SmokePhase.Save ? "result_save.json"
+                : _app.Smoke == SmokePhase.Load ? "result_load.json"
+                : _app.Smoke == SmokePhase.Recover ? "result_recover.json"
+                : "smoke_result.json";
             File.WriteAllText(Path.Combine(OutputDir, file), sb.ToString());
             Application.Quit(passed ? 0 : 1);
         }

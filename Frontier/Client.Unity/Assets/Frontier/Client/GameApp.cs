@@ -11,7 +11,7 @@ namespace Frontier.Client
     public enum Tab { Map, Colonies, Fleet, Research, Command }
 
     /// <summary>Which scripted check, if any, this launch is running.</summary>
-    public enum SmokePhase { None, Full, Save, Load }
+    public enum SmokePhase { None, Full, Save, Load, Recover }
 
     /// <summary>
     /// Application shell: owns the rules engine, the clock, saving, and the small amount of UI
@@ -58,6 +58,10 @@ namespace Frontier.Client
         /// <summary>Test hook: called with the state right after it has been written to disk.</summary>
         public Action<GameState> AfterSave;
         public bool LoadedFromSave { get; private set; }
+        /// <summary>True when the main save could not be read and the previous one was used instead.</summary>
+        public bool RecoveredFromBackup { get; private set; }
+        /// <summary>Where an unreadable save was set aside, or null.</summary>
+        public string UnreadableSaveCopy { get; private set; }
         /// <summary>Fingerprint of the loaded state before any settlement (smoke load phase only).</summary>
         public string LoadedFingerprint { get; private set; }
         public bool DebugTools { get; private set; }
@@ -93,13 +97,14 @@ namespace Frontier.Client
                 if (args[i] == "-smoke" && hasValue) { smokeDir = args[i + 1]; Smoke = SmokePhase.Full; }
                 if (args[i] == "-smoke-save" && hasValue) { smokeDir = args[i + 1]; Smoke = SmokePhase.Save; }
                 if (args[i] == "-smoke-load" && hasValue) { smokeDir = args[i + 1]; Smoke = SmokePhase.Load; }
+                if (args[i] == "-smoke-recover" && hasValue) { smokeDir = args[i + 1]; Smoke = SmokePhase.Recover; }
                 if (args[i] == "-clockoffset" && hasValue) long.TryParse(args[i + 1], out clockOffset);
-                if (args[i] == "-debugtools") DebugTools = true;
             }
-            if (Application.isEditor) DebugTools = true;
+            // Tester tools (pretend-away buttons) exist only inside the Unity editor, never in a build.
+            DebugTools = Application.isEditor;
             // The clock offset and the save folder override exist only for the scripted checks.
             if (SmokeMode) DebugOffsetMs = clockOffset;
-            if (Smoke == SmokePhase.Save || Smoke == SmokePhase.Load)
+            if (Smoke == SmokePhase.Save || Smoke == SmokePhase.Load || Smoke == SmokePhase.Recover)
             {
                 _saveDir = smokeDir;
                 Directory.CreateDirectory(_saveDir);
@@ -122,6 +127,8 @@ namespace Frontier.Client
             Hud = gameObject.AddComponent<Hud>();
             Hud.Init(this);
             _started = true;
+            if (RecoveredFromBackup) Hud.Toast("Your latest save could not be read. The previous one was restored.");
+            else if (UnreadableSaveCopy != null && !LoadedFromSave) Hud.Toast("Your save could not be read. It was kept safe and a new game was started.");
 
             if (SmokeMode)
             {
@@ -163,21 +170,40 @@ namespace Frontier.Client
 
         // ------------------------------------------------------------------ save / load
 
+        /// <summary>
+        /// Loads the save, falling back to the previous save if the newest one cannot be read.
+        /// A save that cannot be read is never overwritten: it is renamed and kept, so a player's
+        /// progress is not silently replaced by a new game.
+        /// </summary>
         private void LoadOrCreate()
         {
-            Game loaded = null;
-            try
+            string main = SavePath, backup = SavePath + ".bak", pending = SavePath + ".tmp";
+            Game loaded = TryLoad(main);
+
+            if (loaded == null && File.Exists(main))
             {
-                if (File.Exists(SavePath))
+                // Keep the unreadable file for recovery or support instead of overwriting it.
+                try
                 {
-                    var state = JsonUtility.FromJson<GameState>(File.ReadAllText(SavePath));
-                    loaded = Game.FromState(GameConfig.CreateDefault(), state);
-                    if (loaded == null) Debug.LogWarning("Save file could not be used; starting a new game.");
+                    UnreadableSaveCopy = main + ".unreadable-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss");
+                    File.Move(main, UnreadableSaveCopy);
+                }
+                catch (Exception e)
+                {
+                    Debug.LogWarning("Could not set the unreadable save aside: " + e.Message);
+                    UnreadableSaveCopy = null;
                 }
             }
-            catch (Exception e)
+            else if (loaded == null)
             {
-                Debug.LogWarning("Could not read the save file: " + e.Message);
+                // No main save: a finished write may be waiting to be swapped in after a crash.
+                loaded = TryLoad(pending);
+            }
+
+            if (loaded == null)
+            {
+                loaded = TryLoad(backup);
+                if (loaded != null) RecoveredFromBackup = true;
             }
 
             if (loaded != null)
@@ -190,6 +216,21 @@ namespace Frontier.Client
             else
             {
                 StartNewGame();
+            }
+        }
+
+        private static Game TryLoad(string path)
+        {
+            try
+            {
+                if (!File.Exists(path)) return null;
+                var state = JsonUtility.FromJson<GameState>(File.ReadAllText(path));
+                return Game.FromState(GameConfig.CreateDefault(), state);
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("Could not read " + Path.GetFileName(path) + ": " + e.Message);
+                return null;
             }
         }
 
@@ -219,10 +260,22 @@ namespace Frontier.Client
             if (Smoke == SmokePhase.Full || Game == null) return;
             try
             {
+                // Write beside the save, then swap. The old save becomes the backup, so there is
+                // never a moment without a complete file on disk.
                 string tmp = SavePath + ".tmp";
                 File.WriteAllText(tmp, JsonUtility.ToJson(Game.State));
-                if (File.Exists(SavePath)) File.Delete(SavePath);
-                File.Move(tmp, SavePath);
+                if (File.Exists(SavePath))
+                {
+                    try { File.Replace(tmp, SavePath, SavePath + ".bak"); }
+                    catch (Exception)
+                    {
+                        // Some file systems lack an atomic replace. Keep a backup, then copy over.
+                        File.Copy(SavePath, SavePath + ".bak", true);
+                        File.Copy(tmp, SavePath, true);
+                        File.Delete(tmp);
+                    }
+                }
+                else File.Move(tmp, SavePath);
                 _savedRevision = Game.State.Revision;
                 if (AfterSave != null) AfterSave(Game.State);
             }
@@ -346,7 +399,7 @@ namespace Frontier.Client
             World.Rebuild();
         }
 
-        /// <summary>PROTOTYPE DEBUG ONLY: pretend the app was closed for a while. Not available in release runs.</summary>
+        /// <summary>Editor and scripted-check tool: pretend the app was closed for a while. Not reachable in a build.</summary>
         public void DebugSkipAway(long ms)
         {
             if (!DebugTools && !SmokeMode) return;

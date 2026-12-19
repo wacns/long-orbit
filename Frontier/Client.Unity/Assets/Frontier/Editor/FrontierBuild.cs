@@ -23,6 +23,28 @@ namespace Frontier.EditorTools
         private const string Root = "Assets/Frontier";
         private const string ScenePath = Root + "/Scenes/Main.unity";
 
+        /// <summary>
+        /// Reads the version from Frontier/VERSION (for example "0.2.0") and applies it to every
+        /// platform. The Android version code and iOS build number are derived from it
+        /// (major*10000 + minor*100 + patch), so every release is a higher number than the last.
+        /// </summary>
+        public static string ApplyVersion()
+        {
+            string file = Path.GetFullPath(Path.Combine(Application.dataPath, "../../VERSION"));
+            if (!File.Exists(file)) throw new Exception("VERSION file not found at " + file);
+            string version = File.ReadAllText(file).Trim();
+            string[] parts = version.Split('.');
+            int major, minor, patch;
+            if (parts.Length != 3 || !int.TryParse(parts[0], out major) || !int.TryParse(parts[1], out minor) || !int.TryParse(parts[2], out patch)
+                || minor > 99 || patch > 99)
+                throw new Exception("VERSION must look like 1.2.3 with minor and patch below 100, got '" + version + "'.");
+            int code = major * 10000 + minor * 100 + patch;
+            PlayerSettings.bundleVersion = version;
+            PlayerSettings.Android.bundleVersionCode = code;
+            PlayerSettings.iOS.buildNumber = code.ToString();
+            return version;
+        }
+
         [MenuItem("Frontier/Setup Project")]
         public static void Setup()
         {
@@ -171,6 +193,7 @@ namespace Frontier.EditorTools
         [MenuItem("Frontier/Build Windows")]
         public static void BuildWindows()
         {
+            ApplyVersion();
             string output = Path.GetFullPath(Path.Combine(Application.dataPath, "../../Build/Windows/ProjectFrontier.exe"));
             Directory.CreateDirectory(Path.GetDirectoryName(output));
             var options = new BuildPlayerOptions
@@ -219,8 +242,7 @@ namespace Frontier.EditorTools
                 bool haveNdk = !string.IsNullOrEmpty(ReadExternalTool("ndkRootPath")) && Directory.Exists(ReadExternalTool("ndkRootPath"));
                 var android = UnityEditor.Build.NamedBuildTarget.Android;
                 PlayerSettings.SetApplicationIdentifier(android, AndroidId);
-                PlayerSettings.bundleVersion = "0.1.0";
-                PlayerSettings.Android.bundleVersionCode = 1;
+                ApplyVersion();
                 PlayerSettings.defaultInterfaceOrientation = UIOrientation.Portrait;
                 if (haveNdk)
                 {
@@ -318,8 +340,7 @@ namespace Frontier.EditorTools
 
             var ios = UnityEditor.Build.NamedBuildTarget.iOS;
             PlayerSettings.SetApplicationIdentifier(ios, AndroidId);
-            PlayerSettings.bundleVersion = "0.1.0";
-            PlayerSettings.iOS.buildNumber = "1";
+            ApplyVersion();
             PlayerSettings.iOS.sdkVersion = iOSSdkVersion.DeviceSDK;
             PlayerSettings.iOS.appleEnableAutomaticSigning = false;
             PlayerSettings.defaultInterfaceOrientation = UIOrientation.Portrait;
@@ -348,6 +369,26 @@ namespace Frontier.EditorTools
             {
                 Setup();
                 BuildIOS();
+                EditorApplication.Exit(0);
+            }
+            catch (Exception e)
+            {
+                Debug.LogError("[Frontier] " + e);
+                EditorApplication.Exit(1);
+            }
+        }
+
+        // Release entry points build from the committed scene and assets without regenerating them,
+        // so a release build leaves the working tree as it found it.
+        public static void ReleaseWindows() { Batch(BuildWindows); }
+        public static void ReleaseAndroid() { Batch(BuildAndroid); }
+        public static void ReleaseIOS() { Batch(BuildIOS); }
+
+        private static void Batch(Action build)
+        {
+            try
+            {
+                build();
                 EditorApplication.Exit(0);
             }
             catch (Exception e)

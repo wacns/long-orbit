@@ -327,7 +327,7 @@ namespace Frontier.Client
             if (contract == null)
             {
                 Text(card, "ALL CONTRACTS COMPLETE", "eyebrow");
-                Text(card, "You have reached the edge of this prototype. Keep growing your colonies.", "sub");
+                Text(card, "Every contract is fulfilled. Keep expanding your colonies; new contracts arrive with future updates.", "sub");
                 return;
             }
             var head = Add(card, "row");
@@ -491,7 +491,7 @@ namespace Frontier.Client
             {
                 long credits = G.Config.OutpostCostCredits(G.State.Colonies.Count), alloy = G.Config.OutpostCostAlloy(G.State.Colonies.Count);
                 if (G.State.Colonies.Count >= G.Config.MaxColonies)
-                    Text(sheet, "You already run the maximum of " + G.Config.MaxColonies + " colonies in this prototype.", "sub warn");
+                    Text(sheet, "You already run the maximum of " + G.Config.MaxColonies + " colonies.", "sub warn");
                 else
                 {
                     var b = Btn(sheet, "act-outpost", "Establish outpost  -  " + Cost(credits, alloy, 0), "btn-amber", () => _app.Run(G.EstablishOutpost(bodyId, Now)));
@@ -948,8 +948,8 @@ namespace Frontier.Client
             }
 
             var about = Add(sheet, "inner");
-            Text(about, "Prototype build", "h2");
-            Text(about, "Local vertical slice: progress is saved on this device only. There is no account, server, store or leaderboard yet.", "sub");
+            Text(about, "About", "h2");
+            Text(about, "Project Frontier " + Application.version + ". Progress is saved on this device only and is not backed up online.", "sub");
             if (_confirmReset)
             {
                 Btn(about, "reset-confirm", "Confirm: erase all progress", "btn-ghost warn", () => { _confirmReset = false; _app.StartNewGame(); });
@@ -960,7 +960,7 @@ namespace Frontier.Client
             if (_app.DebugTools)
             {
                 var debug = Add(sheet, "inner");
-                Text(debug, "Tester tools (not in release builds)", "h2");
+                Text(debug, "Editor tools", "h2");
                 Btn(debug, "debug-1h", "Pretend I was away for 1 hour", "btn-ghost btn-small", () => _app.DebugSkipAway(3600_000));
                 Btn(debug, "debug-8h", "Pretend I was away for 8 hours", "btn-ghost btn-small", () => _app.DebugSkipAway(8 * 3600_000L));
             }

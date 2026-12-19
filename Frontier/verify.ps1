@@ -2,10 +2,12 @@
 # Works with the screen off or the PC locked: the game's scripted runs fall back to drawing the
 # HUD through a texture when Windows reports no display.
 #
-#   .\verify.ps1                 rules tests, Unity build, then the three scripted runs
+#   .\verify.ps1                 rules tests, Unity build, then the scripted runs
 #   .\verify.ps1 -SkipBuild      reuse the existing build
+#   .\verify.ps1 -NoSetup        build from the committed scene and assets (what a release does)
 param(
-    [switch]$SkipBuild
+    [switch]$SkipBuild,
+    [switch]$NoSetup
 )
 
 $ErrorActionPreference = 'Stop'
@@ -37,7 +39,8 @@ if ($LASTEXITCODE -ne 0) { $failed += 'rules tests' }
 
 if (-not $SkipBuild) {
     Write-Host '== Unity build (a few minutes)'
-    $buildArgs = @('-batchmode', '-quit', '-projectPath', "`"$root\Client.Unity`"", '-executeMethod', 'Frontier.EditorTools.FrontierBuild.SetupAndBuildWindows', '-logFile', "`"$logs\build.log`"")
+    $method = if ($NoSetup) { 'Frontier.EditorTools.FrontierBuild.ReleaseWindows' } else { 'Frontier.EditorTools.FrontierBuild.SetupAndBuildWindows' }
+    $buildArgs = @('-batchmode', '-quit', '-projectPath', "`"$root\Client.Unity`"", '-buildTarget', 'StandaloneWindows64', '-executeMethod', $method, '-logFile', "`"$logs\build.log`"")
     $build = Start-Process -FilePath $unity -ArgumentList $buildArgs -Wait -PassThru
     if ($build.ExitCode -ne 0) {
         $failed += 'unity build'
@@ -60,11 +63,22 @@ if (Test-Path $exe) {
     Write-Host '== Scripted run: play, save and quit'
     if ((Invoke-Player @('-smoke-save', "`"$save`"", '-logFile', "`"$save\player_save.log`"")) -ne 0) { $failed += 'save run' }
     Show-Result (Join-Path $save 'result_save.json')
-    if (-not (Test-Path (Join-Path $save 'frontier_save_v1.json'))) { $failed += 'save file missing after quit' }
+    $saveFile = Join-Path $save 'frontier_save_v1.json'
+    if (-not (Test-Path $saveFile)) { $failed += 'save file missing after quit' }
 
     Write-Host '== Scripted run: relaunch two hours later'
     if ((Invoke-Player @('-smoke-load', "`"$save`"", '-clockoffset', '7200000', '-logFile', "`"$save\player_load.log`"")) -ne 0) { $failed += 'load run' }
     Show-Result (Join-Path $save 'result_load.json')
+
+    Write-Host '== Scripted run: newest save corrupted'
+    if (Test-Path "$saveFile.bak") {
+        Set-Content -Path $saveFile -Value '{ this is not a save file' -NoNewline
+        if ((Invoke-Player @('-smoke-recover', "`"$save`"", '-clockoffset', '7200000', '-logFile', "`"$save\player_recover.log`"")) -ne 0) { $failed += 'recover run' }
+        Show-Result (Join-Path $save 'result_recover.json')
+    } else {
+        Write-Host '   no backup save was written'
+        $failed += 'backup save missing'
+    }
 } else {
     $failed += 'no built player'
 }

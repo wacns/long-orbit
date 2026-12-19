@@ -1,0 +1,28 @@
+# Changelog
+
+Every release is listed here, newest first. The text under a version heading becomes that
+release's notes on GitHub.
+
+## v0.1.1 - 2026-12-20
+
+Safer saves and a repeatable release process. No gameplay changes.
+
+### What's Changed
+
+- Saves are now written beside the old file and swapped in, with the previous save kept as a backup, so a crash or power loss during saving can no longer lose progress.
+- If the newest save cannot be read, the game restores the previous one. An unreadable save is kept on disk instead of being overwritten by a new game.
+- Saves from v0.1.0 load unchanged; an automated test now guards this for every future version.
+- The app shows its version number, and Android/iOS build numbers now increase with each release.
+- Removed the tester time-skip switch from released builds, the unused store and analytics packages (the Android app no longer asks for the billing permission), and leftover prototype wording.
+- Releases are now produced by one script that builds Windows, Android and iOS from the same commit, checks each file, and verifies the published downloads.
+
+## v0.1.0 - 2026-12-19
+
+First builds for Windows, Android and iOS.
+
+### What's Changed
+
+- Full loop playable offline: survey worlds, found outposts, build and upgrade facilities, haul ore and alloy, research, unlock a second star system.
+- Colonies keep working while the game is closed, with a welcome-back summary.
+- Stylized 3D system and colony views with procedurally shaded planets, in portrait.
+- Ten guiding contracts, and guards so a new player cannot run out of income.
