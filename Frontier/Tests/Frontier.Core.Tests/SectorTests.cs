@@ -358,7 +358,7 @@ namespace Frontier.Core.Tests
             long normalCredits = g.JumpCostCredits(), normalAlloy = g.JumpCostAlloy();
             int open = g.SystemsOpenOrOpening();
             Assert.Equal(normalCredits, g.JumpCostCredits(1));
-            Assert.Equal((g.Config.JumpBaseCredits << (open - 1)) * 3 * 700 / 1000, g.JumpCostCredits(gate));
+            Assert.Equal(g.Config.JumpCostCredits(open) * 3 * 700 / 1000, g.JumpCostCredits(gate));
             Assert.Equal(normalCredits * 3, g.JumpCostCredits(gate));
             Assert.Equal(normalAlloy * 3, g.JumpCostAlloy(gate));
 
@@ -527,6 +527,32 @@ namespace Frontier.Core.Tests
             Assert.Equal(1, g.Galaxy.SectorOf(crossedAt));
             Assert.True(g.IsResearched(GameConfig.ResearchSectorGate));
             Assert.True(g.State.Stats.Jumps >= 2);
+        }
+    }
+}
+
+namespace Frontier.Core.Tests
+{
+    public class JumpPriceCurveTests
+    {
+        [Fact]
+        public void JumpPricesGrowQuadraticallySoDistantSectorsStayAffordable()
+        {
+            var c = GameConfig.CreateDefault();
+            Assert.Equal(1200, c.JumpCostCredits(1));
+            Assert.Equal(2400, c.JumpCostCredits(2));
+            Assert.Equal(3600, c.JumpCostCredits(3));
+            Assert.Equal(6000, c.JumpCostCredits(4));
+            Assert.Equal(33600, c.JumpCostCredits(10));
+            Assert.Equal(279600, c.JumpCostCredits(30));
+            long previous = 0;
+            for (int n = 1; n <= 2000; n++)
+            {
+                long price = c.JumpCostCredits(n);
+                Assert.True(price > previous, "price must rise with every open system (n=" + n + ")");
+                previous = price;
+            }
+            Assert.True(c.JumpCostCredits(2000) < long.MaxValue / Units.Credits / 10);
         }
     }
 }

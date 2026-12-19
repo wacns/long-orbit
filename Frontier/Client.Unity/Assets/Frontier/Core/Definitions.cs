@@ -513,7 +513,17 @@ namespace Frontier.Core
         /// The doubling stops after 30 steps (over a trillion credits), so the price of a gate jump
         /// in internal units never overflows however many systems an endless universe has open.
         /// </remarks>
-        public long JumpCostCredits(int systems) { return JumpBaseCredits << Math.Min(30, Math.Max(0, systems - 1)); }
+        /// <summary>
+        /// Credits for the next jump when <paramref name="systems"/> systems are open or opening.
+        /// Grows quadratically (1200, 2400, 3600, 6000, 8400, ... about 34K at ten systems and 280K
+        /// at thirty) so an endless chain of sectors stays affordable as income grows. It used to
+        /// double with every system, which put the fourth sector out of reach.
+        /// </summary>
+        public long JumpCostCredits(int systems)
+        {
+            long n = Math.Max(1, systems);
+            return JumpBaseCredits * (1 + (n - 1) * (n + 2) / 4);
+        }
 
         public long JumpCostAlloy(int systems) { return JumpAlloyPerSystem * systems; }
     }
