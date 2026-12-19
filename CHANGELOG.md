@@ -3,18 +3,30 @@
 Every release is listed here, newest first. The text under a version heading becomes that
 release's notes on GitHub.
 
-## v0.2.0 - 2026-12-20
+## v0.3.0 - 2026-12-20
 
 The galaxy opens up: a sector of fourteen star systems linked by jump lanes.
 
 ### What's Changed
 
 - New galaxy map: every star of your sector in 3D, with jump lanes, open, charted and uncharted systems, and your scouts flying between them. Open it from the system view or the Command tab.
-- The Jump Drive now lets scouts make jump expeditions to any star linked to a system you have opened, instead of opening a single neighbour automatically. Each opened system brings back research data.
+- The Jump Drive now lets scouts make jump expeditions to any star linked to a system you have opened, instead of opening a single neighbour automatically. Each opened system brings back research data. Jumps launched at the same time each pay the next price.
 - You can own up to three scouts and run surveys and jumps in parallel.
 - Up to six colonies, and haulers can run routes between colonies in different systems.
 - Seven new contracts take you from your first jump to running five worlds across charted space.
 - Saves from earlier versions keep working. If your save already reached the neighbouring system, it stays open.
+
+## v0.2.0 - 2026-12-20
+
+Buildings now show their progress.
+
+### What's Changed
+
+- Every facility has three looks as it levels up (levels 1-3, 4-6 and 7-10): taller towers, extra tanks, panels, cranes and antennas, and brighter lights. You can tell a veteran mine from a new one at a glance.
+- A facility being upgraded is wrapped in scaffolding with a warning light until the work finishes.
+- Buildings, ships and the station have finer surface detail: subtle panel seams and colour variation, drawn without any texture files.
+- The colony close-up looks across the planet's surface instead of straight down, and buildings are larger, so their shapes read clearly.
+- More reliable automated checks for the game's text when it runs unattended.
 
 ## v0.1.1 - 2026-12-20
 

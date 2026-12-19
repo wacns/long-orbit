@@ -50,7 +50,7 @@ namespace Frontier.Client
         }
 
         public const float StationOrbit = 2.5f;
-        public const float SiteScale = 0.36f;
+        public const float SiteScale = 0.42f;
 
         // Sizes and distances are illustrative, not to scale: worlds are drawn larger and orbits
         // pushed outward so everything stays readable and tappable on a phone.
@@ -374,7 +374,8 @@ namespace Frontier.Client
                 for (int s = 0; s < body.Slots; s++)
                 {
                     var f = game.FindFacility(colony, s);
-                    signature += f == null ? "|-" : "|" + (int)f.Type + (f.Level == 0 ? "c" : "b");
+                    // Rebuild only when the type, visual tier or upgrading state of a site changes.
+                    signature += f == null ? "|-" : "|" + (int)f.Type + (f.Level == 0 ? "c" : "b" + MeshFactory.FacilityTier(f.Level) + (f.UpgradeEndMs > 0 ? "u" : ""));
                 }
             }
             if (signature == bv.SiteSignature) return;
@@ -411,9 +412,12 @@ namespace Frontier.Client
                 var f = game.FindFacility(colony, s);
                 if (f != null)
                 {
-                    var model = NewObject("Model", site.Root, MeshFactory.Facility(f.Level == 0 ? FacilityType.None : f.Type), _siteMat);
+                    var model = NewObject("Model", site.Root, MeshFactory.Facility(f.Level == 0 ? FacilityType.None : f.Type, MeshFactory.FacilityTier(f.Level)), _siteMat);
                     model.transform.localPosition = new Vector3(0, 0.05f, 0);
                     model.transform.localScale = Vector3.one * 0.82f;
+                    // An upgrade in progress shows the current tier wrapped in scaffolding.
+                    if (f.Level > 0 && f.UpgradeEndMs > 0)
+                        NewObject("Scaffold", model.transform, MeshFactory.UpgradeScaffold(), _siteMat);
                 }
                 bv.Sites.Add(site);
             }
@@ -651,7 +655,8 @@ namespace Frontier.Client
             // Look straight at the colony site cluster, in the planet's own (spinning) frame.
             Vector3 d = view.ColonyDir;
             rig.Yaw = Mathf.Atan2(-d.x, -d.z) * Mathf.Rad2Deg;
-            rig.Pitch = Mathf.Asin(Mathf.Clamp(d.y, -1f, 1f)) * Mathf.Rad2Deg + 12f;
+            // Look across the surface rather than straight down, so buildings show their sides.
+            rig.Pitch = Mathf.Asin(Mathf.Clamp(d.y, -1f, 1f)) * Mathf.Rad2Deg - 6f;
         }
 
         private void UpdateCamera(double seconds)

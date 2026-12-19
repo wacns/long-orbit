@@ -390,52 +390,59 @@ namespace Frontier.Client
         private static readonly Color CyanGlow = Hex("#5ff0e6", 1f);
         private static readonly Color Panel = Hex("#2b5fd0");
         private static readonly Color PanelGlow = Hex("#4a86ff", 0.25f);
+        // Hotter, paler accents for the top tier: beacons and light strips that read at a glance.
+        private static readonly Color AmberBright = Hex("#ffd27a", 1f);
+        private static readonly Color CyanBright = Hex("#a6fff6", 1f);
 
-        /// <summary>Building miniature about one unit wide with its base on y = 0.</summary>
-        public static Mesh Facility(FacilityType type)
+        /// <summary>Same colour with a different emission mask.</summary>
+        private static Color Glow(Color c, float emission) { c.a = emission; return c; }
+
+        /// <summary>A thin square strut between two points.</summary>
+        private static void Beam(MeshBuilder mb, Vector3 a, Vector3 b, float radius, Color col)
         {
-            return Cached("facility:" + type, mb =>
+            mb.Frustum(a, b, radius, radius, 4, col);
+        }
+
+        /// <summary>
+        /// Visual tier of a facility: 1 for levels 1-3, 2 for levels 4-6, 3 for levels 7 and up.
+        /// Level 0 (first construction) shows the construction site instead.
+        /// </summary>
+        public static int FacilityTier(int level)
+        {
+            return level >= 7 ? 3 : level >= 4 ? 2 : 1;
+        }
+
+        /// <summary>Tier 1 model; kept for callers that do not know the level.</summary>
+        public static Mesh Facility(FacilityType type) { return Facility(type, 1); }
+
+        /// <summary>
+        /// Building miniature about one unit wide with its base on y = 0. Each tier keeps the
+        /// footprint and silhouette of the one before and adds parts and lights on top of it.
+        /// </summary>
+        public static Mesh Facility(FacilityType type, int tier)
+        {
+            tier = Mathf.Clamp(tier, 1, 3);
+            switch (type)
+            {
+                case FacilityType.Generator:
+                case FacilityType.Extractor:
+                case FacilityType.Refinery:
+                case FacilityType.Laboratory:
+                case FacilityType.Depot:
+                    break;
+                default:
+                    tier = 1;   // the construction site has one look
+                    break;
+            }
+            return Cached("facility:" + type + ":" + tier, mb =>
             {
                 switch (type)
                 {
-                    case FacilityType.Generator:
-                        mb.Box(new Vector3(0, 0.06f, 0), new Vector3(0.9f, 0.12f, 0.9f), Steel);
-                        mb.Frustum(new Vector3(0, 0.12f, 0), new Vector3(0, 0.55f, 0), 0.07f, 0.05f, 6, Hull);
-                        for (int i = -1; i <= 1; i++)
-                        {
-                            var tilt = Quaternion.Euler(-28f, 0, 0);
-                            mb.Box(new Vector3(i * 0.31f, 0.62f, 0), new Vector3(0.27f, 0.03f, 0.75f), tilt, PanelGlow);
-                            mb.Box(new Vector3(i * 0.31f, 0.60f, 0), new Vector3(0.29f, 0.02f, 0.79f), tilt, HullDark);
-                        }
-                        break;
-                    case FacilityType.Extractor:
-                        mb.Box(new Vector3(0, 0.08f, 0), new Vector3(0.85f, 0.16f, 0.85f), Steel);
-                        mb.Frustum(new Vector3(0, 0.16f, 0), new Vector3(0, 1.05f, 0), 0.30f, 0.09f, 4, Amber);
-                        mb.Box(new Vector3(0, 1.10f, 0), new Vector3(0.26f, 0.12f, 0.26f), Hull);
-                        mb.Frustum(new Vector3(0, 1.16f, 0), new Vector3(0, 1.32f, 0), 0.04f, 0.0f, 5, AmberGlow);
-                        mb.Box(new Vector3(0.34f, 0.26f, 0.2f), new Vector3(0.22f, 0.2f, 0.3f), HullDark);
-                        break;
-                    case FacilityType.Refinery:
-                        mb.Box(new Vector3(0, 0.07f, 0), new Vector3(0.95f, 0.14f, 0.8f), Steel);
-                        mb.Frustum(new Vector3(-0.22f, 0.14f, 0.05f), new Vector3(-0.22f, 0.70f, 0.05f), 0.22f, 0.22f, 8, Hull);
-                        mb.Frustum(new Vector3(0.20f, 0.14f, -0.12f), new Vector3(0.20f, 0.52f, -0.12f), 0.17f, 0.17f, 8, HullDark);
-                        mb.Frustum(new Vector3(0.28f, 0.14f, 0.24f), new Vector3(0.28f, 1.05f, 0.24f), 0.08f, 0.06f, 6, Amber);
-                        mb.Frustum(new Vector3(0.28f, 1.05f, 0.24f), new Vector3(0.28f, 1.12f, 0.24f), 0.07f, 0.07f, 6, AmberGlow);
-                        mb.Box(new Vector3(-0.22f, 0.73f, 0.05f), new Vector3(0.3f, 0.05f, 0.3f), Amber);
-                        break;
-                    case FacilityType.Laboratory:
-                        mb.Frustum(new Vector3(0, 0, 0), new Vector3(0, 0.22f, 0), 0.46f, 0.42f, 8, Hull);
-                        mb.Dome(new Vector3(0, 0.22f, 0), 0.38f, 8, 3, CyanGlow * new Color(1, 1, 1, 0.45f));
-                        mb.Frustum(new Vector3(0.30f, 0.2f, -0.28f), new Vector3(0.30f, 0.95f, -0.28f), 0.025f, 0.015f, 5, HullDark);
-                        mb.Frustum(new Vector3(0.30f, 0.95f, -0.28f), new Vector3(0.30f, 1.03f, -0.28f), 0.05f, 0.0f, 5, CyanGlow);
-                        break;
-                    case FacilityType.Depot:
-                        mb.Box(new Vector3(0, 0.05f, 0), new Vector3(0.95f, 0.1f, 0.95f), Steel);
-                        mb.Box(new Vector3(-0.2f, 0.30f, -0.18f), new Vector3(0.42f, 0.40f, 0.42f), Amber);
-                        mb.Box(new Vector3(0.24f, 0.26f, -0.2f), new Vector3(0.36f, 0.32f, 0.36f), Hull);
-                        mb.Box(new Vector3(0.02f, 0.24f, 0.26f), new Vector3(0.5f, 0.28f, 0.34f), HullDark);
-                        mb.Box(new Vector3(-0.2f, 0.62f, -0.18f), new Vector3(0.3f, 0.22f, 0.3f), Hull);
-                        break;
+                    case FacilityType.Generator: BuildGenerator(mb, tier); break;
+                    case FacilityType.Extractor: BuildExtractor(mb, tier); break;
+                    case FacilityType.Refinery: BuildRefinery(mb, tier); break;
+                    case FacilityType.Laboratory: BuildLaboratory(mb, tier); break;
+                    case FacilityType.Depot: BuildDepot(mb, tier); break;
                     default:
                         // Construction site: a pad with scaffolding corner posts and a warning light.
                         mb.Box(new Vector3(0, 0.04f, 0), new Vector3(0.9f, 0.08f, 0.9f), Steel);
@@ -447,6 +454,249 @@ namespace Frontier.Client
                         mb.Box(new Vector3(0, 0.2f, 0), new Vector3(0.3f, 0.24f, 0.3f), AmberGlow * new Color(1, 1, 1, 0.6f));
                         break;
                 }
+                return mb;
+            });
+        }
+
+        // Each builder draws tier 1 (the original miniature), then adds the tier 2 and tier 3 parts.
+        // Light strips get a stronger emission mask at tier 3, and tier 3 beacons use the paler,
+        // hotter accent colours so the top tier stands out even when the building is a few pixels.
+
+        private static void BuildGenerator(MeshBuilder mb, int tier)
+        {
+            var tilt = Quaternion.Euler(-28f, 0, 0);
+            Color panel = Glow(PanelGlow, tier == 1 ? 0.25f : tier == 2 ? 0.32f : 0.4f);
+            Color strip = Glow(AmberGlow, tier == 2 ? 0.75f : 1f);
+
+            // Tier 1: steel slab, mast and a row of three tilted solar panels.
+            mb.Box(new Vector3(0, 0.06f, 0), new Vector3(0.9f, 0.12f, 0.9f), Steel);
+            mb.Frustum(new Vector3(0, 0.12f, 0), new Vector3(0, tier == 1 ? 0.55f : 0.95f, 0), 0.07f, 0.05f, 6, Hull);
+            for (int i = -1; i <= 1; i++)
+            {
+                mb.Box(new Vector3(i * 0.31f, 0.62f, 0), new Vector3(0.27f, 0.03f, 0.75f), tilt, panel);
+                mb.Box(new Vector3(i * 0.31f, 0.60f, 0), new Vector3(0.29f, 0.02f, 0.79f), tilt, HullDark);
+            }
+            if (tier < 2) return;
+
+            // Tier 2: battery banks with charge strips under the array, and a second, higher row of
+            // panels on the extended mast (two panels, three at tier 3).
+            for (int s = -1; s <= 1; s += 2)
+            {
+                mb.Box(new Vector3(0, 0.20f, s * 0.36f), new Vector3(0.64f, 0.16f, 0.12f), HullDark);
+                mb.Box(new Vector3(0, 0.22f, s * 0.423f), new Vector3(0.52f, 0.035f, 0.012f), strip);
+            }
+            mb.Box(new Vector3(0, 0.955f, 0), new Vector3(tier == 2 ? 0.6f : 0.9f, 0.04f, 0.04f), HullDark);
+            int upper = tier == 2 ? 2 : 3;
+            for (int i = 0; i < upper; i++)
+            {
+                float x = upper == 2 ? (i - 0.5f) * 0.31f : (i - 1) * 0.31f;
+                mb.Box(new Vector3(x, 0.99f, -0.04f), new Vector3(0.27f, 0.03f, 0.5f), tilt, panel);
+                mb.Box(new Vector3(x, 0.97f, -0.04f), new Vector3(0.29f, 0.02f, 0.54f), tilt, HullDark);
+            }
+            if (tier < 3) return;
+
+            // Tier 3: a transmitter mast with a beacon in the back corner, a transformer collar on
+            // the main mast and lit trim round the slab.
+            Beam(mb, new Vector3(0.40f, 0.12f, 0.40f), new Vector3(0.40f, 1.42f, 0.40f), 0.02f, HullDark);
+            mb.Box(new Vector3(0.40f, 1.05f, 0.40f), new Vector3(0.09f, 0.03f, 0.09f), Steel);
+            mb.Frustum(new Vector3(0.40f, 1.42f, 0.40f), new Vector3(0.40f, 1.52f, 0.40f), 0.05f, 0f, 6, AmberBright);
+            mb.Frustum(new Vector3(0, 0.12f, 0), new Vector3(0, 0.32f, 0), 0.13f, 0.12f, 6, Steel);
+            mb.Frustum(new Vector3(0, 0.24f, 0), new Vector3(0, 0.27f, 0), 0.135f, 0.135f, 6, strip);
+            for (int s = -1; s <= 1; s += 2)
+            {
+                mb.Box(new Vector3(0, 0.125f, s * 0.435f), new Vector3(0.62f, 0.014f, 0.025f), strip);
+                mb.Box(new Vector3(s * 0.435f, 0.125f, 0), new Vector3(0.025f, 0.014f, 0.62f), strip);
+            }
+        }
+
+        private static void BuildExtractor(MeshBuilder mb, int tier)
+        {
+            float top = tier == 1 ? 1.05f : tier == 2 ? 1.17f : 1.28f;
+            Color strip = Glow(AmberGlow, tier == 2 ? 0.75f : 1f);
+
+            // Tier 1: slab, tapered amber drill tower, cab, beacon and a side unit. The tower grows
+            // taller with each tier.
+            mb.Box(new Vector3(0, 0.08f, 0), new Vector3(0.85f, 0.16f, 0.85f), Steel);
+            mb.Frustum(new Vector3(0, 0.16f, 0), new Vector3(0, top, 0), 0.30f, 0.09f, 4, Amber);
+            mb.Box(new Vector3(0, top + 0.05f, 0), new Vector3(0.26f, 0.12f, 0.26f), Hull);
+            mb.Frustum(new Vector3(0, top + 0.11f, 0), new Vector3(0, top + 0.27f, 0), 0.04f, 0.0f, 5, tier == 3 ? AmberBright : AmberGlow);
+            mb.Box(new Vector3(0.34f, 0.26f, 0.2f), new Vector3(0.22f, 0.2f, 0.3f), HullDark);
+            if (tier < 2) return;
+
+            // Tier 2: lit window band on the cab, a drive collar on the tower, and an ore hopper
+            // fed by a conveyor. The tower is a diamond (corners on the X and Z axes), so the
+            // collar uses the same four sides and the hopper sits between two corners.
+            mb.Box(new Vector3(0, top + 0.05f, 0), new Vector3(0.28f, 0.03f, 0.28f), strip);
+            const float collarY = 0.55f;
+            float collarR = Mathf.Lerp(0.30f, 0.09f, (collarY - 0.16f) / (top - 0.16f));
+            mb.Frustum(new Vector3(0, collarY, 0), new Vector3(0, collarY + 0.08f, 0), collarR + 0.04f, collarR + 0.03f, 4, HullDark);
+            mb.Frustum(new Vector3(-0.30f, 0.16f, -0.28f), new Vector3(-0.30f, 0.40f, -0.28f), 0.06f, 0.12f, 6, Hull);
+            Beam(mb, new Vector3(-0.15f, 0.22f, -0.14f), new Vector3(-0.28f, 0.44f, -0.26f), 0.028f, HullDark);
+            if (tier < 3) return;
+
+            // Tier 3: an A-frame of bracing legs on the two free corners, a bright lit ring high on
+            // the tower, floodlights on the cab, and a lit strip and warning light on the side unit.
+            Beam(mb, new Vector3(0.36f, 0.16f, -0.36f), new Vector3(0.07f, 0.85f, -0.07f), 0.035f, Steel);
+            Beam(mb, new Vector3(-0.36f, 0.16f, 0.36f), new Vector3(-0.07f, 0.85f, 0.07f), 0.035f, Steel);
+            const float ringY = 0.92f;
+            float ringR = Mathf.Lerp(0.30f, 0.09f, (ringY - 0.16f) / (top - 0.16f));
+            mb.Frustum(new Vector3(0, ringY, 0), new Vector3(0, ringY + 0.05f, 0), ringR + 0.03f, ringR + 0.025f, 4, AmberBright);
+            for (int x = -1; x <= 1; x += 2)
+                mb.Box(new Vector3(x * 0.15f, top + 0.12f, 0.15f), new Vector3(0.05f, 0.035f, 0.035f), AmberBright);
+            mb.Box(new Vector3(0.34f, 0.38f, 0.2f), new Vector3(0.06f, 0.04f, 0.06f), AmberBright);
+            mb.Box(new Vector3(0.451f, 0.28f, 0.2f), new Vector3(0.012f, 0.04f, 0.24f), strip);
+        }
+
+        private static void BuildRefinery(MeshBuilder mb, int tier)
+        {
+            float tankTop = tier == 3 ? 0.86f : 0.70f;
+            Color strip = Glow(AmberGlow, tier == 2 ? 0.75f : 1f);
+
+            // Tier 1: slab, main tank (taller at tier 3), second tank and a flare stack.
+            mb.Box(new Vector3(0, 0.07f, 0), new Vector3(0.95f, 0.14f, 0.8f), Steel);
+            mb.Frustum(new Vector3(-0.22f, 0.14f, 0.05f), new Vector3(-0.22f, tankTop, 0.05f), 0.22f, 0.22f, 8, Hull);
+            mb.Frustum(new Vector3(0.20f, 0.14f, -0.12f), new Vector3(0.20f, 0.52f, -0.12f), 0.17f, 0.17f, 8, HullDark);
+            mb.Frustum(new Vector3(0.28f, 0.14f, 0.24f), new Vector3(0.28f, 1.05f, 0.24f), 0.08f, 0.06f, 6, Amber);
+            mb.Frustum(new Vector3(0.28f, 1.05f, 0.24f), new Vector3(0.28f, 1.12f, 0.24f), 0.07f, 0.07f, 6, tier == 3 ? AmberBright : AmberGlow);
+            mb.Box(new Vector3(-0.22f, tankTop + 0.03f, 0.05f), new Vector3(0.3f, 0.05f, 0.3f), Amber);
+            if (tier < 2) return;
+
+            // Tier 2: a lit band round the main tank, a transfer pipe over the top of the second
+            // tank, and a horizontal storage tank along the front.
+            mb.Frustum(new Vector3(-0.22f, 0.46f, 0.05f), new Vector3(-0.22f, 0.49f, 0.05f), 0.228f, 0.228f, 8, strip);
+            mb.Frustum(new Vector3(0.20f, 0.50f, -0.12f), new Vector3(0.20f, 0.66f, -0.12f), 0.025f, 0.025f, 6, Amber);
+            mb.Frustum(new Vector3(0.20f, 0.66f, -0.12f), new Vector3(-0.10f, 0.66f, 0.0f), 0.025f, 0.025f, 6, Amber);
+            mb.Frustum(new Vector3(-0.42f, 0.23f, -0.30f), new Vector3(-0.06f, 0.23f, -0.30f), 0.085f, 0.085f, 8, Amber);
+            mb.Box(new Vector3(-0.24f, 0.23f, -0.30f), new Vector3(0.04f, 0.18f, 0.18f), Steel);
+            if (tier < 3) return;
+
+            // Tier 3: a second, taller flare stack, a catwalk ring on the taller main tank, a domed
+            // cap and a lit band on the second tank.
+            mb.Frustum(new Vector3(0.04f, 0.14f, 0.31f), new Vector3(0.04f, 1.25f, 0.31f), 0.06f, 0.045f, 6, Amber);
+            mb.Frustum(new Vector3(0.04f, 1.25f, 0.31f), new Vector3(0.04f, 1.31f, 0.31f), 0.055f, 0.055f, 6, AmberBright);
+            mb.Frustum(new Vector3(-0.22f, 0.60f, 0.05f), new Vector3(-0.22f, 0.62f, 0.05f), 0.27f, 0.27f, 8, HullDark);
+            mb.Dome(new Vector3(0.20f, 0.52f, -0.12f), 0.17f, 8, 2, HullDark);
+            mb.Frustum(new Vector3(0.20f, 0.36f, -0.12f), new Vector3(0.20f, 0.39f, -0.12f), 0.176f, 0.176f, 8, strip);
+        }
+
+        private static void BuildLaboratory(MeshBuilder mb, int tier)
+        {
+            Color strip = Glow(CyanGlow, tier == 2 ? 0.8f : 1f);
+
+            // Tier 1: round base, glowing dome (brighter each tier) and an antenna.
+            mb.Frustum(new Vector3(0, 0, 0), new Vector3(0, 0.22f, 0), 0.46f, 0.42f, 8, Hull);
+            mb.Dome(new Vector3(0, 0.22f, 0), 0.38f, 8, 3, Glow(CyanGlow, tier == 1 ? 0.45f : tier == 2 ? 0.55f : 0.65f));
+            mb.Frustum(new Vector3(0.30f, 0.2f, -0.28f), new Vector3(0.30f, 0.95f, -0.28f), 0.025f, 0.015f, 5, HullDark);
+            mb.Frustum(new Vector3(0.30f, 0.95f, -0.28f), new Vector3(0.30f, 1.03f, -0.28f), 0.05f, 0.0f, 5, tier == 3 ? CyanBright : CyanGlow);
+            if (tier < 2) return;
+
+            // Tier 2: a lit band round the base and a dish on a short mast at the rim.
+            mb.Frustum(new Vector3(0, 0.12f, 0), new Vector3(0, 0.15f, 0), 0.444f, 0.441f, 8, strip);
+            var dishPos = new Vector3(-0.30f, 0.58f, 0.27f);
+            Vector3 aim = new Vector3(-0.45f, 0.8f, 0.4f).normalized;
+            Beam(mb, new Vector3(-0.30f, 0.2f, 0.27f), dishPos, 0.02f, HullDark);
+            mb.Frustum(dishPos, dishPos + aim * 0.06f, 0.03f, 0.15f, 8, Hull);
+            Beam(mb, dishPos + aim * 0.06f, dishPos + aim * 0.16f, 0.01f, HullDark);
+            mb.Frustum(dishPos + aim * 0.16f, dishPos + aim * 0.2f, 0.025f, 0f, 4, strip);
+            if (tier < 3) return;
+
+            // Tier 3: an observatory spire on the dome with a lit ring and tip, a bright halo
+            // round the dome and a second antenna.
+            mb.Frustum(new Vector3(0, 0.55f, 0), new Vector3(0, 1.0f, 0), 0.06f, 0.025f, 6, Hull);
+            mb.Frustum(new Vector3(0, 0.77f, 0), new Vector3(0, 0.80f, 0), 0.058f, 0.058f, 6, CyanBright);
+            mb.Frustum(new Vector3(0, 1.0f, 0), new Vector3(0, 1.12f, 0), 0.04f, 0f, 6, CyanBright);
+            mb.Frustum(new Vector3(0, 0.43f, 0), new Vector3(0, 0.45f, 0), 0.36f, 0.36f, 8, Glow(CyanBright, 0.8f));
+            mb.Frustum(new Vector3(0.33f, 0.2f, 0.25f), new Vector3(0.33f, 0.80f, 0.25f), 0.02f, 0.012f, 5, HullDark);
+            mb.Frustum(new Vector3(0.33f, 0.80f, 0.25f), new Vector3(0.33f, 0.86f, 0.25f), 0.04f, 0f, 5, CyanGlow);
+        }
+
+        private static void BuildDepot(MeshBuilder mb, int tier)
+        {
+            Color strip = Glow(AmberGlow, tier == 2 ? 0.75f : 1f);
+
+            // Tier 1: slab and a cluster of crates.
+            mb.Box(new Vector3(0, 0.05f, 0), new Vector3(0.95f, 0.1f, 0.95f), Steel);
+            mb.Box(new Vector3(-0.2f, 0.30f, -0.18f), new Vector3(0.42f, 0.40f, 0.42f), Amber);
+            mb.Box(new Vector3(0.24f, 0.26f, -0.2f), new Vector3(0.36f, 0.32f, 0.36f), Hull);
+            mb.Box(new Vector3(0.02f, 0.24f, 0.26f), new Vector3(0.5f, 0.28f, 0.34f), HullDark);
+            mb.Box(new Vector3(-0.2f, 0.62f, -0.18f), new Vector3(0.3f, 0.22f, 0.3f), Hull);
+            if (tier < 2) return;
+
+            // Tier 2: more stock stacked on the low crates, a lit band on the big crate and a jib
+            // crane in the back corner (taller at tier 3). The hook hangs clear of the stacks.
+            mb.Box(new Vector3(0.10f, 0.48f, 0.26f), new Vector3(0.26f, 0.2f, 0.26f), Amber);
+            mb.Box(new Vector3(0.24f, 0.52f, -0.2f), new Vector3(0.26f, 0.2f, 0.26f), HullDark);
+            mb.Box(new Vector3(-0.2f, 0.42f, -0.18f), new Vector3(0.43f, 0.03f, 0.43f), strip);
+            float craneTop = tier == 2 ? 0.95f : 1.2f;
+            var jibEnd = new Vector3(0f, craneTop - 0.03f, 0f);
+            Beam(mb, new Vector3(0.40f, 0.1f, 0.40f), new Vector3(0.40f, craneTop, 0.40f), 0.03f, Steel);
+            Beam(mb, new Vector3(0.44f, craneTop - 0.03f, 0.44f), jibEnd, 0.02f, Amber);
+            mb.Box(new Vector3(0.44f, craneTop - 0.03f, 0.44f), new Vector3(0.06f, 0.06f, 0.06f), Steel);
+            Beam(mb, jibEnd, jibEnd + Vector3.down * 0.16f, 0.006f, HullDark);
+            mb.Box(jibEnd + Vector3.down * 0.18f, new Vector3(0.05f, 0.03f, 0.05f), Amber);
+            mb.Box(new Vector3(0.40f, craneTop + 0.03f, 0.40f), new Vector3(0.07f, 0.06f, 0.07f), strip);
+            if (tier < 3) return;
+
+            // Tier 3: the tallest stack, a lit band on the white crate and landing beacons on
+            // three corners of the slab (the crane stands on the fourth).
+            mb.Box(new Vector3(-0.2f, 0.84f, -0.18f), new Vector3(0.24f, 0.2f, 0.24f), Amber);
+            mb.Box(new Vector3(0.24f, 0.30f, -0.2f), new Vector3(0.37f, 0.03f, 0.37f), strip);
+            for (int x = -1; x <= 1; x += 2)
+                for (int z = -1; z <= 1; z += 2)
+                    if (x < 0 || z < 0)
+                        mb.Box(new Vector3(x * 0.445f, 0.12f, z * 0.445f), new Vector3(0.04f, 0.04f, 0.04f), AmberBright);
+        }
+
+        /// <summary>
+        /// Light scaffold drawn around a facility while it is being upgraded: thin amber posts and
+        /// rails with a warning light. Same frame as the facility model (base on y = 0).
+        /// </summary>
+        public static Mesh UpgradeScaffold()
+        {
+            return Cached("scaffold", mb =>
+            {
+                // The posts stand just outside the pad, where the curved ground falls away, so they
+                // start below y = 0 and the planet hides the excess.
+                const float h = 0.49f, top = 0.9f, foot = -0.12f;
+                Color frame = Glow(Amber, 0.2f);
+                for (int x = -1; x <= 1; x += 2)
+                    for (int z = -1; z <= 1; z += 2)
+                        Beam(mb, new Vector3(x * h, foot, z * h), new Vector3(x * h, top, z * h), 0.022f, frame);
+                for (int s = -1; s <= 1; s += 2)
+                {
+                    foreach (float y in new[] { 0.45f, top })
+                    {
+                        mb.Box(new Vector3(0, y, s * h), new Vector3(2f * h, 0.025f, 0.025f), frame);
+                        mb.Box(new Vector3(s * h, y, 0), new Vector3(0.025f, 0.025f, 2f * h), frame);
+                    }
+                }
+                Beam(mb, new Vector3(-h, 0.02f, -h), new Vector3(h, 0.45f, -h), 0.012f, HullDark);
+                Beam(mb, new Vector3(h, 0.02f, -h), new Vector3(h, 0.45f, h), 0.012f, HullDark);
+                mb.Box(new Vector3(h, top + 0.04f, -h), new Vector3(0.07f, 0.06f, 0.07f), AmberBright);
+                mb.Box(new Vector3(-h, top + 0.035f, h), new Vector3(0.05f, 0.05f, 0.05f), AmberGlow);
+                return mb;
+            });
+        }
+
+        /// <summary>
+        /// Small colony rover, about 0.25 units long, pointing along +Z with its wheels on y = 0.
+        /// </summary>
+        public static Mesh Rover()
+        {
+            return Cached("rover", mb =>
+            {
+                mb.Box(new Vector3(0, 0.055f, 0), new Vector3(0.12f, 0.035f, 0.24f), Hull);
+                mb.Box(new Vector3(0, 0.095f, 0.06f), new Vector3(0.11f, 0.05f, 0.08f), Hull);
+                mb.Box(new Vector3(0, 0.1f, 0.101f), new Vector3(0.09f, 0.025f, 0.006f), HullDark);
+                mb.Box(new Vector3(0, 0.09f, -0.06f), new Vector3(0.1f, 0.035f, 0.1f), Amber);
+                for (int x = -1; x <= 1; x += 2)
+                {
+                    mb.Box(new Vector3(x * 0.035f, 0.06f, 0.122f), new Vector3(0.025f, 0.014f, 0.006f), AmberGlow);
+                    for (int z = -1; z <= 1; z += 2)
+                        mb.Frustum(new Vector3(x * 0.06f, 0.03f, z * 0.075f), new Vector3(x * 0.085f, 0.03f, z * 0.075f), 0.03f, 0.03f, 8, Steel);
+                }
+                Beam(mb, new Vector3(-0.04f, 0.12f, 0.03f), new Vector3(-0.04f, 0.19f, 0.03f), 0.004f, HullDark);
+                mb.Box(new Vector3(-0.04f, 0.195f, 0.03f), new Vector3(0.012f, 0.012f, 0.012f), AmberGlow);
                 return mb;
             });
         }

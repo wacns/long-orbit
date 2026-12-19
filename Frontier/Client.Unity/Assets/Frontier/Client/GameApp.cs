@@ -123,6 +123,9 @@ namespace Frontier.Client
             }
             else LoadOrCreate();
 
+            // Scripted checks with no display draw the HUD off-screen; set that up before the HUD exists.
+            if (SmokeMode) SmokeRunner.EnableHeadlessHudIfNoDisplay(Document.panelSettings);
+
             Rig = gameObject.AddComponent<CameraRig>();
             Rig.Cam = Cam;
             World = gameObject.AddComponent<WorldView>();

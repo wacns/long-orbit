@@ -14,6 +14,10 @@ Shader "Frontier/Toon"
         _Emission ("Emission", Range(0,8)) = 1.5
         _Desaturate ("Desaturate", Range(0,1)) = 0
         _Unlit ("Ignore Sun", Range(0,1)) = 0
+        _SeamScale ("Panel Seam Scale", Range(1,40)) = 8
+        _SeamStrength ("Panel Seam Strength", Range(0,1)) = 0.2
+        _NoiseScale ("Surface Variation Scale", Range(0.5,40)) = 5
+        _NoiseStrength ("Surface Variation Strength", Range(0,0.3)) = 0.07
     }
     SubShader
     {
@@ -31,6 +35,10 @@ Shader "Frontier/Toon"
             half _Emission;
             half _Desaturate;
             half _Unlit;
+            float _SeamScale;
+            half _SeamStrength;
+            float _NoiseScale;
+            half _NoiseStrength;
         CBUFFER_END
 
         float4 _FrontierSunPos;
@@ -60,6 +68,8 @@ Shader "Frontier/Toon"
                 float4 positionCS : SV_POSITION;
                 float3 positionWS : TEXCOORD0;
                 half3 normalWS : TEXCOORD1;
+                float3 positionOS : TEXCOORD2;  // object space, nudged just inside the face
+                half3 seamMask : TEXCOORD3;     // which object axes may draw seams on this face
                 half4 color : COLOR;
                 UNITY_VERTEX_OUTPUT_STEREO
             };
@@ -72,8 +82,42 @@ Shader "Frontier/Toon"
                 o.positionWS = TransformObjectToWorld(input.positionOS.xyz);
                 o.positionCS = TransformWorldToHClip(o.positionWS);
                 o.normalWS = TransformObjectToWorldNormal(input.normalOS);
+                // Nudged inward so a face lying exactly on a grid plane never straddles two cells.
+                o.positionOS = input.positionOS.xyz - input.normalOS * 0.002;
+                // Seams run along the axes a face extends in; the axis closest to its normal is
+                // masked out, so a face sitting on a grid plane does not go dark all over.
+                o.seamMask = saturate((0.9 - abs((half3)input.normalOS)) * 5.0);
                 o.color = input.color;
                 return o;
+            }
+
+            // Sin-free hash, 0..1, for one value per integer cell.
+            float FrontierHash13(float3 p)
+            {
+                p = frac(p * 0.1031);
+                p += dot(p, p.zyx + 31.32);
+                return frac((p.x + p.y) * p.z);
+            }
+
+            // Albedo multiplier for surface detail without textures: faint panel seams on a grid
+            // aligned to the object axes, a slight tint per panel and a soft large-scale variation.
+            // Seams and panel tint fade out where panels shrink to a few pixels, so small or distant
+            // buildings do not shimmer.
+            half FrontierSurfaceDetail(float3 positionOS, half3 seamMask)
+            {
+                float3 p = positionOS * _SeamScale;
+                float3 fw = max(fwidth(p), 1e-4);
+                float3 dist = abs(frac(p + 0.5) - 0.5);                 // distance to the nearest grid line, in cells
+                half3 seams = (half3)saturate(1.0 - (dist - 0.03) / fw); // thin line, about a pixel wider, anti-aliased
+                half seam = max(max(seams.x * seamMask.x, seams.y * seamMask.y), seams.z * seamMask.z);
+                half fade = (half)saturate(1.5 - max(fw.x, max(fw.y, fw.z)) * 6.0);
+
+                half panel = (half)FrontierHash13(floor(p) + 17.0) * 2.0 - 1.0;
+                float3 q = positionOS * _NoiseScale;
+                half soft = (half)(sin(q.x * 1.7 + sin(q.z * 1.3)) * sin(q.y * 1.9 + q.z * 0.6 + q.x * 0.4));
+                half variation = soft * 0.6 + panel * 0.4 * fade;
+
+                return (1.0 - seam * fade * _SeamStrength) * (1.0 + variation * _NoiseStrength);
             }
 
             half4 frag(Varyings i) : SV_Target
@@ -85,6 +129,8 @@ Shader "Frontier/Toon"
                 half3 albedo = i.color.rgb * _BaseColor.rgb;
                 half grey = dot(albedo, half3(0.299, 0.587, 0.114));
                 albedo = lerp(albedo, half3(grey, grey, grey), _Desaturate);
+                // Detail only touches the lit surface: emissive parts keep their exact colour.
+                half detail = lerp(FrontierSurfaceDetail(i.positionOS, i.seamMask), 1.0, saturate(i.color.a));
 
                 // Wrapped diffuse keeps the terminator soft and the night side readable.
                 half wrapped = saturate(dot(n, toSun) * 0.6 + 0.4);
@@ -95,7 +141,7 @@ Shader "Frontier/Toon"
                 half3 rim = _RimColor.rgb * fresnel * (0.25 + 0.75 * lit);
 
                 half3 emission = albedo * i.color.a * _Emission;
-                return half4(albedo * light + rim + emission, 1.0);
+                return half4(albedo * detail * light + rim + emission, 1.0);
             }
             ENDHLSL
         }
