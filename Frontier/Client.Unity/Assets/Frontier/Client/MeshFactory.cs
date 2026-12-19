@@ -240,117 +240,71 @@ namespace Frontier.Client
 
         // ------------------------------------------------------------------ planets
 
-        /// <summary>A unit-radius world. Shape and palette follow the body type; detail follows the seed.</summary>
+        private static int SeedOf(long visualSeed) { return unchecked((int)(visualSeed ^ (visualSeed >> 32))); }
+
+        /// <summary>Distance of the surface from the centre along a direction, for a unit-radius world.</summary>
+        public static float SurfaceRadius(BodyType type, long visualSeed, Vector3 dir)
+        {
+            float relief = PlanetLook.Relief(type);
+            if (relief <= 0f) return 1f;
+            float h = Fbm(dir * 1.7f + Vector3.one * 7.3f, SeedOf(visualSeed), 3);
+            return 1f + (h - 0.5f) * 2f * relief;
+        }
+
+        /// <summary>
+        /// A smooth unit-radius world with a gently sculpted silhouette. Surface colour and detail
+        /// come from the Frontier/Planet shader, so one mesh per type and seed is enough.
+        /// </summary>
         public static Mesh Planet(BodyType type, long visualSeed)
         {
             string key = "planet:" + type + ":" + visualSeed;
             Mesh cached;
             if (Cache.TryGetValue(key, out cached)) return cached;
 
-            int seed = unchecked((int)(visualSeed ^ (visualSeed >> 32)));
             List<Vector3> verts;
             List<int> tris;
-            Icosphere(type == BodyType.GasGiant ? 3 : 3, out verts, out tris);
+            Icosphere(4, out verts, out tris);
+            for (int i = 0; i < verts.Count; i++) verts[i] = verts[i] * SurfaceRadius(type, visualSeed, verts[i]);
 
-            float relief = 0f, scale = 1.6f;
-            switch (type)
-            {
-                case BodyType.Rocky: relief = 0.10f; scale = 1.9f; break;
-                case BodyType.Desert: relief = 0.05f; scale = 1.4f; break;
-                case BodyType.Frozen: relief = 0.06f; scale = 2.2f; break;
-                case BodyType.Ocean: relief = 0.07f; scale = 1.5f; break;
-                case BodyType.Volcanic: relief = 0.12f; scale = 2.1f; break;
-                case BodyType.Unknown: relief = 0.04f; scale = 1.5f; break;
-            }
-
-            var heights = new float[verts.Count];
-            var displaced = new Vector3[verts.Count];
-            for (int i = 0; i < verts.Count; i++)
-            {
-                float h = Fbm(verts[i] * scale + Vector3.one * 7.3f, seed, 4);
-                if (type == BodyType.Ocean) h = Mathf.Max(h, 0.5f);   // flat sea level
-                heights[i] = h;
-                displaced[i] = verts[i] * (1f + (h - 0.5f) * 2f * relief);
-            }
-
-            var mb = new MeshBuilder();
-            for (int i = 0; i < tris.Count; i += 3)
-            {
-                int a = tris[i], b = tris[i + 1], c = tris[i + 2];
-                Vector3 dir = ((verts[a] + verts[b] + verts[c]) / 3f).normalized;
-                float h = (heights[a] + heights[b] + heights[c]) / 3f;
-                // A little per-facet brightness variation is what makes flat shading read as low-poly.
-                Color col = PlanetColor(type, dir, h, seed);
-                float jitter = 0.88f + 0.24f * Hash(i, a, b, seed);
-                col = new Color(col.r * jitter, col.g * jitter, col.b * jitter, col.a);
-                mb.Tri(displaced[a], displaced[b], displaced[c], col, dir);
-            }
-            var mesh = mb.ToMesh(key);
+            var mesh = new Mesh { name = key };
+            mesh.SetVertices(verts);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            FaceOutward(mesh);
             Cache[key] = mesh;
             return mesh;
         }
 
-        private static Color PlanetColor(BodyType type, Vector3 dir, float h, int seed)
+        /// <summary>Smooth sphere for stars and atmosphere shells.</summary>
+        public static Mesh SmoothSphere(int subdivisions)
         {
-            float lat = Mathf.Abs(dir.y);
-            float detail = Noise(dir * 6.5f, seed + 99);
-            switch (type)
-            {
-                case BodyType.Rocky:
-                {
-                    Color low = Hex("#54433d"), mid = Hex("#8d705c"), high = Hex("#c2a283");
-                    Color c = h < 0.5f ? Color.Lerp(low, mid, h * 2f) : Color.Lerp(mid, high, (h - 0.5f) * 2f);
-                    return Color.Lerp(c, Hex("#3b302d"), detail > 0.7f ? 0.65f : 0f);
-                }
-                case BodyType.Desert:
-                {
-                    float band = Mathf.Sin(dir.y * 9f + detail * 3f) * 0.5f + 0.5f;
-                    Color c = Color.Lerp(Hex("#e8a85a"), Hex("#f6d08a"), band);
-                    return Color.Lerp(c, Hex("#b9653a"), h > 0.6f ? 0.55f : 0f);
-                }
-                case BodyType.Frozen:
-                {
-                    Color c = Color.Lerp(Hex("#9fd4ee"), Hex("#f4fbff"), Mathf.Clamp01(h * 1.4f - 0.1f));
-                    if (detail > 0.74f) c = Hex("#4fb6d8", 0.15f);   // glowing blue fissures
-                    return c;
-                }
-                case BodyType.Ocean:
-                {
-                    if (lat > 0.86f) return Hex("#f2f8ff");
-                    if (h <= 0.5f) return Color.Lerp(Hex("#1b5fa8"), Hex("#2f8fd6"), detail);
-                    if (h < 0.535f) return Hex("#e9d9a0");
-                    return Color.Lerp(Hex("#4fae5a"), Hex("#2f7d46"), Mathf.Clamp01((h - 0.535f) * 8f));
-                }
-                case BodyType.Volcanic:
-                {
-                    if (h < 0.42f) return Hex("#ff7a1a", 1f);          // lava seas glow
-                    if (h < 0.46f) return Hex("#c8401a", 0.5f);
-                    return Color.Lerp(Hex("#3a2a2e"), Hex("#6a4b4a"), Mathf.Clamp01((h - 0.46f) * 3f));
-                }
-                case BodyType.GasGiant:
-                {
-                    float band = Mathf.Sin(dir.y * 14f + Noise(dir * 2.2f, seed) * 2.5f) * 0.5f + 0.5f;
-                    Color c = Color.Lerp(Hex("#c98a5a"), Hex("#f2d9a8"), band);
-                    return Color.Lerp(c, Hex("#8f5a7a"), Mathf.Clamp01(lat * 1.2f - 0.5f));
-                }
-                default:
-                    return Color.Lerp(Hex("#59618c"), Hex("#8b93bd"), h);
-            }
+            string key = "smooth:" + subdivisions;
+            Mesh cached;
+            if (Cache.TryGetValue(key, out cached)) return cached;
+            List<Vector3> verts;
+            List<int> tris;
+            Icosphere(subdivisions, out verts, out tris);
+            var mesh = new Mesh { name = key };
+            mesh.SetVertices(verts);
+            mesh.SetNormals(verts);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateBounds();
+            FaceOutward(mesh);
+            Cache[key] = mesh;
+            return mesh;
         }
 
-        /// <summary>Rim (atmosphere) colour for a body type.</summary>
-        public static Color RimColor(BodyType type)
+        /// <summary>Flips the winding if the triangles of a centred, convex-ish mesh face inward.</summary>
+        private static void FaceOutward(Mesh mesh)
         {
-            switch (type)
-            {
-                case BodyType.Rocky: return Hex("#ffd9b0", 1f);
-                case BodyType.Desert: return Hex("#ffc27a", 1f);
-                case BodyType.Frozen: return Hex("#9be7ff", 1f);
-                case BodyType.Ocean: return Hex("#6fc3ff", 1f);
-                case BodyType.Volcanic: return Hex("#ff6a3a", 1f);
-                case BodyType.GasGiant: return Hex("#ffe0b0", 1f);
-                default: return Hex("#8f9bff", 1f);
-            }
+            var v = mesh.vertices;
+            var t = mesh.triangles;
+            Vector3 a = v[t[0]], b = v[t[1]], c = v[t[2]];
+            if (Vector3.Dot(Vector3.Cross(b - a, c - a), a + b + c) >= 0f) return;
+            for (int i = 0; i < t.Length; i += 3) { int tmp = t[i + 1]; t[i + 1] = t[i + 2]; t[i + 2] = tmp; }
+            mesh.triangles = t;
+            mesh.RecalculateNormals();
         }
 
         // ------------------------------------------------------------------ props
@@ -374,23 +328,6 @@ namespace Frontier.Client
                 {
                     Vector3 a = verts[tris[i]], b = verts[tris[i + 1]], c = verts[tris[i + 2]];
                     mb.Tri(a, b, c, col, a + b + c);
-                }
-                return mb;
-            });
-        }
-
-        /// <summary>Faceted star: opaque unlit, with two-tone facets so it reads as a 3D body.</summary>
-        public static Mesh Star()
-        {
-            return Cached("star", mb =>
-            {
-                List<Vector3> verts; List<int> tris;
-                Icosphere(2, out verts, out tris);
-                for (int i = 0; i < tris.Count; i += 3)
-                {
-                    Vector3 a = verts[tris[i]], b = verts[tris[i + 1]], c = verts[tris[i + 2]];
-                    float shade = 0.78f + 0.22f * Hash(i, tris[i], tris[i + 1], 5);
-                    mb.Tri(a, b, c, new Color(shade, shade, shade, 1f), a + b + c);
                 }
                 return mb;
             });

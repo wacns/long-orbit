@@ -4,10 +4,8 @@
 #
 #   .\verify.ps1                 rules tests, Unity build, then the three scripted runs
 #   .\verify.ps1 -SkipBuild      reuse the existing build
-#   .\verify.ps1 -ForceFallback  use the no-display HUD path even if a display is present
 param(
-    [switch]$SkipBuild,
-    [switch]$ForceFallback
+    [switch]$SkipBuild
 )
 
 $ErrorActionPreference = 'Stop'
@@ -20,7 +18,6 @@ New-Item -ItemType Directory -Force $logs | Out-Null
 
 function Invoke-Player([string[]]$PlayerArgs) {
     $window = @('-screen-width', '540', '-screen-height', '960', '-screen-fullscreen', '0')
-    if ($ForceFallback) { $window += '-forcefallback' }
     $process = Start-Process -FilePath $exe -ArgumentList ($PlayerArgs + $window) -Wait -PassThru
     return $process.ExitCode
 }

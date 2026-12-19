@@ -34,6 +34,13 @@ namespace Frontier.EditorTools
             var unlitShader = Shader.Find("Frontier/Unlit");
             if (toonShader == null || unlitShader == null) throw new Exception("Frontier shaders were not found or failed to compile.");
 
+            var planetShader = Shader.Find("Frontier/Planet");
+            var atmosphereShader = Shader.Find("Frontier/Atmosphere");
+            if (planetShader == null || atmosphereShader == null) throw new Exception("Planet shaders were not found or failed to compile.");
+            var planet = MaterialAsset("Planet", planetShader);
+            var atmosphere = MaterialAsset("Atmosphere", atmosphereShader);
+            atmosphere.renderQueue = (int)RenderQueue.Transparent;
+
             var toon = MaterialAsset("Toon", toonShader);
             var solid = MaterialAsset("Solid", unlitShader);
             Blend(solid, BlendMode.One, BlendMode.Zero, true, CullMode.Back, (int)RenderQueue.Geometry);
@@ -55,6 +62,12 @@ namespace Frontier.EditorTools
             panel.referenceResolution = new Vector2Int(1080, 1920);
             panel.screenMatchMode = PanelScreenMatchMode.MatchWidthOrHeight;
             panel.match = 0f;   // portrait: scale with width
+            // Text settings stay at Unity's default. This version draws HUD text with the Advanced
+            // Text Generator, which needs a dynamic font (a pre-baked static atlas is rejected) and
+            // is also what Arabic shaping will need in M7.
+            panel.textSettings = null;
+            AssetDatabase.DeleteAsset(Root + "/UI/FrontierFont.asset");
+            AssetDatabase.DeleteAsset(Root + "/UI/FrontierText.asset");
             EditorUtility.SetDirty(panel);
 
             var style = AssetDatabase.LoadAssetAtPath<StyleSheet>(Root + "/UI/Frontier.uss");
@@ -92,6 +105,8 @@ namespace Frontier.EditorTools
             var app = appGo.AddComponent<GameApp>();
             app.Cam = cam;
             app.ToonMaterial = toon;
+            app.PlanetMaterial = planet;
+            app.AtmosphereMaterial = atmosphere;
             app.SolidMaterial = solid;
             app.AdditiveMaterial = additive;
             app.AlphaMaterial = alpha;

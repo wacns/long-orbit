@@ -266,6 +266,10 @@ namespace Frontier.Client
             sb.Append(" children=").Append(_root.childCount);
             if (_root.panel != null) sb.Append(" tree=").Append(_root.panel.visualTree.worldBound);
             sb.Append(" screen=").Append(Screen.width).Append("x").Append(Screen.height);
+            // Display scale readings: scrambled HUD text has only been seen around display changes.
+            sb.Append(" dpi=").Append(Screen.dpi);
+            sb.Append(" system=").Append(Display.main.systemWidth).Append("x").Append(Display.main.systemHeight);
+            sb.Append(" rendering=").Append(Display.main.renderingWidth).Append("x").Append(Display.main.renderingHeight);
             return sb.ToString();
         }
 

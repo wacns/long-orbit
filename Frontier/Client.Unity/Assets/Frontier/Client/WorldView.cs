@@ -34,6 +34,7 @@ namespace Frontier.Client
             public Transform Globe;        // spins; sites are children
             public MeshFilter Filter;
             public Material Mat;
+            public Material HaloMat;
             public BodyType ShownType = (BodyType)(-1);
             public string SiteSignature;
             public Vector3 ColonyDir;
@@ -152,10 +153,9 @@ namespace Frontier.Client
             Shader.SetGlobalVector("_FrontierSunPos", Vector4.zero);
             Shader.SetGlobalColor("_FrontierSunColor", Color.Lerp(Color.white, starColor, 0.35f));
 
-            var sunMat = new Material(_app.SolidMaterial);
-            sunMat.SetColor("_BaseColor", starColor);
-            sunMat.SetFloat("_Intensity", 1.9f);
-            var sun = NewObject("Star", _root, MeshFactory.Star(), sunMat);
+            var sunMat = new Material(_app.PlanetMaterial);
+            PlanetLook.ApplyStar(sunMat, starColor);
+            var sun = NewObject("Star", _root, MeshFactory.SmoothSphere(4), sunMat);
             sun.transform.localScale = Vector3.one * 1.15f;
             _sunGlow = NewObject("StarGlow", _root, MeshFactory.GlowQuad(), Additive(starColor, 0.8f, 2.4f)).transform;
             _sunGlow.localScale = Vector3.one * 7.5f;
@@ -174,7 +174,13 @@ namespace Frontier.Client
                 var bv = new BodyView { Layout = layout };
                 bv.Root = new GameObject("Body " + layout.Name).transform;
                 bv.Root.SetParent(_root, false);
-                bv.Mat = new Material(_app.ToonMaterial);
+                bv.Mat = new Material(_app.PlanetMaterial);
+                // Atmosphere halo: a slightly larger shell that does not spin with the globe.
+                const float haloScale = 1.14f;
+                bv.HaloMat = new Material(_app.AtmosphereMaterial);
+                bv.HaloMat.SetFloat("_Edge", Mathf.Sqrt(1f - 1f / (haloScale * haloScale)));
+                var halo = NewObject("Halo", bv.Root, MeshFactory.SmoothSphere(3), bv.HaloMat);
+                halo.transform.localScale = Vector3.one * (ViewRadius(layout) * haloScale);
                 var globe = NewObject("Globe", bv.Root, null, null);
                 bv.Globe = globe.transform;
                 bv.Globe.localScale = Vector3.one * (ViewRadius(layout));
@@ -317,13 +323,10 @@ namespace Frontier.Client
                 {
                     bv.ShownType = type;
                     bv.Filter.sharedMesh = MeshFactory.Planet(type, bv.Layout.VisualSeed);
-                    bool known = type != BodyType.Unknown;
-                    bv.Mat.SetColor("_RimColor", MeshFactory.RimColor(type));
-                    bv.Mat.SetFloat("_RimStrength", known ? 0.5f : 0.25f);
-                    bv.Mat.SetFloat("_RimPower", 3.4f);
-                    bv.Mat.SetFloat("_Ambient", 0.32f);
-                    bv.Mat.SetFloat("_Emission", 2.2f);
-                    bv.Mat.SetFloat("_Desaturate", known ? 0f : 0.35f);
+                    PlanetLook.Apply(bv.Mat, type, bv.Layout.VisualSeed);
+                    bv.HaloMat.SetColor("_BaseColor", PlanetLook.Atmosphere(type));
+                    bv.HaloMat.SetFloat("_Intensity", PlanetLook.AtmosphereStrength(type));
+                    bv.SiteSignature = null;   // the surface height changes with the type, so re-seat the sites
                 }
 
                 bv.Root.position = OrbitPosition(bv.Layout, seconds);
@@ -385,8 +388,8 @@ namespace Frontier.Client
                 var site = new SiteView { Slot = s, LocalDir = dir };
                 site.Root = new GameObject("Site " + s).transform;
                 site.Root.SetParent(bv.Globe, false);
-                // Sit slightly below the nominal surface so pads meet uneven terrain.
-                site.Root.localPosition = dir * 0.99f;
+                // Sit on the sculpted surface, sunk a touch so the pad meets uneven ground.
+                site.Root.localPosition = dir * (MeshFactory.SurfaceRadius(bv.ShownType, bv.Layout.VisualSeed, dir) - 0.012f);
                 site.Root.localRotation = Quaternion.FromToRotation(Vector3.up, dir);
                 site.Root.localScale = Vector3.one * SiteScale;
 

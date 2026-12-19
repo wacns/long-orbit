@@ -18,7 +18,7 @@ namespace Frontier.Client
     /// Each writes screenshots and a result JSON and exits with 0 only if every check passed.
     ///
     /// The runs work with the screen off or the session locked: when Windows reports no display
-    /// (or with -forcefallback) the HUD is drawn through a texture. See EnableHeadlessHud.
+    /// the HUD is drawn through a texture. See EnableHeadlessHud.
     /// </summary>
     public sealed class SmokeRunner : MonoBehaviour
     {
@@ -105,8 +105,9 @@ namespace Frontier.Client
         private IEnumerator Prepare()
         {
             while (!UnityEngine.Rendering.SplashScreen.isFinished) yield return null;
-            bool force = Array.IndexOf(Environment.GetCommandLineArgs(), "-forcefallback") >= 0;
-            if (force || Display.displays[0].renderingWidth <= 0)
+            // Only when there really is no display. Forcing this path while a display is present
+            // draws the text at the wrong scale, so there is deliberately no switch for it.
+            if (Display.displays[0].renderingWidth <= 0)
             {
                 EnableHeadlessHud();
                 yield return Frames(5);
@@ -138,6 +139,32 @@ namespace Frontier.Client
             GUI.DrawTexture(new Rect(0, 0, Screen.width, Screen.height), _hudTexture, ScaleMode.StretchToFill, true);
         }
 
+        private int _textPixels;
+
+        /// <summary>
+        /// Counts near-white pixels in the resource bar of the rendered frame. The four balances
+        /// are always drawn there in white, so a low count means the HUD text is missing or
+        /// scrambled, which no layout or button check can see.
+        /// </summary>
+        private IEnumerator MeasureText()
+        {
+            yield return new WaitForEndOfFrame();
+            Texture2D frame = ScreenCapture.CaptureScreenshotAsTexture();
+            float scale = frame.width / 540f;
+            int x0 = Mathf.RoundToInt(30 * scale), x1 = Mathf.RoundToInt(520 * scale);
+            int yTop = frame.height - Mathf.RoundToInt(18 * scale), yBottom = frame.height - Mathf.RoundToInt(52 * scale);
+            Color32[] pixels = frame.GetPixels32();
+            int count = 0;
+            for (int y = yBottom; y < yTop; y++)
+                for (int x = x0; x < x1; x++)
+                {
+                    Color32 c = pixels[y * frame.width + x];
+                    if (c.r > 190 && c.g > 190 && c.b > 190) count++;
+                }
+            Destroy(frame);
+            _textPixels = Mathf.RoundToInt(count / (scale * scale));
+        }
+
         private int BodyOfType(BodyType type)
         {
             var sys = G.GetSystem(0);
@@ -162,6 +189,8 @@ namespace Frontier.Client
             yield return Shot("01_start");
             _hudStart = hud.Diagnostics();
             Check(hud.LayoutLooksValid(), "HUD has a valid layout at start");
+            yield return MeasureText();
+            Check(_textPixels > 110, "HUD text is legible at start (" + _textPixels + " bright pixels in the resource bar)");
 
             // --- scan and discover, through taps and the HUD
             Tap(_app.World.BodyPosition(rocky));
@@ -313,6 +342,8 @@ namespace Frontier.Client
 
             _hudEnd = hud.Diagnostics();
             Check(hud.LayoutLooksValid(), "HUD has a valid layout at the end");
+            yield return MeasureText();
+            Check(_textPixels > 110, "HUD text is legible at the end (" + _textPixels + " bright pixels in the resource bar)");
             _summary = "loop finished in " + Format.Duration(loopMs) + " of game time";
         }
 
@@ -358,6 +389,8 @@ namespace Frontier.Client
             yield return Shot("save_before_quit");
 
             _hudEnd = hud.Diagnostics();
+            yield return MeasureText();
+            Check(_textPixels > 110, "HUD text is legible (" + _textPixels + " bright pixels in the resource bar)");
             _summary = "quitting with " + Format.Amount(G.State.Credits, Res.Credits) + " credits, 1 outpost, 1 route, 2 jobs in flight";
             // Finish() quits through Application.Quit, so OnApplicationQuit performs the real save.
         }
@@ -403,6 +436,8 @@ namespace Frontier.Client
             yield return Shot("load_after");
 
             _hudEnd = hud.Diagnostics();
+            yield return MeasureText();
+            Check(_textPixels > 110, "HUD text is legible (" + _textPixels + " bright pixels in the resource bar)");
             _summary = "relaunched after " + (report != null ? Format.Duration(report.ElapsedMs) : "?") + " away";
         }
 

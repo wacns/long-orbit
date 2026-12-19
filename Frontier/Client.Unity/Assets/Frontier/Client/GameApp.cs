@@ -29,6 +29,8 @@ namespace Frontier.Client
         [Header("Assigned by the Frontier > Setup Project menu")]
         public Camera Cam;
         public Material ToonMaterial;
+        public Material PlanetMaterial;
+        public Material AtmosphereMaterial;
         public Material SolidMaterial;
         public Material AdditiveMaterial;
         public Material AlphaMaterial;
