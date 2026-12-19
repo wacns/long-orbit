@@ -92,7 +92,7 @@ Shader "Frontier/Toon"
             }
 
             // Sin-free hash, 0..1, for one value per integer cell.
-            float Hash13(float3 p)
+            float FrontierHash13(float3 p)
             {
                 p = frac(p * 0.1031);
                 p += dot(p, p.zyx + 31.32);
@@ -103,7 +103,7 @@ Shader "Frontier/Toon"
             // aligned to the object axes, a slight tint per panel and a soft large-scale variation.
             // Seams and panel tint fade out where panels shrink to a few pixels, so small or distant
             // buildings do not shimmer.
-            half SurfaceDetail(float3 positionOS, half3 seamMask)
+            half FrontierSurfaceDetail(float3 positionOS, half3 seamMask)
             {
                 float3 p = positionOS * _SeamScale;
                 float3 fw = max(fwidth(p), 1e-4);
@@ -112,7 +112,7 @@ Shader "Frontier/Toon"
                 half seam = max(max(seams.x * seamMask.x, seams.y * seamMask.y), seams.z * seamMask.z);
                 half fade = (half)saturate(1.5 - max(fw.x, max(fw.y, fw.z)) * 6.0);
 
-                half panel = (half)Hash13(floor(p) + 17.0) * 2.0 - 1.0;
+                half panel = (half)FrontierHash13(floor(p) + 17.0) * 2.0 - 1.0;
                 float3 q = positionOS * _NoiseScale;
                 half soft = (half)(sin(q.x * 1.7 + sin(q.z * 1.3)) * sin(q.y * 1.9 + q.z * 0.6 + q.x * 0.4));
                 half variation = soft * 0.6 + panel * 0.4 * fade;
@@ -130,7 +130,7 @@ Shader "Frontier/Toon"
                 half grey = dot(albedo, half3(0.299, 0.587, 0.114));
                 albedo = lerp(albedo, half3(grey, grey, grey), _Desaturate);
                 // Detail only touches the lit surface: emissive parts keep their exact colour.
-                half detail = lerp(SurfaceDetail(i.positionOS, i.seamMask), 1.0, saturate(i.color.a));
+                half detail = lerp(FrontierSurfaceDetail(i.positionOS, i.seamMask), 1.0, saturate(i.color.a));
 
                 // Wrapped diffuse keeps the terminator soft and the night side readable.
                 half wrapped = saturate(dot(n, toSun) * 0.6 + 0.4);

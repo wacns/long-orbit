@@ -534,13 +534,17 @@ namespace Frontier.Client
             Beam(mb, new Vector3(-0.15f, 0.22f, -0.14f), new Vector3(-0.28f, 0.44f, -0.26f), 0.028f, HullDark);
             if (tier < 3) return;
 
-            // Tier 3: an A-frame of bracing legs on the two free corners, floodlights on the cab
-            // and a warning light on the side unit.
-            Beam(mb, new Vector3(0.36f, 0.16f, -0.36f), new Vector3(0.07f, 0.85f, -0.07f), 0.02f, Steel);
-            Beam(mb, new Vector3(-0.36f, 0.16f, 0.36f), new Vector3(-0.07f, 0.85f, 0.07f), 0.02f, Steel);
+            // Tier 3: an A-frame of bracing legs on the two free corners, a bright lit ring high on
+            // the tower, floodlights on the cab, and a lit strip and warning light on the side unit.
+            Beam(mb, new Vector3(0.36f, 0.16f, -0.36f), new Vector3(0.07f, 0.85f, -0.07f), 0.035f, Steel);
+            Beam(mb, new Vector3(-0.36f, 0.16f, 0.36f), new Vector3(-0.07f, 0.85f, 0.07f), 0.035f, Steel);
+            const float ringY = 0.92f;
+            float ringR = Mathf.Lerp(0.30f, 0.09f, (ringY - 0.16f) / (top - 0.16f));
+            mb.Frustum(new Vector3(0, ringY, 0), new Vector3(0, ringY + 0.05f, 0), ringR + 0.03f, ringR + 0.025f, 4, AmberBright);
             for (int x = -1; x <= 1; x += 2)
                 mb.Box(new Vector3(x * 0.15f, top + 0.12f, 0.15f), new Vector3(0.05f, 0.035f, 0.035f), AmberBright);
             mb.Box(new Vector3(0.34f, 0.38f, 0.2f), new Vector3(0.06f, 0.04f, 0.06f), AmberBright);
+            mb.Box(new Vector3(0.451f, 0.28f, 0.2f), new Vector3(0.012f, 0.04f, 0.24f), strip);
         }
 
         private static void BuildRefinery(MeshBuilder mb, int tier)
@@ -651,11 +655,13 @@ namespace Frontier.Client
         {
             return Cached("scaffold", mb =>
             {
-                const float h = 0.49f, top = 0.9f;
+                // The posts stand just outside the pad, where the curved ground falls away, so they
+                // start below y = 0 and the planet hides the excess.
+                const float h = 0.49f, top = 0.9f, foot = -0.12f;
                 Color frame = Glow(Amber, 0.2f);
                 for (int x = -1; x <= 1; x += 2)
                     for (int z = -1; z <= 1; z += 2)
-                        Beam(mb, new Vector3(x * h, 0f, z * h), new Vector3(x * h, top, z * h), 0.022f, frame);
+                        Beam(mb, new Vector3(x * h, foot, z * h), new Vector3(x * h, top, z * h), 0.022f, frame);
                 for (int s = -1; s <= 1; s += 2)
                 {
                     foreach (float y in new[] { 0.45f, top })
