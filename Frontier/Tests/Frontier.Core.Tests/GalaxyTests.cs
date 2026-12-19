@@ -99,7 +99,7 @@ namespace Frontier.Core.Tests
                 for (int i = 0; i < map.Stars.Count; i++)
                 {
                     var layout = WorldGenerator.Generate(s, i, WorldGenerator.CurrentVersion).Layout;
-                    Assert.Equal(layout.Name, map.Stars[i].Name);
+                    Assert.True(map.Stars[i].Name == layout.Name || map.Stars[i].Name.StartsWith(layout.Name + " "), map.Stars[i].Name);
                     Assert.Equal(layout.StarKind, map.Stars[i].StarKind);
                     int degree = map.Neighbours(i).Count;
                     stars++;
@@ -564,6 +564,29 @@ namespace Frontier.Core.Tests
             before = g.State.Credits;
             Assert.Equal(Err.Ok, g.StartJump(targets[1], now));
             Assert.Equal(2400 * Units.Credits, before - g.State.Credits);
+        }
+    }
+}
+
+namespace Frontier.Core.Tests
+{
+    public class StarNameTests
+    {
+        [Fact]
+        public void StarNamesAreUniqueWithinASector()
+        {
+            int numbered = 0;
+            for (long seed = 0; seed < 2000; seed++)
+            {
+                var map = GalaxyGenerator.Generate(seed, GalaxyGenerator.CurrentVersion);
+                var seen = new System.Collections.Generic.HashSet<string>();
+                foreach (var star in map.Stars)
+                {
+                    Assert.True(seen.Add(star.Name), "seed " + seed + " repeats " + star.Name);
+                    if (star.Name.Contains(" ")) numbered++;
+                }
+            }
+            Assert.True(numbered > 0, "expected some sectors to need numbering");
         }
     }
 }
