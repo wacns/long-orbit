@@ -18,7 +18,7 @@ namespace Frontier.Client
     /// The 3D diorama: one star system at a time, built from procedural meshes. Everything here is
     /// presentation. Positions of ships and worlds are illustrative; the economy never reads them.
     /// </summary>
-    public sealed class WorldView : MonoBehaviour
+    public sealed partial class WorldView : MonoBehaviour
     {
         private sealed class SiteView
         {
@@ -66,6 +66,7 @@ namespace Frontier.Client
         private int _builtSystem = -1;
         private long _builtSeed;
         private Material _lineMat, _shipMat, _siteMat;
+        private Color _sunColor = Color.white;
 
         private static readonly Color[] StarColors =
         {
@@ -150,8 +151,7 @@ namespace Frontier.Client
             _root.SetParent(transform, false);
 
             Color starColor = StarColors[Mathf.Clamp(system.Layout.StarKind, 0, StarColors.Length - 1)];
-            Shader.SetGlobalVector("_FrontierSunPos", Vector4.zero);
-            Shader.SetGlobalColor("_FrontierSunColor", Color.Lerp(Color.white, starColor, 0.35f));
+            _sunColor = Color.Lerp(Color.white, starColor, 0.35f);
 
             var sunMat = new Material(_app.PlanetMaterial);
             PlanetLook.ApplyStar(sunMat, starColor);
@@ -265,10 +265,19 @@ namespace Frontier.Client
             return view != null ? view.Root.position : EdgePoint(WorldGenerator.SystemOf(colony.BodyId));
         }
 
+        /// <summary>Point at the edge of this system's view in the direction of another star system.</summary>
         private Vector3 EdgePoint(int otherSystem)
         {
-            float a = (otherSystem * 2.4f + 0.6f);
-            return new Vector3(Mathf.Cos(a) * 21f, 3f, Mathf.Sin(a) * 21f);
+            var stars = _app.Game.Galaxy.Stars;
+            Vector3 dir = Vector3.zero;
+            if (otherSystem >= 0 && otherSystem < stars.Count && _builtSystem >= 0 && _builtSystem < stars.Count)
+            {
+                var a = stars[_builtSystem];
+                var b = stars[otherSystem];
+                dir = new Vector3(b.X - a.X, 0f, b.Z - a.Z);
+            }
+            if (dir.sqrMagnitude < 1f) dir = new Vector3(Mathf.Cos(otherSystem * 2.4f + 0.6f), 0f, Mathf.Sin(otherSystem * 2.4f + 0.6f));
+            return dir.normalized * 21f + Vector3.up * 3f;
         }
 
         public Vector3 BodyPosition(int bodyId)
@@ -298,6 +307,7 @@ namespace Frontier.Client
         private void LateUpdate()
         {
             if (_app == null || _app.Game == null) return;
+            if (UpdateViewMode()) { UpdateGalaxy(); return; }
             if (_builtSystem != _app.ViewSystem || _builtSeed != _app.Game.State.UniverseSeed) Rebuild();
             else UpdateWorld(false);
         }
@@ -308,6 +318,9 @@ namespace Frontier.Client
             var cam = _app.Cam;
             double seconds = SystemSeconds();
             Labels.Clear();
+            // The galaxy map moves the light, so set the system's star light every frame.
+            Shader.SetGlobalVector("_FrontierSunPos", Vector4.zero);
+            Shader.SetGlobalColor("_FrontierSunColor", _sunColor);
 
             _stars.position = cam.transform.position;
             _sunGlow.rotation = cam.transform.rotation;
@@ -502,6 +515,14 @@ namespace Frontier.Client
                         visible = _builtSystem == 0;
                         pos = StationPosition(seconds) + Circle(seconds / 14.0, 0.75f, 0.18f);
                     }
+                    else if (mission.Kind == MissionKind.Jump)
+                    {
+                        // Leaving the home system on a jump: fly out towards that star, then vanish.
+                        float p = Mathf.InverseLerp(mission.StartMs, mission.EndMs, _app.NowMs);
+                        visible = _builtSystem == 0 && mission.State == MissionState.Traveling && p < 0.35f;
+                        Vector3 start = StationPosition(seconds);
+                        pos = Vector3.Lerp(start, EdgePoint(mission.TargetSystem), Mathf.Clamp01(p / 0.35f));
+                    }
                     else
                     {
                         int targetSystem = WorldGenerator.SystemOf(mission.TargetBodyId);
@@ -602,6 +623,12 @@ namespace Frontier.Client
         /// <summary>Re-aims the camera when entering or leaving the planet close-up.</summary>
         public void OnFocusChanged()
         {
+            if (_app.GalaxyOpen)
+            {
+                UpdateViewMode();
+                SetGalaxyCamera();
+                return;
+            }
             var rig = _app.Rig;
             var view = FindView(_app.FocusedBody);
             if (view == null)
@@ -640,6 +667,7 @@ namespace Frontier.Client
         /// <summary>Handles a tap at a screen position (pixels, origin bottom-left).</summary>
         public void HandleTap(Vector2 screen)
         {
+            if (_app.GalaxyOpen) { HandleGalaxyTap(screen); return; }
             var cam = _app.Cam;
             float best = float.MaxValue;
             int bestBody = -1, bestSlot = -1;

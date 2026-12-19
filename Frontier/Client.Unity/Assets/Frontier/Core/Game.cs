@@ -18,6 +18,7 @@ namespace Frontier.Core
         public EconomyPlan Plan { get; private set; }
 
         private readonly Dictionary<int, GeneratedSystem> _systems = new Dictionary<int, GeneratedSystem>();
+        private GalaxyMap _galaxy;
 
         private Game(GameConfig config, GameState state)
         {
@@ -34,6 +35,7 @@ namespace Frontier.Core
             {
                 RulesVersion = config.RulesVersion,
                 UniverseSeed = seed,
+                GalaxyVersion = GalaxyGenerator.CurrentVersion,
                 CreatedMs = nowMs,
                 LastSettledMs = nowMs,
                 Credits = config.StartCredits * Units.Credits,
@@ -54,6 +56,8 @@ namespace Frontier.Core
             if (state == null || state.SaveVersion != 1 || state.Systems == null || state.Systems.Count == 0) return null;
             if (state.Station == null) state.Station = new Inventory();
             if (state.Stats == null) state.Stats = new Stats();
+            // Saves keep loading across rules versions; record which rules now apply to this game.
+            state.RulesVersion = config.RulesVersion;
             foreach (var r in config.Research)
             {
                 bool found = false;
@@ -76,6 +80,20 @@ namespace Frontier.Core
                 _systems[index] = g;
             }
             return g;
+        }
+
+        /// <summary>The star systems of this universe and the jump lanes between them. Built on first use.</summary>
+        public GalaxyMap Galaxy
+        {
+            get
+            {
+                if (_galaxy == null)
+                {
+                    int version = State.GalaxyVersion > 0 ? State.GalaxyVersion : 1;
+                    _galaxy = GalaxyGenerator.Generate(State.UniverseSeed, version);
+                }
+                return _galaxy;
+            }
         }
 
         public bool IsSystemUnlocked(int index)
@@ -129,9 +147,17 @@ namespace Frontier.Core
             return null;
         }
 
+        /// <summary>The survey mission heading for or orbiting a body, if any.</summary>
         public Mission FindMissionForBody(int bodyId)
         {
-            foreach (var m in State.Missions) if (m.TargetBodyId == bodyId) return m;
+            foreach (var m in State.Missions) if (m.Kind == MissionKind.Survey && m.TargetBodyId == bodyId) return m;
+            return null;
+        }
+
+        /// <summary>The jump mission heading for a star system, if any.</summary>
+        public Mission FindMissionForSystem(int systemIndex)
+        {
+            foreach (var m in State.Missions) if (m.Kind == MissionKind.Jump && m.TargetSystem == systemIndex) return m;
             return null;
         }
 
@@ -163,6 +189,21 @@ namespace Frontier.Core
         {
             int n = 0;
             foreach (var s in State.Ships) if (s.Role == ShipRole.Hauler) n++;
+            return n;
+        }
+
+        public int CountScouts()
+        {
+            int n = 0;
+            foreach (var s in State.Ships) if (s.Role == ShipRole.Scout) n++;
+            return n;
+        }
+
+        /// <summary>Colonies on worlds outside the home system.</summary>
+        public long CountColoniesAbroad()
+        {
+            long n = 0;
+            foreach (var c in State.Colonies) if (WorldGenerator.SystemOf(c.BodyId) != 0) n++;
             return n;
         }
 
@@ -249,7 +290,11 @@ namespace Frontier.Core
             Coordinates(fromLoc, out sysA, out slotA);
             Coordinates(toLoc, out sysB, out slotB);
             if (sysA == sysB) return Config.RouteBaseSeconds + Config.RouteSecondsPerOrbit * Math.Abs(slotA - slotB);
-            return Config.RouteBaseSeconds + Config.RouteSecondsPerOrbit * (slotA + slotB) + Config.RouteSecondsPerJump * Math.Abs(sysA - sysB);
+            // Between systems the hauler follows the jump lanes. Systems 0 and 1 are always one lane
+            // apart, so routes from v0.1.x saves keep their rate.
+            int hops = Galaxy.Hops(sysA, sysB);
+            if (hops < 1) hops = Math.Abs(sysA - sysB);
+            return Config.RouteBaseSeconds + Config.RouteSecondsPerOrbit * (slotA + slotB) + Config.RouteSecondsPerJump * hops;
         }
 
         private void Coordinates(int loc, out int system, out int slot)
@@ -542,7 +587,6 @@ namespace Frontier.Core
                     changed = true;
                     var def = Config.FindResearch(r.Id);
                     report.Completed.Add("Research complete: " + def.Name);
-                    if (def.Effect == EffectKind.UnlockSystem) UnlockSystem(def.Value);
                 }
             }
             foreach (var m in State.Missions)
@@ -550,7 +594,8 @@ namespace Frontier.Core
                 if (m.State == MissionState.Traveling && m.EndMs <= timeMs)
                 {
                     m.State = MissionState.Arrived;
-                    report.Completed.Add("Scout reached " + BodyName(m.TargetBodyId));
+                    if (m.Kind == MissionKind.Jump) report.Completed.Add("Scout arrived at " + GetSystem(m.TargetSystem).Layout.Name);
+                    else report.Completed.Add("Scout reached " + BodyName(m.TargetBodyId));
                 }
             }
             return changed;
@@ -626,7 +671,8 @@ namespace Frontier.Core
         }
 
         /// <summary>
-        /// Collects an arrived survey: reveals the world permanently and pays the data reward.
+        /// Collects an arrived mission. A survey reveals the world permanently and pays the data
+        /// reward; a jump opens the target star system and pays a smaller data reward.
         /// The mission is removed, so claiming it twice fails with UnknownTarget.
         /// </summary>
         public Err ClaimMission(int missionId, long nowMs)
@@ -636,6 +682,18 @@ namespace Frontier.Core
             foreach (var x in State.Missions) if (x.Id == missionId) m = x;
             if (m == null) return Err.UnknownTarget;
             if (m.State != MissionState.Arrived) return Err.Busy;
+
+            if (m.Kind == MissionKind.Jump)
+            {
+                if (!IsSystemUnlocked(m.TargetSystem))
+                {
+                    UnlockSystem(m.TargetSystem);
+                    State.ResearchData = checked(State.ResearchData + Config.JumpData * Units.Data);
+                    State.Stats.Jumps++;
+                }
+                State.Missions.Remove(m);
+                return Done();
+            }
 
             var body = FindBody(m.TargetBodyId);
             int system = WorldGenerator.SystemOf(body.Id);
@@ -661,6 +719,117 @@ namespace Frontier.Core
             State.Missions.Remove(m);
             return Done();
         }
+
+        // ------------------------------------------------------------------ jumps and scouts
+
+        /// <summary>True once a research with the Jump Drive effect is complete.</summary>
+        public bool HasJumpDrive()
+        {
+            foreach (var def in Config.Research)
+                if (def.Effect == EffectKind.JumpDrive && IsResearched(def.Id)) return true;
+            return false;
+        }
+
+        /// <summary>Credits for the next jump: 1200 with only the home system open, doubling with each open system.</summary>
+        public long JumpCostCredits() { return Config.JumpCostCredits(SystemsOpenOrOpening()); }
+
+        /// <summary>Open systems plus jumps already under way, so parallel jumps each pay the next price.</summary>
+        public int SystemsOpenOrOpening()
+        {
+            int n = State.Systems.Count;
+            foreach (var m in State.Missions) if (m.Kind == MissionKind.Jump) n++;
+            return n;
+        }
+
+        /// <summary>Station alloy for the next jump: 20 per open system.</summary>
+        public long JumpCostAlloy() { return Config.JumpCostAlloy(SystemsOpenOrOpening()); }
+
+        /// <summary>
+        /// Flight time to a system along its shortest lane from an open system: 90 seconds plus 30 per
+        /// whole map unit of lane. Returns -1 when no open system is linked to it.
+        /// </summary>
+        public int JumpSeconds(int systemIndex)
+        {
+            var map = Galaxy;
+            if (systemIndex < 0 || systemIndex >= map.Stars.Count) return -1;
+            long best = -1;
+            foreach (int n in map.Neighbours(systemIndex))
+            {
+                if (!IsSystemUnlocked(n)) continue;
+                long len = map.LaneLengthMilli(n, systemIndex);
+                if (best < 0 || len < best) best = len;
+            }
+            if (best < 0) return -1;
+            return checked(Config.JumpBaseSeconds + Config.JumpSecondsPerUnit * (int)(best / 1000));
+        }
+
+        /// <summary>True when a jump to the system could start now, ignoring cost. Changes nothing.</summary>
+        public bool CanJumpTo(int systemIndex, out Err reason)
+        {
+            reason = CheckJump(systemIndex);
+            return reason == Err.Ok;
+        }
+
+        private Err CheckJump(int systemIndex)
+        {
+            var map = Galaxy;
+            if (systemIndex < 0 || systemIndex >= map.Stars.Count) return Err.UnknownTarget;
+            if (!HasJumpDrive()) return Err.PrerequisiteMissing;
+            if (IsSystemUnlocked(systemIndex)) return Err.AlreadyDone;
+            bool linked = false;
+            foreach (int n in map.Neighbours(systemIndex)) if (IsSystemUnlocked(n)) linked = true;
+            if (!linked) return Err.NotAllowed;
+            if (FindMissionForSystem(systemIndex) != null) return Err.Busy;
+            if (IdleScout() == null) return Err.Busy;
+            return Err.Ok;
+        }
+
+        /// <summary>
+        /// Sends an idle scout through a jump lane. The system opens when the arrived mission is
+        /// claimed with ClaimMission.
+        /// </summary>
+        public Err StartJump(int systemIndex, long nowMs)
+        {
+            Begin(nowMs);
+            var check = CheckJump(systemIndex);
+            if (check != Err.Ok) return check;
+            long credits = JumpCostCredits();
+            long alloy = JumpCostAlloy();
+            var funds = CheckFunds(credits, alloy, 0);
+            if (funds != Err.Ok) return funds;
+
+            Spend(credits, alloy, 0);
+            var scout = IdleScout();
+            State.Missions.Add(new Mission
+            {
+                Id = State.NextId++,
+                ShipId = scout.Id,
+                Kind = MissionKind.Jump,
+                TargetSystem = systemIndex,
+                TargetBodyId = -1,
+                StartMs = nowMs,
+                EndMs = nowMs + JumpSeconds(systemIndex) * 1000L,
+                State = MissionState.Traveling,
+            });
+            return Done();
+        }
+
+        public Err BuyScout(long nowMs)
+        {
+            Begin(nowMs);
+            int owned = CountScouts();
+            if (owned >= Config.MaxScouts) return Err.LimitReached;
+            long credits = Config.ScoutBuyCredits(owned);
+            long alloy = Config.ScoutBuyAlloy(owned);
+            var funds = CheckFunds(credits, alloy, 0);
+            if (funds != Err.Ok) return funds;
+
+            Spend(credits, alloy, 0);
+            State.Ships.Add(new Ship { Id = State.NextId++, Role = ShipRole.Scout });
+            return Done();
+        }
+
+        // ------------------------------------------------------------------ colonies
 
         public Err EstablishOutpost(int bodyId, long nowMs)
         {

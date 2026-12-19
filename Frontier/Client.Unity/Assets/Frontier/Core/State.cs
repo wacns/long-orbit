@@ -86,10 +86,15 @@ namespace Frontier.Core
     {
         public int Id;
         public int ShipId;
+        /// <summary>The body being surveyed; -1 for a jump.</summary>
         public int TargetBodyId;
         public long StartMs;
         public long EndMs;
         public MissionState State;
+        /// <summary>Survey (the default, and every mission in a v0.1.x save) or Jump.</summary>
+        public MissionKind Kind;
+        /// <summary>For a jump: the star system being opened. Unused for a survey.</summary>
+        public int TargetSystem;
     }
 
     [Serializable]
@@ -111,6 +116,7 @@ namespace Frontier.Core
         public long DataProduced;
         public long Surveys;
         public long FarSurveys;
+        public long Jumps;
     }
 
     [Serializable]
@@ -119,6 +125,8 @@ namespace Frontier.Core
         public int SaveVersion = 1;
         public int RulesVersion = 1;
         public long UniverseSeed;
+        /// <summary>Galaxy sector generation version. 0 (saves from v0.1.x) means version 1.</summary>
+        public int GalaxyVersion;
         public long CreatedMs;
 
         /// <summary>Economy checkpoint. Only ever moves forward, in whole ticks.</summary>

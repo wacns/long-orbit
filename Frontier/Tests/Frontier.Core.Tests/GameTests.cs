@@ -537,9 +537,10 @@ namespace Frontier.Core.Tests
         }
 
         /// <summary>
-        /// AC-02: the whole loop (scan, discover, colonize, produce, transport, upgrade, unlock) can
-        /// be finished using only the public commands, with no payment and no hidden shortcut.
-        /// The bot is deliberately simple; it stands in for a new player following the contracts.
+        /// AC-02: the whole loop (scan, discover, colonize, produce, transport, upgrade, unlock, jump,
+        /// expand) can be finished using only the public commands, with no payment and no hidden
+        /// shortcut. The bot is deliberately simple; it stands in for a new player following the
+        /// contracts.
         /// </summary>
         [Fact]
         public void ScriptedPlayerCompletesTheWholeLoop()
@@ -549,7 +550,7 @@ namespace Frontier.Core.Tests
             int rocky = BodyOfType(g, BodyType.Rocky), desert = BodyOfType(g, BodyType.Desert);
             var milestones = new List<string>();
             int lastContract = 0;
-            long limit = T0 + 3 * 3600_000L;
+            long limit = T0 + 6 * 3600_000L;
 
             while (g.CurrentContract() != null && now < limit)
             {
@@ -562,6 +563,17 @@ namespace Frontier.Core.Tests
                     milestones.Add(Format.Duration(now - T0) + "  " + g.Config.Contracts[lastContract - 1].Title);
                 }
                 foreach (var m in new List<Mission>(g.State.Missions)) g.ClaimMission(m.Id, now);
+
+                // Jumps first, so surveys do not keep every scout busy.
+                if (g.HasJumpDrive() && g.State.Systems.Count < 4)
+                {
+                    int best = -1, bestSeconds = int.MaxValue;
+                    Err why;
+                    for (int i = 1; i < g.Galaxy.Stars.Count; i++)
+                        if (g.CanJumpTo(i, out why) && g.JumpSeconds(i) < bestSeconds) { best = i; bestSeconds = g.JumpSeconds(i); }
+                    if (best > 0) g.StartJump(best, now);
+                }
+                if (g.State.ContractIndex >= 10 && g.CountScouts() < 2) g.BuyScout(now);
 
                 foreach (var sys in g.State.Systems)
                     foreach (var b in sys.Bodies)
@@ -597,18 +609,36 @@ namespace Frontier.Core.Tests
                         if (a.Focus == Focus.None) g.SetFocus(a.Id, Focus.Mining, now);
                     }
                     foreach (int id in new[] { 1, 2, 3, GameConfig.ResearchJumpDrive }) g.StartResearch(id, now);
-                    // Keep enough alloy for the Jump Drive, sell the rest.
-                    long spare = Format.Whole(g.State.Station.Alloy, Res.Alloy) - 40;
-                    if (spare > 0 && g.IsResearched(GameConfig.ResearchJumpDrive)) g.Sell(Res.Alloy, spare, now);
                 }
+                if (g.State.ContractIndex >= 10)
+                {
+                    // Expand: settle any surveyed world that can hold a colony, nearest systems first.
+                    foreach (var sys in g.State.Systems)
+                        foreach (var body in sys.Bodies)
+                            if (body.Surveyed && body.Colonizable && g.FindColonyOnBody(body.Id) == null && g.State.Colonies.Count < 5)
+                                g.EstablishOutpost(body.Id, now);
+                    foreach (var c in g.State.Colonies)
+                    {
+                        if (c.Id == a.Id || c.BodyId == desert) continue;
+                        g.Build(c.Id, 0, FacilityType.Generator, now);
+                        g.Build(c.Id, 1, FacilityType.Extractor, now);
+                    }
+                }
+                // Keep alloy for jumps, outposts and research; sell the rest.
+                long spare = Format.Whole(g.State.Station.Alloy, Res.Alloy) - 200;
+                if (spare > 0 && g.IsResearched(GameConfig.ResearchJumpDrive)) g.Sell(Res.Alloy, spare, now);
             }
 
             foreach (var line in milestones) _out.WriteLine(line);
-            _out.WriteLine("credits " + Format.Amount(g.State.Credits, Res.Credits) + ", data " + Format.Amount(g.State.ResearchData, Res.Data));
+            _out.WriteLine("contract " + g.State.ContractIndex + ", credits " + Format.Amount(g.State.Credits, Res.Credits) + ", data " + Format.Amount(g.State.ResearchData, Res.Data)
+                + ", alloy " + Format.Amount(g.State.Station.Alloy, Res.Alloy) + ", systems " + g.State.Systems.Count + ", colonies " + g.State.Colonies.Count + ", scouts " + g.CountScouts());
             Assert.Null(g.CurrentContract());
-            Assert.True(g.IsSystemUnlocked(1));
+            Assert.Equal(16, g.State.ContractIndex);
+            Assert.True(g.State.Systems.Count >= 4);
+            Assert.True(g.State.Stats.Jumps >= 3);
+            Assert.True(g.CountColoniesAbroad() >= 1);
             Assert.True(g.State.Stats.FarSurveys >= 1);
-            Assert.True(now - T0 < 2 * 3600_000L, "loop took " + Format.Duration(now - T0));
+            Assert.True(now - T0 < 6 * 3600_000L, "loop took " + Format.Duration(now - T0));
         }
     }
 }

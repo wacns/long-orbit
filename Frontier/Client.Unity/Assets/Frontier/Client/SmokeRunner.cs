@@ -226,6 +226,21 @@ namespace Frontier.Client
             yield return MeasureText();
             Check(_textPixels > 110, "HUD text is legible at start (" + _textPixels + " bright pixels in the resource bar)");
 
+            // --- the galaxy map at the start: only home is open, its neighbours are charted
+            Check(hud.Click("act-galaxy"), "Galaxy map button opens the map");
+            Check(_app.GalaxyOpen, "galaxy map is showing");
+            yield return new WaitForSecondsRealtime(1.2f);
+            yield return Shot("01b_galaxy_start");
+            int neighbour = G.Galaxy.Neighbours(0)[0];
+            Tap(_app.World.GalaxyStarWorld(neighbour));
+            Check(_app.SelectedStar == neighbour, "tapping a star on the galaxy map selects it");
+            yield return Frames(2);
+            Check(!hud.Click("act-jump"), "a jump is not offered before the Jump Drive");
+            yield return Shot("01c_galaxy_star_locked");
+            Check(hud.Click("act-galaxy-close"), "Back button leaves the galaxy map");
+            Check(!_app.GalaxyOpen, "back in the system view");
+            yield return new WaitForSecondsRealtime(1.0f);
+
             // --- scan and discover, through taps and the HUD
             Tap(_app.World.BodyPosition(rocky));
             Check(_app.SelectedBody == rocky, "tapping a world selects it");

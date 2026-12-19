@@ -50,6 +50,9 @@ namespace Frontier.Client
         public bool StationSelected;
         public int FocusedBody = -1;
         public int SelectedSlot = -1;
+        /// <summary>True while the galaxy map is shown instead of a star system.</summary>
+        public bool GalaxyOpen;
+        public int SelectedStar = -1;
         /// <summary>Bumped whenever the HUD has to rebuild its panels.</summary>
         public int StructureVersion;
 
@@ -239,6 +242,7 @@ namespace Frontier.Client
             long seed = DateTime.UtcNow.Ticks ^ (long)UnityEngine.Random.Range(1, int.MaxValue);
             Game = Game.NewGame(GameConfig.CreateDefault(), seed, NowMs);
             ViewSystem = 0; SelectedBody = -1; FocusedBody = -1; SelectedSlot = -1; StationSelected = false; Tab = Tab.Map;
+            GalaxyOpen = false; SelectedStar = -1;
             OfflineReport = null;
             _savedRevision = -1;
             StructureVersion++;
@@ -358,6 +362,7 @@ namespace Frontier.Client
 
         public void ClearSelection()
         {
+            if (GalaxyOpen) { SelectedStar = -1; StructureVersion++; return; }
             if (FocusedBody >= 0) { SelectedSlot = -1; }
             else { SelectedBody = -1; StationSelected = false; }
             StructureVersion++;
@@ -390,9 +395,50 @@ namespace Frontier.Client
             StructureVersion++;
         }
 
+        public void OpenGalaxy()
+        {
+            GalaxyOpen = true;
+            SelectedStar = ViewSystem;
+            FocusedBody = -1; SelectedBody = -1; SelectedSlot = -1; StationSelected = false;
+            Tab = Tab.Map;
+            StructureVersion++;
+            World.OnFocusChanged();
+        }
+
+        public void CloseGalaxy()
+        {
+            GalaxyOpen = false;
+            SelectedStar = -1;
+            StructureVersion++;
+            World.OnFocusChanged();
+        }
+
+        public void SelectStar(int index)
+        {
+            SelectedStar = index;
+            Tab = Tab.Map;
+            StructureVersion++;
+        }
+
+        /// <summary>Leaves the galaxy map for an open star system.</summary>
+        public void OpenSystem(int index)
+        {
+            if (!Game.IsSystemUnlocked(index)) return;
+            GalaxyOpen = false;
+            SelectedStar = -1;
+            if (index != ViewSystem) SwitchSystem(index);
+            else
+            {
+                StructureVersion++;
+                World.OnFocusChanged();
+            }
+        }
+
         public void SwitchSystem(int index)
         {
             if (!Game.IsSystemUnlocked(index)) return;
+            GalaxyOpen = false;
+            SelectedStar = -1;
             ViewSystem = index;
             FocusedBody = -1; SelectedBody = -1; SelectedSlot = -1; StationSelected = false;
             StructureVersion++;

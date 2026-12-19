@@ -15,6 +15,9 @@ namespace Frontier.Core
 
     public enum MissionState { Traveling = 1, Arrived = 2 }
 
+    /// <summary>What a scout is doing. Saves from v0.1.x have no kind, which reads as Survey.</summary>
+    public enum MissionKind { Survey = 0, Jump = 1 }
+
     public enum ResearchStatus { NotStarted = 0, InProgress = 1, Done = 2 }
 
     public enum EffectKind
@@ -24,7 +27,8 @@ namespace Frontier.Core
         PowerPermille = 3,
         RefinePermille = 4,
         StoragePermille = 5,
-        UnlockSystem = 6,
+        /// <summary>Enables jump expeditions to neighbouring star systems (was UnlockSystem in v0.1.x).</summary>
+        JumpDrive = 6,
         AccrualHours = 7,
         LabPermille = 8,
     }
@@ -123,7 +127,7 @@ namespace Frontier.Core
     /// </summary>
     public sealed class GameConfig
     {
-        public int RulesVersion = 1;
+        public int RulesVersion = 2;
         public int GenVersion = 1;
 
         public long StartCredits = 400;
@@ -137,7 +141,7 @@ namespace Frontier.Core
         // floor, so it does not act as idle income.
         public long ReliefFloorCredits = 250;
         public long ReliefPerTick = Units.Credits / 2;
-        public int MaxColonies = 4;
+        public int MaxColonies = 6;
         public int MaxHaulers = 4;
         public int BodySlotBits = 16;
 
@@ -183,7 +187,20 @@ namespace Frontier.Core
 
         public int RouteBaseSeconds = 60;
         public int RouteSecondsPerOrbit = 15;
+        /// <summary>Extra round-trip time per jump lane between the two ends of a route.</summary>
         public int RouteSecondsPerJump = 180;
+
+        // Jump expeditions (galaxy sector). Each jump costs more as more systems are open.
+        public long JumpBaseCredits = 1200;
+        public long JumpAlloyPerSystem = 20;
+        public int JumpBaseSeconds = 90;
+        public int JumpSecondsPerUnit = 30;
+        public long JumpData = 30;
+
+        public int MaxScouts = 3;
+        /// <summary>Price of the next scout, indexed by the number already owned.</summary>
+        public long[] ScoutPriceCredits = { 0, 800, 2400 };
+        public long[] ScoutPriceAlloy = { 0, 0, 40 };
 
         /// <summary>Ceiling for any single research bonus group (spec: no unlimited stacking).</summary>
         public int BonusCeilingPermille = 3000;
@@ -234,7 +251,7 @@ namespace Frontier.Core
             c.Research.Add(new ResearchDef { Id = 3, Name = "Fusion Cells", Blurb = "+30% generator output.", CostData = 30, Seconds = 60, Prereqs = new int[0], Effect = EffectKind.PowerPermille, Value = 300 });
             c.Research.Add(new ResearchDef { Id = 4, Name = "Smelting Arrays", Blurb = "+30% refinery throughput.", CostData = 45, CostAlloy = 10, Seconds = 120, Prereqs = new[] { 1 }, Effect = EffectKind.RefinePermille, Value = 300 });
             c.Research.Add(new ResearchDef { Id = 5, Name = "Deep Storage", Blurb = "Doubles storage at colonies and the station.", CostData = 40, Seconds = 90, Prereqs = new[] { 2 }, Effect = EffectKind.StoragePermille, Value = 1000 });
-            c.Research.Add(new ResearchDef { Id = ResearchJumpDrive, Name = "Jump Drive", Blurb = "Opens the neighbouring star system to your scout.", CostData = 90, CostAlloy = 30, Seconds = 240, Prereqs = new[] { 2, 3 }, Effect = EffectKind.UnlockSystem, Value = 1 });
+            c.Research.Add(new ResearchDef { Id = ResearchJumpDrive, Name = "Jump Drive", Blurb = "Lets your scouts jump to neighbouring star systems.", CostData = 90, CostAlloy = 30, Seconds = 240, Prereqs = new[] { 2, 3 }, Effect = EffectKind.JumpDrive, Value = 0 });
             c.Research.Add(new ResearchDef { Id = 7, Name = "Autonomous Operations", Blurb = "Colonies keep producing for 24 hours while you are away (was 12).", CostData = 80, CostAlloy = 20, Seconds = 300, Prereqs = new[] { 5 }, Effect = EffectKind.AccrualHours, Value = 24 });
             c.Research.Add(new ResearchDef { Id = 8, Name = "Data Lattice", Blurb = "+40% laboratory output.", CostData = 60, Seconds = 120, Prereqs = new[] { 3 }, Effect = EffectKind.LabPermille, Value = 400 });
 
@@ -248,7 +265,15 @@ namespace Frontier.Core
             c.Contracts.Add(new ContractDef { Index = i++, Title = "Curiosity", Goal = "Complete any research project.", RewardCredits = 400, Progress = g => new[] { g.CountResearchDone(), 1L } });
             c.Contracts.Add(new ContractDef { Index = i++, Title = "Second Home", Goal = "Run two colonies at once and give each a focus.", RewardCredits = 500, RewardData = 30, Progress = g => new[] { g.CountFocusedColonies(), 2L } });
             c.Contracts.Add(new ContractDef { Index = i++, Title = "Beyond the Edge", Goal = "Research the Jump Drive.", RewardCredits = 800, Progress = g => new[] { g.IsResearched(ResearchJumpDrive) ? 1L : 0L, 1L } });
-            c.Contracts.Add(new ContractDef { Index = i++, Title = "New Horizon", Goal = "Survey a world in the neighbouring system.", RewardCredits = 1500, RewardData = 100, Progress = g => new[] { g.State.Stats.FarSurveys, 1L } });
+            // From here on the contracts follow the galaxy sector (rules version 2). The first nine
+            // above are unchanged because saves store ContractIndex.
+            c.Contracts.Add(new ContractDef { Index = i++, Title = "First Jump", Goal = "Send a scout through a jump lane to open a neighbouring star system.", RewardCredits = 1500, RewardData = 100, Progress = g => new[] { g.State.Stats.Jumps, 1L } });
+            c.Contracts.Add(new ContractDef { Index = i++, Title = "New Horizon", Goal = "Survey a world in another star system.", RewardCredits = 1000, Progress = g => new[] { g.State.Stats.FarSurveys, 1L } });
+            c.Contracts.Add(new ContractDef { Index = i++, Title = "Outpost Abroad", Goal = "Run a colony outside your home system.", RewardCredits = 2000, RewardData = 50, Progress = g => new[] { g.CountColoniesAbroad(), 1L } });
+            c.Contracts.Add(new ContractDef { Index = i++, Title = "Second Scout", Goal = "Commission a second scout.", RewardCredits = 600, Progress = g => new[] { (long)g.CountScouts(), 2L } });
+            c.Contracts.Add(new ContractDef { Index = i++, Title = "Trade Network", Goal = "Deliver 300 alloy to the station in total.", RewardCredits = 2500, Progress = g => new[] { g.State.Stats.AlloyDelivered / Units.Alloy, 300L } });
+            c.Contracts.Add(new ContractDef { Index = i++, Title = "Charted Space", Goal = "Have four star systems open.", RewardCredits = 4000, RewardData = 150, Progress = g => new[] { (long)g.State.Systems.Count, 4L } });
+            c.Contracts.Add(new ContractDef { Index = i++, Title = "Five Worlds", Goal = "Run five colonies at once.", RewardCredits = 6000, RewardData = 200, Progress = g => new[] { (long)g.State.Colonies.Count, 5L } });
             return c;
         }
 
@@ -307,5 +332,15 @@ namespace Frontier.Core
         public long HaulerBuyCredits(int ownedHaulers) { return HaulerBuyBaseCost << (ownedHaulers - 1); }
 
         public long HaulerBuyAlloy(int ownedHaulers) { return ownedHaulers < 2 ? 0 : HaulerBuyAlloyPerExtra << (ownedHaulers - 2); }
+
+        /// <summary>Credits for the next scout when <paramref name="ownedScouts"/> are owned; 0 when none can be bought.</summary>
+        public long ScoutBuyCredits(int ownedScouts) { return ownedScouts >= 1 && ownedScouts < MaxScouts && ownedScouts < ScoutPriceCredits.Length ? ScoutPriceCredits[ownedScouts] : 0; }
+
+        public long ScoutBuyAlloy(int ownedScouts) { return ownedScouts >= 1 && ownedScouts < MaxScouts && ownedScouts < ScoutPriceAlloy.Length ? ScoutPriceAlloy[ownedScouts] : 0; }
+
+        /// <summary>Credits for a jump when <paramref name="systems"/> star systems are open.</summary>
+        public long JumpCostCredits(int systems) { return JumpBaseCredits << Math.Max(0, systems - 1); }
+
+        public long JumpCostAlloy(int systems) { return JumpAlloyPerSystem * systems; }
     }
 }

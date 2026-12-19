@@ -383,7 +383,12 @@ namespace Frontier.Client
                 case Tab.Research: BuildResearch(Sheet()); break;
                 case Tab.Command: BuildCommand(Sheet()); break;
                 default:
-                    if (_app.FocusedBody >= 0) BuildColonyView(Sheet(), _app.FocusedBody);
+                    if (_app.GalaxyOpen)
+                    {
+                        if (_app.SelectedStar >= 0) BuildStar(Sheet(), _app.SelectedStar);
+                        else BuildGalaxyHint();
+                    }
+                    else if (_app.FocusedBody >= 0) BuildColonyView(Sheet(), _app.FocusedBody);
                     else if (_app.SelectedBody >= 0) BuildBody(Sheet(), _app.SelectedBody);
                     else BuildMapHint();
                     break;
@@ -409,17 +414,99 @@ namespace Frontier.Client
             var system = G.GetSystem(_app.ViewSystem);
             var hint = Text(host, system.Layout.Name + " system  -  tap a world to inspect it", "hint");
             hint.pickingMode = PickingMode.Ignore;
-            if (G.State.Systems.Count > 1)
+            var galaxy = Btn(host, "act-galaxy", "Galaxy map", "btn-small btn-ghost", () => _app.OpenGalaxy());
+            galaxy.style.marginBottom = 14;
+        }
+
+        // ---------- galaxy map
+
+        private void BuildGalaxyHint()
+        {
+            var host = Add(_sheetHost, null);
+            host.pickingMode = PickingMode.Ignore;
+            host.style.alignItems = Align.Center;
+            int open = G.State.Systems.Count;
+            var hint = Text(host, "Galaxy map  -  " + open + (open == 1 ? " system open" : " systems open") + ". Tap a star.", "hint");
+            hint.pickingMode = PickingMode.Ignore;
+            var back = Btn(host, "act-galaxy-back", "Back to " + G.GetSystem(_app.ViewSystem).Layout.Name, "btn-small btn-ghost", () => _app.CloseGalaxy());
+            back.style.marginBottom = 14;
+        }
+
+        private void BuildStar(VisualElement sheet, int index)
+        {
+            var map = G.Galaxy;
+            if (index < 0 || index >= map.Stars.Count) { _app.SelectedStar = -1; BuildGalaxyHint(); return; }
+            var node = map.Stars[index];
+            StarState state = WorldView.StateOf(G, index);
+
+            var head = Add(sheet, "row");
+            var title = Add(head, "row-left grow");
+            Text(title, state == StarState.Uncharted ? "Uncharted star" : node.Name, "h1");
+            Text(title, index == 0 ? "Home" : state == StarState.Open ? "Open" : state == StarState.Charted ? "Charted" : "Unknown", "chip");
+            Btn(head, "act-galaxy-close", "Back", "btn-ghost btn-small btn-inline", () => _app.CloseGalaxy());
+
+            if (state == StarState.Uncharted)
             {
-                var row = Add(host, "row-left");
-                row.style.marginBottom = 14;
-                foreach (var s in G.State.Systems)
-                {
-                    int index = s.Index;
-                    var b = Btn(row, "system-" + index, G.GetSystem(index).Layout.Name, "btn-small " + (index == _app.ViewSystem ? "btn-on" : "btn-ghost"), () => _app.SwitchSystem(index));
-                    b.style.marginRight = 10;
-                }
+                Text(sheet, "No jump lane from an open system reaches this star yet. Open one of its neighbours first.", "sub");
+                return;
             }
+
+            var system = G.GetSystem(index);
+            Text(sheet, WorldView.StarKindName(node.StarKind) + " with " + system.Layout.Bodies.Count + " worlds.", "sub");
+
+            if (state == StarState.Open)
+            {
+                int surveyed = 0, colonies = 0;
+                foreach (var b in system.Layout.Bodies)
+                {
+                    var body = G.FindBody(b.Id);
+                    if (body != null && body.Surveyed) surveyed++;
+                    if (G.FindColonyOnBody(b.Id) != null) colonies++;
+                }
+                var stats = Add(sheet, "inner");
+                StatRow(stats, "Worlds surveyed", surveyed + " of " + system.Layout.Bodies.Count);
+                StatRow(stats, "Colonies", colonies.ToString());
+                Btn(sheet, "act-open-system", "Open " + node.Name, "btn-primary", () => _app.OpenSystem(index));
+                return;
+            }
+
+            var mission = G.FindMissionForSystem(index);
+            if (mission != null && mission.State == MissionState.Traveling)
+            {
+                var status = Text(sheet, "", "sub");
+                Live(status, () => "Scout jumping. Arrives in " + Format.Duration(mission.EndMs - Now));
+                Bar(sheet, "", () => Mathf.InverseLerp(mission.StartMs, mission.EndMs, Now));
+                return;
+            }
+            if (mission != null)
+            {
+                Text(sheet, "The scout has charted a safe approach. Collect its findings to open the system.", "sub");
+                int missionId = mission.Id;
+                Btn(sheet, "act-claim-jump", "Open " + node.Name, "btn-gold", () => _app.Run(G.ClaimMission(missionId, Now)));
+                return;
+            }
+            if (!G.IsResearched(GameConfig.ResearchJumpDrive))
+            {
+                Text(sheet, "Scouts need the Jump Drive to travel between stars.", "sub warn");
+                Btn(sheet, "act-goto-research", "Open research", "btn-ghost btn-small", () => _app.SetTab(Tab.Research));
+                return;
+            }
+
+            long credits = G.JumpCostCredits(), alloy = G.JumpCostAlloy();
+            Text(sheet, "A jump expedition opens this system so your scouts can survey its worlds. It also brings back research data.", "sub");
+            var jump = Btn(sheet, "act-jump", "Send jump expedition  -  " + Cost(credits, alloy, 0) + "  -  " + Format.Duration(G.JumpSeconds(index) * 1000L), "btn-primary",
+                () => _app.Run(G.StartJump(index, Now)));
+            var reason = Text(sheet, "", "sub warn");
+            _live.Add(() =>
+            {
+                Err why;
+                bool allowed = G.CanJumpTo(index, out why);
+                bool ok = allowed && CanPay(credits, alloy, 0);
+                if (jump.enabledSelf != ok) jump.SetEnabled(ok);
+                string text = !allowed ? (why == Err.Busy ? "All your scouts are busy." : Format.ErrorText(why))
+                    : !CanPay(credits, alloy, 0) ? "Not enough credits or alloy yet." : "";
+                if (reason.text != text) reason.text = text;
+            });
         }
 
         // ---------- world drawer
@@ -458,7 +545,7 @@ namespace Frontier.Client
                     var send = Btn(sheet, "act-survey", "Send scout  -  " + G.SurveySeconds(bodyId) + "s", "btn-primary", () => _app.Run(G.StartSurvey(bodyId, Now)));
                     EnableWhen(send, () => G.IdleScout() != null);
                     var busy = Text(sheet, "", "sub warn");
-                    Live(busy, () => G.IdleScout() == null ? "Your scout is busy with another survey." : "");
+                    Live(busy, () => G.IdleScout() == null ? "All your scouts are busy." : "");
                 }
                 else if (mission.State == MissionState.Traveling)
                 {
@@ -763,27 +850,30 @@ namespace Frontier.Client
         private void BuildFleet(VisualElement sheet)
         {
             Text(sheet, "Fleet", "h1");
-            int haulerNumber = 0;
+            int haulerNumber = 0, scoutNumber = 0;
             foreach (var ship in G.State.Ships)
             {
                 int shipId = ship.Id;
                 var card = Add(sheet, "inner");
                 if (ship.Role == ShipRole.Scout)
                 {
-                    Text(card, "Scout", "h2");
+                    scoutNumber++;
+                    Text(card, "Scout " + scoutNumber, "h2");
                     var mission = G.FindMissionByShip(shipId);
-                    if (mission == null) Text(card, "Idle at the station. Tap an unsurveyed world on the map to send it out.", "sub");
+                    bool jump = mission != null && mission.Kind == MissionKind.Jump;
+                    string target = mission == null ? "" : jump ? G.GetSystem(mission.TargetSystem).Layout.Name : G.BodyName(mission.TargetBodyId);
+                    if (mission == null) Text(card, "Idle. Tap an unsurveyed world, or a star on the galaxy map, to send it out.", "sub");
                     else if (mission.State == MissionState.Traveling)
                     {
                         var status = Text(card, "", "sub");
-                        Live(status, () => "Surveying " + G.BodyName(mission.TargetBodyId) + ". Arrives in " + Format.Duration(mission.EndMs - Now));
+                        Live(status, () => (jump ? "Jumping to " : "Surveying ") + target + ". Arrives in " + Format.Duration(mission.EndMs - Now));
                         Bar(card, "", () => Mathf.InverseLerp(mission.StartMs, mission.EndMs, Now));
                     }
                     else
                     {
-                        Text(card, "In orbit around " + G.BodyName(mission.TargetBodyId) + " with results ready.", "sub");
+                        Text(card, (jump ? "Arrived at " : "In orbit around ") + target + " with results ready.", "sub");
                         int missionId = mission.Id;
-                        Btn(card, "fleet-claim", "Collect survey results", "btn-gold", () => _app.Run(G.ClaimMission(missionId, Now)));
+                        Btn(card, "fleet-claim-" + scoutNumber, jump ? "Open " + target : "Collect survey results", "btn-gold", () => _app.Run(G.ClaimMission(missionId, Now)));
                     }
                     continue;
                 }
@@ -828,6 +918,14 @@ namespace Frontier.Client
                         EnableWhen(up, () => CanPay(credits, alloy, 0));
                     }
                 }
+            }
+
+            int scouts = G.CountScouts();
+            if (scouts < G.Config.MaxScouts)
+            {
+                long credits = G.Config.ScoutBuyCredits(scouts), alloy = G.Config.ScoutBuyAlloy(scouts);
+                var buyScout = Btn(sheet, "scout-buy", "Buy another scout  -  " + Cost(credits, alloy, 0), "btn-amber", () => _app.Run(G.BuyScout(Now)));
+                EnableWhen(buyScout, () => CanPay(credits, alloy, 0));
             }
 
             int owned = G.CountHaulers();
@@ -936,10 +1034,10 @@ namespace Frontier.Client
             Text(info, "If your credits ever fall below " + G.Config.ReliefFloorCredits + ", the station tops them back up slowly, so you can never be stuck with nothing to build.", "sub");
             StatRow(info, "Market price", "ore " + (G.Config.OrePrice * Units.Ore / Units.Credits) + " cr, alloy " + (G.Config.AlloyPrice * Units.Alloy / Units.Credits) + " cr");
 
-            if (G.State.Systems.Count > 1)
             {
                 var systems = Add(sheet, "inner");
                 Text(systems, "Star systems", "h2");
+                Btn(systems, "cmd-galaxy", "Galaxy map", "btn-small btn-primary", () => _app.OpenGalaxy());
                 foreach (var s in G.State.Systems)
                 {
                     int index = s.Index;
