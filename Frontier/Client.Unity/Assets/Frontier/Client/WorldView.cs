@@ -50,7 +50,7 @@ namespace Frontier.Client
         }
 
         public const float StationOrbit = 2.5f;
-        public const float SiteScale = 0.36f;
+        public const float SiteScale = 0.42f;
 
         // Sizes and distances are illustrative, not to scale: worlds are drawn larger and orbits
         // pushed outward so everything stays readable and tappable on a phone.
@@ -628,7 +628,8 @@ namespace Frontier.Client
             // Look straight at the colony site cluster, in the planet's own (spinning) frame.
             Vector3 d = view.ColonyDir;
             rig.Yaw = Mathf.Atan2(-d.x, -d.z) * Mathf.Rad2Deg;
-            rig.Pitch = Mathf.Asin(Mathf.Clamp(d.y, -1f, 1f)) * Mathf.Rad2Deg + 12f;
+            // Look across the surface rather than straight down, so buildings show their sides.
+            rig.Pitch = Mathf.Asin(Mathf.Clamp(d.y, -1f, 1f)) * Mathf.Rad2Deg - 6f;
         }
 
         private void UpdateCamera(double seconds)

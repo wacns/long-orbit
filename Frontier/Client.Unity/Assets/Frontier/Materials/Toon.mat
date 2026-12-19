@@ -28,8 +28,12 @@ Material:
     - _Ambient: 0.3
     - _Desaturate: 0
     - _Emission: 1.5
+    - _NoiseScale: 5
+    - _NoiseStrength: 0.07
     - _RimPower: 3
     - _RimStrength: 0.5
+    - _SeamScale: 8
+    - _SeamStrength: 0.2
     - _Unlit: 0
     m_Colors:
     - _BaseColor: {r: 1, g: 1, b: 1, a: 1}

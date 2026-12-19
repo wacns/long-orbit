@@ -3,6 +3,18 @@
 Every release is listed here, newest first. The text under a version heading becomes that
 release's notes on GitHub.
 
+## v0.2.0 - 2026-12-20
+
+Buildings now show their progress.
+
+### What's Changed
+
+- Every facility has three looks as it levels up (levels 1-3, 4-6 and 7-10): taller towers, extra tanks, panels, cranes and antennas, and brighter lights. You can tell a veteran mine from a new one at a glance.
+- A facility being upgraded is wrapped in scaffolding with a warning light until the work finishes.
+- Buildings, ships and the station have finer surface detail: subtle panel seams and colour variation, drawn without any texture files.
+- The colony close-up looks across the planet's surface instead of straight down, and buildings are larger, so their shapes read clearly.
+- More reliable automated checks for the game's text when it runs unattended.
+
 ## v0.1.1 - 2026-12-20
 
 Safer saves and a repeatable release process. No gameplay changes.

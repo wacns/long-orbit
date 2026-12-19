@@ -5,6 +5,7 @@ using System.IO;
 using System.Text;
 using Frontier.Core;
 using UnityEngine;
+using UnityEngine.UIElements;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem.UI;
 
@@ -35,7 +36,6 @@ namespace Frontier.Client
         private string _summary = "run did not finish";
         private string _hudStart = "", _hudEnd = "";
         private bool _headless;
-        private RenderTexture _hudTexture;
 
         private Game G { get { return _app.Game; } }
         private string FingerprintPath { get { return Path.Combine(OutputDir, "fingerprint.txt"); } }
@@ -106,17 +106,11 @@ namespace Frontier.Client
             yield return Frames(3);
         }
 
-        /// <summary>Waits for the splash, then switches to the texture HUD if there is no display.</summary>
+        /// <summary>Waits for the splash screen to finish.</summary>
         private IEnumerator Prepare()
         {
             while (!UnityEngine.Rendering.SplashScreen.isFinished) yield return null;
-            // Only when there really is no display. Forcing this path while a display is present
-            // draws the text at the wrong scale, so there is deliberately no switch for it.
-            if (Display.displays[0].renderingWidth <= 0)
-            {
-                EnableHeadlessHud();
-                yield return Frames(5);
-            }
+            _headless = HeadlessTexture != null;
             yield return new WaitForSecondsRealtime(1.5f);
         }
 
@@ -126,22 +120,26 @@ namespace Frontier.Client
         /// unattended run can still check the HUD, it is rendered into a texture of the window
         /// size and drawn over the frame. Translucent panels come out slightly darker than on a
         /// real display.
+        /// Called by GameApp before the HUD is created, so the panel never changes target (and its
+        /// text is never regenerated) after the first frame. Only when there really is no display:
+        /// forcing this path while a display is present draws text at the wrong scale.
         /// </summary>
-        private void EnableHeadlessHud()
+        public static void EnableHeadlessHudIfNoDisplay(PanelSettings panel)
         {
-            _headless = true;
-            _hudTexture = new RenderTexture(Screen.width, Screen.height, 24, RenderTextureFormat.ARGB32);
-            _hudTexture.Create();
-            var panel = _app.Document.panelSettings;
-            panel.targetTexture = _hudTexture;
+            if (HeadlessTexture != null || Display.displays[0].renderingWidth > 0) return;
+            HeadlessTexture = new RenderTexture(Mathf.Max(64, Screen.width), Mathf.Max(64, Screen.height), 24, RenderTextureFormat.ARGB32);
+            HeadlessTexture.Create();
+            panel.targetTexture = HeadlessTexture;
             panel.clearColor = true;
             panel.colorClearValue = new Color(0, 0, 0, 0);
         }
 
+        public static RenderTexture HeadlessTexture { get; private set; }
+
         private void OnGUI()
         {
-            if (_hudTexture == null || Event.current.type != EventType.Repaint) return;
-            GUI.DrawTexture(new Rect(0, 0, Screen.width, Screen.height), _hudTexture, ScaleMode.StretchToFill, true);
+            if (HeadlessTexture == null || Event.current.type != EventType.Repaint) return;
+            GUI.DrawTexture(new Rect(0, 0, Screen.width, Screen.height), HeadlessTexture, ScaleMode.StretchToFill, true);
         }
 
         /// <summary>
@@ -373,6 +371,34 @@ namespace Frontier.Client
             _app.SetTab(Tab.Map);
             yield return new WaitForSecondsRealtime(1.0f);
             yield return Shot("19_second_system");
+
+            // --- visible upgrades: take the home colony's buildings to tiers 2 and 3
+            _app.SwitchSystem(0);
+            var home = G.FindColonyOnBody(rocky);
+            G.State.Station.Alloy += 400 * Units.Alloy;   // test grant, scripted run only (in-memory game)
+            foreach (var target in new[] { 4, 7 })
+            {
+                for (int guardUp = 0; guardUp < 40; guardUp++)
+                {
+                    bool any = false;
+                    foreach (var f in home.Facilities)
+                        if (f.Level < target && f.UpgradeEndMs == 0 && G.Upgrade(home.Id, f.Slot, _app.NowMs) == Err.Ok) any = true;
+                    Advance(10 * 60_000);
+                    if (!any) break;
+                }
+            }
+            int topLevel = 0;
+            foreach (var f in home.Facilities) topLevel = Mathf.Max(topLevel, f.Level);
+            Check(topLevel >= 7, "home colony buildings reached tier 3 (highest level " + topLevel + ")");
+            Check(G.Upgrade(home.Id, 0, _app.NowMs) == Err.Ok, "an upgrade can be started to show scaffolding");
+            _app.FocusBody(rocky);
+            yield return new WaitForSecondsRealtime(1.5f);
+            yield return Shot("20_upgraded_colony");
+            _app.SelectSlot(1);
+            yield return Shot("21_upgraded_facility");
+            _app.SelectSlot(-1);
+            _app.BackToSystem();
+            yield return Frames(3);
 
             _hudEnd = hud.Diagnostics();
             Check(hud.LayoutLooksValid(), "HUD has a valid layout at the end");
