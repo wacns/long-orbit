@@ -361,7 +361,8 @@ namespace Frontier.Client
                 for (int s = 0; s < body.Slots; s++)
                 {
                     var f = game.FindFacility(colony, s);
-                    signature += f == null ? "|-" : "|" + (int)f.Type + (f.Level == 0 ? "c" : "b");
+                    // Rebuild only when the type, visual tier or upgrading state of a site changes.
+                    signature += f == null ? "|-" : "|" + (int)f.Type + (f.Level == 0 ? "c" : "b" + MeshFactory.FacilityTier(f.Level) + (f.UpgradeEndMs > 0 ? "u" : ""));
                 }
             }
             if (signature == bv.SiteSignature) return;
@@ -398,9 +399,12 @@ namespace Frontier.Client
                 var f = game.FindFacility(colony, s);
                 if (f != null)
                 {
-                    var model = NewObject("Model", site.Root, MeshFactory.Facility(f.Level == 0 ? FacilityType.None : f.Type), _siteMat);
+                    var model = NewObject("Model", site.Root, MeshFactory.Facility(f.Level == 0 ? FacilityType.None : f.Type, MeshFactory.FacilityTier(f.Level)), _siteMat);
                     model.transform.localPosition = new Vector3(0, 0.05f, 0);
                     model.transform.localScale = Vector3.one * 0.82f;
+                    // An upgrade in progress shows the current tier wrapped in scaffolding.
+                    if (f.Level > 0 && f.UpgradeEndMs > 0)
+                        NewObject("Scaffold", model.transform, MeshFactory.UpgradeScaffold(), _siteMat);
                 }
                 bv.Sites.Add(site);
             }
