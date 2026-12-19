@@ -701,6 +701,23 @@ namespace Frontier.Client
             });
         }
 
+        /// <summary>
+        /// Flat unit-radius disc in the XZ plane for the completion flash: a faint centre, a bright
+        /// rim at about 0.9 and a soft outer edge. White, so the material tints it; vertex alpha
+        /// scales the brightness under the premultiplied additive blend.
+        /// </summary>
+        public static Mesh Shockwave()
+        {
+            return Cached("shockwave", mb =>
+            {
+                Color faint = new Color(1f, 1f, 1f, 0.22f), dim = new Color(1f, 1f, 1f, 0.1f), clear = new Color(1f, 1f, 1f, 0f);
+                mb.Annulus(0f, 0.6f, 48, faint, dim);
+                mb.Annulus(0.6f, 0.9f, 48, dim, Color.white);
+                mb.Annulus(0.9f, 1f, 48, Color.white, clear);
+                return mb;
+            });
+        }
+
         /// <summary>Hexagonal landing pad that marks a facility site.</summary>
         public static Mesh Pad(bool locked)
         {

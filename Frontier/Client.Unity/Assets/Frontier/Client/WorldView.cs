@@ -25,7 +25,37 @@ namespace Frontier.Client
             public int Slot;
             public Transform Root;
             public Vector3 LocalDir;
+            public MeshRenderer Model;     // built facility model (level 1+), null otherwise
+            public bool Working;           // Model currently uses the pulsing working material
         }
+
+        /// <summary>A colony rover shuttling along a great-circle arc between two built sites.</summary>
+        private sealed class RoverView
+        {
+            public Transform Root;
+            public Vector3 From, To;       // unit directions in the globe frame, trimmed to the pad edges
+            public Vector3 Axis;           // rotation axis of the From -> To arc
+            public float TripSec;
+            public long OffsetMs;
+        }
+
+        /// <summary>Expanding glow played at a site when a build or upgrade completes. Pooled.</summary>
+        private sealed class PulseView
+        {
+            public Transform Root;
+            public Material Mat;
+            public long StartMs;
+            public bool Active;
+        }
+
+        /// <summary>A possible rover route between two entries of the built-site list.</summary>
+        private struct RouteCandidate
+        {
+            public int A, B;
+            public float Angle;
+        }
+
+        private const int TrackedSlots = 8;
 
         private sealed class BodyView
         {
@@ -39,6 +69,16 @@ namespace Frontier.Client
             public string SiteSignature;
             public Vector3 ColonyDir;
             public readonly List<SiteView> Sites = new List<SiteView>();
+            public readonly List<RoverView> Rovers = new List<RoverView>();
+
+            // Facility state seen on the previous frame, per slot, to spot completed builds.
+            public readonly int[] PrevLevel = new int[TrackedSlots];
+            public readonly long[] PrevUpgradeEnd = new long[TrackedSlots];
+            public readonly FacilityType[] PrevType = new FacilityType[TrackedSlots];
+            public bool FacilitiesKnown;
+
+            // Production flags are held for a few seconds so a one-tick dip does not flicker.
+            public long ExtractUntilMs, RefineUntilMs, LabUntilMs;
         }
 
         private sealed class ShipView
@@ -65,8 +105,32 @@ namespace Frontier.Client
         private readonly Dictionary<int, ShipView> _ships = new Dictionary<int, ShipView>();
         private int _builtSystem = -1;
         private long _builtSeed;
-        private Material _lineMat, _shipMat, _siteMat;
+        private Material _lineMat, _shipMat, _siteMat, _siteWorkMat;
         private Color _sunColor = Color.white;
+
+        // Colony life: rovers, completion flashes and the working glow. Tunables are in one place.
+        private const float RoverScale = 0.7f;          // rover size relative to SiteScale (rover mesh is 0.25 long)
+        private const float RoverPark = 0.22f;          // radians from a site centre (unit globe) where rovers stop: pad edge
+        private const float RoverPause = 1.0f;          // seconds parked at each end
+        private const float RoverTripMin = 6f, RoverTripMax = 10f;
+        private const float RoverClearance = 0.27f;     // radians a route keeps from other buildings
+        private const float PulseSeconds = 1.2f;
+        private const float PulseStartRadius = 0.2f, PulseEndRadius = 0.85f;   // times SiteScale, unit globe
+        private const float PulseIntensity = 2.4f;
+        private const float WorkEmissionBase = 2.25f, WorkEmissionSwing = 0.55f, WorkPulseSeconds = 2.6f;
+        private const long ProduceHoldMs = 3000;
+        private static readonly int EmissionId = Shader.PropertyToID("_Emission");
+        private static readonly int IntensityId = Shader.PropertyToID("_Intensity");
+        private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
+        private static readonly Color PulseScience = new Color(0.37f, 0.94f, 0.9f, 1f);
+        private static readonly Color PulseIndustry = new Color(1f, 0.68f, 0.24f, 1f);
+        private static readonly float PadLiftOuter = Mathf.Cos(0.25f), PadLiftInner = Mathf.Cos(0.2f);
+        private const float PadLift = 0.009f;           // pad top above the ground, unit globe
+
+        private readonly List<PulseView> _pulses = new List<PulseView>();
+        private readonly List<SiteView> _builtSites = new List<SiteView>();
+        private readonly List<RouteCandidate> _routes = new List<RouteCandidate>();
+        private long _lastWorldMs;
 
         private static readonly Color[] StarColors =
         {
@@ -85,6 +149,8 @@ namespace Frontier.Client
             _siteMat.SetFloat("_Ambient", 0.5f);
             _siteMat.SetFloat("_RimStrength", 0.25f);
             _siteMat.SetFloat("_Emission", 2.0f);
+            // Shared by every producing building; only its emission strength breathes over time.
+            _siteWorkMat = new Material(_siteMat);
 
             var stars = NewObject("Stars", null, MeshFactory.StarField(7), Additive(Color.white, 1.4f, 2.5f));
             _stars = stars.transform;
@@ -141,6 +207,9 @@ namespace Frontier.Client
             _bodies.Clear();
             _ships.Clear();
             _station = null;
+            // Pulse objects live under the globes and go with the old root; their materials do not.
+            foreach (var p in _pulses) Destroy(p.Mat);
+            _pulses.Clear();
 
             var game = _app.Game;
             _builtSystem = _app.ViewSystem;
@@ -328,6 +397,14 @@ namespace Frontier.Client
             bool glow = _app.FocusedBody < 0;
             if (_sunGlow.gameObject.activeSelf != glow) _sunGlow.gameObject.SetActive(glow);
 
+            // A long gap since the last frame (resume, time skip, back from the galaxy map) would flash
+            // every job that finished meanwhile at once, so such frames only re-read the state.
+            long nowMs = _app.NowMs;
+            bool allowFlash = !force && nowMs >= _lastWorldMs && nowMs - _lastWorldMs < 2000;
+            _lastWorldMs = nowMs;
+            double workPhase = (nowMs % (long)(WorkPulseSeconds * 1000f)) / (WorkPulseSeconds * 1000.0);
+            _siteWorkMat.SetFloat(EmissionId, WorkEmissionBase + WorkEmissionSwing * Mathf.Sin((float)(workPhase * System.Math.PI * 2.0)));
+
             foreach (var bv in _bodies)
             {
                 var state = game.FindBody(bv.Layout.Id);
@@ -346,9 +423,13 @@ namespace Frontier.Client
                 float spin = (float)(seconds / (90.0 + bv.Layout.Slot * 25.0) * 360.0 % 360.0);
                 bv.Globe.localRotation = Quaternion.Euler(0, -spin, 0);
 
+                var colony = game.FindColonyOnBody(bv.Layout.Id);
+                DetectCompletions(bv, game, colony, allowFlash, nowMs);
                 UpdateSites(bv, game);
+                UpdateColonyLife(bv, game, colony, nowMs);
                 AddBodyLabels(bv, state, game);
             }
+            UpdatePulses(nowMs);
 
             if (_station != null)
             {
@@ -383,22 +464,15 @@ namespace Frontier.Client
 
             foreach (var site in bv.Sites) Destroy(site.Root.gameObject);
             bv.Sites.Clear();
+            foreach (var rover in bv.Rovers) Destroy(rover.Root.gameObject);
+            bv.Rovers.Clear();
             if (colony == null) return;
 
             var state = game.FindBody(bv.Layout.Id);
             int unlocked = game.UnlockedSlots(colony);
-            Vector3 c = bv.ColonyDir;
-            Vector3 east = Vector3.Cross(Vector3.up, c).normalized;
-            Vector3 north = Vector3.Cross(c, east).normalized;
             for (int s = 0; s < state.Slots; s++)
             {
-                Vector3 dir = c;
-                if (s > 0)
-                {
-                    float a = Mathf.PI * 0.5f * (s - 1) + Mathf.PI * 0.25f;
-                    float spread = 34f * Mathf.Deg2Rad;
-                    dir = (c * Mathf.Cos(spread) + (east * Mathf.Cos(a) + north * Mathf.Sin(a)) * Mathf.Sin(spread)).normalized;
-                }
+                Vector3 dir = SlotDir(bv.ColonyDir, s);
                 var site = new SiteView { Slot = s, LocalDir = dir };
                 site.Root = new GameObject("Site " + s).transform;
                 site.Root.SetParent(bv.Globe, false);
@@ -418,9 +492,246 @@ namespace Frontier.Client
                     // An upgrade in progress shows the current tier wrapped in scaffolding.
                     if (f.Level > 0 && f.UpgradeEndMs > 0)
                         NewObject("Scaffold", model.transform, MeshFactory.UpgradeScaffold(), _siteMat);
+                    if (f.Level > 0) site.Model = model.GetComponent<MeshRenderer>();
                 }
                 bv.Sites.Add(site);
             }
+            BuildRovers(bv, game, colony);
+        }
+
+        /// <summary>Direction of a building site in the globe frame: slot 0 at the colony centre, the rest in a ring round it.</summary>
+        private static Vector3 SlotDir(Vector3 c, int s)
+        {
+            if (s <= 0) return c;
+            Vector3 east = Vector3.Cross(Vector3.up, c).normalized;
+            Vector3 north = Vector3.Cross(c, east).normalized;
+            float a = Mathf.PI * 0.5f * (s - 1) + Mathf.PI * 0.25f;
+            float spread = 34f * Mathf.Deg2Rad;
+            return (c * Mathf.Cos(spread) + (east * Mathf.Cos(a) + north * Mathf.Sin(a)) * Mathf.Sin(spread)).normalized;
+        }
+
+        // ------------------------------------------------------------------ colony life
+
+        /// <summary>
+        /// Starts a flash at every site whose build or upgrade finished since the last frame. The first
+        /// look at a body (and any frame after a long gap) only records the state.
+        /// </summary>
+        private void DetectCompletions(BodyView bv, Game game, Colony colony, bool allowFlash, long nowMs)
+        {
+            bool allow = allowFlash && bv.FacilitiesKnown;
+            for (int s = 0; s < TrackedSlots; s++)
+            {
+                var f = colony != null ? game.FindFacility(colony, s) : null;
+                int level = f != null ? f.Level : -1;
+                long end = f != null ? f.UpgradeEndMs : 0;
+                FacilityType type = f != null ? f.Type : FacilityType.None;
+                if (allow && f != null && bv.PrevLevel[s] >= 0 && bv.PrevType[s] == type
+                    && (level > bv.PrevLevel[s] || (bv.PrevUpgradeEnd[s] > 0 && end == 0)))
+                    StartPulse(bv, SlotDir(bv.ColonyDir, s), type == FacilityType.Laboratory ? PulseScience : PulseIndustry, nowMs);
+                bv.PrevLevel[s] = level;
+                bv.PrevUpgradeEnd[s] = end;
+                bv.PrevType[s] = type;
+            }
+            bv.FacilitiesKnown = true;
+        }
+
+        private void StartPulse(BodyView bv, Vector3 dir, Color color, long nowMs)
+        {
+            PulseView pulse = null;
+            foreach (var p in _pulses) if (!p.Active) { pulse = p; break; }
+            if (pulse == null)
+            {
+                var mat = Additive(color, 0f, 0f);
+                mat.SetFloat("_Cull", 0f);
+                pulse = new PulseView { Mat = mat };
+                pulse.Root = NewObject("Pulse", bv.Globe, MeshFactory.Shockwave(), mat).transform;
+                _pulses.Add(pulse);
+            }
+            pulse.Root.SetParent(bv.Globe, false);
+            pulse.Root.localPosition = dir * (MeshFactory.SurfaceRadius(bv.ShownType, bv.Layout.VisualSeed, dir) + 0.02f);
+            pulse.Root.localRotation = Quaternion.FromToRotation(Vector3.up, dir);
+            pulse.Root.localScale = Vector3.one * (SiteScale * PulseStartRadius);
+            pulse.Mat.SetColor(BaseColorId, color);
+            pulse.Mat.SetFloat(IntensityId, 0f);
+            pulse.StartMs = nowMs;
+            pulse.Active = true;
+            pulse.Root.gameObject.SetActive(true);
+        }
+
+        private void UpdatePulses(long nowMs)
+        {
+            foreach (var p in _pulses)
+            {
+                if (!p.Active) continue;
+                float t = (nowMs - p.StartMs) / (PulseSeconds * 1000f);
+                if (t < 0f || t >= 1f)
+                {
+                    p.Active = false;
+                    p.Root.gameObject.SetActive(false);
+                    continue;
+                }
+                float k = 1f - t;
+                float grow = 1f - k * k * k;   // fast out, easing to a stop
+                p.Root.localScale = Vector3.one * (SiteScale * Mathf.Lerp(PulseStartRadius, PulseEndRadius, grow));
+                // A quick flare over the first tenth, then a smooth fade.
+                p.Mat.SetFloat(IntensityId, PulseIntensity * Mathf.Clamp01(t * 10f) * k * k);
+            }
+        }
+
+        /// <summary>
+        /// Adds rovers for the current set of sites: one per two built facilities, at most three, each on
+        /// a route between two built sites that does not cross another building.
+        /// </summary>
+        private void BuildRovers(BodyView bv, Game game, Colony colony)
+        {
+            _builtSites.Clear();
+            foreach (var site in bv.Sites)
+            {
+                var f = game.FindFacility(colony, site.Slot);
+                if (f != null && f.Level >= 1) _builtSites.Add(site);
+            }
+            int want = Mathf.Min(3, _builtSites.Count / 2);
+            if (want == 0) return;
+
+            _routes.Clear();
+            for (int i = 0; i < _builtSites.Count; i++)
+                for (int j = i + 1; j < _builtSites.Count; j++)
+                {
+                    Vector3 a = _builtSites[i].LocalDir, b = _builtSites[j].LocalDir;
+                    if (RouteBlocked(bv, game, colony, a, b, _builtSites[i].Slot, _builtSites[j].Slot)) continue;
+                    _routes.Add(new RouteCandidate { A = i, B = j, Angle = Vector3.Angle(a, b) * Mathf.Deg2Rad });
+                }
+            if (_routes.Count == 0) return;
+
+            // Spread rovers over as many sites as possible, longer routes first, never two on one route.
+            // This runs only when the sites are rebuilt, so the small arrays are fine.
+            var siteUses = new int[_builtSites.Count];
+            var routeUsed = new bool[_routes.Count];
+            for (int r = 0; r < want; r++)
+            {
+                int best = -1, bestScore = int.MaxValue;
+                for (int k = 0; k < _routes.Count; k++)
+                {
+                    if (routeUsed[k]) continue;
+                    var c = _routes[k];
+                    int score = siteUses[c.A] + siteUses[c.B];
+                    if (score < bestScore || (score == bestScore && c.Angle > _routes[best].Angle)) { best = k; bestScore = score; }
+                }
+                if (best < 0) break;
+                var route = _routes[best];
+                routeUsed[best] = true;
+                siteUses[route.A]++; siteUses[route.B]++;
+                AddRover(bv, colony, r, _builtSites[route.A].LocalDir, _builtSites[route.B].LocalDir, route.Angle);
+            }
+        }
+
+        /// <summary>True if the arc from a to b passes over a building other than its two ends.</summary>
+        private static bool RouteBlocked(BodyView bv, Game game, Colony colony, Vector3 a, Vector3 b, int slotA, int slotB)
+        {
+            float clear = Mathf.Cos(RoverClearance);
+            foreach (var other in bv.Sites)
+            {
+                if (other.Slot == slotA || other.Slot == slotB || game.FindFacility(colony, other.Slot) == null) continue;
+                for (int k = 1; k < 8; k++)
+                    if (Vector3.Dot(Vector3.Slerp(a, b, k / 8f), other.LocalDir) > clear) return true;
+            }
+            return false;
+        }
+
+        private void AddRover(BodyView bv, Colony colony, int index, Vector3 a, Vector3 b, float angle)
+        {
+            // Stop at the pad edges rather than inside the buildings; very close sites keep a short drive.
+            float park = Mathf.Min(RoverPark, angle * 0.4f);
+            float trim = park / Mathf.Max(angle, 1e-4f);
+            var rv = new RoverView
+            {
+                From = Vector3.Slerp(a, b, trim).normalized,
+                To = Vector3.Slerp(a, b, 1f - trim).normalized,
+                Axis = Vector3.Cross(a, b).normalized,
+                TripSec = Mathf.Lerp(RoverTripMin, RoverTripMax, Mathf.InverseLerp(0.1f, 0.5f, angle - 2f * park)),
+            };
+            long period = (long)((rv.TripSec + RoverPause) * 2000f);
+            rv.OffsetMs = ((long)colony.Id * 7919L + index * 3371L + index * period / 3) % period;
+            rv.Root = NewObject("Rover " + index, bv.Globe, MeshFactory.Rover(), _siteMat).transform;
+            rv.Root.localScale = Vector3.one * (SiteScale * RoverScale);
+            bv.Rovers.Add(rv);
+        }
+
+        /// <summary>Per-frame: working glow on producing buildings and rover positions.</summary>
+        private void UpdateColonyLife(BodyView bv, Game game, Colony colony, long nowMs)
+        {
+            if (colony == null || bv.Sites.Count == 0) return;
+            var cp = game.Plan != null ? game.Plan.FindColony(colony.Id) : null;
+            if (cp != null)
+            {
+                if (cp.LastExtract > 0) bv.ExtractUntilMs = nowMs + ProduceHoldMs;
+                if (cp.LastRefineOut > 0) bv.RefineUntilMs = nowMs + ProduceHoldMs;
+                if (cp.LabRate > 0) bv.LabUntilMs = nowMs + ProduceHoldMs;
+            }
+            bool extracting = nowMs < bv.ExtractUntilMs, refining = nowMs < bv.RefineUntilMs, researching = nowMs < bv.LabUntilMs;
+            bool producing = extracting || refining || researching;
+
+            foreach (var site in bv.Sites)
+            {
+                if (site.Model == null) continue;
+                var f = game.FindFacility(colony, site.Slot);
+                bool working = false;
+                if (f != null)
+                    switch (f.Type)
+                    {
+                        case FacilityType.Extractor: working = extracting; break;
+                        case FacilityType.Refinery: working = refining; break;
+                        case FacilityType.Laboratory: working = researching; break;
+                        default: working = producing; break;   // generators and depots serve the whole colony
+                    }
+                if (working == site.Working) continue;
+                site.Working = working;
+                site.Model.sharedMaterial = working ? _siteWorkMat : _siteMat;
+            }
+
+            foreach (var rv in bv.Rovers) PlaceRover(bv, rv, producing, nowMs);
+        }
+
+        /// <summary>
+        /// Positions a rover from the clock alone: parked at From, drive to To, park (turning round),
+        /// drive back, park (turning round). An idle colony leaves its rovers parked at From.
+        /// </summary>
+        private void PlaceRover(BodyView bv, RoverView rv, bool moving, long nowMs)
+        {
+            Vector3 p = rv.From;
+            float heading = 1f;    // +1 faces To along the arc, -1 faces From
+            float turn = -1f;      // while parked: 0..1 progress of a turn on the spot from -heading to heading
+            if (moving)
+            {
+                float trip = rv.TripSec, pause = RoverPause;
+                long period = (long)((trip + pause) * 2000f);
+                float t = (float)((nowMs + rv.OffsetMs) % period) / 1000f;
+                if (t < pause) { turn = t / pause; }
+                else if (t < pause + trip) { p = Vector3.Slerp(rv.From, rv.To, Smooth((t - pause) / trip)); }
+                else if (t < pause * 2f + trip) { p = rv.To; heading = -1f; turn = (t - pause - trip) / pause; }
+                else { p = Vector3.Slerp(rv.To, rv.From, Smooth((t - pause * 2f - trip) / trip)); heading = -1f; }
+                p.Normalize();
+            }
+
+            // Lift onto a pad when the rover rolls over one.
+            float lift = 0f;
+            foreach (var site in bv.Sites)
+            {
+                float w = Mathf.InverseLerp(PadLiftOuter, PadLiftInner, Vector3.Dot(p, site.LocalDir));
+                if (w * PadLift > lift) lift = w * PadLift;
+            }
+
+            Vector3 forward = Vector3.Cross(rv.Axis, p) * heading;
+            Quaternion look = Quaternion.LookRotation(forward, p);
+            if (turn >= 0f) look =Quaternion.AngleAxis(180f * Smooth(turn), p) * Quaternion.LookRotation(-forward, p);
+            rv.Root.localPosition = p * (MeshFactory.SurfaceRadius(bv.ShownType, bv.Layout.VisualSeed, p) - 0.003f + lift);
+            rv.Root.localRotation = look;
+        }
+
+        private static float Smooth(float x)
+        {
+            x = Mathf.Clamp01(x);
+            return x * x * (3f - 2f * x);
         }
 
         private void AddBodyLabels(BodyView bv, BodyState state, Game game)
