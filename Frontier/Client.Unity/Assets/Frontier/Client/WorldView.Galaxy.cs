@@ -261,11 +261,18 @@ namespace Frontier.Client
                 if (mission != null && mission.State == MissionState.Traveling) { label.Sub = "Scout jumping " + Format.Duration(mission.EndMs - _app.NowMs); label.Tone = 0; }
                 else if (mission != null) { label.Sub = "Jump complete"; label.Tone = 1; }
                 else if (!game.IsResearched(GameConfig.ResearchJumpDrive)) { label.Sub = "Needs Jump Drive"; label.Tone = 3; }
-                else if (game.IsGateJump(index) && !game.HasSectorGates()) { label.Sub = "Needs Sector Gate"; label.Tone = 3; }
-                else if (game.IsGateJump(index)) { label.Sub = "Sector gate"; label.Tone = 1; }
+                else if (IsGateTarget(game, index) && !game.HasSectorGates()) { label.Sub = "Needs Sector Gate"; label.Tone = 3; }
+                else if (IsGateTarget(game, index)) { label.Sub = "Sector gate"; label.Tone = 1; }
                 else { label.Sub = "Reachable"; label.Tone = 1; }
             }
             Labels.Add(label);
+        }
+
+        /// <summary>Game.IsGateJump, skipped for stars that cannot be a gate's arrival end (only a later sector's entry star can).</summary>
+        private static bool IsGateTarget(Game game, int index)
+        {
+            int size = GalaxyGenerator.SectorSize;
+            return index >= size && index % size == 0 && game.IsGateJump(index);
         }
 
         private void UpdateJumpShips(Game game)
