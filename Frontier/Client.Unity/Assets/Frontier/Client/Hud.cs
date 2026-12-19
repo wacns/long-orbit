@@ -331,7 +331,9 @@ namespace Frontier.Client
                 return;
             }
             var head = Add(card, "row");
-            Text(head, "CONTRACT " + (contract.Index + 1) + " OF " + G.Config.Contracts.Count, "eyebrow");
+            Text(head, contract.IsCommission
+                ? "COMMISSION " + (contract.Index - G.Config.Contracts.Count + 1)
+                : "CONTRACT " + (contract.Index + 1) + " OF " + G.Config.Contracts.Count, "eyebrow");
             Text(head, "Reward " + Cost(contract.RewardCredits, 0, contract.RewardData), "sub gold");
             Text(card, contract.Title, "h2");
             Text(card, contract.Goal, "sub");
@@ -678,8 +680,9 @@ namespace Frontier.Client
             // Focus
             var focus = Add(sheet, "inner");
             Text(focus, "Colony focus", "h2");
-            Text(focus, colony.Focus == Focus.None ? "Pick a speciality: +25% to one kind of work. The first choice is free."
-                                                   : "+25% to the chosen work. Changing costs " + G.Config.FocusChangeCost + " cr.", "sub");
+            string focusRule = "+" + G.Config.FocusBonusPermille / 10 + "% to the chosen work, -" + G.Config.FocusPenaltyPermille / 10 + "% to the other two.";
+            Text(focus, colony.Focus == Focus.None ? "Pick a speciality: " + focusRule + " The first choice is free."
+                                                   : focusRule + " Changing costs " + G.Config.FocusChangeCost + " cr.", "sub");
             var focusRow = Add(focus, "row");
             FocusButton(focusRow, colony, Focus.Mining, "Mining");
             FocusButton(focusRow, colony, Focus.Industry, "Industry");

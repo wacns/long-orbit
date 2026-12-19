@@ -313,13 +313,15 @@ namespace Frontier.Core.Tests
 
             long before = pa.ExtractRate;
             Assert.Equal(Err.Ok, g.SetFocus(a, Focus.Mining, now));
-            Assert.Equal(before * 1250 / 1000, g.Plan.FindColony(a).ExtractRate);
+            // Integer rates truncate at each multiplier, so allow one unit either way.
+            Assert.InRange(g.Plan.FindColony(a).ExtractRate, before * 1300 / 1000 - 1, before * 1300 / 1000 + 1);
             Assert.Equal(Err.NothingToDo, g.SetFocus(a, Focus.Mining, now));
 
             long credits = g.State.Credits;
             Assert.Equal(Err.Ok, g.SetFocus(a, Focus.Industry, now));
             Assert.Equal(credits - 100 * Units.Credits, g.State.Credits);
-            Assert.Equal(before, g.Plan.FindColony(a).ExtractRate);
+            // An industry focus costs this world some of its mining.
+            Assert.InRange(g.Plan.FindColony(a).ExtractRate, before * 850 / 1000 - 1, before * 850 / 1000 + 1);
         }
 
         [Fact]
@@ -552,7 +554,7 @@ namespace Frontier.Core.Tests
             int lastContract = 0;
             long limit = T0 + 6 * 3600_000L;
 
-            while (g.CurrentContract() != null && now < limit)
+            while (!g.InCommissions && now < limit)
             {
                 now += 5000;
                 g.Settle(now, true);
@@ -632,7 +634,8 @@ namespace Frontier.Core.Tests
             foreach (var line in milestones) _out.WriteLine(line);
             _out.WriteLine("contract " + g.State.ContractIndex + ", credits " + Format.Amount(g.State.Credits, Res.Credits) + ", data " + Format.Amount(g.State.ResearchData, Res.Data)
                 + ", alloy " + Format.Amount(g.State.Station.Alloy, Res.Alloy) + ", systems " + g.State.Systems.Count + ", colonies " + g.State.Colonies.Count + ", scouts " + g.CountScouts());
-            Assert.Null(g.CurrentContract());
+            Assert.True(g.InCommissions);
+            Assert.True(g.CurrentContract().IsCommission);
             Assert.Equal(16, g.State.ContractIndex);
             Assert.True(g.State.Systems.Count >= 4);
             Assert.True(g.State.Stats.Jumps >= 3);

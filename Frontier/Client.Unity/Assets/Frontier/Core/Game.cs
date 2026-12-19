@@ -64,7 +64,9 @@ namespace Frontier.Core
                 foreach (var rs in state.Research) if (rs.Id == r.Id) found = true;
                 if (!found) state.Research.Add(new ResearchState { Id = r.Id });
             }
-            return new Game(config, state);
+            var game = new Game(config, state);
+            game.EnsureCommissionBase();
+            return game;
         }
 
         // ------------------------------------------------------------------ lookups
@@ -313,9 +315,108 @@ namespace Frontier.Core
             return checked(capacity * Units.Scale(res) / TravelSeconds(fromLoc, toLoc));
         }
 
+        /// <summary>
+        /// The goal on offer: an authored contract, or after the last one an endless commission.
+        /// Never null once the game has started.
+        /// </summary>
         public ContractDef CurrentContract()
         {
-            return State.ContractIndex < Config.Contracts.Count ? Config.Contracts[State.ContractIndex] : null;
+            if (State.ContractIndex < Config.Contracts.Count) return Config.Contracts[State.ContractIndex];
+            if (_commission == null || _commission.Index != State.ContractIndex) _commission = MakeCommission(State.ContractIndex);
+            return _commission;
+        }
+
+        public bool InCommissions { get { return State.ContractIndex >= Config.Contracts.Count; } }
+
+        private ContractDef _commission;
+
+        private enum CommissionKind { Alloy = 0, Ore = 1, Credits = 2, Data = 3 }
+
+        private CommissionKind KindOf(int contractIndex)
+        {
+            return (CommissionKind)((contractIndex - Config.Contracts.Count) % 4);
+        }
+
+        /// <summary>The lifetime counter a commission measures, in display units.</summary>
+        private long CommissionStat(CommissionKind kind)
+        {
+            switch (kind)
+            {
+                case CommissionKind.Alloy: return State.Stats.AlloyDelivered / Units.Alloy;
+                case CommissionKind.Ore: return State.Stats.OreExtracted / Units.Ore;
+                case CommissionKind.Credits: return State.Stats.CreditsIncome / Units.Credits;
+                default: return State.Stats.DataProduced / Units.Data;
+            }
+        }
+
+        private ContractDef MakeCommission(int contractIndex)
+        {
+            int n = contractIndex - Config.Contracts.Count;
+            int round = Math.Min(n / 4, Config.CommissionMaxSteps);
+            CommissionKind kind = KindOf(contractIndex);
+            long target, credits, data;
+            string title, goal;
+            switch (kind)
+            {
+                case CommissionKind.Alloy:
+                    target = GameConfig.GrowCeil(150, Config.CommissionGrowthPermille, round);
+                    title = "Alloy Shipment"; goal = "Deliver " + target + " alloy to the station.";
+                    credits = 1200; data = 40;
+                    break;
+                case CommissionKind.Ore:
+                    target = GameConfig.GrowCeil(2500, Config.CommissionGrowthPermille, round);
+                    title = "Ore Quota"; goal = "Mine " + target + " ore across your colonies.";
+                    credits = 1000; data = 30;
+                    break;
+                case CommissionKind.Credits:
+                    target = GameConfig.GrowCeil(6000, Config.CommissionGrowthPermille, round);
+                    title = "Trade Drive"; goal = "Earn " + target + " credits from sales.";
+                    credits = 0; data = 80;
+                    break;
+                default:
+                    target = GameConfig.GrowCeil(150, Config.CommissionGrowthPermille, round);
+                    title = "Research Push"; goal = "Produce " + target + " research data in your laboratories.";
+                    credits = 1500; data = 0;
+                    break;
+            }
+            credits = credits == 0 ? 0 : GameConfig.GrowCeil(credits, Config.CommissionRewardGrowthPermille, round);
+            data = data == 0 ? 0 : GameConfig.GrowCeil(data, Config.CommissionRewardGrowthPermille, round);
+            return new ContractDef
+            {
+                Index = contractIndex,
+                Title = title + (round > 0 ? " " + ToRoman(round + 1) : ""),
+                Goal = goal,
+                RewardCredits = credits,
+                RewardData = data,
+                IsCommission = true,
+                Progress = g => new[] { g.CommissionProgress(kind), target },
+            };
+        }
+
+        private long CommissionProgress(CommissionKind kind)
+        {
+            // Before the snapshot exists (only possible for a moment while loading) nothing counts yet.
+            if (State.CommissionFor != State.ContractIndex + 1) return 0;
+            return Math.Max(0, CommissionStat(kind) - State.CommissionBase);
+        }
+
+        /// <summary>Takes the starting snapshot for the current commission if it has none yet.</summary>
+        private void EnsureCommissionBase()
+        {
+            if (!InCommissions || State.CommissionFor == State.ContractIndex + 1) return;
+            State.CommissionFor = State.ContractIndex + 1;
+            State.CommissionBase = CommissionStat(KindOf(State.ContractIndex));
+        }
+
+        private static string ToRoman(int number)
+        {
+            if (number <= 0 || number > 3999) return number.ToString();
+            int[] values = { 1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1 };
+            string[] numerals = { "M", "CM", "D", "CD", "C", "XC", "L", "XL", "X", "IX", "V", "IV", "I" };
+            var sb = new System.Text.StringBuilder();
+            for (int i = 0; i < values.Length; i++)
+                while (number >= values[i]) { sb.Append(numerals[i]); number -= values[i]; }
+            return sb.ToString();
         }
 
         // ------------------------------------------------------------------ plan
@@ -377,9 +478,9 @@ namespace Frontier.Core
                     // One shared throttle: when power is short every machine slows by the same share.
                     cp.PowerPermille = cp.PowerDemand == 0 ? 1000 : (int)Math.Min(1000, cp.PowerSupply * 1000 / cp.PowerDemand);
 
-                    int mining = c.Focus == Focus.Mining ? 1000 + Config.FocusBonusPermille : 1000;
-                    int industry = c.Focus == Focus.Industry ? 1000 + Config.FocusBonusPermille : 1000;
-                    int science = c.Focus == Focus.Science ? 1000 + Config.FocusBonusPermille : 1000;
+                    int mining = FocusFactor(c.Focus, Focus.Mining);
+                    int industry = FocusFactor(c.Focus, Focus.Industry);
+                    int science = FocusFactor(c.Focus, Focus.Science);
 
                     // Stacking: planet, focus and research are separate multiplicative groups.
                     cp.ExtractRate = extract * body.OreRichness / 1000 * mining / 1000 * extractBonus / 1000 * cp.PowerPermille / 1000;
@@ -440,6 +541,13 @@ namespace Frontier.Core
 
             plan.VectorSize = EconomyPlan.VColonyBase + 2 * colonies.Count;
             Plan = plan;
+        }
+
+        /// <summary>Permille factor a colony's focus applies to one kind of work.</summary>
+        public int FocusFactor(Focus colonyFocus, Focus work)
+        {
+            if (colonyFocus == Focus.None) return 1000;
+            return colonyFocus == work ? 1000 + Config.FocusBonusPermille : 1000 - Config.FocusPenaltyPermille;
         }
 
         private long[] ToVector()
@@ -545,6 +653,7 @@ namespace Frontier.Core
 
             if (ApplyDueJobs(State.LastSettledMs, report)) RebuildPlan();
             if (present) State.AccrualBudgetTicks = AccrualCapTicks();
+            EnsureCommissionBase();
             return report;
         }
 
@@ -1074,6 +1183,7 @@ namespace Frontier.Core
             State.Credits = checked(State.Credits + c.RewardCredits * Units.Credits);
             State.ResearchData = checked(State.ResearchData + c.RewardData * Units.Data);
             State.ContractIndex++;
+            EnsureCommissionBase();
             return Done();
         }
     }

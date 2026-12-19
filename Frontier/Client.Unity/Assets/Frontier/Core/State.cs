@@ -127,6 +127,14 @@ namespace Frontier.Core
         public long UniverseSeed;
         /// <summary>Galaxy sector generation version. 0 (saves from v0.1.x) means version 1.</summary>
         public int GalaxyVersion;
+
+        /// <summary>
+        /// Commissions (the endless goals after the last contract) measure progress from a snapshot
+        /// taken when each one starts. CommissionFor holds ContractIndex + 1 for the commission the
+        /// snapshot belongs to; 0 (the default in older saves) means no snapshot yet.
+        /// </summary>
+        public int CommissionFor;
+        public long CommissionBase;
         public long CreatedMs;
 
         /// <summary>Economy checkpoint. Only ever moves forward, in whole ticks.</summary>

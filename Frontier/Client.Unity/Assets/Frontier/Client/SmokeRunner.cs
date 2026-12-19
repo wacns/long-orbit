@@ -317,7 +317,7 @@ namespace Frontier.Client
             // (same strategy as GameTests.ScriptedPlayerCompletesTheWholeLoop)
             long limit = _app.NowMs + 6 * 3600_000L;
             int guard = 0;
-            while (G.CurrentContract() != null && _app.NowMs < limit)
+            while (!G.InCommissions && _app.NowMs < limit)
             {
                 Advance(5000);
                 long now = _app.NowMs;
@@ -380,7 +380,8 @@ namespace Frontier.Client
                 if (++guard % 40 == 0) yield return null;
             }
             _app.StructureVersion++;
-            Check(G.CurrentContract() == null, "all " + G.Config.Contracts.Count + " contracts completed");
+            Check(G.InCommissions, "all " + G.Config.Contracts.Count + " contracts completed");
+            Check(G.CurrentContract() != null && G.CurrentContract().IsCommission, "an endless commission follows the last contract");
             Check(G.State.Systems.Count >= 4, "at least four star systems opened (" + G.State.Systems.Count + ")");
             Check(G.State.Stats.Jumps >= 3, "jump expeditions made (" + G.State.Stats.Jumps + ")");
             Check(G.CountColoniesAbroad() >= 1, "a colony outside the home system");

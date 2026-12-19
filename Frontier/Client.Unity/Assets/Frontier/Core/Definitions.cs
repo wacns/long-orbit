@@ -117,6 +117,8 @@ namespace Frontier.Core
         public string Goal;
         public long RewardCredits;
         public long RewardData;
+        /// <summary>True for the endless, generated goals that follow the last authored contract.</summary>
+        public bool IsCommission;
         /// <summary>Returns current progress and the target, both in display units.</summary>
         public Func<Game, long[]> Progress;
     }
@@ -176,7 +178,16 @@ namespace Frontier.Core
         public int MaxTier = 3;
 
         public long FocusChangeCost = 100;
-        public int FocusBonusPermille = 250;
+        // A colony focus raises one kind of work and lowers the other two (spec section 7: a
+        // specialisation is a choice with a cost, not a free bonus).
+        public int FocusBonusPermille = 300;
+        public int FocusPenaltyPermille = 150;
+
+        // Commissions: endless goals after the authored contracts. Each kind's target and reward
+        // grow by these factors every time that kind comes round again.
+        public int CommissionGrowthPermille = 1350;
+        public int CommissionRewardGrowthPermille = 1300;
+        public int CommissionMaxSteps = 60;
 
         public long HaulerBaseCapacity = 60;
         public int HaulerCapacityGrowthPermille = 300;
