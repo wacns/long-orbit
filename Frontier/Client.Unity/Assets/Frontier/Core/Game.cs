@@ -1,0 +1,911 @@
+using System;
+using System.Collections.Generic;
+
+namespace Frontier.Core
+{
+    /// <summary>
+    /// The rules engine: owns the state, settles the economy and validates every command.
+    /// Every command settles first and then either applies completely or changes nothing, which
+    /// is the same contract the authoritative server will expose in milestone M5.
+    ///
+    /// PROTOTYPE STUB: time comes from the caller. In this local slice that is the device clock,
+    /// which a player can change. The M5 backend must pass trusted server time instead.
+    /// </summary>
+    public sealed class Game
+    {
+        public readonly GameConfig Config;
+        public GameState State { get; private set; }
+        public EconomyPlan Plan { get; private set; }
+
+        private readonly Dictionary<int, GeneratedSystem> _systems = new Dictionary<int, GeneratedSystem>();
+
+        private Game(GameConfig config, GameState state)
+        {
+            Config = config;
+            State = state;
+            RebuildPlan();
+        }
+
+        // ------------------------------------------------------------------ creation / loading
+
+        public static Game NewGame(GameConfig config, long seed, long nowMs)
+        {
+            var s = new GameState
+            {
+                RulesVersion = config.RulesVersion,
+                UniverseSeed = seed,
+                CreatedMs = nowMs,
+                LastSettledMs = nowMs,
+                Credits = config.StartCredits * Units.Credits,
+            };
+            s.Ships.Add(new Ship { Id = s.NextId++, Role = ShipRole.Scout });
+            s.Ships.Add(new Ship { Id = s.NextId++, Role = ShipRole.Hauler });
+            foreach (var r in config.Research) s.Research.Add(new ResearchState { Id = r.Id });
+
+            var game = new Game(config, s);
+            game.UnlockSystem(0);
+            s.AccrualBudgetTicks = game.AccrualCapTicks();
+            return game;
+        }
+
+        /// <summary>Wraps a loaded state. Returns null when the save cannot be used.</summary>
+        public static Game FromState(GameConfig config, GameState state)
+        {
+            if (state == null || state.SaveVersion != 1 || state.Systems == null || state.Systems.Count == 0) return null;
+            if (state.Station == null) state.Station = new Inventory();
+            if (state.Stats == null) state.Stats = new Stats();
+            foreach (var r in config.Research)
+            {
+                bool found = false;
+                foreach (var rs in state.Research) if (rs.Id == r.Id) found = true;
+                if (!found) state.Research.Add(new ResearchState { Id = r.Id });
+            }
+            return new Game(config, state);
+        }
+
+        // ------------------------------------------------------------------ lookups
+
+        public GeneratedSystem GetSystem(int index)
+        {
+            GeneratedSystem g;
+            if (!_systems.TryGetValue(index, out g))
+            {
+                int version = Config.GenVersion;
+                foreach (var s in State.Systems) if (s.Index == index) version = s.GenVersion;
+                g = WorldGenerator.Generate(State.UniverseSeed, index, version);
+                _systems[index] = g;
+            }
+            return g;
+        }
+
+        public bool IsSystemUnlocked(int index)
+        {
+            foreach (var s in State.Systems) if (s.Index == index) return true;
+            return false;
+        }
+
+        public BodyLayout GetBodyLayout(int bodyId)
+        {
+            var sys = GetSystem(WorldGenerator.SystemOf(bodyId));
+            foreach (var b in sys.Layout.Bodies) if (b.Id == bodyId) return b;
+            return null;
+        }
+
+        public BodyState FindBody(int bodyId)
+        {
+            foreach (var s in State.Systems)
+                foreach (var b in s.Bodies)
+                    if (b.Id == bodyId) return b;
+            return null;
+        }
+
+        public Colony FindColony(int id)
+        {
+            foreach (var c in State.Colonies) if (c.Id == id) return c;
+            return null;
+        }
+
+        public Colony FindColonyOnBody(int bodyId)
+        {
+            foreach (var c in State.Colonies) if (c.BodyId == bodyId) return c;
+            return null;
+        }
+
+        public Ship FindShip(int id)
+        {
+            foreach (var s in State.Ships) if (s.Id == id) return s;
+            return null;
+        }
+
+        public Route FindRouteByShip(int shipId)
+        {
+            foreach (var r in State.Routes) if (r.ShipId == shipId) return r;
+            return null;
+        }
+
+        public Mission FindMissionByShip(int shipId)
+        {
+            foreach (var m in State.Missions) if (m.ShipId == shipId) return m;
+            return null;
+        }
+
+        public Mission FindMissionForBody(int bodyId)
+        {
+            foreach (var m in State.Missions) if (m.TargetBodyId == bodyId) return m;
+            return null;
+        }
+
+        public Facility FindFacility(Colony c, int slot)
+        {
+            foreach (var f in c.Facilities) if (f.Slot == slot) return f;
+            return null;
+        }
+
+        public ResearchState FindResearch(int id)
+        {
+            foreach (var r in State.Research) if (r.Id == id) return r;
+            return null;
+        }
+
+        public bool IsResearched(int id)
+        {
+            var r = FindResearch(id);
+            return r != null && r.Status == ResearchStatus.Done;
+        }
+
+        public ResearchState ActiveResearch()
+        {
+            foreach (var r in State.Research) if (r.Status == ResearchStatus.InProgress) return r;
+            return null;
+        }
+
+        public int CountHaulers()
+        {
+            int n = 0;
+            foreach (var s in State.Ships) if (s.Role == ShipRole.Hauler) n++;
+            return n;
+        }
+
+        public long CountBuiltKinds(params FacilityType[] kinds)
+        {
+            long n = 0;
+            foreach (var kind in kinds)
+            {
+                bool any = false;
+                foreach (var c in State.Colonies)
+                    foreach (var f in c.Facilities)
+                        if (f.Type == kind && f.Level > 0) any = true;
+                if (any) n++;
+            }
+            return n;
+        }
+
+        public long CountResearchDone()
+        {
+            long n = 0;
+            foreach (var r in State.Research) if (r.Status == ResearchStatus.Done) n++;
+            return n;
+        }
+
+        public long CountFocusedColonies()
+        {
+            long n = 0;
+            foreach (var c in State.Colonies) if (c.Focus != Focus.None) n++;
+            return n;
+        }
+
+        public int UnlockedSlots(Colony c)
+        {
+            var body = FindBody(c.BodyId);
+            int bySlots = body != null ? body.Slots : 0;
+            return Math.Min(Config.TierSlots[c.Tier], bySlots);
+        }
+
+        public string BodyName(int bodyId)
+        {
+            var b = GetBodyLayout(bodyId);
+            return b != null ? b.Name : "Unknown";
+        }
+
+        public string LocName(int loc)
+        {
+            if (loc == 0) return "Station";
+            var c = FindColony(loc);
+            return c != null ? BodyName(c.BodyId) : "Unknown";
+        }
+
+        public bool LocExists(int loc) { return loc == 0 || FindColony(loc) != null; }
+
+        public Inventory LocInventory(int loc) { return loc == 0 ? State.Station : FindColony(loc).Inv; }
+
+        public long LocCap(int loc, Res r)
+        {
+            if (loc == 0) return r == Res.Ore ? Plan.StationOreCap : Plan.StationAlloyCap;
+            var cp = Plan.FindColony(loc);
+            if (cp == null) return 0;
+            return r == Res.Ore ? cp.OreCap : cp.AlloyCap;
+        }
+
+        /// <summary>Additive total of one research bonus group, capped at the configured ceiling.</summary>
+        public int Bonus(EffectKind kind)
+        {
+            int sum = 0;
+            foreach (var def in Config.Research)
+                if (def.Effect == kind && IsResearched(def.Id)) sum += def.Value;
+            return Math.Min(sum, Config.BonusCeilingPermille);
+        }
+
+        public long AccrualCapTicks()
+        {
+            int hours = Config.AccrualCapHours;
+            foreach (var def in Config.Research)
+                if (def.Effect == EffectKind.AccrualHours && IsResearched(def.Id)) hours = Math.Max(hours, def.Value);
+            return hours * 3600L * 1000L / Units.TickMs;
+        }
+
+        public int TravelSeconds(int fromLoc, int toLoc)
+        {
+            int sysA, slotA, sysB, slotB;
+            Coordinates(fromLoc, out sysA, out slotA);
+            Coordinates(toLoc, out sysB, out slotB);
+            if (sysA == sysB) return Config.RouteBaseSeconds + Config.RouteSecondsPerOrbit * Math.Abs(slotA - slotB);
+            return Config.RouteBaseSeconds + Config.RouteSecondsPerOrbit * (slotA + slotB) + Config.RouteSecondsPerJump * Math.Abs(sysA - sysB);
+        }
+
+        private void Coordinates(int loc, out int system, out int slot)
+        {
+            system = 0; slot = 0;
+            if (loc == 0) return;
+            var c = FindColony(loc);
+            if (c == null) return;
+            system = WorldGenerator.SystemOf(c.BodyId);
+            slot = WorldGenerator.SlotOf(c.BodyId);
+        }
+
+        public long RouteRate(int shipLevel, Res res, int fromLoc, int toLoc)
+        {
+            long capacity = Config.HaulerCapacity(shipLevel) * (1000 + Bonus(EffectKind.HaulPermille)) / 1000;
+            return checked(capacity * Units.Scale(res) / TravelSeconds(fromLoc, toLoc));
+        }
+
+        public ContractDef CurrentContract()
+        {
+            return State.ContractIndex < Config.Contracts.Count ? Config.Contracts[State.ContractIndex] : null;
+        }
+
+        // ------------------------------------------------------------------ plan
+
+        private void RebuildPlan()
+        {
+            var old = Plan;
+            var plan = new EconomyPlan
+            {
+                RefineRatio = Config.RefineRatio,
+                ReliefRate = Config.ReliefPerTick,
+                ReliefFloor = Config.ReliefFloorCredits * Units.Credits,
+            };
+
+            int storage = 1000 + Bonus(EffectKind.StoragePermille);
+            plan.StationOreCap = Config.StationOreCap * storage / 1000 * Units.Ore;
+            plan.StationAlloyCap = Config.StationAlloyCap * storage / 1000 * Units.Alloy;
+
+            var colonies = new List<Colony>(State.Colonies);
+            colonies.Sort((a, b) => a.Id.CompareTo(b.Id));
+            plan.Colonies = new ColonyPlan[colonies.Count];
+            var index = new Dictionary<int, ColonyPlan>();
+
+            int extractBonus = 1000 + Bonus(EffectKind.ExtractPermille);
+            int refineBonus = 1000 + Bonus(EffectKind.RefinePermille);
+            int labBonus = 1000 + Bonus(EffectKind.LabPermille);
+            int powerBonus = 1000 + Bonus(EffectKind.PowerPermille);
+
+            checked
+            {
+                for (int i = 0; i < colonies.Count; i++)
+                {
+                    var c = colonies[i];
+                    var body = FindBody(c.BodyId);
+                    var cp = new ColonyPlan
+                    {
+                        ColonyId = c.Id,
+                        OreIdx = EconomyPlan.VColonyBase + 2 * i,
+                        AlloyIdx = EconomyPlan.VColonyBase + 2 * i + 1,
+                    };
+
+                    long extract = 0, refine = 0, lab = 0, depotLevels = 0;
+                    foreach (var f in c.Facilities)
+                    {
+                        if (f.Level <= 0) continue;
+                        var def = Config.Facilities[f.Type];
+                        long output = Config.Output(def, f.Level);
+                        switch (f.Type)
+                        {
+                            case FacilityType.Generator: cp.PowerSupply += output * body.Solar / 1000 * powerBonus / 1000; break;
+                            case FacilityType.Extractor: extract += output; break;
+                            case FacilityType.Refinery: refine += output; break;
+                            case FacilityType.Laboratory: lab += output; break;
+                            case FacilityType.Depot: depotLevels += f.Level; break;
+                        }
+                        cp.PowerDemand += Config.Power(def, f.Level) * body.PowerUpkeep / 1000;
+                    }
+
+                    // One shared throttle: when power is short every machine slows by the same share.
+                    cp.PowerPermille = cp.PowerDemand == 0 ? 1000 : (int)Math.Min(1000, cp.PowerSupply * 1000 / cp.PowerDemand);
+
+                    int mining = c.Focus == Focus.Mining ? 1000 + Config.FocusBonusPermille : 1000;
+                    int industry = c.Focus == Focus.Industry ? 1000 + Config.FocusBonusPermille : 1000;
+                    int science = c.Focus == Focus.Science ? 1000 + Config.FocusBonusPermille : 1000;
+
+                    // Stacking: planet, focus and research are separate multiplicative groups.
+                    cp.ExtractRate = extract * body.OreRichness / 1000 * mining / 1000 * extractBonus / 1000 * cp.PowerPermille / 1000;
+                    cp.RefineOreRate = refine * body.RefineBonus / 1000 * industry / 1000 * refineBonus / 1000 * cp.PowerPermille / 1000;
+                    cp.RefineOutRate = cp.RefineOreRate * plan.RefineRatio;
+                    cp.LabRate = lab * body.LabBonus / 1000 * science / 1000 * labBonus / 1000 * cp.PowerPermille / 1000;
+
+                    cp.OreCap = (Config.ColonyOreCapPerTier * c.Tier + Config.DepotOrePerLevel * depotLevels) * storage / 1000 * Units.Ore;
+                    cp.AlloyCap = (Config.ColonyAlloyCapPerTier * c.Tier + Config.DepotAlloyPerLevel * depotLevels) * storage / 1000 * Units.Alloy;
+
+                    var prev = old != null ? old.FindColony(c.Id) : null;
+                    if (prev != null)
+                    {
+                        cp.LastExtract = prev.LastExtract; cp.LastRefineOut = prev.LastRefineOut;
+                        cp.ExtractLimit = prev.ExtractLimit; cp.RefineLimit = prev.RefineLimit;
+                    }
+                    plan.Colonies[i] = cp;
+                    index[c.Id] = cp;
+                }
+
+                var routes = new List<Route>(State.Routes);
+                routes.Sort((a, b) => a.Id.CompareTo(b.Id));
+                var list = new List<RoutePlan>();
+                foreach (var r in routes)
+                {
+                    var ship = FindShip(r.ShipId);
+                    if (ship == null || !LocExists(r.FromLoc) || !LocExists(r.ToLoc)) continue;
+                    var rp = new RoutePlan
+                    {
+                        RouteId = r.Id,
+                        ShipId = r.ShipId,
+                        Resource = r.Resource,
+                        RoundTripSeconds = TravelSeconds(r.FromLoc, r.ToLoc),
+                        Rate = RouteRate(ship.Level, r.Resource, r.FromLoc, r.ToLoc),
+                    };
+                    bool ore = r.Resource == Res.Ore;
+                    rp.SrcIdx = r.FromLoc == 0 ? (ore ? EconomyPlan.VStationOre : EconomyPlan.VStationAlloy)
+                                               : (ore ? index[r.FromLoc].OreIdx : index[r.FromLoc].AlloyIdx);
+                    if (r.ToLoc == 0)
+                    {
+                        rp.DeliveredStatIdx = ore ? EconomyPlan.VStatOreDelivered : EconomyPlan.VStatAlloyDelivered;
+                        rp.Sold = ore ? State.AutoSellOre : State.AutoSellAlloy;
+                        rp.Price = ore ? Config.OrePrice : Config.AlloyPrice;
+                        rp.DstIdx = ore ? EconomyPlan.VStationOre : EconomyPlan.VStationAlloy;
+                        rp.DstCap = ore ? plan.StationOreCap : plan.StationAlloyCap;
+                    }
+                    else
+                    {
+                        rp.DstIdx = ore ? index[r.ToLoc].OreIdx : index[r.ToLoc].AlloyIdx;
+                        rp.DstCap = ore ? index[r.ToLoc].OreCap : index[r.ToLoc].AlloyCap;
+                    }
+                    var prev = old != null ? old.FindRouteByShip(r.ShipId) : null;
+                    if (prev != null && prev.RouteId == r.Id) { rp.LastMoved = prev.LastMoved; rp.Limit = prev.Limit; }
+                    list.Add(rp);
+                }
+                plan.Routes = list.ToArray();
+            }
+
+            plan.VectorSize = EconomyPlan.VColonyBase + 2 * colonies.Count;
+            Plan = plan;
+        }
+
+        private long[] ToVector()
+        {
+            var v = new long[Plan.VectorSize];
+            v[EconomyPlan.VCredits] = State.Credits;
+            v[EconomyPlan.VData] = State.ResearchData;
+            v[EconomyPlan.VStationOre] = State.Station.Ore;
+            v[EconomyPlan.VStationAlloy] = State.Station.Alloy;
+            v[EconomyPlan.VStatOreExtracted] = State.Stats.OreExtracted;
+            v[EconomyPlan.VStatAlloyProduced] = State.Stats.AlloyProduced;
+            v[EconomyPlan.VStatOreDelivered] = State.Stats.OreDelivered;
+            v[EconomyPlan.VStatAlloyDelivered] = State.Stats.AlloyDelivered;
+            v[EconomyPlan.VStatCreditsIncome] = State.Stats.CreditsIncome;
+            v[EconomyPlan.VStatDataProduced] = State.Stats.DataProduced;
+            foreach (var cp in Plan.Colonies)
+            {
+                var c = FindColony(cp.ColonyId);
+                v[cp.OreIdx] = c.Inv.Ore;
+                v[cp.AlloyIdx] = c.Inv.Alloy;
+            }
+            return v;
+        }
+
+        private void FromVector(long[] v)
+        {
+            State.Credits = v[EconomyPlan.VCredits];
+            State.ResearchData = v[EconomyPlan.VData];
+            State.Station.Ore = v[EconomyPlan.VStationOre];
+            State.Station.Alloy = v[EconomyPlan.VStationAlloy];
+            State.Stats.OreExtracted = v[EconomyPlan.VStatOreExtracted];
+            State.Stats.AlloyProduced = v[EconomyPlan.VStatAlloyProduced];
+            State.Stats.OreDelivered = v[EconomyPlan.VStatOreDelivered];
+            State.Stats.AlloyDelivered = v[EconomyPlan.VStatAlloyDelivered];
+            State.Stats.CreditsIncome = v[EconomyPlan.VStatCreditsIncome];
+            State.Stats.DataProduced = v[EconomyPlan.VStatDataProduced];
+            foreach (var cp in Plan.Colonies)
+            {
+                var c = FindColony(cp.ColonyId);
+                c.Inv.Ore = v[cp.OreIdx];
+                c.Inv.Alloy = v[cp.AlloyIdx];
+            }
+        }
+
+        // ------------------------------------------------------------------ settlement
+
+        /// <summary>
+        /// Advances the economy from the last checkpoint to <paramref name="nowMs"/>.
+        /// Time only moves forward and only in whole ticks on a fixed grid, so settling once over a
+        /// long interval gives exactly the same result as settling many times over its pieces.
+        /// A job takes effect at the first tick boundary at or after its end time. Production is
+        /// limited by the accrual budget; job timers are not.
+        /// Pass present = true while the player is actually in the app: it refills the budget.
+        /// </summary>
+        public SettleReport Settle(long nowMs, bool present)
+        {
+            var report = new SettleReport();
+            long ticks = nowMs > State.LastSettledMs ? (nowMs - State.LastSettledMs) / Units.TickMs : 0;
+            if (ticks > 0)
+            {
+                long[] v = ToVector();
+                long[] start = (long[])v.Clone();
+                report.ElapsedMs = ticks * Units.TickMs;
+
+                while (ticks > 0)
+                {
+                    if (ApplyDueJobs(State.LastSettledMs, report)) RebuildPlan();
+
+                    long step = ticks;
+                    long nextJob = NextJobEndMs();
+                    if (nextJob != long.MaxValue)
+                    {
+                        long untilJob = (nextJob - State.LastSettledMs + Units.TickMs - 1) / Units.TickMs;
+                        if (untilJob < 1) untilJob = 1;
+                        if (untilJob < step) step = untilJob;
+                    }
+
+                    long productive = Math.Min(step, State.AccrualBudgetTicks);
+                    if (productive > 0)
+                    {
+                        Economy.Simulate(v, Plan, productive);
+                        State.AccrualBudgetTicks -= productive;
+                        report.ProductionTicks += productive;
+                    }
+                    if (productive < step)
+                    {
+                        report.IdleTicks += step - productive;
+                        report.CapReached = true;
+                    }
+
+                    State.LastSettledMs = checked(State.LastSettledMs + step * Units.TickMs);
+                    ticks -= step;
+                }
+
+                FromVector(v);
+                report.OreExtracted = v[EconomyPlan.VStatOreExtracted] - start[EconomyPlan.VStatOreExtracted];
+                report.AlloyProduced = v[EconomyPlan.VStatAlloyProduced] - start[EconomyPlan.VStatAlloyProduced];
+                report.OreDelivered = v[EconomyPlan.VStatOreDelivered] - start[EconomyPlan.VStatOreDelivered];
+                report.AlloyDelivered = v[EconomyPlan.VStatAlloyDelivered] - start[EconomyPlan.VStatAlloyDelivered];
+                report.CreditsEarned = v[EconomyPlan.VStatCreditsIncome] - start[EconomyPlan.VStatCreditsIncome];
+                report.DataProduced = v[EconomyPlan.VStatDataProduced] - start[EconomyPlan.VStatDataProduced];
+            }
+
+            if (ApplyDueJobs(State.LastSettledMs, report)) RebuildPlan();
+            if (present) State.AccrualBudgetTicks = AccrualCapTicks();
+            return report;
+        }
+
+        private long NextJobEndMs()
+        {
+            long next = long.MaxValue;
+            foreach (var c in State.Colonies)
+                foreach (var f in c.Facilities)
+                    if (f.UpgradeEndMs > 0 && f.UpgradeEndMs < next) next = f.UpgradeEndMs;
+            foreach (var r in State.Research)
+                if (r.Status == ResearchStatus.InProgress && r.EndMs < next) next = r.EndMs;
+            foreach (var m in State.Missions)
+                if (m.State == MissionState.Traveling && m.EndMs < next) next = m.EndMs;
+            return next;
+        }
+
+        /// <summary>Completes every job whose end time has been reached. Returns true if rates may have changed.</summary>
+        private bool ApplyDueJobs(long timeMs, SettleReport report)
+        {
+            bool changed = false;
+            foreach (var c in State.Colonies)
+            {
+                foreach (var f in c.Facilities)
+                {
+                    if (f.UpgradeEndMs > 0 && f.UpgradeEndMs <= timeMs)
+                    {
+                        f.Level++;
+                        f.UpgradeEndMs = 0;
+                        changed = true;
+                        report.Completed.Add(Config.Facilities[f.Type].Name + " Lv " + f.Level + " ready on " + BodyName(c.BodyId));
+                    }
+                }
+            }
+            foreach (var r in State.Research)
+            {
+                if (r.Status == ResearchStatus.InProgress && r.EndMs <= timeMs)
+                {
+                    r.Status = ResearchStatus.Done;
+                    r.EndMs = 0;
+                    changed = true;
+                    var def = Config.FindResearch(r.Id);
+                    report.Completed.Add("Research complete: " + def.Name);
+                    if (def.Effect == EffectKind.UnlockSystem) UnlockSystem(def.Value);
+                }
+            }
+            foreach (var m in State.Missions)
+            {
+                if (m.State == MissionState.Traveling && m.EndMs <= timeMs)
+                {
+                    m.State = MissionState.Arrived;
+                    report.Completed.Add("Scout reached " + BodyName(m.TargetBodyId));
+                }
+            }
+            return changed;
+        }
+
+        private void UnlockSystem(int index)
+        {
+            if (IsSystemUnlocked(index)) return;
+            var sys = new SystemState { Index = index, GenVersion = Config.GenVersion };
+            State.Systems.Add(sys);
+            var gen = GetSystem(index);
+            foreach (var b in gen.Layout.Bodies) sys.Bodies.Add(new BodyState { Id = b.Id });
+        }
+
+        // ------------------------------------------------------------------ commands
+
+        private void Begin(long nowMs) { Settle(nowMs, true); }
+
+        private Err Done()
+        {
+            State.Revision++;
+            RebuildPlan();
+            return Err.Ok;
+        }
+
+        private Err CheckFunds(long credits, long alloy, long data)
+        {
+            if (State.Credits < checked(credits * Units.Credits)) return Err.InsufficientCredits;
+            if (State.Station.Alloy < checked(alloy * Units.Alloy)) return Err.InsufficientAlloy;
+            if (State.ResearchData < checked(data * Units.Data)) return Err.InsufficientData;
+            return Err.Ok;
+        }
+
+        private void Spend(long credits, long alloy, long data)
+        {
+            State.Credits -= credits * Units.Credits;
+            State.Station.Alloy -= alloy * Units.Alloy;
+            State.ResearchData -= data * Units.Data;
+        }
+
+        public Ship IdleScout()
+        {
+            foreach (var s in State.Ships)
+                if (s.Role == ShipRole.Scout && FindMissionByShip(s.Id) == null) return s;
+            return null;
+        }
+
+        public int SurveySeconds(int bodyId)
+        {
+            return WorldGenerator.SystemOf(bodyId) == 0 ? Config.SurveySecondsHome : Config.SurveySecondsFar;
+        }
+
+        public Err StartSurvey(int bodyId, long nowMs)
+        {
+            Begin(nowMs);
+            var body = FindBody(bodyId);
+            if (body == null) return Err.UnknownTarget;
+            if (body.Surveyed) return Err.AlreadyDone;
+            if (FindMissionForBody(bodyId) != null) return Err.Busy;
+            var scout = IdleScout();
+            if (scout == null) return Err.Busy;
+
+            State.Missions.Add(new Mission
+            {
+                Id = State.NextId++,
+                ShipId = scout.Id,
+                TargetBodyId = bodyId,
+                StartMs = nowMs,
+                EndMs = nowMs + SurveySeconds(bodyId) * 1000L,
+                State = MissionState.Traveling,
+            });
+            return Done();
+        }
+
+        /// <summary>
+        /// Collects an arrived survey: reveals the world permanently and pays the data reward.
+        /// The mission is removed, so claiming it twice fails with UnknownTarget.
+        /// </summary>
+        public Err ClaimMission(int missionId, long nowMs)
+        {
+            Begin(nowMs);
+            Mission m = null;
+            foreach (var x in State.Missions) if (x.Id == missionId) m = x;
+            if (m == null) return Err.UnknownTarget;
+            if (m.State != MissionState.Arrived) return Err.Busy;
+
+            var body = FindBody(m.TargetBodyId);
+            int system = WorldGenerator.SystemOf(body.Id);
+            if (!body.Surveyed)
+            {
+                var gen = GetSystem(system);
+                var traits = gen.Traits[WorldGenerator.SlotOf(body.Id) - 1];
+                body.Surveyed = true;
+                body.GenVersion = Config.GenVersion;
+                body.Type = traits.Type;
+                body.Colonizable = traits.Colonizable;
+                body.OreRichness = traits.OreRichness;
+                body.Solar = traits.Solar;
+                body.RefineBonus = traits.RefineBonus;
+                body.LabBonus = traits.LabBonus;
+                body.PowerUpkeep = traits.PowerUpkeep;
+                body.Slots = traits.Slots;
+
+                State.ResearchData = checked(State.ResearchData + (system == 0 ? Config.SurveyDataHome : Config.SurveyDataFar) * Units.Data);
+                State.Stats.Surveys++;
+                if (system != 0) State.Stats.FarSurveys++;
+            }
+            State.Missions.Remove(m);
+            return Done();
+        }
+
+        public Err EstablishOutpost(int bodyId, long nowMs)
+        {
+            Begin(nowMs);
+            var body = FindBody(bodyId);
+            if (body == null) return Err.UnknownTarget;
+            if (!body.Surveyed) return Err.PrerequisiteMissing;
+            if (!body.Colonizable) return Err.NotAllowed;
+            if (FindColonyOnBody(bodyId) != null) return Err.AlreadyDone;
+            if (State.Colonies.Count >= Config.MaxColonies) return Err.LimitReached;
+
+            long credits = Config.OutpostCostCredits(State.Colonies.Count);
+            long alloy = Config.OutpostCostAlloy(State.Colonies.Count);
+            var funds = CheckFunds(credits, alloy, 0);
+            if (funds != Err.Ok) return funds;
+
+            Spend(credits, alloy, 0);
+            State.Colonies.Add(new Colony { Id = State.NextId++, BodyId = bodyId });
+            return Done();
+        }
+
+        /// <summary>Only the Generator and Extractor can be built until the opening contracts are claimed.</summary>
+        public bool IsFacilityUnlocked(FacilityType type)
+        {
+            if (type == FacilityType.Generator || type == FacilityType.Extractor) return true;
+            return State.ContractIndex >= Config.StarterOnlyUntilContract;
+        }
+
+        public Err Build(int colonyId, int slot, FacilityType type, long nowMs)
+        {
+            Begin(nowMs);
+            var c = FindColony(colonyId);
+            if (c == null) return Err.UnknownTarget;
+            if (type == FacilityType.None || !Config.Facilities.ContainsKey(type)) return Err.InvalidArgument;
+            if (!IsFacilityUnlocked(type)) return Err.PrerequisiteMissing;
+            if (slot < 0 || slot >= UnlockedSlots(c)) return Err.NotAllowed;
+            if (FindFacility(c, slot) != null) return Err.SlotOccupied;
+
+            var def = Config.Facilities[type];
+            long credits = Config.CostCredits(def, 1);
+            long alloy = Config.CostAlloy(def, 1);
+            var funds = CheckFunds(credits, alloy, 0);
+            if (funds != Err.Ok) return funds;
+
+            Spend(credits, alloy, 0);
+            c.Facilities.Add(new Facility { Slot = slot, Type = type, Level = 0, UpgradeEndMs = nowMs + Config.BuildMs(def, 1) });
+            return Done();
+        }
+
+        public Err Upgrade(int colonyId, int slot, long nowMs)
+        {
+            Begin(nowMs);
+            var c = FindColony(colonyId);
+            if (c == null) return Err.UnknownTarget;
+            var f = FindFacility(c, slot);
+            if (f == null) return Err.UnknownTarget;
+            if (f.UpgradeEndMs > 0) return Err.Busy;
+            var def = Config.Facilities[f.Type];
+            if (f.Level >= def.MaxLevel) return Err.MaxLevel;
+
+            int target = f.Level + 1;
+            long credits = Config.CostCredits(def, target);
+            long alloy = Config.CostAlloy(def, target);
+            var funds = CheckFunds(credits, alloy, 0);
+            if (funds != Err.Ok) return funds;
+
+            Spend(credits, alloy, 0);
+            f.UpgradeEndMs = nowMs + Config.BuildMs(def, target);
+            return Done();
+        }
+
+        /// <summary>Clears a slot with no refund, so a poor early choice is never a permanent trap.</summary>
+        public Err Demolish(int colonyId, int slot, long nowMs)
+        {
+            Begin(nowMs);
+            var c = FindColony(colonyId);
+            if (c == null) return Err.UnknownTarget;
+            var f = FindFacility(c, slot);
+            if (f == null) return Err.UnknownTarget;
+            c.Facilities.Remove(f);
+            return Done();
+        }
+
+        public Err UpgradeTier(int colonyId, long nowMs)
+        {
+            Begin(nowMs);
+            var c = FindColony(colonyId);
+            if (c == null) return Err.UnknownTarget;
+            if (c.Tier >= Config.MaxTier) return Err.MaxLevel;
+
+            long credits = Config.TierCostCredits[c.Tier + 1];
+            long alloy = Config.TierCostAlloy[c.Tier + 1];
+            var funds = CheckFunds(credits, alloy, 0);
+            if (funds != Err.Ok) return funds;
+
+            Spend(credits, alloy, 0);
+            c.Tier++;
+            return Done();
+        }
+
+        public long FocusCost(Colony c) { return c.Focus == Focus.None ? 0 : Config.FocusChangeCost; }
+
+        public Err SetFocus(int colonyId, Focus focus, long nowMs)
+        {
+            Begin(nowMs);
+            var c = FindColony(colonyId);
+            if (c == null) return Err.UnknownTarget;
+            if (c.Focus == focus) return Err.NothingToDo;
+            long credits = FocusCost(c);
+            var funds = CheckFunds(credits, 0, 0);
+            if (funds != Err.Ok) return funds;
+
+            Spend(credits, 0, 0);
+            c.Focus = focus;
+            return Done();
+        }
+
+        public Err AssignRoute(int shipId, int fromLoc, int toLoc, Res resource, long nowMs)
+        {
+            Begin(nowMs);
+            var ship = FindShip(shipId);
+            if (ship == null) return Err.UnknownTarget;
+            if (ship.Role != ShipRole.Hauler) return Err.NotAllowed;
+            if (resource != Res.Ore && resource != Res.Alloy) return Err.InvalidArgument;
+            if (fromLoc == toLoc) return Err.InvalidArgument;
+            if (!LocExists(fromLoc) || !LocExists(toLoc)) return Err.UnknownTarget;
+
+            var existing = FindRouteByShip(shipId);
+            if (existing != null) State.Routes.Remove(existing);
+            State.Routes.Add(new Route { Id = State.NextId++, ShipId = shipId, FromLoc = fromLoc, ToLoc = toLoc, Resource = resource, StartedMs = nowMs });
+            return Done();
+        }
+
+        public Err ClearRoute(int shipId, long nowMs)
+        {
+            Begin(nowMs);
+            var existing = FindRouteByShip(shipId);
+            if (existing == null) return Err.NothingToDo;
+            State.Routes.Remove(existing);
+            return Done();
+        }
+
+        public Err BuyHauler(long nowMs)
+        {
+            Begin(nowMs);
+            int owned = CountHaulers();
+            if (owned >= Config.MaxHaulers) return Err.LimitReached;
+            long credits = Config.HaulerBuyCredits(owned);
+            long alloy = Config.HaulerBuyAlloy(owned);
+            var funds = CheckFunds(credits, alloy, 0);
+            if (funds != Err.Ok) return funds;
+
+            Spend(credits, alloy, 0);
+            State.Ships.Add(new Ship { Id = State.NextId++, Role = ShipRole.Hauler });
+            return Done();
+        }
+
+        public Err UpgradeHauler(int shipId, long nowMs)
+        {
+            Begin(nowMs);
+            var ship = FindShip(shipId);
+            if (ship == null) return Err.UnknownTarget;
+            if (ship.Role != ShipRole.Hauler) return Err.NotAllowed;
+            if (ship.Level >= Config.HaulerMaxLevel) return Err.MaxLevel;
+
+            int target = ship.Level + 1;
+            long credits = Config.HaulerUpgradeCredits(target);
+            long alloy = Config.HaulerUpgradeAlloy(target);
+            var funds = CheckFunds(credits, alloy, 0);
+            if (funds != Err.Ok) return funds;
+
+            Spend(credits, alloy, 0);
+            ship.Level = target;
+            return Done();
+        }
+
+        public bool ResearchAvailable(ResearchDef def)
+        {
+            foreach (int p in def.Prereqs) if (!IsResearched(p)) return false;
+            return true;
+        }
+
+        public Err StartResearch(int id, long nowMs)
+        {
+            Begin(nowMs);
+            var def = Config.FindResearch(id);
+            var rs = FindResearch(id);
+            if (def == null || rs == null) return Err.UnknownTarget;
+            if (rs.Status == ResearchStatus.Done) return Err.AlreadyDone;
+            if (rs.Status == ResearchStatus.InProgress) return Err.Busy;
+            if (!ResearchAvailable(def)) return Err.PrerequisiteMissing;
+            if (ActiveResearch() != null) return Err.Busy;
+            var funds = CheckFunds(0, def.CostAlloy, def.CostData);
+            if (funds != Err.Ok) return funds;
+
+            Spend(0, def.CostAlloy, def.CostData);
+            rs.Status = ResearchStatus.InProgress;
+            rs.EndMs = nowMs + def.Seconds * 1000L;
+            return Done();
+        }
+
+        /// <summary>Sells station stock at the market price. Pass a negative amount to sell everything.</summary>
+        public Err Sell(Res resource, long units, long nowMs)
+        {
+            Begin(nowMs);
+            if (resource != Res.Ore && resource != Res.Alloy) return Err.InvalidArgument;
+            long stock = State.Station.Get(resource);
+            long amount = units < 0 ? stock : Math.Min(stock, checked(units * Units.Scale(resource)));
+            if (amount <= 0) return Err.NothingToDo;
+
+            long income = checked(amount * (resource == Res.Ore ? Config.OrePrice : Config.AlloyPrice));
+            State.Station.Add(resource, -amount);
+            State.Credits = checked(State.Credits + income);
+            State.Stats.CreditsIncome = checked(State.Stats.CreditsIncome + income);
+            return Done();
+        }
+
+        public Err SetAutoSell(Res resource, bool on, long nowMs)
+        {
+            Begin(nowMs);
+            if (resource == Res.Ore) State.AutoSellOre = on;
+            else if (resource == Res.Alloy) State.AutoSellAlloy = on;
+            else return Err.InvalidArgument;
+            return Done();
+        }
+
+        public bool ContractReady()
+        {
+            var c = CurrentContract();
+            if (c == null) return false;
+            var p = c.Progress(this);
+            return p[0] >= p[1];
+        }
+
+        public Err ClaimContract(long nowMs)
+        {
+            Begin(nowMs);
+            var c = CurrentContract();
+            if (c == null) return Err.NothingToDo;
+            if (!ContractReady()) return Err.PrerequisiteMissing;
+
+            State.Credits = checked(State.Credits + c.RewardCredits * Units.Credits);
+            State.ResearchData = checked(State.ResearchData + c.RewardData * Units.Data);
+            State.ContractIndex++;
+            return Done();
+        }
+    }
+}

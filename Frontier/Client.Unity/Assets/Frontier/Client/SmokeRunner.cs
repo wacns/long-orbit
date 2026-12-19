@@ -1,0 +1,448 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using System.Text;
+using Frontier.Core;
+using UnityEngine;
+
+namespace Frontier.Client
+{
+    /// <summary>
+    /// Scripted end-to-end checks of the built player. Three launches are supported:
+    ///   -smoke &lt;folder&gt;        plays the whole loop in memory (fixed seed, never touches a save);
+    ///   -smoke-save &lt;folder&gt;   plays the opening, then quits through the normal quit path so the
+    ///                          real save code writes a file into that folder;
+    ///   -smoke-load &lt;folder&gt;   starts from that file with "-clockoffset &lt;ms&gt;" to stand in for
+    ///                          time spent away, and checks the loaded state and the return summary.
+    /// Each writes screenshots and a result JSON and exits with 0 only if every check passed.
+    ///
+    /// The runs work with the screen off or the session locked: when Windows reports no display
+    /// (or with -forcefallback) the HUD is drawn through a texture. See EnableHeadlessHud.
+    /// </summary>
+    public sealed class SmokeRunner : MonoBehaviour
+    {
+        public string OutputDir;
+
+        private GameApp _app;
+        private readonly List<string> _checks = new List<string>();
+        private readonly List<string> _errors = new List<string>();
+        private int _failed;
+        private int _frames;
+        private float _frameTime, _worstFrame;
+        private string _summary = "run did not finish";
+        private string _hudStart = "", _hudEnd = "";
+        private bool _headless;
+        private RenderTexture _hudTexture;
+
+        private Game G { get { return _app.Game; } }
+        private string FingerprintPath { get { return Path.Combine(OutputDir, "fingerprint.txt"); } }
+
+        private IEnumerator Start()
+        {
+            _app = GameApp.I;
+            Directory.CreateDirectory(OutputDir);
+            Application.logMessageReceived += OnLog;
+            IEnumerator script = _app.Smoke == SmokePhase.Save ? RunSave() : _app.Smoke == SmokePhase.Load ? RunLoad() : Run();
+            yield return RunSafely(script);
+        }
+
+        private IEnumerator RunSafely(IEnumerator run)
+        {
+            while (true)
+            {
+                bool more;
+                try { more = run.MoveNext(); }
+                catch (Exception e)
+                {
+                    _errors.Add("Smoke script threw: " + e);
+                    break;
+                }
+                if (!more) break;
+                yield return run.Current;
+            }
+            Finish();
+        }
+
+        private void OnLog(string condition, string stackTrace, LogType type)
+        {
+            if (type == LogType.Error || type == LogType.Exception || type == LogType.Assert)
+                _errors.Add(type + ": " + condition);
+        }
+
+        private void Update()
+        {
+            _frames++;
+            _frameTime += Time.unscaledDeltaTime;
+            if (_frames > 30 && Time.unscaledDeltaTime > _worstFrame) _worstFrame = Time.unscaledDeltaTime;
+        }
+
+        // ------------------------------------------------------------------ helpers
+
+        private void Check(bool ok, string what)
+        {
+            _checks.Add((ok ? "PASS " : "FAIL ") + what);
+            if (!ok) _failed++;
+        }
+
+        private void Advance(long ms)
+        {
+            _app.DebugOffsetMs += ms;
+            G.Settle(_app.NowMs, true);
+            _app.StructureVersion++;
+        }
+
+        private IEnumerator Frames(int n) { for (int i = 0; i < n; i++) yield return null; }
+
+        private IEnumerator Shot(string name)
+        {
+            yield return Frames(3);
+            ScreenCapture.CaptureScreenshot(Path.Combine(OutputDir, name + ".png"));
+            yield return Frames(3);
+        }
+
+        /// <summary>Waits for the splash, then switches to the texture HUD if there is no display.</summary>
+        private IEnumerator Prepare()
+        {
+            while (!UnityEngine.Rendering.SplashScreen.isFinished) yield return null;
+            bool force = Array.IndexOf(Environment.GetCommandLineArgs(), "-forcefallback") >= 0;
+            if (force || Display.displays[0].renderingWidth <= 0)
+            {
+                EnableHeadlessHud();
+                yield return Frames(5);
+            }
+            yield return new WaitForSecondsRealtime(1.5f);
+        }
+
+        /// <summary>
+        /// TEST HARNESS ONLY. When Windows reports no display (screen off, locked or disconnected
+        /// session) the screen-space HUD panel gets a zero size and draws nothing. So that an
+        /// unattended run can still check the HUD, it is rendered into a texture of the window
+        /// size and drawn over the frame. Translucent panels come out slightly darker than on a
+        /// real display.
+        /// </summary>
+        private void EnableHeadlessHud()
+        {
+            _headless = true;
+            _hudTexture = new RenderTexture(Screen.width, Screen.height, 24, RenderTextureFormat.ARGB32);
+            _hudTexture.Create();
+            var panel = _app.Document.panelSettings;
+            panel.targetTexture = _hudTexture;
+            panel.clearColor = true;
+            panel.colorClearValue = new Color(0, 0, 0, 0);
+        }
+
+        private void OnGUI()
+        {
+            if (_hudTexture == null || Event.current.type != EventType.Repaint) return;
+            GUI.DrawTexture(new Rect(0, 0, Screen.width, Screen.height), _hudTexture, ScaleMode.StretchToFill, true);
+        }
+
+        private int BodyOfType(BodyType type)
+        {
+            var sys = G.GetSystem(0);
+            for (int i = 0; i < sys.Traits.Count; i++) if (sys.Traits[i].Type == type) return sys.Layout.Bodies[i].Id;
+            return -1;
+        }
+
+        /// <summary>Runs the same picking code a finger tap reaches, at the screen position of a world point.</summary>
+        private void Tap(Vector3 world)
+        {
+            Vector3 screen = _app.Cam.WorldToScreenPoint(world);
+            _app.World.HandleTap(new Vector2(screen.x, screen.y));
+        }
+
+        // ------------------------------------------------------------------ full loop
+
+        private IEnumerator Run()
+        {
+            var hud = _app.Hud;
+            int rocky = BodyOfType(BodyType.Rocky), desert = BodyOfType(BodyType.Desert);
+            yield return Prepare();
+            yield return Shot("01_start");
+            _hudStart = hud.Diagnostics();
+            Check(hud.LayoutLooksValid(), "HUD has a valid layout at start");
+
+            // --- scan and discover, through taps and the HUD
+            Tap(_app.World.BodyPosition(rocky));
+            Check(_app.SelectedBody == rocky, "tapping a world selects it");
+            yield return Shot("02_unsurveyed_world");
+            Check(hud.Click("act-survey"), "Send scout button starts a survey");
+            Check(G.FindMissionForBody(rocky) != null, "survey mission exists");
+            Advance(9000);
+            yield return new WaitForSecondsRealtime(0.4f);
+            yield return Shot("03_scout_en_route");
+            Advance(13000);
+            yield return Frames(3);
+            Check(hud.Click("act-claim-survey"), "Collect survey button works");
+            Check(G.FindBody(rocky).Surveyed, "world is surveyed");
+            yield return Frames(2);
+            Check(hud.Click("contract-claim"), "contract 1 claimed from the HUD");
+            yield return Shot("04_surveyed_world");
+
+            // --- colonize
+            Check(hud.Click("act-outpost"), "Establish outpost button works");
+            var colony = G.FindColonyOnBody(rocky);
+            Check(colony != null, "outpost exists");
+            yield return Frames(2);
+            hud.Click("contract-claim");
+            yield return Frames(2);
+            Tap(new Vector3(60f, 0f, 60f));
+            Check(_app.SelectedBody < 0, "tapping empty space clears the selection");
+            Tap(_app.World.BodyPosition(rocky));
+            Tap(_app.World.BodyPosition(rocky));
+            Check(_app.FocusedBody == rocky, "a second tap on a colony world opens its close-up");
+            yield return new WaitForSecondsRealtime(1.3f);
+            yield return Shot("05_colony_empty");
+
+            // --- build
+            Tap(_app.World.SitePosition(rocky, 0));
+            Check(_app.SelectedSlot == 0, "tapping a building site selects it");
+            yield return Shot("06_build_menu");
+            Check(!hud.Click("build-Refinery"), "Refinery is locked during the opening");
+            Check(hud.Click("build-Generator"), "Generator can be built from the menu");
+            Tap(_app.World.SitePosition(rocky, 1));
+            Check(_app.SelectedSlot == 1, "tapping another site moves the selection");
+            yield return Frames(2);
+            Check(hud.Click("build-Extractor"), "Extractor can be built from the menu");
+            yield return Shot("07_under_construction");
+            Advance(12000);
+            yield return Frames(2);
+            hud.Click("contract-claim");
+            Check(G.CountBuiltKinds(FacilityType.Generator, FacilityType.Extractor) == 2, "both facilities finished building");
+            _app.SelectSlot(-1);
+
+            // --- transport
+            Check(hud.Click("tab-fleet"), "Fleet tab opens");
+            yield return Frames(2);
+            Check(hud.Click("route-edit-1"), "route editor opens");
+            yield return Shot("08_route_editor");
+            Check(hud.Click("route-assign"), "route assigned from the HUD");
+            Check(G.State.Routes.Count == 1, "route exists");
+            Advance(150_000);
+            yield return Shot("09_fleet_running");
+            Check(G.State.Stats.OreDelivered > 0, "ore reached the station");
+            Check(G.State.Credits > 0, "delivered ore was sold");
+
+            Check(hud.Click("tab-map"), "Map tab opens");
+            yield return new WaitForSecondsRealtime(0.6f);
+            yield return Shot("10_colony_running");
+            _app.SelectSlot(1);
+            yield return Shot("11_facility_panel");
+            Check(hud.Click("act-slot-back"), "back to colony overview");
+            Check(hud.Click("act-back"), "System view button returns to the system");
+            yield return new WaitForSecondsRealtime(1.3f);
+            yield return Shot("12_system_with_route");
+            Check(hud.Click("act-view-colony"), "View outpost button opens the close-up");
+            Check(_app.FocusedBody == rocky, "close-up is open again");
+            _app.BackToSystem();
+
+            // --- the rest of the loop, through the same commands the HUD issues
+            long limit = _app.NowMs + 3 * 3600_000L;
+            int guard = 0;
+            while (G.CurrentContract() != null && _app.NowMs < limit)
+            {
+                Advance(5000);
+                long now = _app.NowMs;
+                G.ClaimContract(now);
+                foreach (var m in new List<Mission>(G.State.Missions)) G.ClaimMission(m.Id, now);
+                foreach (var sys in G.State.Systems)
+                    foreach (var b in sys.Bodies)
+                        if (!b.Surveyed && G.IdleScout() != null) G.StartSurvey(b.Id, now);
+
+                var a = G.FindColonyOnBody(rocky);
+                var haulers = new List<Ship>();
+                foreach (var s in G.State.Ships) if (s.Role == ShipRole.Hauler) haulers.Add(s);
+                if (G.State.ContractIndex >= 4)
+                {
+                    G.Build(a.Id, 2, FacilityType.Refinery, now);
+                    if (G.CountBuiltKinds(FacilityType.Refinery) > 0) G.Upgrade(a.Id, 0, now);
+                    if (haulers.Count < 2) G.BuyHauler(now);
+                    else if (G.FindRouteByShip(haulers[1].Id) == null) G.AssignRoute(haulers[1].Id, a.Id, 0, Res.Alloy, now);
+                }
+                if (G.State.ContractIndex >= 6)
+                {
+                    G.EstablishOutpost(desert, now);
+                    var b = G.FindColonyOnBody(desert);
+                    if (b != null)
+                    {
+                        G.Build(b.Id, 0, FacilityType.Generator, now);
+                        G.Build(b.Id, 1, FacilityType.Laboratory, now);
+                        G.Build(b.Id, 2, FacilityType.Laboratory, now);
+                        if (b.Focus == Focus.None) G.SetFocus(b.Id, Focus.Science, now);
+                        if (a.Focus == Focus.None) G.SetFocus(a.Id, Focus.Mining, now);
+                    }
+                    foreach (int id in new[] { 1, 2, 3, GameConfig.ResearchJumpDrive }) G.StartResearch(id, now);
+                }
+                if (++guard % 40 == 0) yield return null;
+            }
+            _app.StructureVersion++;
+            Check(G.CurrentContract() == null, "all contracts completed");
+            Check(G.IsSystemUnlocked(1), "second system unlocked by Jump Drive");
+            Check(G.State.Stats.FarSurveys >= 1, "a world in the second system was surveyed");
+            long loopMs = _app.NowMs - G.State.CreatedMs;
+
+            yield return new WaitForSecondsRealtime(0.6f);
+            yield return Shot("13_system_late");
+            _app.FocusBody(desert);
+            yield return new WaitForSecondsRealtime(1.3f);
+            yield return Shot("14_second_colony");
+            _app.BackToSystem();
+
+            Check(hud.Click("tab-colonies"), "Colonies tab opens");
+            yield return Shot("15_colonies");
+            Check(hud.Click("tab-research"), "Research tab opens");
+            yield return Shot("16_research");
+            Check(hud.Click("tab-command"), "Command tab opens");
+            yield return Shot("17_command");
+
+            // --- idle: eight hours away, then the return summary
+            long creditsBefore = G.State.Credits;
+            _app.DebugSkipAway(8 * 3600_000L);
+            yield return Frames(3);
+            Check(_app.OfflineReport != null, "return summary is raised after time away");
+            Check(G.State.Credits > creditsBefore, "credits accrued while away");
+            yield return Shot("18_welcome_back");
+            Check(hud.Click("offline-ok"), "return summary can be dismissed");
+
+            // --- the unlocked system
+            _app.SwitchSystem(1);
+            _app.SetTab(Tab.Map);
+            yield return new WaitForSecondsRealtime(1.0f);
+            yield return Shot("19_second_system");
+
+            _hudEnd = hud.Diagnostics();
+            Check(hud.LayoutLooksValid(), "HUD has a valid layout at the end");
+            _summary = "loop finished in " + Format.Duration(loopMs) + " of game time";
+        }
+
+        // ------------------------------------------------------------------ save, quit, relaunch
+
+        private IEnumerator RunSave()
+        {
+            var hud = _app.Hud;
+            int rocky = BodyOfType(BodyType.Rocky), desert = BodyOfType(BodyType.Desert);
+            if (File.Exists(FingerprintPath)) File.Delete(FingerprintPath);
+            // Every real save also records what was written, by a route independent of JsonUtility.
+            _app.AfterSave = state => File.WriteAllText(FingerprintPath, StateFingerprint.Of(state));
+            yield return Prepare();
+            _hudStart = hud.Diagnostics();
+
+            Check(!_app.LoadedFromSave, "save phase starts from a new game");
+            _app.SelectBody(rocky);
+            yield return Frames(2);
+            Check(hud.Click("act-survey"), "survey started");
+            Advance(22000);
+            yield return Frames(3);
+            Check(hud.Click("act-claim-survey"), "survey collected");
+            yield return Frames(2);
+            hud.Click("contract-claim");
+            Check(hud.Click("act-outpost"), "outpost established");
+            yield return Frames(2);
+            hud.Click("contract-claim");
+            var colony = G.FindColonyOnBody(rocky);
+            long now = _app.NowMs;
+            Check(G.Build(colony.Id, 0, FacilityType.Generator, now) == Err.Ok, "generator ordered");
+            Check(G.Build(colony.Id, 1, FacilityType.Extractor, now) == Err.Ok, "extractor ordered");
+            Advance(12000);
+            int hauler = 0;
+            foreach (var s in G.State.Ships) if (s.Role == ShipRole.Hauler) hauler = s.Id;
+            Check(G.AssignRoute(hauler, colony.Id, 0, Res.Ore, _app.NowMs) == Err.Ok, "route assigned");
+            Advance(120_000);
+            G.ClaimContract(_app.NowMs);
+
+            // Leave work in flight so the relaunch has timers to finish.
+            Check(G.Upgrade(colony.Id, 1, _app.NowMs) == Err.Ok, "extractor upgrade left running");
+            Check(G.StartSurvey(desert, _app.NowMs) == Err.Ok, "second survey left in flight");
+            _app.StructureVersion++;
+            yield return Shot("save_before_quit");
+
+            _hudEnd = hud.Diagnostics();
+            _summary = "quitting with " + Format.Amount(G.State.Credits, Res.Credits) + " credits, 1 outpost, 1 route, 2 jobs in flight";
+            // Finish() quits through Application.Quit, so OnApplicationQuit performs the real save.
+        }
+
+        private IEnumerator RunLoad()
+        {
+            var hud = _app.Hud;
+            int rocky = BodyOfType(BodyType.Rocky), desert = BodyOfType(BodyType.Desert);
+            yield return Prepare();
+            _hudStart = hud.Diagnostics();
+
+            Check(_app.LoadedFromSave, "game started from the save file");
+            Check(G.State.UniverseSeed == 12345, "universe seed survived the save");
+            string expected = File.Exists(FingerprintPath) ? File.ReadAllText(FingerprintPath) : null;
+            Check(expected != null, "fingerprint of the saved state exists");
+            Check(expected != null && expected == _app.LoadedFingerprint, "loaded state equals the saved state, field for field");
+            Check(expected != null && expected.Length > 400, "fingerprint covers a real game state");
+
+            var report = _app.OfflineReport;
+            Check(report != null, "return summary raised on launch");
+            if (report != null)
+            {
+                Check(report.ElapsedMs >= 2 * 3600_000L - 300_000, "summary covers the time away (" + Format.Duration(report.ElapsedMs) + ")");
+                Check(report.OreExtracted > 0, "ore was mined while away");
+                Check(report.CreditsEarned > 0, "credits were earned while away");
+                Check(report.Completed.Count >= 2, "timers finished while away (" + report.Completed.Count + ")");
+            }
+            var colony = G.FindColonyOnBody(rocky);
+            Check(colony != null, "outpost survived the save");
+            if (colony != null)
+            {
+                var extractor = G.FindFacility(colony, 1);
+                Check(extractor != null && extractor.Level == 2 && extractor.UpgradeEndMs == 0, "extractor upgrade completed while away");
+            }
+            var mission = G.FindMissionForBody(desert);
+            Check(mission != null && mission.State == MissionState.Arrived, "survey arrived while away and is still claimable");
+            Check(G.State.Routes.Count == 1, "route survived the save");
+
+            yield return Shot("load_welcome_back");
+            Check(hud.Click("offline-ok"), "return summary dismissed");
+            if (mission != null) Check(G.ClaimMission(mission.Id, _app.NowMs) == Err.Ok, "survey claimed after relaunch");
+            _app.StructureVersion++;
+            yield return Shot("load_after");
+
+            _hudEnd = hud.Diagnostics();
+            _summary = "relaunched after " + (report != null ? Format.Duration(report.ElapsedMs) : "?") + " away";
+        }
+
+        // ------------------------------------------------------------------ result
+
+        private void Finish()
+        {
+            Application.logMessageReceived -= OnLog;
+            float avgMs = _frames > 0 ? _frameTime / _frames * 1000f : 0f;
+            bool passed = _failed == 0 && _errors.Count == 0;
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            var sb = new StringBuilder();
+            sb.Append("{\n");
+            sb.Append("  \"phase\": \"").Append(_app.Smoke).Append("\",\n");
+            sb.Append("  \"passed\": ").Append(passed ? "true" : "false").Append(",\n");
+            sb.Append("  \"summary\": \"").Append(Escape(_summary)).Append("\",\n");
+            sb.Append("  \"failedChecks\": ").Append(_failed).Append(",\n");
+            sb.Append("  \"loggedErrors\": ").Append(_errors.Count).Append(",\n");
+            sb.Append("  \"frames\": ").Append(_frames).Append(",\n");
+            sb.Append("  \"averageFrameMs\": ").Append(avgMs.ToString("0.00", inv)).Append(",\n");
+            sb.Append("  \"worstFrameMs\": ").Append((_worstFrame * 1000f).ToString("0.00", inv)).Append(",\n");
+            sb.Append("  \"screen\": \"").Append(Screen.width).Append("x").Append(Screen.height).Append("\",\n");
+            sb.Append("  \"display\": \"").Append(Display.displays[0].renderingWidth).Append("x").Append(Display.displays[0].renderingHeight).Append("\",\n");
+            sb.Append("  \"graphicsDevice\": \"").Append(Escape(SystemInfo.graphicsDeviceName)).Append("\",\n");
+            sb.Append("  \"noDisplayFallback\": ").Append(_headless ? "true" : "false").Append(",\n");
+            sb.Append("  \"hudAtStart\": \"").Append(Escape(_hudStart)).Append("\",\n");
+            sb.Append("  \"hudAtEnd\": \"").Append(Escape(_hudEnd)).Append("\",\n");
+            sb.Append("  \"checks\": [\n");
+            for (int i = 0; i < _checks.Count; i++) sb.Append("    \"").Append(Escape(_checks[i])).Append(i < _checks.Count - 1 ? "\",\n" : "\"\n");
+            sb.Append("  ],\n  \"errors\": [\n");
+            for (int i = 0; i < _errors.Count; i++) sb.Append("    \"").Append(Escape(_errors[i])).Append(i < _errors.Count - 1 ? "\",\n" : "\"\n");
+            sb.Append("  ]\n}\n");
+            string file = _app.Smoke == SmokePhase.Save ? "result_save.json" : _app.Smoke == SmokePhase.Load ? "result_load.json" : "smoke_result.json";
+            File.WriteAllText(Path.Combine(OutputDir, file), sb.ToString());
+            Application.Quit(passed ? 0 : 1);
+        }
+
+        private static string Escape(string s)
+        {
+            return s.Replace("\\", "\\\\").Replace("\"", "'").Replace("\r", " ").Replace("\n", " ");
+        }
+    }
+}

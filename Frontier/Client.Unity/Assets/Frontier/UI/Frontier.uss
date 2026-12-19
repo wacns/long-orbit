@@ -1,0 +1,298 @@
+/* Project Frontier HUD. Sizes are for a 1080-wide portrait reference; the panel scales with screen width.
+   Palette follows the spec: deep indigo space, cyan/teal for science, amber for industry, gold for rewards. */
+
+.root {
+    flex-grow: 1;
+    color: rgb(233, 236, 255);
+    font-size: 30px;
+}
+
+.fill {
+    position: absolute;
+    left: 0; top: 0; right: 0; bottom: 0;
+}
+
+.top {
+    padding: 22px 24px 0 24px;
+}
+
+.spacer {
+    flex-grow: 1;
+}
+
+/* ---------- resource bar */
+
+.resbar {
+    flex-direction: row;
+    justify-content: space-between;
+    background-color: rgba(12, 16, 44, 0.86);
+    border-radius: 28px;
+    padding: 14px 22px;
+    border-width: 2px;
+    border-color: rgba(130, 150, 255, 0.22);
+}
+
+.res {
+    flex-direction: row;
+    align-items: center;
+}
+
+.res-dot {
+    width: 20px;
+    height: 20px;
+    border-radius: 10px;
+    margin-right: 10px;
+}
+
+.res-col {
+    flex-direction: column;
+}
+
+.res-val {
+    font-size: 32px;
+    -unity-font-style: bold;
+    margin: 0; padding: 0;
+}
+
+.res-cap {
+    font-size: 20px;
+    color: rgb(154, 163, 214);
+    margin: 0; padding: 0;
+}
+
+/* ---------- cards and sheets */
+
+.card {
+    background-color: rgba(12, 16, 44, 0.88);
+    border-radius: 26px;
+    padding: 18px 22px;
+    margin-top: 14px;
+    border-width: 2px;
+    border-color: rgba(130, 150, 255, 0.22);
+}
+
+.card-gold {
+    border-color: rgba(255, 214, 107, 0.55);
+}
+
+.inner {
+    background-color: rgba(255, 255, 255, 0.05);
+    border-radius: 22px;
+    padding: 16px 20px;
+    margin-top: 12px;
+}
+
+.sheet {
+    background-color: rgba(10, 13, 38, 0.96);
+    border-top-left-radius: 34px;
+    border-top-right-radius: 34px;
+    padding: 22px 24px 10px 24px;
+    border-top-width: 2px;
+    border-color: rgba(130, 150, 255, 0.28);
+    flex-shrink: 1;
+}
+
+.hint {
+    align-self: center;
+    background-color: rgba(12, 16, 44, 0.8);
+    border-radius: 24px;
+    padding: 12px 24px;
+    margin-bottom: 16px;
+    color: rgb(154, 163, 214);
+    font-size: 26px;
+}
+
+.h1 { font-size: 42px; -unity-font-style: bold; margin: 0; padding: 0; }
+.h2 { font-size: 32px; -unity-font-style: bold; margin: 0; padding: 0; }
+.body { font-size: 28px; white-space: normal; margin: 0; padding: 0; }
+.sub { font-size: 25px; color: rgb(154, 163, 214); white-space: normal; margin: 0; padding: 0; }
+.eyebrow { font-size: 21px; color: rgb(255, 214, 107); -unity-font-style: bold; letter-spacing: 3px; margin: 0; padding: 0; }
+.good { color: rgb(95, 240, 230); }
+.warn { color: rgb(255, 182, 64); }
+.gold { color: rgb(255, 214, 107); }
+
+.row {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.row-left {
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: wrap;
+}
+
+.grow { flex-grow: 1; flex-shrink: 1; }
+
+.chip {
+    font-size: 22px;
+    padding: 4px 16px;
+    border-radius: 16px;
+    background-color: rgba(255, 255, 255, 0.1);
+    margin-left: 10px;
+    color: rgb(214, 220, 255);
+}
+
+.bar {
+    height: 14px;
+    border-radius: 7px;
+    background-color: rgba(255, 255, 255, 0.12);
+    overflow: hidden;
+    margin: 8px 0 8px 0;
+}
+
+.bar-fill {
+    height: 100%;
+    width: 0;
+    border-radius: 7px;
+    background-color: rgb(53, 208, 200);
+}
+
+.bar-amber { background-color: rgb(245, 165, 36); }
+.bar-gold { background-color: rgb(255, 214, 107); }
+.bar-steel { background-color: rgb(140, 190, 255); }
+
+/* ---------- buttons */
+
+.root .btn {
+    background-color: rgb(42, 58, 140);
+    color: rgb(255, 255, 255);
+    border-radius: 20px;
+    padding: 18px 24px;
+    border-width: 0;
+    font-size: 29px;
+    -unity-font-style: bold;
+    margin: 8px 0 0 0;
+    min-height: 76px;
+    white-space: normal;
+    transition-duration: 0.08s;
+}
+
+.root .btn:hover { background-color: rgb(54, 74, 172); }
+.root .btn:active { background-color: rgb(30, 42, 106); scale: 0.98 0.98; }
+.root .btn:disabled { opacity: 0.4; }
+
+.root .btn-primary { background-color: rgb(24, 184, 174); color: rgb(4, 32, 31); }
+.root .btn-primary:hover { background-color: rgb(48, 212, 202); }
+.root .btn-primary:active { background-color: rgb(18, 150, 142); }
+
+.root .btn-amber { background-color: rgb(245, 165, 36); color: rgb(42, 26, 0); }
+.root .btn-amber:hover { background-color: rgb(255, 186, 72); }
+.root .btn-amber:active { background-color: rgb(210, 138, 24); }
+
+.root .btn-gold { background-color: rgb(255, 214, 107); color: rgb(46, 32, 0); }
+.root .btn-gold:hover { background-color: rgb(255, 226, 150); }
+
+.root .btn-ghost { background-color: rgba(255, 255, 255, 0.09); color: rgb(214, 220, 255); }
+.root .btn-ghost:hover { background-color: rgba(255, 255, 255, 0.16); }
+
+.root .btn-on { background-color: rgba(53, 208, 200, 0.24); color: rgb(95, 240, 230); border-width: 2px; border-color: rgb(53, 208, 200); }
+
+.root .btn-small { min-height: 60px; padding: 10px 20px; font-size: 25px; }
+.root .btn-inline { margin-left: 12px; flex-shrink: 0; }
+.root .btn-flex { flex-grow: 1; flex-basis: 0; margin-right: 10px; }
+
+.root .btn-option {
+    flex-direction: column;
+    align-items: flex-start;
+}
+
+.opt-title { font-size: 29px; -unity-font-style: bold; margin: 0; padding: 0; }
+.opt-sub { font-size: 23px; color: rgb(190, 198, 240); white-space: normal; margin: 0; padding: 0; -unity-font-style: normal; }
+
+/* ---------- tab bar */
+
+.tabbar {
+    flex-direction: row;
+    background-color: rgba(8, 10, 32, 0.97);
+    padding: 10px 10px 22px 10px;
+    border-top-width: 2px;
+    border-color: rgba(130, 150, 255, 0.2);
+}
+
+.root .tab {
+    flex-grow: 1;
+    flex-basis: 0;
+    padding: 16px 0;
+    border-radius: 20px;
+    background-color: rgba(0, 0, 0, 0);
+    border-width: 0;
+    color: rgb(154, 163, 214);
+    font-size: 25px;
+    -unity-font-style: bold;
+    margin: 0 4px;
+    min-height: 72px;
+}
+
+.root .tab:hover { background-color: rgba(255, 255, 255, 0.07); }
+.root .tab-on { background-color: rgba(53, 208, 200, 0.18); color: rgb(95, 240, 230); }
+
+/* ---------- world labels */
+
+.wl {
+    position: absolute;
+    align-items: center;
+    translate: -50% -100%;
+}
+
+.wl-title {
+    font-size: 25px;
+    -unity-font-style: bold;
+    color: rgb(255, 255, 255);
+    text-shadow: 0 2px 5px rgba(0, 0, 0, 0.95);
+    margin: 0; padding: 0;
+}
+
+.wl-sub {
+    font-size: 20px;
+    color: rgb(190, 198, 240);
+    text-shadow: 0 2px 4px rgba(0, 0, 0, 0.95);
+    margin: 0; padding: 0;
+}
+
+.wl-action { color: rgb(255, 214, 107); }
+.wl-good { color: rgb(95, 240, 230); }
+.wl-muted { color: rgb(150, 158, 205); }
+
+/* ---------- toasts and modal */
+
+.toasts {
+    align-items: center;
+    margin-top: 6px;
+}
+
+.toast {
+    background-color: rgba(22, 30, 82, 0.96);
+    border-radius: 22px;
+    padding: 12px 26px;
+    margin-top: 10px;
+    font-size: 26px;
+    border-width: 2px;
+    border-color: rgba(95, 240, 230, 0.35);
+}
+
+.modal-bg {
+    position: absolute;
+    left: 0; top: 0; right: 0; bottom: 0;
+    background-color: rgba(4, 6, 20, 0.76);
+    align-items: center;
+    justify-content: center;
+}
+
+.modal {
+    width: 86%;
+    background-color: rgb(16, 20, 58);
+    border-radius: 34px;
+    padding: 36px;
+    border-width: 2px;
+    border-color: rgba(255, 214, 107, 0.55);
+}
+
+.stat-row {
+    flex-direction: row;
+    justify-content: space-between;
+    padding: 8px 0;
+    border-bottom-width: 1px;
+    border-color: rgba(255, 255, 255, 0.08);
+}

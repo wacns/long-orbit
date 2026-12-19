@@ -1,0 +1,17 @@
+# Unity (generated)
+Frontier/Client.Unity/[Ll]ibrary/
+Frontier/Client.Unity/[Tt]emp/
+Frontier/Client.Unity/[Oo]bj/
+Frontier/Client.Unity/[Ll]ogs/
+Frontier/Client.Unity/[Uu]ser[Ss]ettings/
+Frontier/Client.Unity/*.csproj
+Frontier/Client.Unity/*.sln
+Frontier/Client.Unity/*.slnx
+
+# Build output and run logs (generated)
+Frontier/Build/
+Frontier/Logs/
+
+# .NET
+**/bin/
+**/obj/

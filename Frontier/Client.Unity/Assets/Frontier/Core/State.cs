@@ -1,0 +1,163 @@
+using System;
+using System.Collections.Generic;
+
+namespace Frontier.Core
+{
+    // Persistent state. Plain serializable classes with public fields only, so both Unity's
+    // JsonUtility and System.Text.Json can round-trip them. No dictionaries, no properties.
+
+    [Serializable]
+    public class Inventory
+    {
+        public long Ore;
+        public long Alloy;
+
+        public long Get(Res r) { return r == Res.Ore ? Ore : Alloy; }
+        public void Add(Res r, long v) { if (r == Res.Ore) Ore = checked(Ore + v); else Alloy = checked(Alloy + v); }
+    }
+
+    [Serializable]
+    public class BodyState
+    {
+        public int Id;
+        public bool Surveyed;
+        // Revealed, economically relevant traits. Persisted at survey time together with the
+        // generation version so a later generator change cannot alter a discovered world.
+        public int GenVersion;
+        public BodyType Type;
+        public bool Colonizable;
+        public int OreRichness;   // permille
+        public int Solar;         // permille
+        public int RefineBonus;   // permille
+        public int LabBonus;      // permille
+        public int PowerUpkeep;   // permille
+        public int Slots;
+    }
+
+    [Serializable]
+    public class SystemState
+    {
+        public int Index;
+        public int GenVersion;
+        public List<BodyState> Bodies = new List<BodyState>();
+    }
+
+    [Serializable]
+    public class Facility
+    {
+        public int Slot;
+        public FacilityType Type;
+        public int Level;          // 0 while the first construction is still running
+        public long UpgradeEndMs;  // 0 when no build/upgrade is in progress
+    }
+
+    [Serializable]
+    public class Colony
+    {
+        public int Id;
+        public int BodyId;
+        public int Tier = 1;
+        public Focus Focus;
+        public Inventory Inv = new Inventory();
+        public List<Facility> Facilities = new List<Facility>();
+    }
+
+    [Serializable]
+    public class Ship
+    {
+        public int Id;
+        public ShipRole Role;
+        public int Level = 1;
+    }
+
+    [Serializable]
+    public class Route
+    {
+        public int Id;
+        public int ShipId;
+        public int FromLoc;   // 0 = home station, otherwise a colony id
+        public int ToLoc;
+        public Res Resource;
+        public long StartedMs;
+    }
+
+    [Serializable]
+    public class Mission
+    {
+        public int Id;
+        public int ShipId;
+        public int TargetBodyId;
+        public long StartMs;
+        public long EndMs;
+        public MissionState State;
+    }
+
+    [Serializable]
+    public class ResearchState
+    {
+        public int Id;
+        public ResearchStatus Status;
+        public long EndMs;
+    }
+
+    [Serializable]
+    public class Stats
+    {
+        public long OreExtracted;
+        public long AlloyProduced;
+        public long OreDelivered;
+        public long AlloyDelivered;
+        public long CreditsIncome;
+        public long DataProduced;
+        public long Surveys;
+        public long FarSurveys;
+    }
+
+    [Serializable]
+    public class GameState
+    {
+        public int SaveVersion = 1;
+        public int RulesVersion = 1;
+        public long UniverseSeed;
+        public long CreatedMs;
+
+        /// <summary>Economy checkpoint. Only ever moves forward, in whole ticks.</summary>
+        public long LastSettledMs;
+        /// <summary>Production ticks still allowed in the current absence.</summary>
+        public long AccrualBudgetTicks;
+        public long Revision;
+        public int NextId = 1;
+
+        public long Credits;
+        public long ResearchData;
+        public Inventory Station = new Inventory();
+        public bool AutoSellOre = true;
+        public bool AutoSellAlloy;
+
+        public int ContractIndex;
+        public Stats Stats = new Stats();
+
+        public List<SystemState> Systems = new List<SystemState>();
+        public List<Colony> Colonies = new List<Colony>();
+        public List<Ship> Ships = new List<Ship>();
+        public List<Route> Routes = new List<Route>();
+        public List<Mission> Missions = new List<Mission>();
+        public List<ResearchState> Research = new List<ResearchState>();
+    }
+
+    /// <summary>What a settlement produced, for the return summary screen.</summary>
+    public sealed class SettleReport
+    {
+        public long ElapsedMs;
+        public long ProductionTicks;
+        public long IdleTicks;
+        public bool CapReached;
+        public long OreExtracted;
+        public long AlloyProduced;
+        public long OreDelivered;
+        public long AlloyDelivered;
+        public long CreditsEarned;
+        public long DataProduced;
+        public List<string> Completed = new List<string>();
+    }
+}
