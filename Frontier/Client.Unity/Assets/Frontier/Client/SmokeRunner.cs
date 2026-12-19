@@ -314,7 +314,8 @@ namespace Frontier.Client
             _app.BackToSystem();
 
             // --- the rest of the loop, through the same commands the HUD issues
-            long limit = _app.NowMs + 3 * 3600_000L;
+            // (same strategy as GameTests.ScriptedPlayerCompletesTheWholeLoop)
+            long limit = _app.NowMs + 6 * 3600_000L;
             int guard = 0;
             while (G.CurrentContract() != null && _app.NowMs < limit)
             {
@@ -322,6 +323,17 @@ namespace Frontier.Client
                 long now = _app.NowMs;
                 G.ClaimContract(now);
                 foreach (var m in new List<Mission>(G.State.Missions)) G.ClaimMission(m.Id, now);
+
+                if (G.HasJumpDrive() && G.State.Systems.Count < 4)
+                {
+                    int best = -1, bestSeconds = int.MaxValue;
+                    Err why;
+                    for (int i = 1; i < G.Galaxy.Stars.Count; i++)
+                        if (G.CanJumpTo(i, out why) && G.JumpSeconds(i) < bestSeconds) { best = i; bestSeconds = G.JumpSeconds(i); }
+                    if (best > 0) G.StartJump(best, now);
+                }
+                if (G.State.ContractIndex >= 10 && G.CountScouts() < 2) G.BuyScout(now);
+
                 foreach (var sys in G.State.Systems)
                     foreach (var b in sys.Bodies)
                         if (!b.Surveyed && G.IdleScout() != null) G.StartSurvey(b.Id, now);
@@ -350,13 +362,46 @@ namespace Frontier.Client
                     }
                     foreach (int id in new[] { 1, 2, 3, GameConfig.ResearchJumpDrive }) G.StartResearch(id, now);
                 }
+                if (G.State.ContractIndex >= 10)
+                {
+                    foreach (var sys in G.State.Systems)
+                        foreach (var body in sys.Bodies)
+                            if (body.Surveyed && body.Colonizable && G.FindColonyOnBody(body.Id) == null && G.State.Colonies.Count < 5)
+                                G.EstablishOutpost(body.Id, now);
+                    foreach (var c in G.State.Colonies)
+                    {
+                        if (c.Id == a.Id || c.BodyId == desert) continue;
+                        G.Build(c.Id, 0, FacilityType.Generator, now);
+                        G.Build(c.Id, 1, FacilityType.Extractor, now);
+                    }
+                }
+                long spare = Format.Whole(G.State.Station.Alloy, Res.Alloy) - 200;
+                if (spare > 0 && G.IsResearched(GameConfig.ResearchJumpDrive)) G.Sell(Res.Alloy, spare, now);
                 if (++guard % 40 == 0) yield return null;
             }
             _app.StructureVersion++;
-            Check(G.CurrentContract() == null, "all contracts completed");
-            Check(G.IsSystemUnlocked(1), "second system unlocked by Jump Drive");
-            Check(G.State.Stats.FarSurveys >= 1, "a world in the second system was surveyed");
+            Check(G.CurrentContract() == null, "all " + G.Config.Contracts.Count + " contracts completed");
+            Check(G.State.Systems.Count >= 4, "at least four star systems opened (" + G.State.Systems.Count + ")");
+            Check(G.State.Stats.Jumps >= 3, "jump expeditions made (" + G.State.Stats.Jumps + ")");
+            Check(G.CountColoniesAbroad() >= 1, "a colony outside the home system");
+            Check(G.State.Stats.FarSurveys >= 1, "a world in another system was surveyed");
             long loopMs = _app.NowMs - G.State.CreatedMs;
+
+            // --- the galaxy map with several systems open
+            Check(hud.Click("tab-map"), "Map tab opens");
+            Check(hud.Click("act-galaxy"), "Galaxy map opens late in the game");
+            yield return new WaitForSecondsRealtime(1.2f);
+            yield return Shot("12b_galaxy_late");
+            int far = -1;
+            foreach (var sys in G.State.Systems) if (sys.Index != 0 && (far < 0 || sys.Index > far)) far = sys.Index;
+            Tap(_app.World.GalaxyStarWorld(far));
+            Check(_app.SelectedStar == far, "an opened star can be selected");
+            yield return Shot("12c_galaxy_open_star");
+            Check(hud.Click("act-open-system"), "Open system button leaves the map");
+            Check(!_app.GalaxyOpen && _app.ViewSystem == far, "the chosen system is shown");
+            yield return new WaitForSecondsRealtime(1.2f);
+            yield return Shot("12d_far_system");
+            _app.SwitchSystem(0);
 
             yield return new WaitForSecondsRealtime(0.6f);
             yield return Shot("13_system_late");
@@ -381,8 +426,8 @@ namespace Frontier.Client
             yield return Shot("18_welcome_back");
             Check(hud.Click("offline-ok"), "return summary can be dismissed");
 
-            // --- the unlocked system
-            _app.SwitchSystem(1);
+            // --- an opened system beyond home
+            _app.SwitchSystem(far);
             _app.SetTab(Tab.Map);
             yield return new WaitForSecondsRealtime(1.0f);
             yield return Shot("19_second_system");
