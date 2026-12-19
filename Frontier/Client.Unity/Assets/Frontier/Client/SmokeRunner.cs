@@ -5,6 +5,8 @@ using System.IO;
 using System.Text;
 using Frontier.Core;
 using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.InputSystem.UI;
 
 namespace Frontier.Client
 {
@@ -139,6 +141,34 @@ namespace Frontier.Client
             GUI.DrawTexture(new Rect(0, 0, Screen.width, Screen.height), _hudTexture, ScaleMode.StretchToFill, true);
         }
 
+        /// <summary>
+        /// Checks that real pointer input is wired up: the UI input module exists and its pointer,
+        /// click and scroll actions are enabled, with a touchscreen binding for phones. This
+        /// proves the wiring only. Whether a real finger or mouse reaches the HUD still has to be
+        /// tried by hand; the scripted runs press buttons through UI events instead.
+        /// </summary>
+        private void CheckInputWiring()
+        {
+            var system = EventSystem.current;
+            var module = system != null ? system.GetComponent<InputSystemUIInputModule>() : null;
+            Check(module != null, "UI input module is present and current");
+            if (module == null) return;
+            Check(module.actionsAsset != null, "UI input module has an actions asset");
+            Check(module.point != null && module.point.action != null && module.point.action.enabled, "pointer position action is enabled");
+            Check(module.leftClick != null && module.leftClick.action != null && module.leftClick.action.enabled, "click action is enabled");
+            Check(module.scrollWheel != null && module.scrollWheel.action != null && module.scrollWheel.action.enabled, "scroll action is enabled");
+            bool touch = false, mouse = false;
+            if (module.point != null && module.point.action != null)
+                foreach (var binding in module.point.action.bindings)
+                {
+                    string path = binding.effectivePath ?? "";
+                    if (path.Contains("Touchscreen")) touch = true;
+                    if (path.Contains("Mouse")) mouse = true;
+                }
+            Check(touch, "pointer action is bound to the touchscreen");
+            Check(mouse, "pointer action is bound to the mouse");
+        }
+
         private int _textPixels;
 
         /// <summary>
@@ -189,6 +219,7 @@ namespace Frontier.Client
             yield return Shot("01_start");
             _hudStart = hud.Diagnostics();
             Check(hud.LayoutLooksValid(), "HUD has a valid layout at start");
+            CheckInputWiring();
             yield return MeasureText();
             Check(_textPixels > 110, "HUD text is legible at start (" + _textPixels + " bright pixels in the resource bar)");
 

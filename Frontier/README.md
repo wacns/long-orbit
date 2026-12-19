@@ -80,8 +80,15 @@ Screenshots and results land in `Logs/smoke` and `Logs/smoke-save`.
 Needs Unity's Android Build Support with its SDK, NDK and OpenJDK modules (installed on this PC).
 
 ```powershell
+New-Item -ItemType Directory -Force Logs\tmp | Out-Null; $env:TEMP = "$PWD\Logs\tmp"; $env:TMP = $env:TEMP
+```
+
+```powershell
 & "C:\Program Files\Unity\Hub\Editor\6000.7.0f1\Editor\Unity.exe" -batchmode -quit -projectPath Client.Unity -buildTarget Android -executeMethod Frontier.EditorTools.FrontierBuild.SetupAndBuildAndroid -logFile Logs\build-android.log
 ```
+
+The first command points Java's temp folder away from `AppData`. The build that produced the APK
+was run that way; without it Gradle failed here (see "Mobile status" below).
 
 Output: `Build/Android/ProjectFrontier.apk` (IL2CPP, ARM64, portrait, debug-signed). Install it with
 `adb install -r Build\Android\ProjectFrontier.apk` or by copying it to a phone.
@@ -123,13 +130,14 @@ In the Unity editor: open `Client.Unity`, run **Frontier > Setup Project** once,
 |---|---|
 | `dotnet test` on the rules | 33 of 33 pass |
 | Unity 6000.7.0f1 headless compile and Windows x64 build | Succeeds, 104 MB |
-| Scripted run, whole loop (`-smoke`) | 40 of 40 checks, no logged errors |
+| Scripted run, whole loop (`-smoke`) | 47 of 47 checks, no logged errors |
 | Scripted run, play then quit through the real save path (`-smoke-save`) | 10 of 10 |
 | Scripted run, relaunch two hours later from that save (`-smoke-load`) | 17 of 17 |
 | Loop length for a scripted player | About 13m 40s of game time from new game to surveying the second system |
 | Frame time during the whole-loop run | About 21 ms average at 540x960 on Intel Iris Xe (a laptop, not a phone) |
 
-What the scripted runs cover: HUD buttons (pressed through UI events), tapping worlds, building
+What the scripted runs cover: that the UI input module's pointer, click and scroll actions are
+live and bound to mouse and touchscreen, HUD buttons (pressed through UI events), tapping worlds, building
 sites and empty space (through the same picking code a finger tap reaches), the opening guard,
 the complete loop, the real save file written on quit, a field-for-field comparison of the loaded
 state against what was saved, timers finishing and income accruing while "away", the return
@@ -163,7 +171,7 @@ Mobile status:
 - When Unity is launched from inside a packaged desktop app (as this build was), its bundled Java
   17 fails in Gradle with "Unable to establish loopback connection", because the app's
   `AppData\Local\Temp` is virtualised. Launching Unity with `TEMP` and `TMP` set to an ordinary
-  folder fixes it. A normal terminal is not affected.
+  folder fixes it. A normal terminal is probably not affected, but that has not been tested.
 
 Known gaps and open issues:
 
