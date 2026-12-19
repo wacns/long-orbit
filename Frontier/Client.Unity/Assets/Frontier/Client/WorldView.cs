@@ -25,6 +25,7 @@ namespace Frontier.Client
             public int Slot;
             public Transform Root;
             public Vector3 LocalDir;
+            public float PadTop;           // distance of the flat pad top from the globe centre (unit globe)
             public MeshRenderer Model;     // built facility model (level 1+), null otherwise
             public bool Working;           // Model currently uses the pulsing working material
         }
@@ -110,7 +111,7 @@ namespace Frontier.Client
 
         // Colony life: rovers, completion flashes and the working glow. Tunables are in one place.
         private const float RoverScale = 0.7f;          // rover size relative to SiteScale (rover mesh is 0.25 long)
-        private const float RoverPark = 0.22f;          // radians from a site centre (unit globe) where rovers stop: pad edge
+        private const float RoverPark = 0.235f;         // radians from a site centre (unit globe) where rovers stop: just off the pad rim
         private const float RoverPause = 1.0f;          // seconds parked at each end
         private const float RoverTripMin = 6f, RoverTripMax = 10f;
         private const float RoverClearance = 0.27f;     // radians a route keeps from other buildings
@@ -124,8 +125,9 @@ namespace Frontier.Client
         private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
         private static readonly Color PulseScience = new Color(0.37f, 0.94f, 0.9f, 1f);
         private static readonly Color PulseIndustry = new Color(1f, 0.68f, 0.24f, 1f);
-        private static readonly float PadLiftOuter = Mathf.Cos(0.25f), PadLiftInner = Mathf.Cos(0.2f);
-        private const float PadLift = 0.009f;           // pad top above the ground, unit globe
+        // Pad footprint in radians of the unit globe (Pad(): base radius 0.5, top 0.46, inner deck 0.34..0.30, times SiteScale).
+        private static readonly float PadBaseCos = Mathf.Cos(0.5f * SiteScale + 0.005f), PadTopCos = Mathf.Cos(0.46f * SiteScale);
+        private static readonly float DeckBaseCos = Mathf.Cos(0.34f * SiteScale), DeckTopCos = Mathf.Cos(0.30f * SiteScale);
 
         private readonly List<PulseView> _pulses = new List<PulseView>();
         private readonly List<SiteView> _builtSites = new List<SiteView>();
@@ -478,6 +480,7 @@ namespace Frontier.Client
                 site.Root.SetParent(bv.Globe, false);
                 // Sit on the sculpted surface, sunk a touch so the pad meets uneven ground.
                 site.Root.localPosition = dir * (MeshFactory.SurfaceRadius(bv.ShownType, bv.Layout.VisualSeed, dir) - 0.012f);
+                site.PadTop = site.Root.localPosition.magnitude + 0.05f * SiteScale;
                 site.Root.localRotation = Quaternion.FromToRotation(Vector3.up, dir);
                 site.Root.localScale = Vector3.one * SiteScale;
 
@@ -713,19 +716,37 @@ namespace Frontier.Client
                 p.Normalize();
             }
 
-            // Lift onto a pad when the rover rolls over one.
-            float lift = 0f;
-            foreach (var site in bv.Sites)
-            {
-                float w = Mathf.InverseLerp(PadLiftOuter, PadLiftInner, Vector3.Dot(p, site.LocalDir));
-                if (w * PadLift > lift) lift = w * PadLift;
-            }
-
             Vector3 forward = Vector3.Cross(rv.Axis, p) * heading;
             Quaternion look = Quaternion.LookRotation(forward, p);
-            if (turn >= 0f) look =Quaternion.AngleAxis(180f * Smooth(turn), p) * Quaternion.LookRotation(-forward, p);
-            rv.Root.localPosition = p * (MeshFactory.SurfaceRadius(bv.ShownType, bv.Layout.VisualSeed, p) - 0.003f + lift);
-            rv.Root.localRotation = look;
+            if (turn >= 0f) look = Quaternion.AngleAxis(180f * Smooth(turn), p) * Quaternion.LookRotation(-forward, p);
+
+            // Sample the ground under the nose and the tail and pitch the body between them, so the
+            // rover noses up onto a pad edge (or over a bump) instead of sinking into it.
+            Vector3 along = look * Vector3.forward * (0.1f * SiteScale * RoverScale);
+            Vector3 nd = (p + along).normalized, td = (p - along).normalized;
+            Vector3 nose = nd * GroundRadius(bv, nd), tail = td * GroundRadius(bv, td);
+            Vector3 mid = (nose + tail) * 0.5f;
+            rv.Root.localPosition = p * Mathf.Max(GroundRadius(bv, p), Vector3.Dot(mid, p));
+            Vector3 body = nose - tail;
+            rv.Root.localRotation = body.sqrMagnitude > 1e-10f ? Quaternion.LookRotation(body, look * Vector3.up) : look;
+        }
+
+        /// <summary>Distance from the globe centre to the drivable ground along a unit direction: terrain or pad top.</summary>
+        private static float GroundRadius(BodyView bv, Vector3 dir)
+        {
+            float ground = MeshFactory.SurfaceRadius(bv.ShownType, bv.Layout.VisualSeed, dir) - 0.003f;
+            float best = ground;
+            foreach (var site in bv.Sites)
+            {
+                float d = Vector3.Dot(dir, site.LocalDir);
+                if (d <= PadBaseCos) continue;
+                // The pad top is a plane tangent to the globe, so it stands higher above the ground
+                // towards its rim; the bevel and the inner deck edge are ramped.
+                float top = Mathf.Lerp(ground, Mathf.Max(ground, site.PadTop / d), Mathf.InverseLerp(PadBaseCos, PadTopCos, d));
+                if (d > DeckBaseCos) top += 0.02f * SiteScale * Mathf.InverseLerp(DeckBaseCos, DeckTopCos, d) / d;
+                if (top > best) best = top;
+            }
+            return best;
         }
 
         private static float Smooth(float x)
