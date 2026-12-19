@@ -3,6 +3,29 @@
 Every release is listed here, newest first. The text under a version heading becomes that
 release's notes on GitHub.
 
+## v0.7.0 - 2026-12-20
+
+An endless universe.
+
+### What's Changed
+
+- Beyond your home sector lie more: once you open a sector's farthest star, a gate lane leads to a new sector of fourteen stars, and so on without end. Each new sector is placed further out on the galaxy map.
+- New research, Sector Gate (Propulsion), lets scouts jump through gate lanes. Gate jumps cost three times a normal jump and take five minutes longer.
+- The galaxy map shows every sector you have reached, with violet gate lanes and sector labels.
+- Jump prices now grow steadily instead of doubling with every system, so distant sectors stay within reach. The first two jumps cost the same as before; later ones cost far less.
+- Haulers can run routes across sector gates.
+
+## v0.6.0 - 2026-12-20
+
+Sound, and settings to suit your device.
+
+### What's Changed
+
+- The game has sound: soft taps, confirmations, completion chimes, reward flourishes, launch whooshes and a quiet ambient space backdrop. Every sound is synthesised by the game itself.
+- New Settings card on the Command tab: sound on or off, effects and ambience volume, reduced motion, and graphics quality.
+- Reduced motion turns off the completion pulse, the building glow and rover driving, and makes the camera move instantly.
+- Low graphics quality turns off bloom and vignette, lowers the render resolution and caps the frame rate at 30 to save battery.
+
 ## v0.5.0 - 2026-12-20
 
 A research tree worth planning around.
@@ -25,6 +48,7 @@ Living colonies and goals that never run out.
 - A ring of light pulses across the ground when a construction or upgrade finishes, and working buildings glow gently while they produce.
 - Colony focus is now a real choice: the chosen speciality works 30% faster, the other two kinds of work 15% slower.
 - After the sixteenth contract, endless commissions take over: alloy shipments, ore quotas, trade drives and research pushes that grow each round, with growing rewards. Saves that had already finished every contract pick them up from the moment they load.
+- Fixed: on some launches all on-screen text appeared scrambled or was missing. The game now uses Unity's standard text renderer.
 
 ## v0.3.0 - 2026-12-20
 

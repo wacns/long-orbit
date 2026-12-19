@@ -42,6 +42,7 @@ namespace Frontier.Client
         public WorldView World { get; private set; }
         public Hud Hud { get; private set; }
         public CameraRig Rig { get; private set; }
+        public AudioDirector Audio { get; private set; }
 
         // ---- shared UI state
         public Tab Tab = Tab.Map;
@@ -76,6 +77,9 @@ namespace Frontier.Client
         private long _savedRevision = -1;
         private bool _started;
         private string _saveDir;
+        private Bloom _bloom;
+        private Vignette _vignette;
+        private float _assetRenderScale = -1f, _highRenderScale = 1f;
 
         public long NowMs { get { return DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + DebugOffsetMs; } }
 
@@ -86,6 +90,7 @@ namespace Frontier.Client
         // Start rather than Awake: the UIDocument on another object must have created its root first.
         private void Start()
         {
+            Settings.Load();
             // Spec section 10: a stable 30 fps is the phone baseline; desktop can run at 60.
             Application.targetFrameRate = Application.isMobilePlatform ? 30 : 60;
             if (Application.isMobilePlatform) Screen.sleepTimeout = SleepTimeout.SystemSetting;
@@ -114,6 +119,8 @@ namespace Frontier.Client
             }
 
             ConfigureRendering();
+            ApplyQuality();
+            Settings.Changed += ApplyQuality;
 
             if (Smoke == SmokePhase.Full) Game = Game.NewGame(GameConfig.CreateDefault(), 12345, NowMs);
             else if (Smoke == SmokePhase.Save)
@@ -128,6 +135,7 @@ namespace Frontier.Client
 
             Rig = gameObject.AddComponent<CameraRig>();
             Rig.Cam = Cam;
+            Audio = gameObject.AddComponent<AudioDirector>();
             World = gameObject.AddComponent<WorldView>();
             World.Init(this);
             Hud = gameObject.AddComponent<Hud>();
@@ -146,6 +154,7 @@ namespace Frontier.Client
         private void ConfigureRendering()
         {
             var urp = GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
+            if (urp != null) _assetRenderScale = urp.renderScale;
             if (urp != null && !Application.isMobilePlatform)
             {
                 // The mobile pipeline asset renders at 0.8 scale without MSAA. Desktop can afford better.
@@ -162,6 +171,7 @@ namespace Frontier.Client
                     bloom.threshold.Override(0.95f);
                     bloom.intensity.Override(0.9f);
                     bloom.scatter.Override(0.72f);
+                    _bloom = bloom;
                 }
                 MotionBlur blur;
                 if (profile.TryGet(out blur)) blur.active = false;
@@ -170,8 +180,33 @@ namespace Frontier.Client
                 {
                     vignette.active = true;
                     vignette.intensity.Override(0.28f);
+                    _vignette = vignette;
                 }
             }
+            if (urp != null) _highRenderScale = urp.renderScale;
+        }
+
+        /// <summary>
+        /// Applies the Graphics quality setting. High is the look set up above. Low turns off bloom and
+        /// vignette, renders at 0.75 scale and caps the frame rate at 30.
+        /// </summary>
+        private void ApplyQuality()
+        {
+            bool low = Settings.Quality == GraphicsQuality.Low;
+            // Spec section 10: a stable 30 fps is the phone baseline; desktop can run at 60.
+            Application.targetFrameRate = low || Application.isMobilePlatform ? 30 : 60;
+            var urp = GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
+            if (urp != null) urp.renderScale = low ? 0.75f : _highRenderScale;
+            if (_bloom != null) _bloom.active = !low;
+            if (_vignette != null) _vignette.active = !low;
+        }
+
+        private void OnDestroy()
+        {
+            Settings.Changed -= ApplyQuality;
+            // In the editor the pipeline asset is the real asset: hand back the scale it had.
+            var urp = GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
+            if (Application.isEditor && urp != null && _assetRenderScale > 0f) urp.renderScale = _assetRenderScale;
         }
 
         // ------------------------------------------------------------------ save / load
@@ -315,6 +350,7 @@ namespace Frontier.Client
                 {
                     StructureVersion++;
                     foreach (string line in report.Completed) Hud.Toast(line);
+                    AudioDirector.Fx(Sfx.Complete);   // one chime however many finished together
                 }
             }
 
@@ -328,15 +364,17 @@ namespace Frontier.Client
 
         // ------------------------------------------------------------------ commands and selection
 
-        /// <summary>Runs a command result through the common feedback path.</summary>
-        public bool Run(Err result)
+        /// <summary>Runs a command result through the common feedback path, with <paramref name="okSound"/> on success.</summary>
+        public bool Run(Err result, Sfx okSound = Sfx.Confirm)
         {
             if (result == Err.Ok)
             {
                 StructureVersion++;
+                AudioDirector.Fx(okSound);
                 return true;
             }
             Hud.Toast(Format.ErrorText(result));
+            AudioDirector.Fx(Sfx.Deny);
             return false;
         }
 
