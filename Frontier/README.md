@@ -152,8 +152,11 @@ Mobile status:
   API 36, 16 KB page alignment, valid debug signature). **It has not been run on any device or
   emulator.** Touch input, the safe-area insets, the 30 fps cap and the planet shader's cost on a
   phone GPU are all untested.
-- **iOS**: see the workflow run in the GitHub repository for whether the unsigned .ipa builds.
-  Nothing has been run on an iPhone.
+- **iOS unsigned .ipa builds** on a GitHub-hosted Mac (Xcode 26.6, about 11 minutes) from the
+  Windows export: 44.5 MB, ARM64, portrait only, minimum iOS 16.0, no code signature. **It has not
+  been installed or run on any iPhone**, and being unsigned it must be signed by whatever tool
+  installs it. xtool was looked at and not used: its documentation covers Swift packages, with
+  Xcode-project builds only in a beta that lacks asset catalogs and storyboards under WSL.
 - Unity re-adds default packages (In-App Purchasing, Analytics and others) to the project. The APK
   therefore declares the `com.android.vending.BILLING` permission although the game has no store.
   Remove the unused packages before any release.

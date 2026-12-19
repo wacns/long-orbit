@@ -117,6 +117,20 @@ namespace Frontier.EditorTools
             EditorSceneManager.SaveScene(scene, ScenePath);
             EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
 
+            // One render pipeline everywhere. The template also ships a "PC" pipeline with ambient
+            // occlusion; the game never uses it, and leaving it referenced makes desktop builds log
+            // a missing-resource error after the project has been built for a phone.
+            var pipeline = AssetDatabase.LoadAssetAtPath<RenderPipelineAsset>("Assets/Settings/Mobile_RPAsset.asset");
+            if (pipeline == null) throw new Exception("Mobile_RPAsset.asset not found.");
+            GraphicsSettings.defaultRenderPipeline = pipeline;
+            int currentLevel = QualitySettings.GetQualityLevel();
+            for (int level = 0; level < QualitySettings.names.Length; level++)
+            {
+                QualitySettings.SetQualityLevel(level, false);
+                QualitySettings.renderPipeline = pipeline;
+            }
+            QualitySettings.SetQualityLevel(currentLevel, false);
+
             PlayerSettings.companyName = "Frontier Prototype";
             PlayerSettings.productName = "Project Frontier";
             PlayerSettings.defaultScreenWidth = 540;
