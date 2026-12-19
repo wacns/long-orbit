@@ -21,10 +21,13 @@ prototype for testing whether the loop is fun. It is not a release candidate.
 - **Logistics:** assign haulers to routes between colonies and the station. The HUD says in plain
   words what is limiting each colony and route (storage full, hauler at capacity, short of ore,
   short of power).
-- **Research:** eight projects, including the Jump Drive that opens a second star system.
+- **Research:** twenty projects in three branches. Propulsion: hauler capacity and speed, faster
+  surveys, the Jump Drive, faster and cheaper jumps, a fourth scout. Industry: power, extraction and
+  refining in two tiers, faster and cheaper construction. Development: storage, laboratories,
+  market prices, longer offline accrual and a seventh colony. One project runs at a time.
 - **Contracts:** ten goals that walk a new player through the loop without outside instructions.
-- **Idle:** colonies and haulers keep working while the game is closed, up to 12 hours (24 after
-  research). Timers always finish. A "welcome back" summary shows what happened.
+- **Idle:** colonies and haulers keep working while the game is closed, up to 12 hours (24, then 36
+  after research). Timers always finish. A "welcome back" summary shows what happened.
 
 ## Layout
 

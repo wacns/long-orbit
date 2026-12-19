@@ -31,7 +31,34 @@ namespace Frontier.Core
         JumpDrive = 6,
         AccrualHours = 7,
         LabPermille = 8,
+
+        // Added in rules version 3 (v0.5.0). Values never change meaning: saves store research ids,
+        // not effects, but keep the numbering stable for readability of old data and tools.
+        // "...TimePermille" and "...CostPermille" are reductions (see Game.Reduce): additive within
+        // the group, capped by both the bonus and the reduction ceilings, never below a floor.
+
+        /// <summary>Scout survey flights take this much less time.</summary>
+        SurveyTimePermille = 9,
+        /// <summary>Hauler round trips take this much less time, so every route moves more per minute.</summary>
+        RouteTimePermille = 10,
+        /// <summary>Jump expeditions take this much less time.</summary>
+        JumpTimePermille = 11,
+        /// <summary>Jump expeditions cost this much less in credits.</summary>
+        JumpCostPermille = 12,
+        /// <summary>Raises the scout limit by Value ships.</summary>
+        ScoutSlots = 13,
+        /// <summary>Facility construction and upgrades take this much less time.</summary>
+        BuildTimePermille = 14,
+        /// <summary>Facility construction and upgrades cost this much less in credits.</summary>
+        FacilityCostPermille = 15,
+        /// <summary>Ore and alloy sell for this much more at the station market.</summary>
+        MarketPermille = 16,
+        /// <summary>Raises the colony limit by Value colonies.</summary>
+        ColonySlots = 17,
     }
+
+    /// <summary>The three branches of the research tree (spec: propulsion, industry, development).</summary>
+    public enum ResearchBranch { Propulsion = 0, Industry = 1, Development = 2 }
 
     /// <summary>Result of a command. Anything other than Ok means nothing was changed.</summary>
     public enum Err
@@ -100,6 +127,7 @@ namespace Frontier.Core
     public sealed class ResearchDef
     {
         public int Id;
+        public ResearchBranch Branch;
         public string Name;
         public string Blurb;
         public long CostData;
@@ -129,7 +157,8 @@ namespace Frontier.Core
     /// </summary>
     public sealed class GameConfig
     {
-        public int RulesVersion = 2;
+        // 3: the research tree grew to three branches (v0.5.0).
+        public int RulesVersion = 3;
         public int GenVersion = 1;
 
         public long StartCredits = 400;
@@ -210,11 +239,15 @@ namespace Frontier.Core
 
         public int MaxScouts = 3;
         /// <summary>Price of the next scout, indexed by the number already owned.</summary>
-        public long[] ScoutPriceCredits = { 0, 800, 2400 };
-        public long[] ScoutPriceAlloy = { 0, 0, 40 };
+        public long[] ScoutPriceCredits = { 0, 800, 2400, 6000 };
+        public long[] ScoutPriceAlloy = { 0, 0, 40, 120 };
 
         /// <summary>Ceiling for any single research bonus group (spec: no unlimited stacking).</summary>
         public int BonusCeilingPermille = 3000;
+        /// <summary>Ceiling for any time or cost reduction group: nothing gets more than 75% cheaper or faster.</summary>
+        public int ReductionCeilingPermille = 750;
+        /// <summary>Shortest a timed job (survey, jump, construction, hauler round trip) can become.</summary>
+        public int MinJobSeconds = 1;
 
         public readonly Dictionary<FacilityType, FacilityDef> Facilities = new Dictionary<FacilityType, FacilityDef>();
         public readonly List<ResearchDef> Research = new List<ResearchDef>();
@@ -257,14 +290,37 @@ namespace Frontier.Core
                 PowerUse = 0, BaseRate = 0, OutputGrowthPermille = 0, MaxLevel = 10,
             });
 
-            c.Research.Add(new ResearchDef { Id = 1, Name = "Efficient Drills", Blurb = "+25% ore extraction on every world.", CostData = 20, Seconds = 45, Prereqs = new int[0], Effect = EffectKind.ExtractPermille, Value = 250 });
-            c.Research.Add(new ResearchDef { Id = 2, Name = "Cargo Pods", Blurb = "+50% hauler capacity on every route.", CostData = 25, Seconds = 60, Prereqs = new int[0], Effect = EffectKind.HaulPermille, Value = 500 });
-            c.Research.Add(new ResearchDef { Id = 3, Name = "Fusion Cells", Blurb = "+30% generator output.", CostData = 30, Seconds = 60, Prereqs = new int[0], Effect = EffectKind.PowerPermille, Value = 300 });
-            c.Research.Add(new ResearchDef { Id = 4, Name = "Smelting Arrays", Blurb = "+30% refinery throughput.", CostData = 45, CostAlloy = 10, Seconds = 120, Prereqs = new[] { 1 }, Effect = EffectKind.RefinePermille, Value = 300 });
-            c.Research.Add(new ResearchDef { Id = 5, Name = "Deep Storage", Blurb = "Doubles storage at colonies and the station.", CostData = 40, Seconds = 90, Prereqs = new[] { 2 }, Effect = EffectKind.StoragePermille, Value = 1000 });
-            c.Research.Add(new ResearchDef { Id = ResearchJumpDrive, Name = "Jump Drive", Blurb = "Lets your scouts jump to neighbouring star systems.", CostData = 90, CostAlloy = 30, Seconds = 240, Prereqs = new[] { 2, 3 }, Effect = EffectKind.JumpDrive, Value = 0 });
-            c.Research.Add(new ResearchDef { Id = 7, Name = "Autonomous Operations", Blurb = "Colonies keep producing for 24 hours while you are away (was 12).", CostData = 80, CostAlloy = 20, Seconds = 300, Prereqs = new[] { 5 }, Effect = EffectKind.AccrualHours, Value = 24 });
-            c.Research.Add(new ResearchDef { Id = 8, Name = "Data Lattice", Blurb = "+40% laboratory output.", CostData = 60, Seconds = 120, Prereqs = new[] { 3 }, Effect = EffectKind.LabPermille, Value = 400 });
+            // Research ids are stored in saves: never renumber or remove one, and keep its meaning.
+            // Ids 1-8 are the original projects (v0.1.0); 9-20 were added in v0.5.0.
+            var P = ResearchBranch.Propulsion;
+            var I = ResearchBranch.Industry;
+            var D = ResearchBranch.Development;
+            c.Research.Add(new ResearchDef { Id = 1, Branch = I, Name = "Efficient Drills", Blurb = "+25% ore extraction on every world.", CostData = 20, Seconds = 45, Prereqs = new int[0], Effect = EffectKind.ExtractPermille, Value = 250 });
+            c.Research.Add(new ResearchDef { Id = 2, Branch = P, Name = "Cargo Pods", Blurb = "+50% hauler capacity on every route.", CostData = 25, Seconds = 60, Prereqs = new int[0], Effect = EffectKind.HaulPermille, Value = 500 });
+            c.Research.Add(new ResearchDef { Id = 3, Branch = I, Name = "Fusion Cells", Blurb = "+30% generator output.", CostData = 30, Seconds = 60, Prereqs = new int[0], Effect = EffectKind.PowerPermille, Value = 300 });
+            c.Research.Add(new ResearchDef { Id = 4, Branch = I, Name = "Smelting Arrays", Blurb = "+30% refinery throughput.", CostData = 45, CostAlloy = 10, Seconds = 120, Prereqs = new[] { 1 }, Effect = EffectKind.RefinePermille, Value = 300 });
+            c.Research.Add(new ResearchDef { Id = 5, Branch = D, Name = "Deep Storage", Blurb = "Doubles storage at colonies and the station.", CostData = 40, Seconds = 90, Prereqs = new[] { 2 }, Effect = EffectKind.StoragePermille, Value = 1000 });
+            c.Research.Add(new ResearchDef { Id = ResearchJumpDrive, Branch = P, Name = "Jump Drive", Blurb = "Lets your scouts jump to neighbouring star systems.", CostData = 90, CostAlloy = 30, Seconds = 240, Prereqs = new[] { 2, 3 }, Effect = EffectKind.JumpDrive, Value = 0 });
+            c.Research.Add(new ResearchDef { Id = 7, Branch = D, Name = "Autonomous Operations", Blurb = "Colonies keep producing for 24 hours while you are away (was 12).", CostData = 80, CostAlloy = 20, Seconds = 300, Prereqs = new[] { 5 }, Effect = EffectKind.AccrualHours, Value = 24 });
+            c.Research.Add(new ResearchDef { Id = 8, Branch = D, Name = "Data Lattice", Blurb = "+40% laboratory output.", CostData = 60, Seconds = 120, Prereqs = new[] { 3 }, Effect = EffectKind.LabPermille, Value = 400 });
+
+            // Propulsion: scouts and haulers.
+            c.Research.Add(new ResearchDef { Id = 9, Branch = P, Name = "Survey Optics", Blurb = "Scout surveys take 40% less time.", CostData = 35, Seconds = 180, Prereqs = new[] { 2 }, Effect = EffectKind.SurveyTimePermille, Value = 400 });
+            c.Research.Add(new ResearchDef { Id = 10, Branch = P, Name = "Ion Thrusters", Blurb = "Hauler round trips take 20% less time, so every route carries 25% more.", CostData = 60, CostAlloy = 15, Seconds = 300, Prereqs = new[] { 2 }, Effect = EffectKind.RouteTimePermille, Value = 200 });
+            c.Research.Add(new ResearchDef { Id = 11, Branch = P, Name = "Lane Plotting", Blurb = "Jump expeditions take 35% less time.", CostData = 140, CostAlloy = 40, Seconds = 600, Prereqs = new[] { ResearchJumpDrive, 9 }, Effect = EffectKind.JumpTimePermille, Value = 350 });
+            c.Research.Add(new ResearchDef { Id = 12, Branch = P, Name = "Scout Wing", Blurb = "Lets you commission a fourth scout.", CostData = 260, CostAlloy = 80, Seconds = 1500, Prereqs = new[] { 11 }, Effect = EffectKind.ScoutSlots, Value = 1 });
+            c.Research.Add(new ResearchDef { Id = 13, Branch = P, Name = "Folded Space", Blurb = "Jump expeditions cost 30% fewer credits.", CostData = 450, CostAlloy = 150, Seconds = 3600, Prereqs = new[] { 10, 11 }, Effect = EffectKind.JumpCostPermille, Value = 300 });
+
+            // Industry: building and producing.
+            c.Research.Add(new ResearchDef { Id = 14, Branch = I, Name = "Modular Construction", Blurb = "Facilities build and upgrade 25% faster.", CostData = 50, Seconds = 240, Prereqs = new[] { 3 }, Effect = EffectKind.BuildTimePermille, Value = 250 });
+            c.Research.Add(new ResearchDef { Id = 15, Branch = I, Name = "Standard Parts", Blurb = "Facilities cost 20% fewer credits to build and upgrade.", CostData = 110, CostAlloy = 25, Seconds = 600, Prereqs = new[] { 14 }, Effect = EffectKind.FacilityCostPermille, Value = 200 });
+            c.Research.Add(new ResearchDef { Id = 16, Branch = I, Name = "Deep-Core Drills", Blurb = "A further +35% ore extraction on every world.", CostData = 160, CostAlloy = 50, Seconds = 900, Prereqs = new[] { 1, 14 }, Effect = EffectKind.ExtractPermille, Value = 350 });
+            c.Research.Add(new ResearchDef { Id = 17, Branch = I, Name = "Arc Furnaces", Blurb = "A further +40% refinery throughput.", CostData = 400, CostAlloy = 140, Seconds = 3000, Prereqs = new[] { 4, 16 }, Effect = EffectKind.RefinePermille, Value = 400 });
+
+            // Development: colonies, the station and time away.
+            c.Research.Add(new ResearchDef { Id = 18, Branch = D, Name = "Trade Exchange", Blurb = "Ore and alloy sell for 20% more at the station.", CostData = 120, CostAlloy = 30, Seconds = 600, Prereqs = new[] { 5 }, Effect = EffectKind.MarketPermille, Value = 200 });
+            c.Research.Add(new ResearchDef { Id = 19, Branch = D, Name = "Long Watch", Blurb = "Colonies keep producing for 36 hours while you are away.", CostData = 300, CostAlloy = 100, Seconds = 2400, Prereqs = new[] { 7 }, Effect = EffectKind.AccrualHours, Value = 36 });
+            c.Research.Add(new ResearchDef { Id = 20, Branch = D, Name = "Colonial Charter", Blurb = "Lets you run a seventh colony.", CostData = 500, CostAlloy = 180, Seconds = 3600, Prereqs = new[] { 8, 18 }, Effect = EffectKind.ColonySlots, Value = 1 });
 
             int i = 0;
             c.Contracts.Add(new ContractDef { Index = i++, Title = "First Light", Goal = "Send your scout to survey an unknown world.", RewardCredits = 100, Progress = g => new[] { g.State.Stats.Surveys, 1L } });
@@ -293,6 +349,85 @@ namespace Frontier.Core
         public ResearchDef FindResearch(int id)
         {
             for (int i = 0; i < Research.Count; i++) if (Research[i].Id == id) return Research[i];
+            return null;
+        }
+
+        /// <summary>
+        /// The projects of one branch in prerequisite order: every project comes after the ones it
+        /// needs (prerequisites in other branches count as already met), otherwise in list order.
+        /// Projects caught in a cycle are left out; ValidateResearch reports them.
+        /// </summary>
+        public List<ResearchDef> ResearchInBranch(ResearchBranch branch)
+        {
+            var result = new List<ResearchDef>();
+            var placed = new HashSet<int>();
+            bool progress = true;
+            while (progress)
+            {
+                progress = false;
+                foreach (var def in Research)
+                {
+                    if (def.Branch != branch || placed.Contains(def.Id)) continue;
+                    bool ready = true;
+                    foreach (int p in def.Prereqs)
+                    {
+                        var pre = FindResearch(p);
+                        if (pre != null && pre.Branch == branch && !placed.Contains(p)) ready = false;
+                    }
+                    if (!ready) continue;
+                    result.Add(def);
+                    placed.Add(def.Id);
+                    progress = true;
+                    break;   // restart from the top so list order wins among ready projects
+                }
+            }
+            return result;
+        }
+
+        /// <summary>
+        /// Checks the research tree: unique positive ids, existing prerequisites, no cycles, sane
+        /// costs and durations. Returns null when the tree is valid, otherwise the first problem.
+        /// </summary>
+        public string ValidateResearch()
+        {
+            var ids = new HashSet<int>();
+            foreach (var def in Research)
+            {
+                if (def.Id <= 0) return "research id " + def.Id + " is not positive";
+                if (!ids.Add(def.Id)) return "research id " + def.Id + " is used twice";
+            }
+            foreach (var def in Research)
+            {
+                if (def.Prereqs == null) return def.Name + " has no prerequisite list";
+                foreach (int p in def.Prereqs)
+                {
+                    if (p == def.Id) return def.Name + " needs itself";
+                    if (FindResearch(p) == null) return def.Name + " needs unknown research " + p;
+                }
+                if (def.CostData < 0 || def.CostAlloy < 0) return def.Name + " has a negative cost";
+                if (def.Seconds < 1) return def.Name + " takes no time";
+            }
+            // Depth-first search over the whole graph (prerequisites may cross branches).
+            var state = new Dictionary<int, int>();   // 1 = on the current path, 2 = finished
+            foreach (var def in Research)
+            {
+                string cycle = VisitResearch(def, state);
+                if (cycle != null) return cycle;
+            }
+            return null;
+        }
+
+        private string VisitResearch(ResearchDef def, Dictionary<int, int> state)
+        {
+            int mark;
+            if (state.TryGetValue(def.Id, out mark)) return mark == 1 ? "research " + def.Name + " is part of a prerequisite cycle" : null;
+            state[def.Id] = 1;
+            foreach (int p in def.Prereqs)
+            {
+                string cycle = VisitResearch(FindResearch(p), state);
+                if (cycle != null) return cycle;
+            }
+            state[def.Id] = 2;
             return null;
         }
 
@@ -345,9 +480,20 @@ namespace Frontier.Core
         public long HaulerBuyAlloy(int ownedHaulers) { return ownedHaulers < 2 ? 0 : HaulerBuyAlloyPerExtra << (ownedHaulers - 2); }
 
         /// <summary>Credits for the next scout when <paramref name="ownedScouts"/> are owned; 0 when none can be bought.</summary>
-        public long ScoutBuyCredits(int ownedScouts) { return ownedScouts >= 1 && ownedScouts < MaxScouts && ownedScouts < ScoutPriceCredits.Length ? ScoutPriceCredits[ownedScouts] : 0; }
+        /// <remarks>
+        /// The limit itself can be raised by research, so it is checked by Game.MaxScouts, not here.
+        /// Past the end of the price table each further scout costs twice the one before.
+        /// </remarks>
+        public long ScoutBuyCredits(int ownedScouts) { return PriceFromTable(ScoutPriceCredits, ownedScouts); }
 
-        public long ScoutBuyAlloy(int ownedScouts) { return ownedScouts >= 1 && ownedScouts < MaxScouts && ownedScouts < ScoutPriceAlloy.Length ? ScoutPriceAlloy[ownedScouts] : 0; }
+        public long ScoutBuyAlloy(int ownedScouts) { return PriceFromTable(ScoutPriceAlloy, ownedScouts); }
+
+        private static long PriceFromTable(long[] table, int owned)
+        {
+            if (owned < 1 || table.Length == 0) return 0;
+            if (owned < table.Length) return table[owned];
+            return checked(table[table.Length - 1] << Math.Min(30, owned - table.Length + 1));
+        }
 
         /// <summary>Credits for a jump when <paramref name="systems"/> star systems are open.</summary>
         public long JumpCostCredits(int systems) { return JumpBaseCredits << Math.Max(0, systems - 1); }

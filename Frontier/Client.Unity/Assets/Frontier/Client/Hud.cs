@@ -579,8 +579,8 @@ namespace Frontier.Client
             else if (body.Colonizable)
             {
                 long credits = G.Config.OutpostCostCredits(G.State.Colonies.Count), alloy = G.Config.OutpostCostAlloy(G.State.Colonies.Count);
-                if (G.State.Colonies.Count >= G.Config.MaxColonies)
-                    Text(sheet, "You already run the maximum of " + G.Config.MaxColonies + " colonies.", "sub warn");
+                if (G.State.Colonies.Count >= G.MaxColonies())
+                    Text(sheet, "You already run the maximum of " + G.MaxColonies() + " colonies.", "sub warn");
                 else
                 {
                     var b = Btn(sheet, "act-outpost", "Establish outpost  -  " + Cost(credits, alloy, 0), "btn-amber", () => _app.Run(G.EstablishOutpost(bodyId, Now)));
@@ -729,7 +729,7 @@ namespace Frontier.Client
                 foreach (var type in new[] { FacilityType.Generator, FacilityType.Extractor, FacilityType.Refinery, FacilityType.Laboratory, FacilityType.Depot })
                 {
                     var def = G.Config.Facilities[type];
-                    long credits = G.Config.CostCredits(def, 1);
+                    long credits = G.FacilityCostCredits(def, 1);
                     string detail = def.Blurb + "  " + FacilityStat(type, 1, body) + ", " + PowerNeed(type, 1, body) + ".";
                     var kind = type;
                     if (!G.IsFacilityUnlocked(type))
@@ -739,7 +739,7 @@ namespace Frontier.Client
                         locked.SetEnabled(false);
                         continue;
                     }
-                    var b = Option(sheet, "build-" + type, def.Name + "  -  " + Cost(credits, 0, 0) + "  -  " + Format.Duration(G.Config.BuildMs(def, 1)), detail,
+                    var b = Option(sheet, "build-" + type, def.Name + "  -  " + Cost(credits, 0, 0) + "  -  " + Format.Duration(G.BuildMs(def, 1)), detail,
                         type == FacilityType.Laboratory ? "btn-primary" : "", () => _app.Run(G.Build(colonyId, slot, kind, Now)));
                     EnableWhen(b, () => CanPay(credits, 0, 0));
                 }
@@ -752,7 +752,7 @@ namespace Frontier.Client
 
             if (f.UpgradeEndMs > 0)
             {
-                long total = G.Config.BuildMs(fdef, f.Level + 1);
+                long total = G.BuildMs(fdef, f.Level + 1);
                 var status = Text(sheet, "", "sub warn");
                 Live(status, () => (f.Level == 0 ? "Under construction. Ready in " : "Upgrading to level " + (f.Level + 1) + ". Ready in ") + Format.Duration(f.UpgradeEndMs - Now));
                 Bar(sheet, "bar-amber", () => 1f - Mathf.Clamp01((float)(f.UpgradeEndMs - Now) / Mathf.Max(1, total)));
@@ -766,8 +766,8 @@ namespace Frontier.Client
             if (f.UpgradeEndMs == 0 && f.Level < fdef.MaxLevel)
             {
                 int target = f.Level + 1;
-                long credits = G.Config.CostCredits(fdef, target), alloy = G.Config.CostAlloy(fdef, target);
-                var up = Btn(sheet, "act-upgrade", "Upgrade  -  " + Cost(credits, alloy, 0) + "  -  " + Format.Duration(G.Config.BuildMs(fdef, target)), "btn-amber", () => _app.Run(G.Upgrade(colonyId, slot, Now)));
+                long credits = G.FacilityCostCredits(fdef, target), alloy = G.Config.CostAlloy(fdef, target);
+                var up = Btn(sheet, "act-upgrade", "Upgrade  -  " + Cost(credits, alloy, 0) + "  -  " + Format.Duration(G.BuildMs(fdef, target)), "btn-amber", () => _app.Run(G.Upgrade(colonyId, slot, Now)));
                 EnableWhen(up, () => CanPay(credits, alloy, 0));
             }
             else if (f.Level >= fdef.MaxLevel) Text(sheet, "Maximum level reached.", "sub good");
@@ -791,7 +791,7 @@ namespace Frontier.Client
         private void BuildColonies(VisualElement sheet)
         {
             Text(sheet, "Colonies", "h1");
-            Text(sheet, G.State.Colonies.Count + " of " + G.Config.MaxColonies + " colony slots in use", "sub");
+            Text(sheet, G.State.Colonies.Count + " of " + G.MaxColonies() + " colony slots in use", "sub");
             if (G.State.Colonies.Count == 0)
             {
                 Text(sheet, "No colonies yet. Send your scout to survey a world, then establish an outpost there.", "body");
@@ -924,15 +924,15 @@ namespace Frontier.Client
             }
 
             int scouts = G.CountScouts();
-            if (scouts < G.Config.MaxScouts)
+            if (scouts < G.MaxScouts())
             {
-                long credits = G.Config.ScoutBuyCredits(scouts), alloy = G.Config.ScoutBuyAlloy(scouts);
+                long credits = G.ScoutBuyCredits(), alloy = G.ScoutBuyAlloy();
                 var buyScout = Btn(sheet, "scout-buy", "Buy another scout  -  " + Cost(credits, alloy, 0), "btn-amber", () => _app.Run(G.BuyScout(Now)));
                 EnableWhen(buyScout, () => CanPay(credits, alloy, 0));
             }
 
             int owned = G.CountHaulers();
-            if (owned < G.Config.MaxHaulers)
+            if (owned < G.MaxHaulers())
             {
                 long credits = G.Config.HaulerBuyCredits(owned), alloy = G.Config.HaulerBuyAlloy(owned);
                 var buy = Btn(sheet, "hauler-buy", "Buy another hauler  -  " + Cost(credits, alloy, 0), "btn-amber", () => _app.Run(G.BuyHauler(Now)));
@@ -972,42 +972,66 @@ namespace Frontier.Client
 
         // ---------- research tab
 
+        private static readonly ResearchBranch[] Branches = { ResearchBranch.Propulsion, ResearchBranch.Industry, ResearchBranch.Development };
+
+        private static string BranchBlurb(ResearchBranch branch)
+        {
+            switch (branch)
+            {
+                case ResearchBranch.Propulsion: return "Scouts, haulers and jump expeditions.";
+                case ResearchBranch.Industry: return "Power, mining, refining and construction.";
+                default: return "Colonies, storage, trade and time away.";
+            }
+        }
+
         private void BuildResearch(VisualElement sheet)
         {
             Text(sheet, "Research", "h1");
             var balance = Text(sheet, "", "sub");
             Live(balance, () => Format.Amount(G.State.ResearchData, Res.Data) + " data available. Surveys, contracts and laboratories produce data. One project runs at a time.");
 
-            foreach (var def in G.Config.Research)
+            foreach (var branch in Branches)
             {
-                var state = G.FindResearch(def.Id);
-                int id = def.Id;
-                var card = Add(sheet, "inner");
-                var head = Add(card, "row");
-                Text(head, def.Name, "h2");
-                if (state.Status == ResearchStatus.Done) Text(head, "Done", "sub good");
-                else Text(head, Cost(0, def.CostAlloy, def.CostData) + "  -  " + Format.Duration(def.Seconds * 1000L), "sub");
-                Text(card, def.Blurb, "sub");
+                var projects = G.Config.ResearchInBranch(branch);
+                if (projects.Count == 0) continue;
+                int done = 0;
+                foreach (var def in projects) if (G.IsResearched(def.Id)) done++;
+                Text(sheet, branch.ToString().ToUpperInvariant() + "  -  " + done + " OF " + projects.Count, "eyebrow");
+                Text(sheet, BranchBlurb(branch), "sub");
 
-                if (state.Status == ResearchStatus.InProgress)
+                foreach (var def in projects) BuildResearchCard(sheet, def);
+            }
+        }
+
+        private void BuildResearchCard(VisualElement sheet, ResearchDef def)
+        {
+            var state = G.FindResearch(def.Id);
+            int id = def.Id;
+            var card = Add(sheet, "inner");
+            var head = Add(card, "row");
+            Text(head, def.Name, "h2");
+            if (state.Status == ResearchStatus.Done) Text(head, "Done", "sub good");
+            else Text(head, Cost(0, def.CostAlloy, def.CostData) + "  -  " + Format.Duration(def.Seconds * 1000L), "sub");
+            Text(card, def.Blurb, "sub");
+
+            if (state.Status == ResearchStatus.InProgress)
+            {
+                var status = Text(card, "", "sub warn");
+                Live(status, () => "In progress. Done in " + Format.Duration(state.EndMs - Now));
+                Bar(card, "", () => 1f - Mathf.Clamp01((float)(state.EndMs - Now) / (def.Seconds * 1000f)));
+            }
+            else if (state.Status == ResearchStatus.NotStarted)
+            {
+                if (!G.ResearchAvailable(def))
                 {
-                    var status = Text(card, "", "sub warn");
-                    Live(status, () => "In progress. Done in " + Format.Duration(state.EndMs - Now));
-                    Bar(card, "", () => 1f - Mathf.Clamp01((float)(state.EndMs - Now) / (def.Seconds * 1000f)));
+                    var names = new List<string>();
+                    foreach (int p in def.Prereqs) if (!G.IsResearched(p)) names.Add(G.Config.FindResearch(p).Name);
+                    Text(card, "Needs " + string.Join(" and ", names) + " first.", "sub warn");
                 }
-                else if (state.Status == ResearchStatus.NotStarted)
+                else
                 {
-                    if (!G.ResearchAvailable(def))
-                    {
-                        var names = new List<string>();
-                        foreach (int p in def.Prereqs) if (!G.IsResearched(p)) names.Add(G.Config.FindResearch(p).Name);
-                        Text(card, "Needs " + string.Join(" and ", names) + " first.", "sub warn");
-                    }
-                    else
-                    {
-                        var b = Btn(card, "research-" + id, "Start research", "btn-primary btn-small", () => _app.Run(G.StartResearch(id, Now)));
-                        EnableWhen(b, () => G.ActiveResearch() == null && CanPay(0, def.CostAlloy, def.CostData));
-                    }
+                    var b = Btn(card, "research-" + id, "Start research", "btn-primary btn-small", () => _app.Run(G.StartResearch(id, Now)));
+                    EnableWhen(b, () => G.ActiveResearch() == null && CanPay(0, def.CostAlloy, def.CostData));
                 }
             }
         }
@@ -1022,20 +1046,20 @@ namespace Frontier.Client
             var stock = Add(sheet, "inner");
             StockLine(stock, "Ore", Res.Ore, "bar-amber");
             var sellOre = Btn(stock, "sell-ore", "", "btn-small btn-amber", () => _app.Run(G.Sell(Res.Ore, -1, Now)));
-            _live.Add(() => { sellOre.text = "Sell all ore  (+" + Format.Compact(G.State.Station.Ore * G.Config.OrePrice, Units.Credits) + " cr)"; sellOre.SetEnabled(G.State.Station.Ore > 0); });
+            _live.Add(() => { sellOre.text = "Sell all ore  (+" + Format.Compact(G.State.Station.Ore * G.MarketPrice(Res.Ore), Units.Credits) + " cr)"; sellOre.SetEnabled(G.State.Station.Ore > 0); });
             Btn(stock, "auto-ore", "Sell ore on arrival: " + (G.State.AutoSellOre ? "ON" : "OFF"), "btn-small " + (G.State.AutoSellOre ? "btn-on" : "btn-ghost"), () => _app.Run(G.SetAutoSell(Res.Ore, !G.State.AutoSellOre, Now)));
 
             var alloy = Add(sheet, "inner");
             StockLine(alloy, "Alloy", Res.Alloy, "bar-steel");
             var sellAlloy = Btn(alloy, "sell-alloy", "", "btn-small btn-amber", () => _app.Run(G.Sell(Res.Alloy, -1, Now)));
-            _live.Add(() => { sellAlloy.text = "Sell all alloy  (+" + Format.Compact(G.State.Station.Alloy * G.Config.AlloyPrice, Units.Credits) + " cr)"; sellAlloy.SetEnabled(G.State.Station.Alloy > 0); });
+            _live.Add(() => { sellAlloy.text = "Sell all alloy  (+" + Format.Compact(G.State.Station.Alloy * G.MarketPrice(Res.Alloy), Units.Credits) + " cr)"; sellAlloy.SetEnabled(G.State.Station.Alloy > 0); });
             Btn(alloy, "auto-alloy", "Sell alloy on arrival: " + (G.State.AutoSellAlloy ? "ON" : "OFF"), "btn-small " + (G.State.AutoSellAlloy ? "btn-on" : "btn-ghost"), () => _app.Run(G.SetAutoSell(Res.Alloy, !G.State.AutoSellAlloy, Now)));
 
             var info = Add(sheet, "inner");
             Text(info, "While you are away", "h2");
             Text(info, "Colonies and haulers keep working for up to " + (G.AccrualCapTicks() / 3600) + " hours after you close the game. Research, construction and surveys always finish on time.", "sub");
             Text(info, "If your credits ever fall below " + G.Config.ReliefFloorCredits + ", the station tops them back up slowly, so you can never be stuck with nothing to build.", "sub");
-            StatRow(info, "Market price", "ore " + (G.Config.OrePrice * Units.Ore / Units.Credits) + " cr, alloy " + (G.Config.AlloyPrice * Units.Alloy / Units.Credits) + " cr");
+            StatRow(info, "Market price", "ore " + Format.Compact(G.MarketPrice(Res.Ore) * Units.Ore, Units.Credits) + " cr, alloy " + Format.Compact(G.MarketPrice(Res.Alloy) * Units.Alloy, Units.Credits) + " cr");
 
             {
                 var systems = Add(sheet, "inner");

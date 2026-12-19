@@ -285,6 +285,51 @@ namespace Frontier.Core
             return Math.Min(sum, Config.BonusCeilingPermille);
         }
 
+        /// <summary>
+        /// Applies a reduction group (an EffectKind whose value means "this much less") to an amount.
+        /// The group is additive and capped like any bonus, and in addition by ReductionCeilingPermille.
+        /// A positive amount never drops below <paramref name="floor"/>; zero stays zero.
+        /// </summary>
+        public long Reduce(long amount, EffectKind kind, long floor)
+        {
+            if (amount <= 0) return amount;
+            int cut = Math.Min(Bonus(kind), Config.ReductionCeilingPermille);
+            long reduced = checked(amount * (1000 - cut)) / 1000;
+            return Math.Max(reduced, Math.Min(floor, amount));
+        }
+
+        /// <summary>Most colonies that can run at once: the base limit plus research.</summary>
+        public int MaxColonies() { return Config.MaxColonies + Bonus(EffectKind.ColonySlots); }
+
+        /// <summary>Most scouts that can be owned: the base limit plus research.</summary>
+        public int MaxScouts() { return Config.MaxScouts + Bonus(EffectKind.ScoutSlots); }
+
+        public int MaxHaulers() { return Config.MaxHaulers; }
+
+        /// <summary>Price of the next scout, or 0 when none can be bought.</summary>
+        public long ScoutBuyCredits() { int n = CountScouts(); return n < MaxScouts() ? Config.ScoutBuyCredits(n) : 0; }
+
+        public long ScoutBuyAlloy() { int n = CountScouts(); return n < MaxScouts() ? Config.ScoutBuyAlloy(n) : 0; }
+
+        /// <summary>Market price in internal credits per internal unit of ore or alloy, after research.</summary>
+        public long MarketPrice(Res resource)
+        {
+            long basePrice = resource == Res.Ore ? Config.OrePrice : Config.AlloyPrice;
+            return checked(basePrice * (1000 + Bonus(EffectKind.MarketPermille))) / 1000;
+        }
+
+        /// <summary>Credits to build (level 1) or upgrade a facility to <paramref name="targetLevel"/>, after research.</summary>
+        public long FacilityCostCredits(FacilityDef def, int targetLevel)
+        {
+            return Reduce(Config.CostCredits(def, targetLevel), EffectKind.FacilityCostPermille, 1);
+        }
+
+        /// <summary>Construction time in milliseconds for <paramref name="targetLevel"/>, after research.</summary>
+        public long BuildMs(FacilityDef def, int targetLevel)
+        {
+            return Reduce(Config.BuildMs(def, targetLevel), EffectKind.BuildTimePermille, Config.MinJobSeconds * 1000L);
+        }
+
         public long AccrualCapTicks()
         {
             int hours = Config.AccrualCapHours;
@@ -293,7 +338,13 @@ namespace Frontier.Core
             return hours * 3600L * 1000L / Units.TickMs;
         }
 
+        /// <summary>Hauler round trip between two locations in seconds, after research. Never below 1.</summary>
         public int TravelSeconds(int fromLoc, int toLoc)
+        {
+            return (int)Reduce(BaseTravelSeconds(fromLoc, toLoc), EffectKind.RouteTimePermille, Math.Max(1, Config.MinJobSeconds));
+        }
+
+        private int BaseTravelSeconds(int fromLoc, int toLoc)
         {
             int sysA, slotA, sysB, slotB;
             Coordinates(fromLoc, out sysA, out slotA);
@@ -530,7 +581,7 @@ namespace Frontier.Core
                     {
                         rp.DeliveredStatIdx = ore ? EconomyPlan.VStatOreDelivered : EconomyPlan.VStatAlloyDelivered;
                         rp.Sold = ore ? State.AutoSellOre : State.AutoSellAlloy;
-                        rp.Price = ore ? Config.OrePrice : Config.AlloyPrice;
+                        rp.Price = MarketPrice(r.Resource);
                         rp.DstIdx = ore ? EconomyPlan.VStationOre : EconomyPlan.VStationAlloy;
                         rp.DstCap = ore ? plan.StationOreCap : plan.StationAlloyCap;
                     }
@@ -759,9 +810,11 @@ namespace Frontier.Core
             return null;
         }
 
+        /// <summary>Survey flight time in seconds, after research. Never below MinJobSeconds.</summary>
         public int SurveySeconds(int bodyId)
         {
-            return WorldGenerator.SystemOf(bodyId) == 0 ? Config.SurveySecondsHome : Config.SurveySecondsFar;
+            int seconds = WorldGenerator.SystemOf(bodyId) == 0 ? Config.SurveySecondsHome : Config.SurveySecondsFar;
+            return (int)Reduce(seconds, EffectKind.SurveyTimePermille, Config.MinJobSeconds);
         }
 
         public Err StartSurvey(int bodyId, long nowMs)
@@ -846,8 +899,8 @@ namespace Frontier.Core
             return false;
         }
 
-        /// <summary>Credits for the next jump: 1200 with only the home system open, doubling with each open system.</summary>
-        public long JumpCostCredits() { return Config.JumpCostCredits(SystemsOpenOrOpening()); }
+        /// <summary>Credits for the next jump: 1200 with only the home system open, doubling with each open system, less research.</summary>
+        public long JumpCostCredits() { return Reduce(Config.JumpCostCredits(SystemsOpenOrOpening()), EffectKind.JumpCostPermille, 1); }
 
         /// <summary>Open systems plus jumps already under way, so parallel jumps each pay the next price.</summary>
         public int SystemsOpenOrOpening()
@@ -862,7 +915,7 @@ namespace Frontier.Core
 
         /// <summary>
         /// Flight time to a system along its shortest lane from an open system: 90 seconds plus 30 per
-        /// whole map unit of lane. Returns -1 when no open system is linked to it.
+        /// whole map unit of lane, less research. Returns -1 when no open system is linked to it.
         /// </summary>
         public int JumpSeconds(int systemIndex)
         {
@@ -876,7 +929,8 @@ namespace Frontier.Core
                 if (best < 0 || len < best) best = len;
             }
             if (best < 0) return -1;
-            return checked(Config.JumpBaseSeconds + Config.JumpSecondsPerUnit * (int)(best / 1000));
+            int seconds = checked(Config.JumpBaseSeconds + Config.JumpSecondsPerUnit * (int)(best / 1000));
+            return (int)Reduce(seconds, EffectKind.JumpTimePermille, Config.MinJobSeconds);
         }
 
         /// <summary>True when a jump to the system could start now, ignoring cost. Changes nothing.</summary>
@@ -934,7 +988,7 @@ namespace Frontier.Core
         {
             Begin(nowMs);
             int owned = CountScouts();
-            if (owned >= Config.MaxScouts) return Err.LimitReached;
+            if (owned >= MaxScouts()) return Err.LimitReached;
             long credits = Config.ScoutBuyCredits(owned);
             long alloy = Config.ScoutBuyAlloy(owned);
             var funds = CheckFunds(credits, alloy, 0);
@@ -955,7 +1009,7 @@ namespace Frontier.Core
             if (!body.Surveyed) return Err.PrerequisiteMissing;
             if (!body.Colonizable) return Err.NotAllowed;
             if (FindColonyOnBody(bodyId) != null) return Err.AlreadyDone;
-            if (State.Colonies.Count >= Config.MaxColonies) return Err.LimitReached;
+            if (State.Colonies.Count >= MaxColonies()) return Err.LimitReached;
 
             long credits = Config.OutpostCostCredits(State.Colonies.Count);
             long alloy = Config.OutpostCostAlloy(State.Colonies.Count);
@@ -985,13 +1039,13 @@ namespace Frontier.Core
             if (FindFacility(c, slot) != null) return Err.SlotOccupied;
 
             var def = Config.Facilities[type];
-            long credits = Config.CostCredits(def, 1);
+            long credits = FacilityCostCredits(def, 1);
             long alloy = Config.CostAlloy(def, 1);
             var funds = CheckFunds(credits, alloy, 0);
             if (funds != Err.Ok) return funds;
 
             Spend(credits, alloy, 0);
-            c.Facilities.Add(new Facility { Slot = slot, Type = type, Level = 0, UpgradeEndMs = nowMs + Config.BuildMs(def, 1) });
+            c.Facilities.Add(new Facility { Slot = slot, Type = type, Level = 0, UpgradeEndMs = nowMs + BuildMs(def, 1) });
             return Done();
         }
 
@@ -1007,13 +1061,13 @@ namespace Frontier.Core
             if (f.Level >= def.MaxLevel) return Err.MaxLevel;
 
             int target = f.Level + 1;
-            long credits = Config.CostCredits(def, target);
+            long credits = FacilityCostCredits(def, target);
             long alloy = Config.CostAlloy(def, target);
             var funds = CheckFunds(credits, alloy, 0);
             if (funds != Err.Ok) return funds;
 
             Spend(credits, alloy, 0);
-            f.UpgradeEndMs = nowMs + Config.BuildMs(def, target);
+            f.UpgradeEndMs = nowMs + BuildMs(def, target);
             return Done();
         }
 
@@ -1092,7 +1146,7 @@ namespace Frontier.Core
         {
             Begin(nowMs);
             int owned = CountHaulers();
-            if (owned >= Config.MaxHaulers) return Err.LimitReached;
+            if (owned >= MaxHaulers()) return Err.LimitReached;
             long credits = Config.HaulerBuyCredits(owned);
             long alloy = Config.HaulerBuyAlloy(owned);
             var funds = CheckFunds(credits, alloy, 0);
@@ -1156,7 +1210,7 @@ namespace Frontier.Core
             long amount = units < 0 ? stock : Math.Min(stock, checked(units * Units.Scale(resource)));
             if (amount <= 0) return Err.NothingToDo;
 
-            long income = checked(amount * (resource == Res.Ore ? Config.OrePrice : Config.AlloyPrice));
+            long income = checked(amount * MarketPrice(resource));
             State.Station.Add(resource, -amount);
             State.Credits = checked(State.Credits + income);
             State.Stats.CreditsIncome = checked(State.Stats.CreditsIncome + income);
