@@ -3,6 +3,18 @@
 Every release is listed here, newest first. The text under a version heading becomes that
 release's notes on GitHub.
 
+## v0.5.0 - 2026-12-20
+
+A research tree worth planning around.
+
+### What's Changed
+
+- Research grows from 8 to 20 projects in three branches: Propulsion, Industry and Development. The Research tab groups them and shows how far along each branch you are.
+- Propulsion: faster surveys, quicker hauler round trips, shorter and cheaper jumps, and a fourth scout.
+- Industry: faster and cheaper construction and upgrades, and second-tier extraction and smelting.
+- Development: better market prices, 36 hours of offline production, and a seventh colony.
+- Every new project has a real, tested effect on the game. Saves from earlier versions keep all their research.
+
 ## v0.4.0 - 2026-12-20
 
 Living colonies and goals that never run out.
@@ -13,6 +25,7 @@ Living colonies and goals that never run out.
 - A ring of light pulses across the ground when a construction or upgrade finishes, and working buildings glow gently while they produce.
 - Colony focus is now a real choice: the chosen speciality works 30% faster, the other two kinds of work 15% slower.
 - After the sixteenth contract, endless commissions take over: alloy shipments, ore quotas, trade drives and research pushes that grow each round, with growing rewards. Saves that had already finished every contract pick them up from the moment they load.
+- Fixed: on some launches all on-screen text appeared scrambled or was missing. The game now uses Unity's standard text renderer.
 
 ## v0.3.0 - 2026-12-20
 

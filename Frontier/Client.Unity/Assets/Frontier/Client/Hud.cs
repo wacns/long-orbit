@@ -57,6 +57,11 @@ namespace Frontier.Client
             _root.Clear();
             if (app.Style != null) _root.styleSheets.Add(app.Style);
             _root.AddToClassList("root");
+            // Unity 6.7 defaults UI text to its Advanced Text Generator. On this project it has
+            // drawn HUD text scrambled or not at all in roughly one launch in ten. The standard
+            // generator is the long-established path. Arabic shaping (milestone M7) needs the
+            // advanced one, so revisit this choice, with this test, when Arabic is added.
+            _root.style.unityTextGenerator = TextGeneratorType.Standard;
             _root.pickingMode = PickingMode.Ignore;
 
             _worldInput = Add(_root, "fill");
