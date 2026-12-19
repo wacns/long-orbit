@@ -221,6 +221,7 @@ namespace Frontier.Client
             _hudStart = hud.Diagnostics();
             Check(hud.LayoutLooksValid(), "HUD has a valid layout at start");
             CheckInputWiring();
+            CheckSounds();
             yield return MeasureText();
             Check(_textPixels > 110, "HUD text is legible at start (" + _textPixels + " bright pixels in the resource bar)");
 
@@ -418,6 +419,7 @@ namespace Frontier.Client
             yield return Shot("16_research");
             Check(hud.Click("tab-command"), "Command tab opens");
             yield return Shot("17_command");
+            yield return CheckSettings();
 
             // --- idle: eight hours away, then the return summary
             long creditsBefore = G.State.Credits;
@@ -470,6 +472,82 @@ namespace Frontier.Client
             yield return MeasureText();
             Check(_textPixels > 110, "HUD text is legible at the end (" + _textPixels + " bright pixels in the resource bar)");
             _summary = "loop finished in " + Format.Duration(loopMs) + " of game time";
+        }
+
+        // ------------------------------------------------------------------ sound and settings
+
+        private bool _settingsTaken;
+        private bool _sound0, _motion0;
+        private int _effects0, _ambience0;
+        private GraphicsQuality _quality0;
+
+        /// <summary>Every synthesised clip exists and has samples, and something can hear them.</summary>
+        private void CheckSounds()
+        {
+            bool ok = SoundBank.Built && SoundBank.Ambience != null && SoundBank.Ambience.samples > 0;
+            for (int i = 0; i < SoundBank.SfxCount; i++)
+            {
+                var clip = SoundBank.Get((Sfx)i);
+                if (clip == null || clip.samples <= 0) ok = false;
+            }
+            Check(ok, "all " + SoundBank.SfxCount + " sounds and the ambience loop were synthesised ("
+                      + SoundBank.BuildMs.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " ms)");
+            Check(AudioDirector.I != null, "audio director is running");
+            Check(FindAnyObjectByType<AudioListener>() != null, "an audio listener exists");
+        }
+
+        /// <summary>
+        /// Presses the settings buttons on the Command tab (which must be showing). Device preferences
+        /// live in PlayerPrefs, so every value is put back afterwards, and again in Finish if the run stops early.
+        /// </summary>
+        private IEnumerator CheckSettings()
+        {
+            var hud = _app.Hud;
+            Check(hud.Has("settings-card"), "Settings card is on the Command tab");
+            TakeSettings();
+
+            Check(hud.Click("set-sound") && Settings.Sound != _sound0, "Sound button toggles sound");
+            Check(hud.Click("set-sound") && Settings.Sound == _sound0, "a second press on Sound restores it");
+
+            Check(hud.Click("set-quality") && Settings.Quality != _quality0, "Graphics quality button toggles quality");
+            yield return Frames(3);   // render a few frames at the other quality
+            Check(hud.Click("set-quality") && Settings.Quality == _quality0, "a second press on Graphics quality restores it");
+
+            Check(hud.Click("set-motion") && Settings.ReducedMotion != _motion0, "Reduced motion button toggles");
+            yield return Frames(3);
+            Check(hud.Click("set-motion") && Settings.ReducedMotion == _motion0, "a second press on Reduced motion restores it");
+
+            Check(_effects0 < 100 ? hud.Click("set-fx-up") && Settings.EffectsVolume > _effects0
+                                  : hud.Click("set-fx-down") && Settings.EffectsVolume < _effects0, "effects volume buttons change the volume");
+            Check(_ambience0 < 100 ? hud.Click("set-amb-up") && Settings.AmbienceVolume > _ambience0
+                                   : hud.Click("set-amb-down") && Settings.AmbienceVolume < _ambience0, "ambience volume buttons change the volume");
+
+            RestoreSettings();
+            Check(Settings.Sound == _sound0 && Settings.EffectsVolume == _effects0 && Settings.AmbienceVolume == _ambience0
+                  && Settings.ReducedMotion == _motion0 && Settings.Quality == _quality0, "device settings are back as they were");
+            _app.StructureVersion++;   // the card shows the restored values
+            yield return Frames(2);
+        }
+
+        private void TakeSettings()
+        {
+            _sound0 = Settings.Sound;
+            _effects0 = Settings.EffectsVolume;
+            _ambience0 = Settings.AmbienceVolume;
+            _motion0 = Settings.ReducedMotion;
+            _quality0 = Settings.Quality;
+            _settingsTaken = true;
+        }
+
+        private void RestoreSettings()
+        {
+            if (!_settingsTaken) return;
+            // The setters write only values that differ, so untouched preferences stay untouched.
+            Settings.Sound = _sound0;
+            Settings.EffectsVolume = _effects0;
+            Settings.AmbienceVolume = _ambience0;
+            Settings.ReducedMotion = _motion0;
+            Settings.Quality = _quality0;
         }
 
         // ------------------------------------------------------------------ save, quit, relaunch
@@ -595,6 +673,7 @@ namespace Frontier.Client
         private void Finish()
         {
             Application.logMessageReceived -= OnLog;
+            RestoreSettings();
             float avgMs = _frames > 0 ? _frameTime / _frames * 1000f : 0f;
             bool passed = _failed == 0 && _errors.Count == 0;
             var inv = System.Globalization.CultureInfo.InvariantCulture;
