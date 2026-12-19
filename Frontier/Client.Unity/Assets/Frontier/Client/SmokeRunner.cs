@@ -389,15 +389,16 @@ namespace Frontier.Client
             long loopMs = _app.NowMs - G.State.CreatedMs;
 
             // --- the galaxy map with several systems open
-            Check(hud.Click("tab-map"), "Map tab opens");
-            Check(hud.Click("act-galaxy"), "Galaxy map opens late in the game");
+            Check(hud.Click("tab-command"), "Command tab opens");
+            yield return Frames(2);   // the HUD builds the new tab's panel on the next frame
+            Check(hud.Click("cmd-galaxy"), "Galaxy map opens from the Command tab");
             yield return new WaitForSecondsRealtime(1.2f);
             yield return Shot("12b_galaxy_late");
             int far = -1;
             foreach (var sys in G.State.Systems) if (sys.Index != 0 && (far < 0 || sys.Index > far)) far = sys.Index;
             Tap(_app.World.GalaxyStarWorld(far));
             Check(_app.SelectedStar == far, "an opened star can be selected");
-            yield return Shot("12c_galaxy_open_star");
+            yield return Shot("12c_galaxy_open_star");   // Shot waits frames, so the star panel is built
             Check(hud.Click("act-open-system"), "Open system button leaves the map");
             Check(!_app.GalaxyOpen && _app.ViewSystem == far, "the chosen system is shown");
             yield return new WaitForSecondsRealtime(1.2f);
@@ -451,7 +452,10 @@ namespace Frontier.Client
             int topLevel = 0;
             foreach (var f in home.Facilities) topLevel = Mathf.Max(topLevel, f.Level);
             Check(topLevel >= 7, "home colony buildings reached tier 3 (highest level " + topLevel + ")");
-            Check(G.Upgrade(home.Id, 0, _app.NowMs) == Err.Ok, "an upgrade can be started to show scaffolding");
+            int upgradable = -1;
+            foreach (var f in home.Facilities)
+                if (upgradable < 0 && f.UpgradeEndMs == 0 && f.Level < G.Config.Facilities[f.Type].MaxLevel) upgradable = f.Slot;
+            Check(upgradable >= 0 && G.Upgrade(home.Id, upgradable, _app.NowMs) == Err.Ok, "an upgrade can be started to show scaffolding");
             _app.FocusBody(rocky);
             yield return new WaitForSecondsRealtime(1.5f);
             yield return Shot("20_upgraded_colony");
