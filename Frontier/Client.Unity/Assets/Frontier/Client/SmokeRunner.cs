@@ -406,6 +406,38 @@ namespace Frontier.Client
             yield return Shot("12d_far_system");
             _app.SwitchSystem(0);
 
+            // --- crossing into the next sector (test grant: research and resources, in-memory run only)
+            foreach (var r in G.State.Research) r.Status = ResearchStatus.Done;
+            G.State.Credits += 50_000_000L * Units.Credits;
+            G.State.Station.Alloy += 1500 * Units.Alloy;
+            while (G.CountScouts() < G.MaxScouts() && G.BuyScout(_app.NowMs) == Err.Ok) { }
+            int exitStar = GalaxyGenerator.ExitStarOf(0);
+            for (int round = 0; round < 60 && !G.IsSystemUnlocked(GalaxyGenerator.EntryStarOf(1)); round++)
+            {
+                G.State.Station.Alloy = System.Math.Max(G.State.Station.Alloy, 1500 * Units.Alloy);
+                Err why;
+                // Head for the sector's exit star, then through the gate.
+                for (int i = 0; i < G.Galaxy.Stars.Count; i++)
+                    if (G.CanJumpTo(i, out why)) G.StartJump(i, _app.NowMs);
+                Advance(15 * 60_000);
+                foreach (var m in new List<Mission>(G.State.Missions)) G.ClaimMission(m.Id, _app.NowMs);
+                if (round % 5 == 4) yield return null;
+            }
+            Check(G.IsSystemUnlocked(exitStar), "the home sector's far gate star was opened");
+            Check(G.IsSystemUnlocked(GalaxyGenerator.EntryStarOf(1)), "a gate jump reached sector 2");
+            Check(G.Galaxy.SectorCount >= 2, "the next sector was generated (" + G.Galaxy.SectorCount + " sectors)");
+            _app.SetTab(Tab.Map);
+            _app.OpenGalaxy();
+            _app.SelectStar(GalaxyGenerator.EntryStarOf(1));
+            _app.World.OnFocusChanged();
+            yield return new WaitForSecondsRealtime(1.5f);
+            yield return Shot("12e_galaxy_two_sectors");
+            _app.Rig.Zoom(1.6f);
+            yield return new WaitForSecondsRealtime(1.0f);
+            yield return Shot("12f_galaxy_zoomed_out");
+            _app.CloseGalaxy();
+            _app.SwitchSystem(0);
+
             yield return new WaitForSecondsRealtime(0.6f);
             yield return Shot("13_system_late");
             _app.FocusBody(desert);
