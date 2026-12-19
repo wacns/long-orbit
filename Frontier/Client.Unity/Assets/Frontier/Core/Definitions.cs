@@ -312,7 +312,7 @@ namespace Frontier.Core
             c.Research.Add(new ResearchDef { Id = 13, Branch = P, Name = "Folded Space", Blurb = "Jump expeditions cost 30% fewer credits.", CostData = 450, CostAlloy = 150, Seconds = 3600, Prereqs = new[] { 10, 11 }, Effect = EffectKind.JumpCostPermille, Value = 300 });
 
             // Industry: building and producing.
-            c.Research.Add(new ResearchDef { Id = 14, Branch = I, Name = "Modular Construction", Blurb = "Facilities build and upgrade 25% faster.", CostData = 50, Seconds = 240, Prereqs = new[] { 3 }, Effect = EffectKind.BuildTimePermille, Value = 250 });
+            c.Research.Add(new ResearchDef { Id = 14, Branch = I, Name = "Modular Construction", Blurb = "Facility construction and upgrades take 25% less time.", CostData = 50, Seconds = 240, Prereqs = new[] { 3 }, Effect = EffectKind.BuildTimePermille, Value = 250 });
             c.Research.Add(new ResearchDef { Id = 15, Branch = I, Name = "Standard Parts", Blurb = "Facilities cost 20% fewer credits to build and upgrade.", CostData = 110, CostAlloy = 25, Seconds = 600, Prereqs = new[] { 14 }, Effect = EffectKind.FacilityCostPermille, Value = 200 });
             c.Research.Add(new ResearchDef { Id = 16, Branch = I, Name = "Deep-Core Drills", Blurb = "A further +35% ore extraction on every world.", CostData = 160, CostAlloy = 50, Seconds = 900, Prereqs = new[] { 1, 14 }, Effect = EffectKind.ExtractPermille, Value = 350 });
             c.Research.Add(new ResearchDef { Id = 17, Branch = I, Name = "Arc Furnaces", Blurb = "A further +40% refinery throughput.", CostData = 400, CostAlloy = 140, Seconds = 3000, Prereqs = new[] { 4, 16 }, Effect = EffectKind.RefinePermille, Value = 400 });
