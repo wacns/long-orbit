@@ -414,7 +414,7 @@ namespace Frontier.Client
             host.pickingMode = PickingMode.Ignore;
             host.style.alignItems = Align.Center;
             var system = G.GetSystem(_app.ViewSystem);
-            var hint = Text(host, system.Layout.Name + " system  -  tap a world to inspect it", "hint");
+            var hint = Text(host, G.SystemName(_app.ViewSystem) + " system  -  tap a world to inspect it", "hint");
             hint.pickingMode = PickingMode.Ignore;
             var galaxy = Btn(host, "act-galaxy", "Galaxy map", "btn-small btn-ghost", () => _app.OpenGalaxy());
             galaxy.style.marginBottom = 14;
@@ -430,7 +430,7 @@ namespace Frontier.Client
             int open = G.State.Systems.Count;
             var hint = Text(host, "Galaxy map  -  " + open + (open == 1 ? " system open" : " systems open") + ". Tap a star.", "hint");
             hint.pickingMode = PickingMode.Ignore;
-            var back = Btn(host, "act-galaxy-back", "Back to " + G.GetSystem(_app.ViewSystem).Layout.Name, "btn-small btn-ghost", () => _app.CloseGalaxy());
+            var back = Btn(host, "act-galaxy-back", "Back to " + G.SystemName(_app.ViewSystem), "btn-small btn-ghost", () => _app.CloseGalaxy());
             back.style.marginBottom = 14;
         }
 
@@ -808,7 +808,7 @@ namespace Frontier.Client
                 Text(left, WorldView.TierName(colony.Tier), "chip");
                 if (colony.Focus != Focus.None) Text(left, colony.Focus.ToString(), "chip");
                 Btn(head, "colony-open-" + colonyId, "Open", "btn-primary btn-small btn-inline", () => _app.FocusBody(bodyId));
-                Text(card, WorldView.TypeName(body.Type) + " in the " + G.GetSystem(WorldGenerator.SystemOf(bodyId)).Layout.Name + " system", "sub");
+                Text(card, WorldView.TypeName(body.Type) + " in the " + G.SystemName(WorldGenerator.SystemOf(bodyId)) + " system", "sub");
                 var stock = Text(card, "", "body");
                 Live(stock, () => "Ore " + Format.Amount(colony.Inv.Ore, Res.Ore) + " / " + Format.Amount(G.LocCap(colonyId, Res.Ore), Res.Ore)
                                   + "    Alloy " + Format.Amount(colony.Inv.Alloy, Res.Alloy) + " / " + Format.Amount(G.LocCap(colonyId, Res.Alloy), Res.Alloy));
@@ -864,7 +864,7 @@ namespace Frontier.Client
                     Text(card, "Scout " + scoutNumber, "h2");
                     var mission = G.FindMissionByShip(shipId);
                     bool jump = mission != null && mission.Kind == MissionKind.Jump;
-                    string target = mission == null ? "" : jump ? G.GetSystem(mission.TargetSystem).Layout.Name : G.BodyName(mission.TargetBodyId);
+                    string target = mission == null ? "" : jump ? G.SystemName(mission.TargetSystem) : G.BodyName(mission.TargetBodyId);
                     if (mission == null) Text(card, "Idle. Tap an unsurveyed world, or a star on the galaxy map, to send it out.", "sub");
                     else if (mission.State == MissionState.Traveling)
                     {
@@ -1044,7 +1044,7 @@ namespace Frontier.Client
                 foreach (var s in G.State.Systems)
                 {
                     int index = s.Index;
-                    Btn(systems, "cmd-system-" + index, "View " + G.GetSystem(index).Layout.Name, "btn-small " + (index == _app.ViewSystem ? "btn-on" : "btn-ghost"), () => { _app.SwitchSystem(index); _app.SetTab(Tab.Map); });
+                    Btn(systems, "cmd-system-" + index, "View " + G.SystemName(index), "btn-small " + (index == _app.ViewSystem ? "btn-on" : "btn-ghost"), () => { _app.SwitchSystem(index); _app.SetTab(Tab.Map); });
                 }
             }
 

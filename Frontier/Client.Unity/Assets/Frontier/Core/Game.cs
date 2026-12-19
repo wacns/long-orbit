@@ -104,6 +104,13 @@ namespace Frontier.Core
             return false;
         }
 
+        /// <summary>Display name of a star system; unique within the sector.</summary>
+        public string SystemName(int index)
+        {
+            var stars = Galaxy.Stars;
+            return index >= 0 && index < stars.Count ? stars[index].Name : GetSystem(index).Layout.Name;
+        }
+
         public BodyLayout GetBodyLayout(int bodyId)
         {
             var sys = GetSystem(WorldGenerator.SystemOf(bodyId));
@@ -703,7 +710,7 @@ namespace Frontier.Core
                 if (m.State == MissionState.Traveling && m.EndMs <= timeMs)
                 {
                     m.State = MissionState.Arrived;
-                    if (m.Kind == MissionKind.Jump) report.Completed.Add("Scout arrived at " + GetSystem(m.TargetSystem).Layout.Name);
+                    if (m.Kind == MissionKind.Jump) report.Completed.Add("Scout arrived at " + SystemName(m.TargetSystem));
                     else report.Completed.Add("Scout reached " + BodyName(m.TargetBodyId));
                 }
             }

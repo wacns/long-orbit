@@ -152,6 +152,14 @@ namespace Frontier.Core
                 star.Name = layout.Name;
                 star.StarKind = layout.StarKind;
             }
+            // Two stars can draw the same generated name; number the later ones ("Kepra II").
+            for (int i = 1; i < map.Stars.Count; i++)
+            {
+                int earlier = 0;
+                for (int j = 0; j < i; j++)
+                    if (map.Stars[j].Name == map.Stars[i].Name || map.Stars[j].Name.StartsWith(map.Stars[i].Name + " ")) earlier++;
+                if (earlier > 0) map.Stars[i].Name += " " + (earlier == 1 ? "II" : earlier == 2 ? "III" : "IV");
+            }
 
             // 3. Lanes.
             BuildLanes(map, ref rng);
