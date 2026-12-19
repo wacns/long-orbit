@@ -1,0 +1,86 @@
+# Compiles the Unity iOS export on a GitHub-hosted Mac and packages an UNSIGNED .ipa.
+#
+# Unity exports the Xcode project on Windows (Frontier > Export iOS Xcode Project). That export is
+# zipped and attached to a release; this workflow downloads it, builds it with code signing
+# switched off, and uploads the .ipa as a workflow artifact.
+#
+# An unsigned .ipa cannot be installed as-is. The tool that installs it (for example a sideloading
+# tool using your own Apple ID) has to sign it.
+name: iOS unsigned IPA
+
+on:
+  workflow_dispatch:
+    inputs:
+      export_tag:
+        description: Release tag that holds FrontierXcode.zip
+        required: true
+        default: ios-export
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    env:
+      EXPORT_TAG: ${{ inputs.export_tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Show toolchain
+        run: |
+          sw_vers
+          xcodebuild -version
+
+      - name: Download the Xcode export
+        run: |
+          gh release download "$EXPORT_TAG" --repo "$GITHUB_REPOSITORY" --pattern 'FrontierXcode.zip'
+          mkdir xcode
+          unzip -q FrontierXcode.zip -d xcode
+          ls xcode
+          # The export was made on Windows, which has no executable bit. Restore it for the
+          # scripts and the IL2CPP tools that Xcode runs during the build.
+          find xcode -type f -name '*.sh' -exec chmod +x {} +
+          if [ -d xcode/Il2CppOutputProject/IL2CPP/build ]; then chmod -R +x xcode/Il2CppOutputProject/IL2CPP/build; fi
+
+      - name: Build without code signing
+        working-directory: xcode
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project Unity-iPhone.xcodeproj \
+            -scheme Unity-iPhone \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath "$RUNNER_TEMP/derived" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build | tee "$RUNNER_TEMP/xcodebuild.log" | grep -E "error:|warning: unable|BUILD |^=== |Ld |CompileC .*Il2Cpp.*0\.cpp" || true
+          grep -q "BUILD SUCCEEDED" "$RUNNER_TEMP/xcodebuild.log"
+
+      - name: Package the .ipa
+        run: |
+          APP=$(find "$RUNNER_TEMP/derived/Build/Products/Release-iphoneos" -maxdepth 1 -name '*.app' | head -n 1)
+          test -n "$APP"
+          mkdir Payload
+          cp -R "$APP" Payload/
+          zip -qry ProjectFrontier-unsigned.ipa Payload
+          ls -lh ProjectFrontier-unsigned.ipa
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c "Print :MinimumOSVersion" "$APP/Info.plist"
+          lipo -info "$APP/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Info.plist")"
+
+      - name: Upload the .ipa
+        uses: actions/upload-artifact@v4
+        with:
+          name: ProjectFrontier-unsigned-ipa
+          path: ProjectFrontier-unsigned.ipa
+          if-no-files-found: error
+
+      - name: Upload the build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcodebuild-log
+          path: ${{ runner.temp }}/xcodebuild.log

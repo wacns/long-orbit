@@ -193,9 +193,33 @@ namespace Frontier.Client
 
         // ------------------------------------------------------------------ frame loop
 
+        private Rect _appliedSafeArea;
+        private Vector2 _appliedScreen;
+
+        /// <summary>
+        /// Insets the HUD by the device safe area (notch, rounded corners, gesture bar). The
+        /// full-screen layers are absolutely positioned, so the 3D view still fills the screen.
+        /// </summary>
+        private void ApplySafeArea()
+        {
+            Rect safe = Screen.safeArea;
+            var screen = new Vector2(Screen.width, Screen.height);
+            if (safe == _appliedSafeArea && screen == _appliedScreen) return;
+            float panelWidth = _root.resolvedStyle.width;
+            if (float.IsNaN(panelWidth) || panelWidth <= 0 || screen.x <= 0) return;
+            _appliedSafeArea = safe;
+            _appliedScreen = screen;
+            float k = panelWidth / screen.x;   // screen pixels to panel units
+            _root.style.paddingLeft = Mathf.Max(0, safe.xMin) * k;
+            _root.style.paddingRight = Mathf.Max(0, screen.x - safe.xMax) * k;
+            _root.style.paddingTop = Mathf.Max(0, screen.y - safe.yMax) * k;
+            _root.style.paddingBottom = Mathf.Max(0, safe.yMin) * k;
+        }
+
         private void Update()
         {
             if (_app == null || _root == null) return;
+            ApplySafeArea();
             if (_builtVersion != _app.StructureVersion)
             {
                 _builtVersion = _app.StructureVersion;

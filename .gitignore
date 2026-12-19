@@ -15,3 +15,6 @@ Frontier/Logs/
 # .NET
 **/bin/
 **/obj/
+
+# Gradle logs Unity writes into the project during Android builds
+Frontier/Client.Unity/build/

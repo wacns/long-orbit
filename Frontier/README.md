@@ -75,6 +75,33 @@ window opens and closes by itself; the screen does not need to be on:
 
 Screenshots and results land in `Logs/smoke` and `Logs/smoke-save`.
 
+### Android
+
+Needs Unity's Android Build Support with its SDK, NDK and OpenJDK modules (installed on this PC).
+
+```powershell
+& "C:\Program Files\Unity\Hub\Editor\6000.7.0f1\Editor\Unity.exe" -batchmode -quit -projectPath Client.Unity -buildTarget Android -executeMethod Frontier.EditorTools.FrontierBuild.SetupAndBuildAndroid -logFile Logs\build-android.log
+```
+
+Output: `Build/Android/ProjectFrontier.apk` (IL2CPP, ARM64, portrait, debug-signed). Install it with
+`adb install -r Build\Android\ProjectFrontier.apk` or by copying it to a phone.
+
+### iOS (no Mac needed)
+
+Unity exports an Xcode project on Windows; a GitHub-hosted Mac compiles it without signing.
+
+```powershell
+& "C:\Program Files\Unity\Hub\Editor\6000.7.0f1\Editor\Unity.exe" -batchmode -quit -projectPath Client.Unity -buildTarget iOS -executeMethod Frontier.EditorTools.FrontierBuild.SetupAndBuildIOS -logFile Logs\build-ios.log
+```
+
+Zip `Build/iOS/Xcode` as `FrontierXcode.zip` (forward-slash paths), attach it to the `ios-export`
+release of the GitHub repository, then run the **iOS unsigned IPA** workflow
+(`.github/workflows/ios-unsigned.yml`). The .ipa is a workflow artifact. It is unsigned: the tool
+that installs it on a device has to sign it.
+
+After building for Android or iOS the Unity project stays on that platform; the next Windows build
+switches it back and re-imports assets, which takes a few extra minutes.
+
 In the Unity editor: open `Client.Unity`, run **Frontier > Setup Project** once, open
 `Assets/Frontier/Scenes/Main.unity` and press Play.
 
@@ -119,6 +146,22 @@ Against the spec's acceptance criteria:
 - **AC-07 to AC-09, AC-12** (anti-cheat, purchases, events, backups): not applicable yet. Everything is local and editable by design in this slice.
 - **AC-10** (Arabic), **AC-11** (device performance), **AC-13 to AC-15**: not done. No art was imported, so there is nothing unlicensed; no money was spent.
 
+Mobile status:
+
+- **Android APK builds** and passes static inspection (package id, ARM64, portrait lock, target
+  API 36, 16 KB page alignment, valid debug signature). **It has not been run on any device or
+  emulator.** Touch input, the safe-area insets, the 30 fps cap and the planet shader's cost on a
+  phone GPU are all untested.
+- **iOS**: see the workflow run in the GitHub repository for whether the unsigned .ipa builds.
+  Nothing has been run on an iPhone.
+- Unity re-adds default packages (In-App Purchasing, Analytics and others) to the project. The APK
+  therefore declares the `com.android.vending.BILLING` permission although the game has no store.
+  Remove the unused packages before any release.
+- When Unity is launched from inside a packaged desktop app (as this build was), its bundled Java
+  17 fails in Gradle with "Unable to establish loopback connection", because the app's
+  `AppData\Local\Temp` is virtualised. Launching Unity with `TEMP` and `TMP` set to an ordinary
+  folder fixes it. A normal terminal is not affected.
+
 Known gaps and open issues:
 
 - **Scrambled HUD text around display changes (open).** In 3 of roughly 30 launches every HUD
@@ -157,5 +200,5 @@ Known gaps and open issues:
 | All balance numbers | `Core/Definitions.cs` | Player-tested tuning |
 | No-display HUD fallback | `Client/SmokeRunner.cs` | Test harness only; never part of normal play |
 
-Not started at all: accounts, backend, purchases, events, leaderboards, audio, Android/iOS
-builds, device performance profiling.
+Not started at all: accounts, backend, purchases, events, leaderboards, audio, device testing and
+device performance profiling.

@@ -172,6 +172,177 @@ namespace Frontier.EditorTools
             Debug.Log("[Frontier] Build succeeded: " + output + " (" + (report.summary.totalSize / (1024 * 1024)) + " MB)");
         }
 
+        // ------------------------------------------------------------------ Android
+
+        private const string AndroidId = "com.frontierprototype.projectfrontier";
+
+        /// <summary>
+        /// Builds an APK. Needs Unity's Android Build Support module. The SDK and JDK come from the
+        /// Unity install when present; otherwise set FRONTIER_ANDROID_SDK (and optionally
+        /// FRONTIER_ANDROID_NDK, FRONTIER_JDK) to existing installs. Those paths are applied for
+        /// this build only and the editor's previous settings are restored afterwards.
+        ///
+        /// Without an NDK only the Mono scripting backend can be used, which Android supports for
+        /// 32-bit ARM only. That APK runs on most phones but not on 64-bit-only devices and is not
+        /// accepted by Google Play. With an NDK the build uses IL2CPP for ARM64.
+        /// </summary>
+        [MenuItem("Frontier/Build Android (APK)")]
+        public static void BuildAndroid()
+        {
+            if (!BuildPipeline.IsBuildTargetSupported(BuildTargetGroup.Android, BuildTarget.Android))
+                throw new Exception("Android Build Support is not installed for this editor.");
+
+            string sdk = Environment.GetEnvironmentVariable("FRONTIER_ANDROID_SDK");
+            string ndk = Environment.GetEnvironmentVariable("FRONTIER_ANDROID_NDK");
+            string jdk = Environment.GetEnvironmentVariable("FRONTIER_JDK");
+            var restore = new System.Collections.Generic.List<Action>();
+            try
+            {
+                OverrideExternalTool("sdkRootPath", sdk, restore);
+                OverrideExternalTool("ndkRootPath", ndk, restore);
+                OverrideExternalTool("jdkRootPath", jdk, restore);
+
+                bool haveNdk = !string.IsNullOrEmpty(ReadExternalTool("ndkRootPath")) && Directory.Exists(ReadExternalTool("ndkRootPath"));
+                var android = UnityEditor.Build.NamedBuildTarget.Android;
+                PlayerSettings.SetApplicationIdentifier(android, AndroidId);
+                PlayerSettings.bundleVersion = "0.1.0";
+                PlayerSettings.Android.bundleVersionCode = 1;
+                PlayerSettings.defaultInterfaceOrientation = UIOrientation.Portrait;
+                if (haveNdk)
+                {
+                    PlayerSettings.SetScriptingBackend(android, ScriptingImplementation.IL2CPP);
+                    PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
+                }
+                else
+                {
+                    PlayerSettings.SetScriptingBackend(android, ScriptingImplementation.Mono2x);
+                    PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARMv7;
+                }
+                EditorUserBuildSettings.buildAppBundle = false;
+                Debug.Log("[Frontier] Android build: backend=" + (haveNdk ? "IL2CPP arm64" : "Mono armv7 (no NDK found)")
+                          + ", sdk=" + ReadExternalTool("sdkRootPath") + ", jdk=" + ReadExternalTool("jdkRootPath"));
+
+                string output = Path.GetFullPath(Path.Combine(Application.dataPath, "../../Build/Android/ProjectFrontier.apk"));
+                Directory.CreateDirectory(Path.GetDirectoryName(output));
+                var options = new BuildPlayerOptions
+                {
+                    scenes = new[] { ScenePath },
+                    locationPathName = output,
+                    target = BuildTarget.Android,
+                    targetGroup = BuildTargetGroup.Android,
+                    options = BuildOptions.None,
+                };
+                var report = BuildPipeline.BuildPlayer(options);
+                if (report.summary.result != UnityEditor.Build.Reporting.BuildResult.Succeeded)
+                    throw new Exception("Android build failed: " + report.summary.result + ", errors: " + report.summary.totalErrors);
+                Debug.Log("[Frontier] Android build succeeded: " + output + " (" + (report.summary.totalSize / (1024 * 1024)) + " MB)");
+            }
+            finally
+            {
+                foreach (var undo in restore) undo();
+            }
+        }
+
+        // UnityEditor.Android.AndroidExternalToolsSettings only exists when the Android module is
+        // installed, so it is reached by reflection to keep this file compiling without it.
+        private static Type ExternalTools()
+        {
+            foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
+            {
+                var type = assembly.GetType("UnityEditor.Android.AndroidExternalToolsSettings");
+                if (type != null) return type;
+            }
+            return null;
+        }
+
+        private static string ReadExternalTool(string property)
+        {
+            var type = ExternalTools();
+            var info = type != null ? type.GetProperty(property) : null;
+            return info != null ? info.GetValue(null) as string : null;
+        }
+
+        private static void OverrideExternalTool(string property, string value, System.Collections.Generic.List<Action> restore)
+        {
+            if (string.IsNullOrEmpty(value)) return;
+            var type = ExternalTools();
+            var info = type != null ? type.GetProperty(property) : null;
+            if (info == null) throw new Exception("Cannot set Android tool path '" + property + "' on this Unity version.");
+            string previous = info.GetValue(null) as string;
+            info.SetValue(null, value);
+            restore.Add(() => info.SetValue(null, previous));
+        }
+
+        /// <summary>Batch entry point for Android. Exits with a non-zero code on any failure.</summary>
+        public static void SetupAndBuildAndroid()
+        {
+            try
+            {
+                Setup();
+                BuildAndroid();
+                EditorApplication.Exit(0);
+            }
+            catch (Exception e)
+            {
+                Debug.LogError("[Frontier] " + e);
+                EditorApplication.Exit(1);
+            }
+        }
+
+        // ------------------------------------------------------------------ iOS
+
+        /// <summary>
+        /// Exports an Xcode project. Unity can do this on Windows; compiling it needs macOS, which
+        /// the "iOS unsigned IPA" GitHub workflow provides. Signing is switched off: the result is
+        /// an unsigned .ipa that has to be signed by whatever tool installs it on a device.
+        /// </summary>
+        [MenuItem("Frontier/Export iOS Xcode Project")]
+        public static void BuildIOS()
+        {
+            if (!BuildPipeline.IsBuildTargetSupported(BuildTargetGroup.iOS, BuildTarget.iOS))
+                throw new Exception("iOS Build Support is not installed for this editor.");
+
+            var ios = UnityEditor.Build.NamedBuildTarget.iOS;
+            PlayerSettings.SetApplicationIdentifier(ios, AndroidId);
+            PlayerSettings.bundleVersion = "0.1.0";
+            PlayerSettings.iOS.buildNumber = "1";
+            PlayerSettings.iOS.sdkVersion = iOSSdkVersion.DeviceSDK;
+            PlayerSettings.iOS.appleEnableAutomaticSigning = false;
+            PlayerSettings.defaultInterfaceOrientation = UIOrientation.Portrait;
+
+            string output = Path.GetFullPath(Path.Combine(Application.dataPath, "../../Build/iOS/Xcode"));
+            if (Directory.Exists(output)) Directory.Delete(output, true);
+            Directory.CreateDirectory(output);
+            var options = new BuildPlayerOptions
+            {
+                scenes = new[] { ScenePath },
+                locationPathName = output,
+                target = BuildTarget.iOS,
+                targetGroup = BuildTargetGroup.iOS,
+                options = BuildOptions.None,
+            };
+            var report = BuildPipeline.BuildPlayer(options);
+            if (report.summary.result != UnityEditor.Build.Reporting.BuildResult.Succeeded)
+                throw new Exception("iOS export failed: " + report.summary.result + ", errors: " + report.summary.totalErrors);
+            Debug.Log("[Frontier] iOS Xcode project exported: " + output);
+        }
+
+        /// <summary>Batch entry point for the iOS export. Exits with a non-zero code on any failure.</summary>
+        public static void SetupAndBuildIOS()
+        {
+            try
+            {
+                Setup();
+                BuildIOS();
+                EditorApplication.Exit(0);
+            }
+            catch (Exception e)
+            {
+                Debug.LogError("[Frontier] " + e);
+                EditorApplication.Exit(1);
+            }
+        }
+
         /// <summary>Entry point for batch mode. Exits with a non-zero code on any failure.</summary>
         public static void SetupAndBuildWindows()
         {

@@ -79,7 +79,9 @@ namespace Frontier.Client
         // Start rather than Awake: the UIDocument on another object must have created its root first.
         private void Start()
         {
-            Application.targetFrameRate = 60;
+            // Spec section 10: a stable 30 fps is the phone baseline; desktop can run at 60.
+            Application.targetFrameRate = Application.isMobilePlatform ? 30 : 60;
+            if (Application.isMobilePlatform) Screen.sleepTimeout = SleepTimeout.SystemSetting;
             Application.runInBackground = true;
 
             string[] args = Environment.GetCommandLineArgs();

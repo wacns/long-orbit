@@ -7,3 +7,4 @@
 *.asset text eol=lf
 *.meta text eol=lf
 *.png binary
+*.yml text eol=lf
