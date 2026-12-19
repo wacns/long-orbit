@@ -25,6 +25,7 @@ Living colonies and goals that never run out.
 - A ring of light pulses across the ground when a construction or upgrade finishes, and working buildings glow gently while they produce.
 - Colony focus is now a real choice: the chosen speciality works 30% faster, the other two kinds of work 15% slower.
 - After the sixteenth contract, endless commissions take over: alloy shipments, ore quotas, trade drives and research pushes that grow each round, with growing rewards. Saves that had already finished every contract pick them up from the moment they load.
+- Fixed: on some launches all on-screen text appeared scrambled or was missing. The game now uses Unity's standard text renderer.
 
 ## v0.3.0 - 2026-12-20
 
