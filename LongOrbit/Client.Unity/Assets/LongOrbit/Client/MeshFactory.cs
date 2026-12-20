@@ -5,21 +5,113 @@ using UnityEngine;
 namespace LongOrbit.Client
 {
     /// <summary>
-    /// Builds flat-shaded meshes from code. Every face gets its own vertices, so lighting is
-    /// faceted (the low-poly look) and colour comes from vertex colours rather than textures.
-    /// For lit meshes the colour alpha is an emission mask, so it defaults to zero.
+    /// Builds meshes from code. The original primitives (Tri, Quad, Box, Frustum, Dome) give every
+    /// face its own vertices, so lighting is faceted; BevelBox, SmoothFrustum and the swept shapes
+    /// share vertices for smooth or chamfered shading. Colour comes from vertex colours; for lit
+    /// meshes the colour alpha is an emission mask, so it defaults to zero.
+    ///
+    /// UV0 is a float4 (the LongOrbitToon hull contract):
+    /// x = material slot (an integer: 0 painted hull, 1 bare metal, 2 dark composite, 3 window band,
+    ///     4 solar, 5 radiator, 6 steady light or nozzle, 7 nav blink, 8 strobe), from <see cref="Slot"/>;
+    /// y = part hash in [0,1), one value per primitive call (the blink phase for slots 7 and 8);
+    /// z = baked ambient occlusion in [0,1] (0 open, 1 fully occluded), written by ToMesh when
+    ///     <see cref="BakeOcclusion"/> is on; w = 0.
+    /// UvQuad and Annulus keep their 0..1 UVs in xy with z = w = 0. A builder made with the
+    /// default constructor writes slot 0, hash 0 and occlusion 0 everywhere, which is harmless.
     /// </summary>
     public sealed class MeshBuilder
     {
         private readonly List<Vector3> _v = new List<Vector3>();
         private readonly List<Vector3> _n = new List<Vector3>();
         private readonly List<Color> _c = new List<Color>();
-        private readonly List<Vector2> _uv = new List<Vector2>();
+        private readonly List<Vector4> _uv = new List<Vector4>();
         private readonly List<int> _t = new List<int>();
+        private readonly List<int> _vPart = new List<int>();          // part index of each vertex, for the AO self-skip
+        private readonly List<Occluder> _occ = new List<Occluder>();
+
+        private readonly int _seed;
+        private int _partIndex, _depth;
+        private float _hash, _nextHash = -1f;
+
+        public MeshBuilder() : this(0) { }
+
+        /// <summary>A builder whose part hashes come from <paramref name="seed"/> (0 = every hash is 0).</summary>
+        public MeshBuilder(int seed) { _seed = seed; }
+
+        /// <summary>Material slot written into UV0.x by the primitives that follow.</summary>
+        public int Slot { get; set; }
+
+        /// <summary>When true, ToMesh bakes hemisphere occlusion into UV0.z (needs recorded hull primitives or a ground plane).</summary>
+        public bool BakeOcclusion { get; set; }
+
+        /// <summary>Adds a ground plane at y = 0 to the occlusion bake (buildings, pads, rovers).</summary>
+        public bool GroundPlane { get; set; }
+
+        /// <summary>Longest occlusion ray, in mesh units.</summary>
+        public float OcclusionRange { get; set; } = 0.25f;
+
+        /// <summary>Number of triangles added so far.</summary>
+        public int TriangleCount { get { return _t.Count / 3; } }
+
+        // ------------------------------------------------------------------ parts and hashes
+
+        /// <summary>
+        /// Uses <paramref name="hash"/> (0..1) as the part hash of the next primitive instead of the
+        /// seeded one: the blink phase of a nav light or strobe, or a chosen paint (slot 0 takes the
+        /// second paint from 0.75 up). The part count still advances, so later hashes do not move.
+        /// </summary>
+        public void Phase(float hash) { _nextHash = Mathf.Clamp(hash - Mathf.Floor(hash), 0f, 0.9999f); }
+
+        /// <summary>
+        /// Starts a part: everything added until the matching EndPart shares one hash and one
+        /// occlusion group. Parts nest; only the outermost one counts. Every primitive opens its own.
+        /// </summary>
+        public void BeginPart()
+        {
+            if (_depth++ > 0) return;
+            _partIndex++;
+            _hash = _nextHash >= 0f ? _nextHash : PartHash(_seed, _partIndex);
+            _nextHash = -1f;
+        }
+
+        public void EndPart() { if (_depth > 0) _depth--; }
+
+        private static float PartHash(int seed, int index)
+        {
+            if (seed == 0) return 0f;
+            unchecked
+            {
+                uint h = (uint)seed * 0x9E3779B1u ^ (uint)index * 0x85EBCA77u;
+                h ^= h >> 15; h *= 0x2C1B3C6Du;
+                h ^= h >> 12; h *= 0x297A2D39u;
+                h ^= h >> 15;
+                return (h & 0xFFFFFF) / (float)0x1000000;
+            }
+        }
+
+        private int Vert(Vector3 p, Vector3 normal, Color col)
+        {
+            int i = _v.Count;
+            _v.Add(p); _n.Add(normal); _c.Add(col);
+            _uv.Add(new Vector4(Slot, _hash, 0f, 0f));
+            _vPart.Add(_partIndex);
+            return i;
+        }
+
+        /// <summary>Indexed triangle wound so that its face points along <paramref name="outward"/>.</summary>
+        private void TriIdx(int a, int b, int c, Vector3 outward)
+        {
+            Vector3 normal = Vector3.Cross(_v[b] - _v[a], _v[c] - _v[a]);
+            if (Vector3.Dot(normal, outward) < 0f) { int tmp = b; b = c; c = tmp; }
+            _t.Add(a); _t.Add(b); _t.Add(c);
+        }
+
+        // ------------------------------------------------------------------ flat primitives
 
         /// <summary>Adds a triangle wound so that its normal points along <paramref name="outward"/>.</summary>
         public void Tri(Vector3 a, Vector3 b, Vector3 c, Color col, Vector3 outward)
         {
+            BeginPart();
             Vector3 normal = Vector3.Cross(b - a, c - a);
             if (Vector3.Dot(normal, outward) < 0f)
             {
@@ -27,18 +119,19 @@ namespace LongOrbit.Client
                 normal = -normal;
             }
             normal.Normalize();
-            int i = _v.Count;
-            _v.Add(a); _v.Add(b); _v.Add(c);
-            _n.Add(normal); _n.Add(normal); _n.Add(normal);
-            _c.Add(col); _c.Add(col); _c.Add(col);
-            _uv.Add(Vector2.zero); _uv.Add(Vector2.zero); _uv.Add(Vector2.zero);
+            int i = Vert(a, normal, col);
+            Vert(b, normal, col);
+            Vert(c, normal, col);
             _t.Add(i); _t.Add(i + 1); _t.Add(i + 2);
+            EndPart();
         }
 
         public void Quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Color col, Vector3 outward)
         {
+            BeginPart();
             Tri(a, b, c, col, outward);
             Tri(a, c, d, col, outward);
+            EndPart();
         }
 
         /// <summary>A quad with 0..1 UVs, visible from both sides when the material does not cull.</summary>
@@ -47,15 +140,17 @@ namespace LongOrbit.Client
             int i = _v.Count;
             Vector3 normal = Vector3.Cross(up, right).normalized;
             _v.Add(center - right - up); _v.Add(center - right + up); _v.Add(center + right + up); _v.Add(center + right - up);
-            _uv.Add(new Vector2(0, 0)); _uv.Add(new Vector2(0, 1)); _uv.Add(new Vector2(1, 1)); _uv.Add(new Vector2(1, 0));
-            for (int k = 0; k < 4; k++) { _n.Add(normal); _c.Add(col); }
+            _uv.Add(new Vector4(0, 0, 0, 0)); _uv.Add(new Vector4(0, 1, 0, 0)); _uv.Add(new Vector4(1, 1, 0, 0)); _uv.Add(new Vector4(1, 0, 0, 0));
+            for (int k = 0; k < 4; k++) { _n.Add(normal); _c.Add(col); _vPart.Add(0); }
             _t.Add(i); _t.Add(i + 1); _t.Add(i + 2);
             _t.Add(i); _t.Add(i + 2); _t.Add(i + 3);
         }
 
         public void Box(Vector3 center, Vector3 size, Quaternion rot, Color col)
         {
+            BeginPart();
             Vector3 h = size * 0.5f;
+            AddBoxOccluder(center, h, rot);
             var p = new Vector3[8];
             int k = 0;
             for (int x = -1; x <= 1; x += 2)
@@ -69,6 +164,7 @@ namespace LongOrbit.Client
             Quad(p[2], p[3], p[7], p[6], col, rot * Vector3.up);
             Quad(p[0], p[2], p[6], p[4], col, rot * Vector3.back);
             Quad(p[1], p[3], p[7], p[5], col, rot * Vector3.forward);
+            EndPart();
         }
 
         public void Box(Vector3 center, Vector3 size, Color col) { Box(center, size, Quaternion.identity, col); }
@@ -76,6 +172,8 @@ namespace LongOrbit.Client
         /// <summary>A cylinder, cone or tapered tower between two points.</summary>
         public void Frustum(Vector3 from, Vector3 to, float r0, float r1, int sides, Color col)
         {
+            BeginPart();
+            AddConeOccluder(from, to, r0, r1);
             Vector3 axis = (to - from).normalized;
             Vector3 side = Vector3.Cross(axis, Mathf.Abs(axis.y) < 0.9f ? Vector3.up : Vector3.right).normalized;
             Vector3 fwd = Vector3.Cross(axis, side);
@@ -91,10 +189,13 @@ namespace LongOrbit.Client
                 if (r0 > 0.0001f) Tri(from, b0, b1, col, -axis);
                 if (r1 > 0.0001f) Tri(to, t0, t1, col, axis);
             }
+            EndPart();
         }
 
         public void Dome(Vector3 center, float radius, int sides, int rings, Color col)
         {
+            BeginPart();
+            AddConeOccluder(center, center + Vector3.up * radius, radius, 0f);
             for (int r = 0; r < rings; r++)
             {
                 float e0 = Mathf.PI * 0.5f * r / rings, e1 = Mathf.PI * 0.5f * (r + 1) / rings;
@@ -107,6 +208,7 @@ namespace LongOrbit.Client
                     else Quad(center + p00 * radius, center + p10 * radius, center + p11 * radius, center + p01 * radius, col, outward);
                 }
             }
+            EndPart();
         }
 
         private static Vector3 Sph(float azimuth, float elevation)
@@ -123,14 +225,566 @@ namespace LongOrbit.Client
                 int k = _v.Count;
                 _v.Add(d0 * inner); _v.Add(d1 * inner); _v.Add(d1 * outer); _v.Add(d0 * outer);
                 _c.Add(innerCol); _c.Add(innerCol); _c.Add(outerCol); _c.Add(outerCol);
-                for (int j = 0; j < 4; j++) { _n.Add(Vector3.up); _uv.Add(Vector2.zero); }
+                for (int j = 0; j < 4; j++) { _n.Add(Vector3.up); _uv.Add(Vector4.zero); _vPart.Add(0); }
                 _t.Add(k); _t.Add(k + 2); _t.Add(k + 1);
                 _t.Add(k); _t.Add(k + 3); _t.Add(k + 2);
             }
         }
 
+        // ------------------------------------------------------------------ hull primitives
+
+        /// <summary>
+        /// A box with one 45-degree chamfer of width <paramref name="bevel"/> on every edge, in
+        /// <paramref name="slot"/>. The chamfers and corners reuse the face vertices (face-weighted
+        /// normals), so the faces stay flat and the edges shade as soft rounded highlights.
+        /// 24 vertices, 44 triangles.
+        /// </summary>
+        public void BevelBox(Vector3 center, Vector3 size, Quaternion rot, Color col, int slot, float bevel)
+        {
+            int savedSlot = Slot;
+            Slot = slot;
+            BeginPart();
+            Vector3 h = size * 0.5f;
+            AddBoxOccluder(center, h, rot);
+            float b = Mathf.Clamp(bevel, 0f, 0.45f * Mathf.Min(h.x, Mathf.Min(h.y, h.z)));
+            // vid[axis * 8 + corner]: the vertex of the face on that axis nearest to that box corner;
+            // corner = (x>0 ? 4 : 0) + (y>0 ? 2 : 0) + (z>0 ? 1 : 0).
+            var vid = new int[24];
+            for (int axis = 0; axis < 3; axis++)
+                for (int corner = 0; corner < 8; corner++)
+                {
+                    var s = new Vector3((corner & 4) != 0 ? 1f : -1f, (corner & 2) != 0 ? 1f : -1f, (corner & 1) != 0 ? 1f : -1f);
+                    var p = new Vector3(s.x * (h.x - b), s.y * (h.y - b), s.z * (h.z - b));
+                    var n = Vector3.zero;
+                    p[axis] = s[axis] * h[axis];
+                    n[axis] = s[axis];
+                    vid[axis * 8 + corner] = Vert(center + rot * p, rot * n, col);
+                }
+            // Faces.
+            for (int axis = 0; axis < 3; axis++)
+                for (int sign = 0; sign < 2; sign++)
+                {
+                    int u = (axis + 1) % 3, w = (axis + 2) % 3;
+                    var c = new int[4];
+                    for (int k = 0; k < 4; k++)
+                    {
+                        int su = k == 1 || k == 2 ? 1 : 0, sw = k >= 2 ? 1 : 0;
+                        c[k] = vid[axis * 8 + CornerIndex(axis, sign, u, su, w, sw)];
+                    }
+                    var n = Vector3.zero;
+                    n[axis] = sign == 1 ? 1f : -1f;
+                    Vector3 outward = rot * n;
+                    TriIdx(c[0], c[1], c[2], outward);
+                    TriIdx(c[0], c[2], c[3], outward);
+                }
+            // Edge chamfers: between the faces on axes a and b, along the third axis.
+            for (int a = 0; a < 3; a++)
+                for (int bb = a + 1; bb < 3; bb++)
+                {
+                    int along = 3 - a - bb;
+                    for (int sa = 0; sa < 2; sa++)
+                        for (int sb = 0; sb < 2; sb++)
+                        {
+                            int lo = CornerIndex(a, sa, bb, sb, along, 0), hi = CornerIndex(a, sa, bb, sb, along, 1);
+                            var n = Vector3.zero;
+                            n[a] = sa == 1 ? 1f : -1f;
+                            n[bb] = sb == 1 ? 1f : -1f;
+                            Vector3 outward = rot * n;
+                            int p0 = vid[a * 8 + lo], p1 = vid[a * 8 + hi], p2 = vid[bb * 8 + hi], p3 = vid[bb * 8 + lo];
+                            TriIdx(p0, p1, p2, outward);
+                            TriIdx(p0, p2, p3, outward);
+                        }
+                }
+            // Corner triangles.
+            for (int corner = 0; corner < 8; corner++)
+            {
+                var s = new Vector3((corner & 4) != 0 ? 1f : -1f, (corner & 2) != 0 ? 1f : -1f, (corner & 1) != 0 ? 1f : -1f);
+                TriIdx(vid[corner], vid[8 + corner], vid[16 + corner], rot * s);
+            }
+            EndPart();
+            Slot = savedSlot;
+        }
+
+        public void BevelBox(Vector3 center, Vector3 size, Color col, int slot, float bevel)
+        {
+            BevelBox(center, size, Quaternion.identity, col, slot, bevel);
+        }
+
+        /// <summary>Corner index from per-axis signs (0 = negative, 1 = positive) given for three distinct axes.</summary>
+        private static int CornerIndex(int a0, int s0, int a1, int s1, int a2, int s2)
+        {
+            int x = 0, y = 0, z = 0;
+            Set(a0, s0, ref x, ref y, ref z);
+            Set(a1, s1, ref x, ref y, ref z);
+            Set(a2, s2, ref x, ref y, ref z);
+            return x * 4 + y * 2 + z;
+        }
+
+        private static void Set(int axis, int sign, ref int x, ref int y, ref int z)
+        {
+            if (axis == 0) x = sign; else if (axis == 1) y = sign; else z = sign;
+        }
+
+        /// <summary>
+        /// A round cylinder, cone or tapered tower with smooth sides and hard caps, in
+        /// <paramref name="slot"/>. Sides: 2 triangles per side (1 for a cone); each cap: 1 per side.
+        /// A <paramref name="footBand"/> above 0 adds a ring of vertices that far from
+        /// <paramref name="from"/> (2 more triangles per side), so the baked contact shadow of a tall
+        /// part standing on something stays in a band at its foot instead of fading up its whole height.
+        /// </summary>
+        public void SmoothFrustum(Vector3 from, Vector3 to, float r0, float r1, int sides, Color col, int slot, bool capFrom = true, bool capTo = true, float footBand = 0f)
+        {
+            int savedSlot = Slot;
+            Slot = slot;
+            BeginPart();
+            AddConeOccluder(from, to, r0, r1);
+            Vector3 delta = to - from;
+            float length = delta.magnitude;
+            Vector3 axis = delta / Mathf.Max(length, 1e-6f);
+            Vector3 side = Vector3.Cross(axis, Mathf.Abs(axis.y) < 0.9f ? Vector3.up : Vector3.right).normalized;
+            Vector3 fwd = Vector3.Cross(axis, side);
+            bool cone = r1 <= 0.0001f, cone0 = r0 <= 0.0001f;
+            bool band = footBand > 0f && footBand < length * 0.8f && !cone0;
+            int rings = band ? 3 : 2;
+            float tBand = band ? footBand / length : 0f;
+            int baseIdx = _v.Count;
+            for (int i = 0; i < sides; i++)
+            {
+                float a = Mathf.PI * 2f * i / sides;
+                Vector3 d = side * Mathf.Cos(a) + fwd * Mathf.Sin(a);
+                Vector3 n = (d * length + axis * (r0 - r1)).normalized;
+                Vert(from + d * r0, n, col);
+                if (band) Vert(from + delta * tBand + d * Mathf.Lerp(r0, r1, tBand), n, col);
+                Vert(to + d * r1, n, col);
+            }
+            for (int i = 0; i < sides; i++)
+            {
+                int j = (i + 1) % sides;
+                float am = Mathf.PI * 2f * (i + 0.5f) / sides;
+                Vector3 outward = side * Mathf.Cos(am) + fwd * Mathf.Sin(am);
+                for (int row = 0; row < rings - 1; row++)
+                {
+                    int b0 = baseIdx + i * rings + row, t0 = b0 + 1, b1 = baseIdx + j * rings + row, t1 = b1 + 1;
+                    bool pointedTop = cone && row == rings - 2, pointedBase = cone0 && row == 0;
+                    // At a pointed end the ring collapses to one point (one vertex per side, for the
+                    // normals), so one of the two triangles is degenerate and is skipped.
+                    if (!pointedBase) TriIdx(b0, b1, t1, outward);
+                    if (!pointedTop) TriIdx(b0, t1, t0, outward);
+                }
+            }
+            if (capFrom && !cone0) Cap(from, -axis, side, fwd, r0, sides, col);
+            if (capTo && !cone) Cap(to, axis, side, fwd, r1, sides, col);
+            EndPart();
+            Slot = savedSlot;
+        }
+
+        private void Cap(Vector3 center, Vector3 normal, Vector3 side, Vector3 fwd, float r, int sides, Color col)
+        {
+            int c = Vert(center, normal, col);
+            int first = _v.Count;
+            for (int i = 0; i < sides; i++)
+            {
+                float a = Mathf.PI * 2f * i / sides;
+                Vert(center + (side * Mathf.Cos(a) + fwd * Mathf.Sin(a)) * r, normal, col);
+            }
+            for (int i = 0; i < sides; i++) TriIdx(c, first + i, first + (i + 1) % sides, normal);
+        }
+
+        /// <summary>A flat round disc facing <paramref name="normal"/> (an engine nozzle exit, a deck), in <paramref name="slot"/>.</summary>
+        public void Disc(Vector3 center, Vector3 normal, float radius, int sides, Color col, int slot)
+        {
+            int savedSlot = Slot;
+            Slot = slot;
+            BeginPart();
+            Vector3 n = normal.normalized;
+            Vector3 side = Vector3.Cross(n, Mathf.Abs(n.y) < 0.9f ? Vector3.up : Vector3.right).normalized;
+            Cap(center, n, side, Vector3.Cross(n, side), radius, sides, col);
+            EndPart();
+            Slot = savedSlot;
+        }
+
+        /// <summary>A flat ring between two radii facing <paramref name="normal"/>, in <paramref name="slot"/> (2 triangles per side).</summary>
+        public void FlatRing(Vector3 center, Vector3 normal, float inner, float outer, int sides, Color col, int slot, float angleOffset = 0f)
+        {
+            int savedSlot = Slot;
+            Slot = slot;
+            BeginPart();
+            Vector3 n = normal.normalized;
+            Vector3 side = Vector3.Cross(n, Mathf.Abs(n.y) < 0.9f ? Vector3.up : Vector3.right).normalized;
+            Vector3 fwd = Vector3.Cross(n, side);
+            int first = _v.Count;
+            for (int i = 0; i < sides; i++)
+            {
+                float a = Mathf.PI * 2f * i / sides + angleOffset;
+                Vector3 d = side * Mathf.Cos(a) + fwd * Mathf.Sin(a);
+                Vert(center + d * inner, n, col);
+                Vert(center + d * outer, n, col);
+            }
+            for (int i = 0; i < sides; i++)
+            {
+                int j = (i + 1) % sides;
+                TriIdx(first + i * 2, first + j * 2, first + j * 2 + 1, n);
+                TriIdx(first + i * 2, first + j * 2 + 1, first + i * 2 + 1, n);
+            }
+            EndPart();
+            Slot = savedSlot;
+        }
+
+        /// <summary>
+        /// A smooth half-sphere on <paramref name="center"/> opening downwards (tank caps, domes), in
+        /// <paramref name="slot"/>. sides * (2 * rings - 1) triangles.
+        /// </summary>
+        public void SmoothDome(Vector3 center, float radius, int sides, int rings, Color col, int slot)
+        {
+            int savedSlot = Slot;
+            Slot = slot;
+            BeginPart();
+            AddConeOccluder(center, center + Vector3.up * radius * 0.9f, radius, radius * 0.45f);
+            int first = _v.Count;
+            for (int r = 0; r < rings; r++)
+            {
+                float e = Mathf.PI * 0.5f * r / rings;
+                for (int i = 0; i < sides; i++)
+                {
+                    Vector3 d = Sph(Mathf.PI * 2f * i / sides, e);
+                    Vert(center + d * radius, d, col);
+                }
+            }
+            int top = Vert(center + Vector3.up * radius, Vector3.up, col);
+            for (int r = 0; r < rings; r++)
+                for (int i = 0; i < sides; i++)
+                {
+                    int j = (i + 1) % sides;
+                    int a = first + r * sides + i, b = first + r * sides + j;
+                    Vector3 outward = Sph(Mathf.PI * 2f * (i + 0.5f) / sides, Mathf.PI * 0.5f * (r + 0.5f) / rings);
+                    if (r == rings - 1) TriIdx(a, b, top, outward);
+                    else
+                    {
+                        int c = a + sides, d = b + sides;
+                        TriIdx(a, b, d, outward);
+                        TriIdx(a, d, c, outward);
+                    }
+                }
+            EndPart();
+            Slot = savedSlot;
+        }
+
+        /// <summary>
+        /// A smooth torus swept round the Y axis at height <paramref name="y"/>: <paramref name="segments"/>
+        /// round the ring, <paramref name="tubeSides"/> round the tube. Each strip round the tube gets its
+        /// own slot and colour from <paramref name="strip"/> (index 0 faces outwards, then upwards), so a
+        /// window band can run along the outer face. One part (one hash), segments * tubeSides * 2 triangles.
+        /// </summary>
+        public void Torus(float y, float radius, float tube, int segments, int tubeSides, System.Func<int, (Color col, int slot)> strip)
+        {
+            int savedSlot = Slot;
+            BeginPart();
+            // The tube as straight sections, for the occlusion of the parts inside and round it.
+            int sections = Mathf.Max(6, segments / 2);
+            for (int i = 0; i < sections; i++)
+            {
+                float a0 = Mathf.PI * 2f * i / sections, a1 = Mathf.PI * 2f * (i + 1) / sections;
+                AddConeOccluder(new Vector3(Mathf.Cos(a0) * radius, y, Mathf.Sin(a0) * radius), new Vector3(Mathf.Cos(a1) * radius, y, Mathf.Sin(a1) * radius), tube, tube);
+            }
+            for (int s = 0; s < tubeSides; s++)
+            {
+                var look = strip(s);
+                Slot = look.slot;
+                float p0 = Mathf.PI * 2f * (s - 0.5f) / tubeSides, p1 = Mathf.PI * 2f * (s + 0.5f) / tubeSides;
+                int first = _v.Count;
+                for (int i = 0; i < segments; i++)
+                {
+                    float a = Mathf.PI * 2f * i / segments;
+                    var radial = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
+                    Vector3 n0 = radial * Mathf.Cos(p0) + Vector3.up * Mathf.Sin(p0);
+                    Vector3 n1 = radial * Mathf.Cos(p1) + Vector3.up * Mathf.Sin(p1);
+                    Vector3 ring = radial * radius + Vector3.up * y;
+                    Vert(ring + n0 * tube, n0, look.col);
+                    Vert(ring + n1 * tube, n1, look.col);
+                }
+                float pm = (p0 + p1) * 0.5f;
+                for (int i = 0; i < segments; i++)
+                {
+                    int j = (i + 1) % segments;
+                    float am = Mathf.PI * 2f * (i + 0.5f) / segments;
+                    Vector3 outward = new Vector3(Mathf.Cos(am), 0f, Mathf.Sin(am)) * Mathf.Cos(pm) + Vector3.up * Mathf.Sin(pm);
+                    int a0 = first + i * 2, a1 = a0 + 1, b0 = first + j * 2, b1 = b0 + 1;
+                    TriIdx(a0, b0, b1, outward);
+                    TriIdx(a0, b1, a1, outward);
+                }
+            }
+            EndPart();
+            Slot = savedSlot;
+        }
+
+        // ------------------------------------------------------------------ baked occlusion
+
+        /// <summary>A recorded hull primitive: an oriented box or a capped cone, for the occlusion rays.</summary>
+        private sealed class Occluder
+        {
+            public bool IsBox;
+            public int Part;
+            public Vector3 Center;          // box centre, or the cone's base centre
+            public Vector3 AxisX, AxisY, AxisZ;   // box axes, or the cone's (side, forward, axis)
+            public Vector3 Half;            // box half extents
+            public float Length, R0, R1;    // cone
+            public Vector3 SphereCenter;
+            public float SphereRadius;
+        }
+
+        private void AddBoxOccluder(Vector3 center, Vector3 half, Quaternion rot)
+        {
+            _occ.Add(new Occluder
+            {
+                IsBox = true, Part = _partIndex, Center = center, Half = new Vector3(Mathf.Abs(half.x), Mathf.Abs(half.y), Mathf.Abs(half.z)),
+                AxisX = rot * Vector3.right, AxisY = rot * Vector3.up, AxisZ = rot * Vector3.forward,
+                SphereCenter = center, SphereRadius = half.magnitude,
+            });
+        }
+
+        private void AddConeOccluder(Vector3 from, Vector3 to, float r0, float r1)
+        {
+            Vector3 delta = to - from;
+            float length = delta.magnitude;
+            if (length < 1e-5f) return;
+            Vector3 axis = delta / length;
+            Vector3 side = Vector3.Cross(axis, Mathf.Abs(axis.y) < 0.9f ? Vector3.up : Vector3.right).normalized;
+            float r = Mathf.Max(r0, r1);
+            _occ.Add(new Occluder
+            {
+                IsBox = false, Part = _partIndex, Center = from, AxisX = side, AxisY = Vector3.Cross(axis, side), AxisZ = axis,
+                Length = length, R0 = Mathf.Max(0f, r0), R1 = Mathf.Max(0f, r1),
+                SphereCenter = (from + to) * 0.5f, SphereRadius = Mathf.Sqrt(length * length * 0.25f + r * r),
+            });
+        }
+
+        // Twelve fixed, cosine-weighted directions over the hemisphere round +Z (a golden-angle spiral),
+        // so every vertex gets the same, deterministic sampling.
+        private static readonly Vector3[] AoDirections = BuildAoDirections();
+
+        private static Vector3[] BuildAoDirections()
+        {
+            var dirs = new Vector3[12];
+            for (int i = 0; i < dirs.Length; i++)
+            {
+                float u = (i + 0.5f) / dirs.Length;
+                float r = Mathf.Sqrt(u), phi = i * 2.3999632f;
+                dirs[i] = new Vector3(r * Mathf.Cos(phi), r * Mathf.Sin(phi), Mathf.Sqrt(1f - u));
+            }
+            return dirs;
+        }
+
+        /// <summary>
+        /// Writes hemisphere occlusion into UV0.z: 12 rays per distinct (position, normal) against the
+        /// recorded boxes and cones of the other parts, plus the ground plane when asked. A hit at
+        /// distance t counts (1 - t / range)^2, so contact creases are darkest and far hits fade out.
+        /// Bounding-sphere early-outs at three levels: per part (the occluders that can reach any of
+        /// its vertices), per vertex (in reach, in front of the surface, not containing the origin, so
+        /// a buried beam end does not smear black along its length) and per ray.
+        /// Cost (mesh build included), measured by running this file under desktop .NET with an
+        /// optimising JIT (best of 5 runs): 10-20 ms for a tier 3 station (6,300 vertices, 4,200
+        /// distinct), 2-6 ms for a tier 3 building, about 1 ms for a ship, under 1 ms for a pad. Unity's Mono JIT
+        /// may take up to about twice that; IL2CPP about the same. Paid once per cached mesh.
+        /// </summary>
+        private void BakeAo()
+        {
+            float range = Mathf.Max(0.01f, OcclusionRange);
+            const float bias = 0.002f;
+            var done = new Dictionary<(int, int, int, int, int, int), float>();
+            var near = new List<Occluder>(32);
+            var partOcc = new List<Occluder>(64);
+            int start = 0;
+            while (start < _v.Count)
+            {
+                // Vertices of one part are contiguous.
+                int part = _vPart[start], end = start + 1;
+                while (end < _v.Count && _vPart[end] == part) end++;
+                if (part != 0)   // part 0: UvQuad and Annulus, left as they are
+                {
+                    Vector3 lo = _v[start], hi = _v[start];
+                    for (int i = start + 1; i < end; i++) { lo = Vector3.Min(lo, _v[i]); hi = Vector3.Max(hi, _v[i]); }
+                    Vector3 centre = (lo + hi) * 0.5f;
+                    float radius = (hi - lo).magnitude * 0.5f + bias;
+                    partOcc.Clear();
+                    for (int k = 0; k < _occ.Count; k++)
+                    {
+                        Occluder o = _occ[k];
+                        float reach = range + radius + o.SphereRadius;
+                        if (o.Part != part && (o.SphereCenter - centre).sqrMagnitude <= reach * reach) partOcc.Add(o);
+                    }
+                    for (int i = start; i < end; i++)
+                    {
+                        Vector3 p = _v[i], n = _n[i];
+                        var key = (Mathf.RoundToInt(p.x * 4096f), Mathf.RoundToInt(p.y * 4096f), Mathf.RoundToInt(p.z * 4096f),
+                                   Mathf.RoundToInt(n.x * 256f), Mathf.RoundToInt(n.y * 256f), Mathf.RoundToInt(n.z * 256f));
+                        float occlusion;
+                        if (!done.TryGetValue(key, out occlusion))
+                        {
+                            occlusion = Occlusion(p + n * bias, n, partOcc, range, near);
+                            done[key] = occlusion;
+                        }
+                        Vector4 uv = _uv[i];
+                        uv.z = occlusion;
+                        _uv[i] = uv;
+                    }
+                }
+                start = end;
+            }
+        }
+
+        // Per-vertex scratch for the occluders in reach: the occluder, its bounding-sphere centre
+        // relative to the ray origin, and the sphere radius squared.
+        private Vector3[] _nearCenter = new Vector3[32];
+        private float[] _nearRadius = new float[32];
+
+        private float Occlusion(Vector3 origin, Vector3 n, List<Occluder> candidates, float range, List<Occluder> near)
+        {
+            near.Clear();
+            for (int k = 0; k < candidates.Count; k++)
+            {
+                Occluder o = candidates[k];
+                Vector3 oc = o.SphereCenter - origin;
+                float reach = range + o.SphereRadius;
+                if (oc.sqrMagnitude > reach * reach) continue;
+                if (Vector3.Dot(oc, n) < -o.SphereRadius) continue;   // wholly behind the surface
+                if (Contains(o, origin)) continue;
+                if (near.Count == _nearCenter.Length)
+                {
+                    System.Array.Resize(ref _nearCenter, near.Count * 2);
+                    System.Array.Resize(ref _nearRadius, near.Count * 2);
+                }
+                _nearCenter[near.Count] = oc;
+                _nearRadius[near.Count] = o.SphereRadius;
+                near.Add(o);
+            }
+            bool ground = GroundPlane && origin.y >= 0f;
+            if (near.Count == 0 && !ground) return 0f;
+
+            Vector3 t = Vector3.Cross(n, Mathf.Abs(n.y) < 0.9f ? Vector3.up : Vector3.right).normalized;
+            Vector3 b = Vector3.Cross(n, t);
+            float sum = 0f;
+            for (int r = 0; r < AoDirections.Length; r++)
+            {
+                Vector3 l = AoDirections[r];
+                Vector3 d = t * l.x + b * l.y + n * l.z;
+                float best = range;
+                if (ground && d.y < -1e-4f) best = Mathf.Min(best, origin.y / -d.y);
+                for (int k = 0; k < near.Count; k++)
+                {
+                    // Bounding-sphere early-out: skip unless the ray passes through the sphere
+                    // somewhere in front of the origin and nearer than the best hit so far.
+                    Vector3 oc = _nearCenter[k];
+                    float rad = _nearRadius[k];
+                    float tc = Vector3.Dot(oc, d);
+                    if (tc < -rad || tc - rad > best) continue;
+                    if (oc.sqrMagnitude - tc * tc > rad * rad) continue;
+                    float hit = near[k].IsBox ? RayBox(near[k], origin, d, best) : RayCone(near[k], origin, d, best);
+                    if (hit < best) best = hit;
+                }
+                if (best < range)
+                {
+                    // Soft falloff: a hit at half the range counts a quarter, a contact counts fully.
+                    float f = 1f - best / range;
+                    sum += f * f;
+                }
+            }
+            return Mathf.Clamp01(sum / AoDirections.Length);
+        }
+
+        private static bool Contains(Occluder o, Vector3 p)
+        {
+            Vector3 q = p - o.Center;
+            const float eps = 1e-4f;
+            if (o.IsBox)
+                return Mathf.Abs(Vector3.Dot(q, o.AxisX)) < o.Half.x - eps && Mathf.Abs(Vector3.Dot(q, o.AxisY)) < o.Half.y - eps
+                    && Mathf.Abs(Vector3.Dot(q, o.AxisZ)) < o.Half.z - eps;
+            float z = Vector3.Dot(q, o.AxisZ);
+            if (z <= eps || z >= o.Length - eps) return false;
+            float x = Vector3.Dot(q, o.AxisX), y = Vector3.Dot(q, o.AxisY);
+            float rz = o.R0 + (o.R1 - o.R0) * z / o.Length - eps;
+            return rz > 0f && x * x + y * y < rz * rz;
+        }
+
+        /// <summary>Distance to the first hit of a ray with an oriented box, or <paramref name="tMax"/>.</summary>
+        private static float RayBox(Occluder o, Vector3 origin, Vector3 dir, float tMax)
+        {
+            Vector3 q = origin - o.Center;
+            float tMin = 0f, tFar = tMax;
+            for (int a = 0; a < 3; a++)
+            {
+                Vector3 axis = a == 0 ? o.AxisX : a == 1 ? o.AxisY : o.AxisZ;
+                float h = a == 0 ? o.Half.x : a == 1 ? o.Half.y : o.Half.z;
+                float p = Vector3.Dot(q, axis), d = Vector3.Dot(dir, axis);
+                if (Mathf.Abs(d) < 1e-6f)
+                {
+                    if (p < -h || p > h) return tMax;
+                    continue;
+                }
+                float inv = 1f / d;
+                float t0 = (-h - p) * inv, t1 = (h - p) * inv;
+                if (t0 > t1) { float tmp = t0; t0 = t1; t1 = tmp; }
+                if (t0 > tMin) tMin = t0;
+                if (t1 < tFar) tFar = t1;
+                if (tMin > tFar) return tMax;
+            }
+            return tMin < tMax ? tMin : tMax;
+        }
+
+        /// <summary>Distance to the first hit of a ray with a capped cone frustum, or <paramref name="tMax"/>.</summary>
+        private static float RayCone(Occluder o, Vector3 origin, Vector3 dir, float tMax)
+        {
+            Vector3 q = origin - o.Center;
+            float ox = Vector3.Dot(q, o.AxisX), oy = Vector3.Dot(q, o.AxisY), oz = Vector3.Dot(q, o.AxisZ);
+            float dx = Vector3.Dot(dir, o.AxisX), dy = Vector3.Dot(dir, o.AxisY), dz = Vector3.Dot(dir, o.AxisZ);
+            float L = o.Length, k = (o.R1 - o.R0) / L;
+            float best = tMax;
+            // Side: x^2 + y^2 = (r0 + k z)^2 with 0 <= z <= L.
+            float rz0 = o.R0 + k * oz;
+            float A = dx * dx + dy * dy - k * k * dz * dz;
+            float B = 2f * (ox * dx + oy * dy - k * rz0 * dz);
+            float C = ox * ox + oy * oy - rz0 * rz0;
+            if (Mathf.Abs(A) > 1e-7f)
+            {
+                float disc = B * B - 4f * A * C;
+                if (disc >= 0f)
+                {
+                    float s = Mathf.Sqrt(disc), inv = 0.5f / A;
+                    float t0 = (-B - s) * inv, t1 = (-B + s) * inv;
+                    best = SideHit(t0, oz, dz, L, o.R0, k, best);
+                    best = SideHit(t1, oz, dz, L, o.R0, k, best);
+                }
+            }
+            else if (Mathf.Abs(B) > 1e-7f) best = SideHit(-C / B, oz, dz, L, o.R0, k, best);
+            // Caps.
+            if (Mathf.Abs(dz) > 1e-6f)
+            {
+                float tc = -oz / dz;
+                if (tc > 0f && tc < best)
+                {
+                    float x = ox + dx * tc, y = oy + dy * tc;
+                    if (x * x + y * y <= o.R0 * o.R0) best = tc;
+                }
+                tc = (L - oz) / dz;
+                if (tc > 0f && tc < best)
+                {
+                    float x = ox + dx * tc, y = oy + dy * tc;
+                    if (x * x + y * y <= o.R1 * o.R1) best = tc;
+                }
+            }
+            return best;
+        }
+
+        private static float SideHit(float t, float oz, float dz, float L, float r0, float k, float best)
+        {
+            if (t <= 0f || t >= best) return best;
+            float z = oz + dz * t;
+            if (z < 0f || z > L || r0 + k * z < 0f) return best;
+            return t;
+        }
+
         public Mesh ToMesh(string name)
         {
+            if (BakeOcclusion && (_occ.Count > 0 || GroundPlane)) BakeAo();
             var m = new Mesh { name = name };
             if (_v.Count > 65000) m.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
             m.SetVertices(_v);
@@ -383,15 +1037,14 @@ namespace LongOrbit.Client
             return new Vector3(r * Mathf.Cos(a), z, r * Mathf.Sin(a));
         }
 
-        // Shared palette for built things: white hulls, amber for industry, cyan for science.
+        // Shared palette (megaprojects, anomalies, and the light colours of built things): white
+        // hulls, amber for industry, cyan for science.
         private static readonly Color Hull = Hex("#e8ecf5");
         private static readonly Color HullDark = Hex("#8a93ad");
         private static readonly Color Steel = Hex("#56607c");
         private static readonly Color Amber = Hex("#f5a524");
         private static readonly Color AmberGlow = Hex("#ffb640", 1f);
-        private static readonly Color Cyan = Hex("#35d0c8");
         private static readonly Color CyanGlow = Hex("#5ff0e6", 1f);
-        private static readonly Color Panel = Hex("#2b5fd0");
         private static readonly Color PanelGlow = Hex("#4a86ff", 0.25f);
         // Hotter, paler accents for the top tier: beacons and light strips that read at a glance.
         private static readonly Color AmberBright = Hex("#ffd27a", 1f);
@@ -405,6 +1058,205 @@ namespace LongOrbit.Client
         {
             mb.Frustum(a, b, radius, radius, 4, col);
         }
+
+        // ------------------------------------------------------------------ hull look (art upgrade)
+        //
+        // Built things are made for the LongOrbitToon hull path: UV0.x carries a material slot, UV0.y a
+        // per-part hash, UV0.z baked occlusion (see MeshBuilder). Vertex RGB is the part's colour
+        // without occlusion; alpha stays the emission mask. Paint is not baked in: slot 0 parts take
+        // _PaintA/_PaintB from a property block (hash < 0.75 / >= 0.75), so one cached mesh per type
+        // and tier serves every colony and ship. Saturated colour is kept for lights only.
+        //
+        // TRIANGLE BUDGET. Primitive costs: Box 12, BevelBox 44, Frustum/SmoothFrustum 2 per side
+        // (1 for a cone; 2 more with a foot band) plus 1 per side for each cap, Disc 1 per side,
+        // Torus segments * tubeSides * 2, SmoothDome sides * (2 * rings - 1), a greeble plate 10,
+        // a slab 44 + 10 per greeble (3-4 per side). Totals per mesh, summed from those costs over
+        // the code below (and checked by building every mesh outside Unity). Limits: station 6000,
+        // building 1500, ship 1200, the whole system view 60k.
+        //
+        // | Mesh                 | t1   | t2   | t3   | | Mesh                    | Triangles |
+        // |----------------------|------|------|------| |-------------------------|-----------|
+        // | Station              | 1552 | 2904 | 3480 | | Ship Scout              |       444 |
+        // | Facility Generator   |  388 |  688 |  860 | | Ship Hauler             |       600 |
+        // | Facility Extractor   |  332 |  488 |  584 | | Ship Research           |       576 |
+        // | Facility Refinery    |  476 |  656 |  900 | | Pad (foundation)        |       182 |
+        // | Facility Laboratory  |  302 |  422 |  572 | | Pad (locked: 4 stakes)  |       112 |
+        // | Facility Depot       |  450 |  698 |  790 | | Rover                   |       268 |
+        // | Facility Harvester   |  476 |  686 |  934 | | Orbital platform        |       668 |
+        // | Construction site    |  448 |      |      | | Upgrade scaffold        |       216 |
+        // |                      |      |      |      | | Station scaffold        |       484 |
+        //
+        // Before this change a tier 3 building was 226-520, the station 344-1208, a ship 96-392 and
+        // a pad 48. Scene (system view): 4 globes at 5,120 with shells, star and sky are about 31k.
+        // A typical late home system (station t3, all six landmarks 6.2k, 4 haulers, 9 sites at a
+        // tier 2-3 mix on pads, 2 colonies' rovers) is about 53k. The theoretical maximum (3 surface
+        // colonies of 6 tier 3 sites, 4 platforms with tier 3 harvesters, 9 rovers, 10 ships) is
+        // about 72k, against about 54k before this change; past 60k the saving has to come from
+        // the view (cheaper site models at system-view size) or from the globes.
+
+        private const int SlotPaint = 0, SlotMetal = 1, SlotDark = 2, SlotWindow = 3, SlotSolar = 4,
+            SlotRadiator = 5, SlotLight = 6, SlotNav = 7, SlotStrobe = 8;
+
+        private static readonly Color PaintBase = Hex("#e8ecf5");                 // slot 0: the legacy hull white
+        private static readonly Color Metal = new Color(0.45f, 0.45f, 0.46f, 0f);  // slot 1
+        private static readonly Color Composite = new Color(0.12f, 0.12f, 0.13f, 0f);   // slot 2
+        private static readonly Color WindowWarm = new Color(1f, 0.82f, 0.56f, 0.6f);   // slot 3
+        private static readonly Color Solar = Hex("#16285c");                        // slot 4, never emissive
+        private static readonly Color Radiator = new Color(0.30f, 0.30f, 0.31f, 0f);    // slot 5
+        private static readonly Color Hazard = Hex("#c8902c");                       // painted marking on bare metal (slot 1)
+        private static readonly Color MarkWhite = Hex("#d6dbe4");                    // painted marking on bare metal (slot 1)
+        private static readonly Color NavRed = new Color(1f, 0.18f, 0.14f, 1f);
+        private static readonly Color NavGreen = new Color(0.2f, 1f, 0.4f, 1f);
+        private static readonly Color StrobeWhite = new Color(1f, 1f, 1f, 1f);
+        private static readonly Color Headlight = Hex("#fff1cf", 1f);
+
+        /// <summary>Stable 32-bit seed of a string (FNV-1a), the same on every platform and run.</summary>
+        private static int StableSeed(string s)
+        {
+            unchecked
+            {
+                uint h = 2166136261u;
+                for (int i = 0; i < s.Length; i++) { h ^= s[i]; h *= 16777619u; }
+                return h == 0 ? 1 : (int)h;
+            }
+        }
+
+        /// <summary>Small deterministic generator (xorshift32) for seeded detail inside one mesh.</summary>
+        private sealed class SeedRng
+        {
+            private uint _s;
+            public SeedRng(int seed) { unchecked { _s = (uint)seed * 2654435761u ^ 0x9E3779B9u; } if (_s == 0) _s = 1; }
+            public float Next()
+            {
+                _s ^= _s << 13; _s ^= _s >> 17; _s ^= _s << 5;
+                return (_s & 0xFFFFFF) / (float)0x1000000;
+            }
+            public float Range(float lo, float hi) { return lo + (hi - lo) * Next(); }
+            public int Range(int lo, int hiInclusive) { return lo + Mathf.Min(hiInclusive - lo, (int)(Next() * (hiInclusive - lo + 1))); }
+        }
+
+        /// <summary>
+        /// Cached hull mesh: part hashes from <paramref name="seed"/> and occlusion baked once, with
+        /// rays of <paramref name="range"/> and a ground plane at y = 0 when <paramref name="ground"/>.
+        /// </summary>
+        private static Mesh CachedHull(string key, int seed, float range, bool ground, System.Func<MeshBuilder, MeshBuilder> build)
+        {
+            Mesh m;
+            if (Cache.TryGetValue(key, out m)) return m;
+            var mb = new MeshBuilder(seed) { BakeOcclusion = true, GroundPlane = ground, OcclusionRange = range };
+            m = build(mb).ToMesh(key);
+            Cache[key] = m;
+            return m;
+        }
+
+        private static void SBox(MeshBuilder mb, int slot, Vector3 center, Vector3 size, Quaternion rot, Color col)
+        {
+            int saved = mb.Slot;
+            mb.Slot = slot;
+            mb.Box(center, size, rot, col);
+            mb.Slot = saved;
+        }
+
+        private static void SBox(MeshBuilder mb, int slot, Vector3 center, Vector3 size, Color col) { SBox(mb, slot, center, size, Quaternion.identity, col); }
+
+        private static void SFrustum(MeshBuilder mb, int slot, Vector3 from, Vector3 to, float r0, float r1, int sides, Color col)
+        {
+            int saved = mb.Slot;
+            mb.Slot = slot;
+            mb.Frustum(from, to, r0, r1, sides, col);
+            mb.Slot = saved;
+        }
+
+        /// <summary>A square strut, never thinner than 0.02 (thinner beams shimmer at colony scale).</summary>
+        private static void Strut(MeshBuilder mb, Vector3 a, Vector3 b, float radius, Color col, int slot = SlotMetal)
+        {
+            SFrustum(mb, slot, a, b, Mathf.Max(0.02f, radius), Mathf.Max(0.02f, radius), 4, col);
+        }
+
+        private static void Strut(MeshBuilder mb, Vector3 a, Vector3 b, float radius) { Strut(mb, a, b, radius, Metal); }
+
+        /// <summary>A small light box in slot 7 (blinking nav light) or 8 (strobe) with a fixed blink phase.</summary>
+        private static void Blinker(MeshBuilder mb, int slot, Vector3 center, float size, Color col, float phase)
+        {
+            mb.Phase(phase);
+            SBox(mb, slot, center, new Vector3(size, size, size), col);
+        }
+
+        private static float Bev(Vector3 size, float max = 0.025f) { return Mathf.Min(max, 0.18f * Mathf.Min(size.x, Mathf.Min(size.y, size.z))); }
+
+        private static void BBox(MeshBuilder mb, Vector3 center, Vector3 size, Color col, int slot) { mb.BevelBox(center, size, Quaternion.identity, col, slot, Bev(size)); }
+
+        private static void BBox(MeshBuilder mb, Vector3 center, Vector3 size, Quaternion rot, Color col, int slot) { mb.BevelBox(center, size, rot, col, slot, Bev(size)); }
+
+        /// <summary>
+        /// Seeded machinery on a vertical face (vents, hatches, conduit boxes): <paramref name="count"/>
+        /// plain boxes on the face through <paramref name="point"/> facing <paramref name="normal"/>,
+        /// within <paramref name="halfWidth"/> of the point along the face and between yMin and yMax.
+        /// They stand at most 0.012 proud, so a slab inset by that much keeps its footprint. 10 triangles each.
+        /// </summary>
+        private static void Greebles(MeshBuilder mb, SeedRng rng, Vector3 point, Vector3 normal, float halfWidth, float yMin, float yMax, int count)
+        {
+            Vector3 along = Vector3.Cross(Vector3.up, normal).normalized;
+            float height = yMax - yMin;
+            if (height < 0.02f || halfWidth < 0.03f) return;
+            for (int i = 0; i < count; i++)
+            {
+                float kind = rng.Next();
+                float w, h;
+                int slot;
+                Color col;
+                if (kind < 0.35f) { w = rng.Range(0.06f, 0.12f); h = height * rng.Range(0.25f, 0.45f); slot = SlotRadiator; col = Radiator; }      // vent grille
+                else if (kind < 0.65f) { w = rng.Range(0.04f, 0.08f); h = height * rng.Range(0.45f, 0.75f); slot = SlotMetal; col = Metal; }      // access hatch
+                else if (kind < 0.85f) { w = rng.Range(0.10f, 0.20f); h = Mathf.Min(0.025f, height * 0.3f); slot = SlotMetal; col = Metal; }     // conduit
+                else { w = rng.Range(0.03f, 0.05f); h = w; slot = SlotDark; col = Composite; }                                                    // junction box
+                w = Mathf.Min(w, halfWidth * 2f);
+                h = Mathf.Min(h, height - 0.01f);
+                float depth = rng.Range(0.006f, 0.012f);
+                float x = rng.Range(-halfWidth + w * 0.5f, halfWidth - w * 0.5f);
+                float y = rng.Range(yMin + h * 0.5f + 0.005f, yMax - h * 0.5f - 0.005f);
+                Plate(mb, slot, new Vector3(point.x, y, point.z) + along * x, along, normal, w, h, depth, col);
+            }
+        }
+
+        /// <summary>
+        /// A box standing <paramref name="depth"/> proud of a vertical face, without the back face
+        /// that would lie hidden against it: 5 quads, 10 triangles, one part.
+        /// </summary>
+        private static void Plate(MeshBuilder mb, int slot, Vector3 onFace, Vector3 along, Vector3 normal, float w, float h, float depth, Color col)
+        {
+            int saved = mb.Slot;
+            mb.Slot = slot;
+            mb.BeginPart();
+            Vector3 u = along * (w * 0.5f), v = Vector3.up * (h * 0.5f), d = normal * depth;
+            Vector3 a = onFace - u - v, b = onFace + u - v, c = onFace + u + v, e = onFace - u + v;
+            mb.Quad(a + d, b + d, c + d, e + d, col, normal);
+            mb.Quad(a, b, b + d, a + d, col, -Vector3.up);
+            mb.Quad(e, c, c + d, e + d, col, Vector3.up);
+            mb.Quad(a, e, e + d, a + d, col, -along);
+            mb.Quad(b, c, c + d, b + d, col, along);
+            mb.EndPart();
+            mb.Slot = saved;
+        }
+
+        /// <summary>
+        /// A building's base slab of <paramref name="sx"/> by <paramref name="sz"/> and <paramref name="h"/>
+        /// high on y = 0: a bevelled plate inset by 0.012 with 3-4 seeded greebles on each side, so the
+        /// footprint stays today's. About 44 + 4 * 3.5 * 10 = 184 triangles.
+        /// </summary>
+        private static void Slab(MeshBuilder mb, SeedRng rng, float sx, float h, float sz)
+        {
+            const float inset = 0.012f;
+            float hx = sx * 0.5f - inset, hz = sz * 0.5f - inset;
+            mb.BevelBox(new Vector3(0, h * 0.5f, 0), new Vector3(hx * 2f, h, hz * 2f), Quaternion.identity, Metal, SlotMetal, Mathf.Min(0.02f, h * 0.2f));
+            float lo = Mathf.Min(0.02f, h * 0.2f) + 0.004f, hi = h - lo;
+            Greebles(mb, rng, new Vector3(hx, 0, 0), Vector3.right, hz - 0.04f, lo, hi, rng.Range(3, 4));
+            Greebles(mb, rng, new Vector3(-hx, 0, 0), Vector3.left, hz - 0.04f, lo, hi, rng.Range(3, 4));
+            Greebles(mb, rng, new Vector3(0, 0, hz), Vector3.forward, hx - 0.04f, lo, hi, rng.Range(3, 4));
+            Greebles(mb, rng, new Vector3(0, 0, -hz), Vector3.back, hx - 0.04f, lo, hi, rng.Range(3, 4));
+        }
+
+        /// <summary>Seeded detail generator for one tier's parts of a facility, so an upgrade keeps the detail it had.</summary>
+        private static SeedRng TierRng(FacilityType type, int tier) { return new SeedRng(StableSeed("facility:" + type + ":" + tier)); }
 
         /// <summary>
         /// Visual tier of a facility: 1 for levels 1-3, 2 for levels 4-6, 3 for levels 7 and up.
@@ -421,6 +1273,9 @@ namespace LongOrbit.Client
         /// <summary>
         /// Building miniature about one unit wide with its base on y = 0. Each tier keeps the
         /// footprint and silhouette of the one before and adds parts and lights on top of it.
+        /// Major boxes are bevelled, round parts are smooth, and each tier's parts carry seeded
+        /// greebles (seed: type and tier). The part hashes depend on the type only, so the parts a
+        /// tier keeps keep their paint after an upgrade.
         /// </summary>
         public static Mesh Facility(FacilityType type, int tier)
         {
@@ -438,7 +1293,7 @@ namespace LongOrbit.Client
                     tier = 1;   // the construction site has one look
                     break;
             }
-            return Cached("facility:" + type + ":" + tier, mb =>
+            return CachedHull("facility:" + type + ":" + tier, StableSeed("facility:" + type), 0.2f, true, mb =>
             {
                 switch (type)
                 {
@@ -448,208 +1303,260 @@ namespace LongOrbit.Client
                     case FacilityType.Laboratory: BuildLaboratory(mb, tier); break;
                     case FacilityType.Depot: BuildDepot(mb, tier); break;
                     case FacilityType.Harvester: BuildHarvester(mb, tier); break;
-                    default:
-                        // Construction site: a pad with scaffolding corner posts and a warning light.
-                        mb.Box(new Vector3(0, 0.04f, 0), new Vector3(0.9f, 0.08f, 0.9f), Steel);
-                        for (int x = -1; x <= 1; x += 2)
-                            for (int z = -1; z <= 1; z += 2)
-                                mb.Frustum(new Vector3(x * 0.34f, 0.08f, z * 0.34f), new Vector3(x * 0.34f, 0.6f, z * 0.34f), 0.035f, 0.035f, 4, Amber);
-                        mb.Box(new Vector3(0, 0.6f, 0.34f), new Vector3(0.74f, 0.05f, 0.05f), Amber);
-                        mb.Box(new Vector3(0, 0.6f, -0.34f), new Vector3(0.74f, 0.05f, 0.05f), Amber);
-                        mb.Box(new Vector3(0, 0.2f, 0), new Vector3(0.3f, 0.24f, 0.3f), AmberGlow * new Color(1, 1, 1, 0.6f));
-                        break;
+                    default: BuildConstructionSite(mb, TierRng(type, 1)); break;
                 }
                 return mb;
             });
         }
 
-        // Each builder draws tier 1 (the original miniature), then adds the tier 2 and tier 3 parts.
-        // Light strips get a stronger emission mask at tier 3, and tier 3 beacons use the paler,
-        // hotter accent colours so the top tier stands out even when the building is a few pixels.
+        /// <summary>Construction site: a plate with hazard-painted corner posts and rails, a half-built core and a work light.</summary>
+        private static void BuildConstructionSite(MeshBuilder mb, SeedRng rng)
+        {
+            Slab(mb, rng, 0.9f, 0.08f, 0.9f);
+            for (int x = -1; x <= 1; x += 2)
+                for (int z = -1; z <= 1; z += 2)
+                    Strut(mb, new Vector3(x * 0.34f, 0.08f, z * 0.34f), new Vector3(x * 0.34f, 0.6f, z * 0.34f), 0.035f, Hazard);
+            BBox(mb, new Vector3(0, 0.6f, 0.34f), new Vector3(0.74f, 0.05f, 0.05f), Hazard, SlotMetal);
+            BBox(mb, new Vector3(0, 0.6f, -0.34f), new Vector3(0.74f, 0.05f, 0.05f), Hazard, SlotMetal);
+            BBox(mb, new Vector3(0, 0.2f, 0), new Vector3(0.3f, 0.24f, 0.3f), PaintBase, SlotPaint);
+            BBox(mb, new Vector3(0.06f, 0.36f, -0.04f), new Vector3(0.16f, 0.08f, 0.16f), Metal, SlotMetal);
+            SBox(mb, SlotLight, new Vector3(0, 0.33f, 0.1f), new Vector3(0.08f, 0.025f, 0.05f), AmberGlow);
+            Blinker(mb, SlotNav, new Vector3(0.34f, 0.63f, 0.34f), 0.05f, AmberBright, 0.1f);
+        }
+
+        // Each builder draws tier 1, then adds the tier 2 and tier 3 parts. Light strips are slot 6
+        // (steady); tier 3 uses the paler, hotter accents so the top tier stands out when the
+        // building is a few pixels; beacons blink (slot 7) with a fixed phase.
 
         private static void BuildGenerator(MeshBuilder mb, int tier)
         {
             var tilt = Quaternion.Euler(-28f, 0, 0);
-            Color panel = Glow(PanelGlow, tier == 1 ? 0.25f : tier == 2 ? 0.32f : 0.4f);
-            Color strip = Glow(AmberGlow, tier == 2 ? 0.75f : 1f);
+            var rng = TierRng(FacilityType.Generator, 1);
 
-            // Tier 1: steel slab, mast and a row of three tilted solar panels.
-            mb.Box(new Vector3(0, 0.06f, 0), new Vector3(0.9f, 0.12f, 0.9f), Steel);
-            mb.Frustum(new Vector3(0, 0.12f, 0), new Vector3(0, tier == 1 ? 0.55f : 0.95f, 0), 0.07f, 0.05f, 6, Hull);
+            // Tier 1: plate, mast on a foot collar, a carrier beam and three tilted solar panels.
+            Slab(mb, rng, 0.9f, 0.12f, 0.9f);
+            mb.SmoothFrustum(new Vector3(0, 0.12f, 0), new Vector3(0, 0.2f, 0), 0.11f, 0.10f, 12, Metal, SlotMetal, false, true);
+            mb.SmoothFrustum(new Vector3(0, 0.2f, 0), new Vector3(0, tier == 1 ? 0.55f : 0.95f, 0), 0.07f, 0.05f, 12, PaintBase, SlotPaint, false, true);
+            BBox(mb, new Vector3(0.14f, 0.17f, 0.04f), new Vector3(0.08f, 0.1f, 0.12f), PaintBase, SlotPaint);
+            Strut(mb, new Vector3(-0.44f, 0.585f, 0), new Vector3(0.44f, 0.585f, 0), 0.02f);
             for (int i = -1; i <= 1; i++)
             {
-                mb.Box(new Vector3(i * 0.31f, 0.62f, 0), new Vector3(0.27f, 0.03f, 0.75f), tilt, panel);
-                mb.Box(new Vector3(i * 0.31f, 0.60f, 0), new Vector3(0.29f, 0.02f, 0.79f), tilt, HullDark);
+                SBox(mb, SlotSolar, new Vector3(i * 0.31f, 0.62f, 0), new Vector3(0.27f, 0.03f, 0.75f), tilt, Solar);
+                SBox(mb, SlotMetal, new Vector3(i * 0.31f, 0.60f, 0), new Vector3(0.29f, 0.02f, 0.79f), tilt, Metal);
             }
             if (tier < 2) return;
 
-            // Tier 2: battery banks with charge strips under the array, and a second, higher row of
-            // panels on the extended mast (two panels, three at tier 3).
+            // Tier 2: battery banks with charge strips and terminals under the array, and a second,
+            // higher row of panels on the extended mast (two panels, three at tier 3).
+            rng = TierRng(FacilityType.Generator, 2);
+            Color strip = tier == 2 ? AmberGlow : AmberBright;
             for (int s = -1; s <= 1; s += 2)
             {
-                mb.Box(new Vector3(0, 0.20f, s * 0.36f), new Vector3(0.64f, 0.16f, 0.12f), HullDark);
-                mb.Box(new Vector3(0, 0.22f, s * 0.423f), new Vector3(0.52f, 0.035f, 0.012f), strip);
+                BBox(mb, new Vector3(0, 0.20f, s * 0.36f), new Vector3(0.64f, 0.16f, 0.12f), PaintBase, SlotPaint);
+                SBox(mb, SlotLight, new Vector3(0, 0.22f, s * 0.423f), new Vector3(0.52f, 0.035f, 0.012f), strip);
+                int terminals = rng.Range(3, 4);
+                for (int k = 0; k < terminals; k++)
+                    SBox(mb, SlotMetal, new Vector3(-0.24f + k * 0.48f / (terminals - 1), 0.29f, s * 0.36f), new Vector3(0.035f, 0.02f, 0.035f), Metal);
             }
-            mb.Box(new Vector3(0, 0.955f, 0), new Vector3(tier == 2 ? 0.6f : 0.9f, 0.04f, 0.04f), HullDark);
+            mb.BevelBox(new Vector3(0, 0.955f, 0), new Vector3(tier == 2 ? 0.6f : 0.9f, 0.04f, 0.04f), Quaternion.identity, Metal, SlotMetal, 0.008f);
             int upper = tier == 2 ? 2 : 3;
             for (int i = 0; i < upper; i++)
             {
                 float x = upper == 2 ? (i - 0.5f) * 0.31f : (i - 1) * 0.31f;
-                mb.Box(new Vector3(x, 0.99f, -0.04f), new Vector3(0.27f, 0.03f, 0.5f), tilt, panel);
-                mb.Box(new Vector3(x, 0.97f, -0.04f), new Vector3(0.29f, 0.02f, 0.54f), tilt, HullDark);
+                SBox(mb, SlotSolar, new Vector3(x, 0.99f, -0.04f), new Vector3(0.27f, 0.03f, 0.5f), tilt, Solar);
+                SBox(mb, SlotMetal, new Vector3(x, 0.97f, -0.04f), new Vector3(0.29f, 0.02f, 0.54f), tilt, Metal);
             }
             if (tier < 3) return;
 
-            // Tier 3: a transmitter mast with a beacon in the back corner, a transformer collar on
-            // the main mast and lit trim round the slab.
-            Beam(mb, new Vector3(0.40f, 0.12f, 0.40f), new Vector3(0.40f, 1.42f, 0.40f), 0.02f, HullDark);
-            mb.Box(new Vector3(0.40f, 1.05f, 0.40f), new Vector3(0.09f, 0.03f, 0.09f), Steel);
-            mb.Frustum(new Vector3(0.40f, 1.42f, 0.40f), new Vector3(0.40f, 1.52f, 0.40f), 0.05f, 0f, 6, AmberBright);
-            mb.Frustum(new Vector3(0, 0.12f, 0), new Vector3(0, 0.32f, 0), 0.13f, 0.12f, 6, Steel);
-            mb.Frustum(new Vector3(0, 0.24f, 0), new Vector3(0, 0.27f, 0), 0.135f, 0.135f, 6, strip);
+            // Tier 3: a transmitter mast with a blinking beacon in the back corner, a transformer
+            // collar on the main mast and lit trim round the slab.
+            Strut(mb, new Vector3(0.40f, 0.12f, 0.40f), new Vector3(0.40f, 1.42f, 0.40f), 0.02f);
+            SBox(mb, SlotMetal, new Vector3(0.40f, 1.05f, 0.40f), new Vector3(0.09f, 0.03f, 0.09f), Metal);
+            mb.Phase(0.15f);
+            SFrustum(mb, SlotNav, new Vector3(0.40f, 1.42f, 0.40f), new Vector3(0.40f, 1.52f, 0.40f), 0.05f, 0f, 6, AmberBright);
+            mb.SmoothFrustum(new Vector3(0, 0.12f, 0), new Vector3(0, 0.32f, 0), 0.13f, 0.12f, 12, Metal, SlotMetal, false, true);
+            mb.SmoothFrustum(new Vector3(0, 0.24f, 0), new Vector3(0, 0.27f, 0), 0.134f, 0.133f, 12, strip, SlotLight, false, false);
             for (int s = -1; s <= 1; s += 2)
             {
-                mb.Box(new Vector3(0, 0.125f, s * 0.435f), new Vector3(0.62f, 0.014f, 0.025f), strip);
-                mb.Box(new Vector3(s * 0.435f, 0.125f, 0), new Vector3(0.025f, 0.014f, 0.62f), strip);
+                SBox(mb, SlotLight, new Vector3(0, 0.125f, s * 0.435f), new Vector3(0.62f, 0.014f, 0.025f), strip);
+                SBox(mb, SlotLight, new Vector3(s * 0.435f, 0.125f, 0), new Vector3(0.025f, 0.014f, 0.62f), strip);
             }
         }
 
         private static void BuildExtractor(MeshBuilder mb, int tier)
         {
             float top = tier == 1 ? 1.05f : tier == 2 ? 1.17f : 1.28f;
-            Color strip = Glow(AmberGlow, tier == 2 ? 0.75f : 1f);
+            Color strip = tier == 3 ? AmberBright : AmberGlow;
+            var rng = TierRng(FacilityType.Extractor, 1);
 
-            // Tier 1: slab, tapered amber drill tower, cab, beacon and a side unit. The tower grows
-            // taller with each tier.
-            mb.Box(new Vector3(0, 0.08f, 0), new Vector3(0.85f, 0.16f, 0.85f), Steel);
-            mb.Frustum(new Vector3(0, 0.16f, 0), new Vector3(0, top, 0), 0.30f, 0.09f, 4, Amber);
-            mb.Box(new Vector3(0, top + 0.05f, 0), new Vector3(0.26f, 0.12f, 0.26f), Hull);
-            mb.Frustum(new Vector3(0, top + 0.11f, 0), new Vector3(0, top + 0.27f, 0), 0.04f, 0.0f, 5, tier == 3 ? AmberBright : AmberGlow);
-            mb.Box(new Vector3(0.34f, 0.26f, 0.2f), new Vector3(0.22f, 0.2f, 0.3f), HullDark);
+            // Tier 1: plate, tapered drill tower with bracing bands, cab, beacon and a side unit with
+            // a grille. The tower grows taller with each tier.
+            Slab(mb, rng, 0.85f, 0.16f, 0.85f);
+            SFrustum(mb, SlotPaint, new Vector3(0, 0.16f, 0), new Vector3(0, top, 0), 0.30f, 0.09f, 4, PaintBase);
+            foreach (float y in new[] { 0.34f, 0.72f })
+            {
+                float r = Mathf.Lerp(0.30f, 0.09f, (y - 0.16f) / (top - 0.16f));
+                SFrustum(mb, SlotMetal, new Vector3(0, y, 0), new Vector3(0, y + 0.03f, 0), r + 0.012f, r + 0.008f, 4, Metal);
+            }
+            BBox(mb, new Vector3(0, top + 0.05f, 0), new Vector3(0.26f, 0.12f, 0.26f), PaintBase, SlotPaint);
+            mb.Phase(0.35f);
+            SFrustum(mb, SlotNav, new Vector3(0, top + 0.11f, 0), new Vector3(0, top + 0.27f, 0), 0.04f, 0.0f, 5, tier == 3 ? AmberBright : AmberGlow);
+            BBox(mb, new Vector3(0.34f, 0.26f, 0.2f), new Vector3(0.22f, 0.2f, 0.3f), PaintBase, SlotPaint);
+            SBox(mb, SlotRadiator, new Vector3(0.34f, 0.26f, 0.354f), new Vector3(0.16f, 0.12f, 0.008f), Radiator);
             if (tier < 2) return;
 
-            // Tier 2: lit window band on the cab, a drive collar on the tower, and an ore hopper
+            // Tier 2: a lit window band on the cab, a drive collar on the tower, and an ore hopper
             // fed by a conveyor. The tower is a diamond (corners on the X and Z axes), so the
             // collar uses the same four sides and the hopper sits between two corners.
-            mb.Box(new Vector3(0, top + 0.05f, 0), new Vector3(0.28f, 0.03f, 0.28f), strip);
+            rng = TierRng(FacilityType.Extractor, 2);
+            SBox(mb, SlotWindow, new Vector3(0, top + 0.05f, 0), new Vector3(0.275f, 0.03f, 0.275f), WindowWarm);
             const float collarY = 0.55f;
             float collarR = Mathf.Lerp(0.30f, 0.09f, (collarY - 0.16f) / (top - 0.16f));
-            mb.Frustum(new Vector3(0, collarY, 0), new Vector3(0, collarY + 0.08f, 0), collarR + 0.04f, collarR + 0.03f, 4, HullDark);
-            mb.Frustum(new Vector3(-0.30f, 0.16f, -0.28f), new Vector3(-0.30f, 0.40f, -0.28f), 0.06f, 0.12f, 6, Hull);
-            Beam(mb, new Vector3(-0.15f, 0.22f, -0.14f), new Vector3(-0.28f, 0.44f, -0.26f), 0.028f, HullDark);
+            SFrustum(mb, SlotMetal, new Vector3(0, collarY, 0), new Vector3(0, collarY + 0.08f, 0), collarR + 0.04f, collarR + 0.03f, 4, Metal);
+            mb.SmoothFrustum(new Vector3(-0.30f, 0.16f, -0.28f), new Vector3(-0.30f, 0.40f, -0.28f), 0.06f, 0.12f, 12, PaintBase, SlotPaint, false, true);
+            mb.SmoothFrustum(new Vector3(-0.30f, 0.40f, -0.28f), new Vector3(-0.30f, 0.42f, -0.28f), 0.125f, 0.125f, 12, Metal, SlotMetal, false, true);
+            Strut(mb, new Vector3(-0.15f, 0.22f, -0.14f), new Vector3(-0.28f, 0.44f, -0.26f), 0.028f);
+            Greebles(mb, rng, new Vector3(0.34f, 0, 0.05f), Vector3.back, 0.08f, 0.18f, 0.34f, rng.Range(3, 4));
             if (tier < 3) return;
 
             // Tier 3: an A-frame of bracing legs on the two free corners, a bright lit ring high on
             // the tower, floodlights on the cab, and a lit strip and warning light on the side unit.
-            Beam(mb, new Vector3(0.36f, 0.16f, -0.36f), new Vector3(0.07f, 0.85f, -0.07f), 0.035f, Steel);
-            Beam(mb, new Vector3(-0.36f, 0.16f, 0.36f), new Vector3(-0.07f, 0.85f, 0.07f), 0.035f, Steel);
+            Strut(mb, new Vector3(0.36f, 0.16f, -0.36f), new Vector3(0.07f, 0.85f, -0.07f), 0.035f);
+            Strut(mb, new Vector3(-0.36f, 0.16f, 0.36f), new Vector3(-0.07f, 0.85f, 0.07f), 0.035f);
             const float ringY = 0.92f;
             float ringR = Mathf.Lerp(0.30f, 0.09f, (ringY - 0.16f) / (top - 0.16f));
-            mb.Frustum(new Vector3(0, ringY, 0), new Vector3(0, ringY + 0.05f, 0), ringR + 0.03f, ringR + 0.025f, 4, AmberBright);
+            SFrustum(mb, SlotLight, new Vector3(0, ringY, 0), new Vector3(0, ringY + 0.05f, 0), ringR + 0.03f, ringR + 0.025f, 4, AmberBright);
             for (int x = -1; x <= 1; x += 2)
-                mb.Box(new Vector3(x * 0.15f, top + 0.12f, 0.15f), new Vector3(0.05f, 0.035f, 0.035f), AmberBright);
-            mb.Box(new Vector3(0.34f, 0.38f, 0.2f), new Vector3(0.06f, 0.04f, 0.06f), AmberBright);
-            mb.Box(new Vector3(0.451f, 0.28f, 0.2f), new Vector3(0.012f, 0.04f, 0.24f), strip);
+                SBox(mb, SlotLight, new Vector3(x * 0.15f, top + 0.12f, 0.15f), new Vector3(0.05f, 0.035f, 0.035f), AmberBright);
+            Blinker(mb, SlotNav, new Vector3(0.34f, 0.38f, 0.2f), 0.06f, AmberBright, 0.6f);
+            SBox(mb, SlotLight, new Vector3(0.451f, 0.28f, 0.2f), new Vector3(0.012f, 0.04f, 0.24f), strip);
         }
 
         private static void BuildRefinery(MeshBuilder mb, int tier)
         {
             float tankTop = tier == 3 ? 0.86f : 0.70f;
-            Color strip = Glow(AmberGlow, tier == 2 ? 0.75f : 1f);
+            Color strip = tier == 3 ? AmberBright : AmberGlow;
+            var rng = TierRng(FacilityType.Refinery, 1);
 
-            // Tier 1: slab, main tank (taller at tier 3), second tank and a flare stack.
-            mb.Box(new Vector3(0, 0.07f, 0), new Vector3(0.95f, 0.14f, 0.8f), Steel);
-            mb.Frustum(new Vector3(-0.22f, 0.14f, 0.05f), new Vector3(-0.22f, tankTop, 0.05f), 0.22f, 0.22f, 8, Hull);
-            mb.Frustum(new Vector3(0.20f, 0.14f, -0.12f), new Vector3(0.20f, 0.52f, -0.12f), 0.17f, 0.17f, 8, HullDark);
-            mb.Frustum(new Vector3(0.28f, 0.14f, 0.24f), new Vector3(0.28f, 1.05f, 0.24f), 0.08f, 0.06f, 6, Amber);
-            mb.Frustum(new Vector3(0.28f, 1.05f, 0.24f), new Vector3(0.28f, 1.12f, 0.24f), 0.07f, 0.07f, 6, tier == 3 ? AmberBright : AmberGlow);
-            mb.Box(new Vector3(-0.22f, tankTop + 0.03f, 0.05f), new Vector3(0.3f, 0.05f, 0.3f), Amber);
+            // Tier 1: plate, main tank (taller at tier 3) with a hatch and two riser pipes, a second
+            // tank and a flare stack.
+            Slab(mb, rng, 0.95f, 0.14f, 0.8f);
+            mb.SmoothFrustum(new Vector3(-0.22f, 0.14f, 0.05f), new Vector3(-0.22f, tankTop, 0.05f), 0.22f, 0.22f, 16, PaintBase, SlotPaint, false, true, 0.08f);
+            BBox(mb, new Vector3(-0.22f, tankTop + 0.02f, 0.05f), new Vector3(0.14f, 0.04f, 0.14f), Metal, SlotMetal);
+            foreach (float a in new[] { 2.2f, 2.75f })
+            {
+                var p = new Vector3(-0.22f + Mathf.Cos(a) * 0.245f, 0, 0.05f + Mathf.Sin(a) * 0.245f);
+                Strut(mb, p + Vector3.up * 0.14f, p + Vector3.up * (tankTop - 0.04f), 0.02f);
+            }
+            mb.SmoothFrustum(new Vector3(0.20f, 0.14f, -0.12f), new Vector3(0.20f, 0.52f, -0.12f), 0.17f, 0.17f, 12, PaintBase, SlotPaint, false, true, 0.08f);
+            mb.SmoothFrustum(new Vector3(0.28f, 0.14f, 0.24f), new Vector3(0.28f, 1.05f, 0.24f), 0.08f, 0.06f, 12, Metal, SlotMetal, false, false, 0.08f);
+            mb.SmoothFrustum(new Vector3(0.28f, 1.05f, 0.24f), new Vector3(0.28f, 1.12f, 0.24f), 0.07f, 0.07f, 12, tier == 3 ? AmberBright : AmberGlow, SlotLight, true, true);
             if (tier < 2) return;
 
             // Tier 2: a lit band round the main tank, a transfer pipe over the top of the second
-            // tank, and a horizontal storage tank along the front.
-            mb.Frustum(new Vector3(-0.22f, 0.46f, 0.05f), new Vector3(-0.22f, 0.49f, 0.05f), 0.228f, 0.228f, 8, strip);
-            mb.Frustum(new Vector3(0.20f, 0.50f, -0.12f), new Vector3(0.20f, 0.66f, -0.12f), 0.025f, 0.025f, 6, Amber);
-            mb.Frustum(new Vector3(0.20f, 0.66f, -0.12f), new Vector3(-0.10f, 0.66f, 0.0f), 0.025f, 0.025f, 6, Amber);
-            mb.Frustum(new Vector3(-0.42f, 0.23f, -0.30f), new Vector3(-0.06f, 0.23f, -0.30f), 0.085f, 0.085f, 8, Amber);
-            mb.Box(new Vector3(-0.24f, 0.23f, -0.30f), new Vector3(0.04f, 0.18f, 0.18f), Steel);
+            // tank, and a horizontal storage tank on a saddle along the front.
+            rng = TierRng(FacilityType.Refinery, 2);
+            mb.SmoothFrustum(new Vector3(-0.22f, 0.46f, 0.05f), new Vector3(-0.22f, 0.49f, 0.05f), 0.226f, 0.226f, 16, strip, SlotLight, false, false);
+            mb.SmoothFrustum(new Vector3(0.20f, 0.50f, -0.12f), new Vector3(0.20f, 0.66f, -0.12f), 0.025f, 0.025f, 8, Metal, SlotMetal, false, true);
+            mb.SmoothFrustum(new Vector3(0.20f, 0.66f, -0.12f), new Vector3(-0.10f, 0.66f, 0.0f), 0.025f, 0.025f, 8, Metal, SlotMetal, true, true);
+            mb.SmoothFrustum(new Vector3(-0.42f, 0.23f, -0.30f), new Vector3(-0.06f, 0.23f, -0.30f), 0.085f, 0.085f, 12, PaintBase, SlotPaint, true, true);
+            BBox(mb, new Vector3(-0.24f, 0.21f, -0.30f), new Vector3(0.04f, 0.14f, 0.18f), Metal, SlotMetal);
             if (tier < 3) return;
 
             // Tier 3: a second, taller flare stack, a catwalk ring on the taller main tank, a domed
             // cap and a lit band on the second tank.
-            mb.Frustum(new Vector3(0.04f, 0.14f, 0.31f), new Vector3(0.04f, 1.25f, 0.31f), 0.06f, 0.045f, 6, Amber);
-            mb.Frustum(new Vector3(0.04f, 1.25f, 0.31f), new Vector3(0.04f, 1.31f, 0.31f), 0.055f, 0.055f, 6, AmberBright);
-            mb.Frustum(new Vector3(-0.22f, 0.60f, 0.05f), new Vector3(-0.22f, 0.62f, 0.05f), 0.27f, 0.27f, 8, HullDark);
-            mb.Dome(new Vector3(0.20f, 0.52f, -0.12f), 0.17f, 8, 2, HullDark);
-            mb.Frustum(new Vector3(0.20f, 0.36f, -0.12f), new Vector3(0.20f, 0.39f, -0.12f), 0.176f, 0.176f, 8, strip);
+            mb.SmoothFrustum(new Vector3(0.04f, 0.14f, 0.31f), new Vector3(0.04f, 1.25f, 0.31f), 0.06f, 0.045f, 12, Metal, SlotMetal, false, false, 0.08f);
+            mb.SmoothFrustum(new Vector3(0.04f, 1.25f, 0.31f), new Vector3(0.04f, 1.31f, 0.31f), 0.055f, 0.055f, 12, AmberBright, SlotLight, true, true);
+            mb.SmoothFrustum(new Vector3(-0.22f, 0.60f, 0.05f), new Vector3(-0.22f, 0.62f, 0.05f), 0.27f, 0.27f, 16, Metal, SlotMetal, true, true);
+            mb.SmoothDome(new Vector3(0.20f, 0.52f, -0.12f), 0.17f, 12, 3, PaintBase, SlotPaint);
+            mb.SmoothFrustum(new Vector3(0.20f, 0.36f, -0.12f), new Vector3(0.20f, 0.39f, -0.12f), 0.176f, 0.176f, 12, strip, SlotLight, false, false);
         }
 
         private static void BuildLaboratory(MeshBuilder mb, int tier)
         {
-            Color strip = Glow(CyanGlow, tier == 2 ? 0.8f : 1f);
+            var rng = TierRng(FacilityType.Laboratory, 1);
 
-            // Tier 1: round base, glowing dome (brighter each tier) and an antenna.
-            mb.Frustum(new Vector3(0, 0, 0), new Vector3(0, 0.22f, 0), 0.46f, 0.42f, 8, Hull);
-            mb.Dome(new Vector3(0, 0.22f, 0), 0.38f, 8, 3, Glow(CyanGlow, tier == 1 ? 0.45f : tier == 2 ? 0.55f : 0.65f));
-            mb.Frustum(new Vector3(0.30f, 0.2f, -0.28f), new Vector3(0.30f, 0.95f, -0.28f), 0.025f, 0.015f, 5, HullDark);
-            mb.Frustum(new Vector3(0.30f, 0.95f, -0.28f), new Vector3(0.30f, 1.03f, -0.28f), 0.05f, 0.0f, 5, tier == 3 ? CyanBright : CyanGlow);
+            // Tier 1: round base with a window band, a dark glass observatory dome on a metal
+            // collar, and an antenna with a blinking tip. (The dome sits 0.03 higher than the old
+            // glowing one, on its collar.)
+            mb.SmoothFrustum(new Vector3(0, 0, 0), new Vector3(0, 0.22f, 0), 0.46f, 0.42f, 16, PaintBase, SlotPaint, false, true);
+            mb.SmoothFrustum(new Vector3(0, 0.10f, 0), new Vector3(0, 0.16f, 0), 0.4458f, 0.4349f, 16, WindowWarm, SlotWindow, false, false);
+            mb.SmoothFrustum(new Vector3(0, 0.22f, 0), new Vector3(0, 0.25f, 0), 0.39f, 0.39f, 16, Metal, SlotMetal, false, true);
+            mb.SmoothDome(new Vector3(0, 0.25f, 0), 0.38f, 16, 4, Composite, SlotDark);
+            Strut(mb, new Vector3(0.30f, 0.2f, -0.28f), new Vector3(0.30f, 0.95f, -0.28f), 0.02f);
+            mb.Phase(0.8f);
+            SFrustum(mb, SlotNav, new Vector3(0.30f, 0.95f, -0.28f), new Vector3(0.30f, 1.03f, -0.28f), 0.05f, 0.0f, 5, tier == 3 ? CyanBright : CyanGlow);
+            for (int k = 0; k < 3; k++)
+            {
+                float a = 0.9f + k * 1.9f + rng.Range(-0.2f, 0.2f);
+                Vector3 n = new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a));
+                SBox(mb, k == 1 ? SlotRadiator : SlotMetal, n * 0.452f + Vector3.up * 0.065f, new Vector3(0.07f, 0.05f, 0.012f), Quaternion.LookRotation(n), k == 1 ? Radiator : Metal);
+            }
             if (tier < 2) return;
 
-            // Tier 2: a lit band round the base and a dish on a short mast at the rim.
-            mb.Frustum(new Vector3(0, 0.12f, 0), new Vector3(0, 0.15f, 0), 0.444f, 0.441f, 8, strip);
+            // Tier 2: a lit ring round the foot of the base and a dish on a short mast at the rim.
+            mb.SmoothFrustum(new Vector3(0, 0.015f, 0), new Vector3(0, 0.04f, 0), 0.4595f, 0.4565f, 16, tier == 3 ? CyanBright : CyanGlow, SlotLight, false, false);
             var dishPos = new Vector3(-0.30f, 0.58f, 0.27f);
             Vector3 aim = new Vector3(-0.45f, 0.8f, 0.4f).normalized;
-            Beam(mb, new Vector3(-0.30f, 0.2f, 0.27f), dishPos, 0.02f, HullDark);
-            mb.Frustum(dishPos, dishPos + aim * 0.06f, 0.03f, 0.15f, 8, Hull);
-            Beam(mb, dishPos + aim * 0.06f, dishPos + aim * 0.16f, 0.01f, HullDark);
-            mb.Frustum(dishPos + aim * 0.16f, dishPos + aim * 0.2f, 0.025f, 0f, 4, strip);
+            Strut(mb, new Vector3(-0.30f, 0.2f, 0.27f), dishPos, 0.02f);
+            mb.SmoothFrustum(dishPos, dishPos + aim * 0.06f, 0.03f, 0.15f, 12, PaintBase, SlotPaint, true, true);
+            Strut(mb, dishPos + aim * 0.06f, dishPos + aim * 0.16f, 0.02f);
+            SFrustum(mb, SlotLight, dishPos + aim * 0.16f, dishPos + aim * 0.2f, 0.025f, 0f, 4, CyanGlow);
             if (tier < 3) return;
 
-            // Tier 3: an observatory spire on the dome with a lit ring and tip, a bright halo
-            // round the dome and a second antenna.
-            mb.Frustum(new Vector3(0, 0.55f, 0), new Vector3(0, 1.0f, 0), 0.06f, 0.025f, 6, Hull);
-            mb.Frustum(new Vector3(0, 0.77f, 0), new Vector3(0, 0.80f, 0), 0.058f, 0.058f, 6, CyanBright);
-            mb.Frustum(new Vector3(0, 1.0f, 0), new Vector3(0, 1.12f, 0), 0.04f, 0f, 6, CyanBright);
-            mb.Frustum(new Vector3(0, 0.43f, 0), new Vector3(0, 0.45f, 0), 0.36f, 0.36f, 8, Glow(CyanBright, 0.8f));
-            mb.Frustum(new Vector3(0.33f, 0.2f, 0.25f), new Vector3(0.33f, 0.80f, 0.25f), 0.02f, 0.012f, 5, HullDark);
-            mb.Frustum(new Vector3(0.33f, 0.80f, 0.25f), new Vector3(0.33f, 0.86f, 0.25f), 0.04f, 0f, 5, CyanGlow);
+            // Tier 3: an observatory spire on the dome with a lit ring and a blinking tip, a bright
+            // halo round the dome and a second antenna.
+            mb.SmoothFrustum(new Vector3(0, 0.55f, 0), new Vector3(0, 1.0f, 0), 0.06f, 0.025f, 12, PaintBase, SlotPaint, false, false);
+            mb.SmoothFrustum(new Vector3(0, 0.77f, 0), new Vector3(0, 0.80f, 0), 0.056f, 0.055f, 12, CyanBright, SlotLight, false, false);
+            mb.Phase(0.3f);
+            SFrustum(mb, SlotNav, new Vector3(0, 1.0f, 0), new Vector3(0, 1.12f, 0), 0.04f, 0f, 6, CyanBright);
+            mb.SmoothFrustum(new Vector3(0, 0.43f, 0), new Vector3(0, 0.45f, 0), 0.345f, 0.345f, 16, CyanBright, SlotLight, true, true);
+            Strut(mb, new Vector3(0.33f, 0.2f, 0.25f), new Vector3(0.33f, 0.80f, 0.25f), 0.02f);
+            SFrustum(mb, SlotLight, new Vector3(0.33f, 0.80f, 0.25f), new Vector3(0.33f, 0.86f, 0.25f), 0.04f, 0f, 5, CyanGlow);
         }
 
         private static void BuildDepot(MeshBuilder mb, int tier)
         {
-            Color strip = Glow(AmberGlow, tier == 2 ? 0.75f : 1f);
+            Color strip = tier == 3 ? AmberBright : AmberGlow;
+            var rng = TierRng(FacilityType.Depot, 1);
 
-            // Tier 1: slab and a cluster of crates.
-            mb.Box(new Vector3(0, 0.05f, 0), new Vector3(0.95f, 0.1f, 0.95f), Steel);
-            mb.Box(new Vector3(-0.2f, 0.30f, -0.18f), new Vector3(0.42f, 0.40f, 0.42f), Amber);
-            mb.Box(new Vector3(0.24f, 0.26f, -0.2f), new Vector3(0.36f, 0.32f, 0.36f), Hull);
-            mb.Box(new Vector3(0.02f, 0.24f, 0.26f), new Vector3(0.5f, 0.28f, 0.34f), HullDark);
-            mb.Box(new Vector3(-0.2f, 0.62f, -0.18f), new Vector3(0.3f, 0.22f, 0.3f), Hull);
+            // Tier 1: plate and a cluster of bevelled crates (paint A or B per crate) with doors and
+            // vents on their open faces.
+            Slab(mb, rng, 0.95f, 0.1f, 0.95f);
+            BBox(mb, new Vector3(-0.2f, 0.30f, -0.18f), new Vector3(0.42f, 0.40f, 0.42f), PaintBase, SlotPaint);
+            BBox(mb, new Vector3(0.24f, 0.26f, -0.2f), new Vector3(0.36f, 0.32f, 0.36f), PaintBase, SlotPaint);
+            BBox(mb, new Vector3(0.02f, 0.24f, 0.26f), new Vector3(0.5f, 0.28f, 0.34f), PaintBase, SlotPaint);
+            BBox(mb, new Vector3(-0.2f, 0.62f, -0.18f), new Vector3(0.3f, 0.22f, 0.3f), PaintBase, SlotPaint);
+            Greebles(mb, rng, new Vector3(-0.41f, 0, -0.18f), Vector3.left, 0.16f, 0.13f, 0.46f, rng.Range(3, 4));
+            Greebles(mb, rng, new Vector3(0.42f, 0, -0.2f), Vector3.right, 0.13f, 0.13f, 0.38f, rng.Range(3, 4));
+            Greebles(mb, rng, new Vector3(0.02f, 0, 0.43f), Vector3.forward, 0.2f, 0.13f, 0.34f, rng.Range(3, 4));
             if (tier < 2) return;
 
             // Tier 2: more stock stacked on the low crates, a lit band on the big crate and a jib
             // crane in the back corner (taller at tier 3). The hook hangs clear of the stacks.
-            mb.Box(new Vector3(0.10f, 0.48f, 0.26f), new Vector3(0.26f, 0.2f, 0.26f), Amber);
-            mb.Box(new Vector3(0.24f, 0.52f, -0.2f), new Vector3(0.26f, 0.2f, 0.26f), HullDark);
-            mb.Box(new Vector3(-0.2f, 0.42f, -0.18f), new Vector3(0.43f, 0.03f, 0.43f), strip);
+            rng = TierRng(FacilityType.Depot, 2);
+            BBox(mb, new Vector3(0.10f, 0.48f, 0.26f), new Vector3(0.26f, 0.2f, 0.26f), PaintBase, SlotPaint);
+            BBox(mb, new Vector3(0.24f, 0.52f, -0.2f), new Vector3(0.26f, 0.2f, 0.26f), PaintBase, SlotPaint);
+            SBox(mb, SlotLight, new Vector3(-0.2f, 0.42f, -0.18f), new Vector3(0.43f, 0.03f, 0.43f), strip);
             float craneTop = tier == 2 ? 0.95f : 1.2f;
             var jibEnd = new Vector3(0f, craneTop - 0.03f, 0f);
-            Beam(mb, new Vector3(0.40f, 0.1f, 0.40f), new Vector3(0.40f, craneTop, 0.40f), 0.03f, Steel);
-            Beam(mb, new Vector3(0.44f, craneTop - 0.03f, 0.44f), jibEnd, 0.02f, Amber);
-            mb.Box(new Vector3(0.44f, craneTop - 0.03f, 0.44f), new Vector3(0.06f, 0.06f, 0.06f), Steel);
-            Beam(mb, jibEnd, jibEnd + Vector3.down * 0.16f, 0.006f, HullDark);
-            mb.Box(jibEnd + Vector3.down * 0.18f, new Vector3(0.05f, 0.03f, 0.05f), Amber);
-            mb.Box(new Vector3(0.40f, craneTop + 0.03f, 0.40f), new Vector3(0.07f, 0.06f, 0.07f), strip);
+            Strut(mb, new Vector3(0.40f, 0.1f, 0.40f), new Vector3(0.40f, craneTop, 0.40f), 0.03f);
+            Strut(mb, new Vector3(0.44f, craneTop - 0.03f, 0.44f), jibEnd, 0.02f, PaintBase, SlotPaint);
+            BBox(mb, new Vector3(0.44f, craneTop - 0.03f, 0.44f), new Vector3(0.07f, 0.07f, 0.07f), Metal, SlotMetal);
+            Strut(mb, jibEnd, jibEnd + Vector3.down * 0.14f, 0.02f, Composite, SlotDark);
+            BBox(mb, jibEnd + Vector3.down * 0.17f, new Vector3(0.06f, 0.04f, 0.06f), Hazard, SlotMetal);
+            Blinker(mb, SlotNav, new Vector3(0.40f, craneTop + 0.03f, 0.40f), 0.06f, strip, 0.45f);
             if (tier < 3) return;
 
-            // Tier 3: the tallest stack, a lit band on the white crate and landing beacons on
-            // three corners of the slab (the crane stands on the fourth).
-            mb.Box(new Vector3(-0.2f, 0.84f, -0.18f), new Vector3(0.24f, 0.2f, 0.24f), Amber);
-            mb.Box(new Vector3(0.24f, 0.30f, -0.2f), new Vector3(0.37f, 0.03f, 0.37f), strip);
+            // Tier 3: the tallest stack, a lit band on the white crate and blinking landing beacons
+            // on three corners of the plate (the crane stands on the fourth), in a chase.
+            BBox(mb, new Vector3(-0.2f, 0.84f, -0.18f), new Vector3(0.24f, 0.2f, 0.24f), PaintBase, SlotPaint);
+            SBox(mb, SlotLight, new Vector3(0.24f, 0.30f, -0.2f), new Vector3(0.37f, 0.03f, 0.37f), strip);
+            int beacon = 0;
             for (int x = -1; x <= 1; x += 2)
                 for (int z = -1; z <= 1; z += 2)
                     if (x < 0 || z < 0)
-                        mb.Box(new Vector3(x * 0.445f, 0.12f, z * 0.445f), new Vector3(0.04f, 0.04f, 0.04f), AmberBright);
+                        Blinker(mb, SlotNav, new Vector3(x * 0.43f, 0.12f, z * 0.43f), 0.04f, AmberBright, 0.33f * beacon++);
         }
 
         /// <summary>
@@ -658,52 +1565,57 @@ namespace LongOrbit.Client
         /// </summary>
         private static void BuildHarvester(MeshBuilder mb, int tier)
         {
-            Color strip = Glow(CyanGlow, tier == 2 ? 0.8f : 1f);
-            Color intake = Glow(CyanGlow, tier == 1 ? 0.6f : tier == 2 ? 0.75f : 0.9f);
+            Color strip = tier == 3 ? CyanBright : CyanGlow;
             const float y = 0.42f;   // funnel axis height
+            var rng = TierRng(FacilityType.Harvester, 1);
 
-            // Tier 1: slab, a gas tank at the back, a cradle holding the intake funnel, the funnel
-            // itself (narrow end at the back, mouth facing +Z) with its glowing throat, and a feed pipe.
-            mb.Box(new Vector3(0, 0.06f, 0), new Vector3(0.85f, 0.12f, 0.85f), Steel);
-            mb.Frustum(new Vector3(-0.22f, 0.12f, -0.24f), new Vector3(-0.22f, 0.62f, -0.24f), 0.15f, 0.15f, 8, Hull);
-            mb.Dome(new Vector3(-0.22f, 0.62f, -0.24f), 0.15f, 8, 2, Hull);
-            Beam(mb, new Vector3(0.12f, 0.12f, 0.02f), new Vector3(0.12f, y - 0.06f, 0.06f), 0.03f, HullDark);
-            Beam(mb, new Vector3(0.12f, 0.12f, 0.28f), new Vector3(0.12f, y - 0.16f, 0.24f), 0.03f, HullDark);
-            // The funnel is a capped cone, so the glowing intake sits just proud of its mouth.
-            mb.Frustum(new Vector3(0.12f, y, -0.06f), new Vector3(0.12f, y, 0.44f), 0.08f, 0.30f, 8, Amber);
-            mb.Frustum(new Vector3(0.12f, y, 0.44f), new Vector3(0.12f, y, 0.455f), 0.26f, 0.26f, 8, intake);
-            mb.Frustum(new Vector3(0.12f, y, -0.06f), new Vector3(-0.10f, y, -0.20f), 0.045f, 0.045f, 6, HullDark);
-            // A lit band high on the tank, seen from behind and above when the intake faces away.
-            mb.Frustum(new Vector3(-0.22f, 0.52f, -0.24f), new Vector3(-0.22f, 0.55f, -0.24f), 0.156f, 0.156f, 8, Glow(CyanGlow, 0.6f));
+            // Tier 1: plate, a domed gas tank at the back with a window band, a cradle holding the
+            // intake funnel, the funnel itself (narrow end at the back, mouth facing +Z) with its
+            // glowing throat, and a feed pipe.
+            Slab(mb, rng, 0.85f, 0.12f, 0.85f);
+            mb.SmoothFrustum(new Vector3(-0.22f, 0.12f, -0.24f), new Vector3(-0.22f, 0.62f, -0.24f), 0.15f, 0.15f, 12, PaintBase, SlotPaint, false, false, 0.08f);
+            mb.SmoothDome(new Vector3(-0.22f, 0.62f, -0.24f), 0.15f, 12, 3, PaintBase, SlotPaint);
+            mb.SmoothFrustum(new Vector3(-0.22f, 0.52f, -0.24f), new Vector3(-0.22f, 0.55f, -0.24f), 0.154f, 0.154f, 12, WindowWarm, SlotWindow, false, false);
+            Strut(mb, new Vector3(0.12f, 0.12f, 0.02f), new Vector3(0.12f, y - 0.06f, 0.06f), 0.03f);
+            Strut(mb, new Vector3(0.12f, 0.12f, 0.28f), new Vector3(0.12f, y - 0.16f, 0.24f), 0.03f);
+            // The funnel is a capped cone, so the glowing intake sits just proud of its mouth. It
+            // always takes the second paint (hash >= 0.75), as an accent.
+            mb.Phase(0.87f);
+            mb.SmoothFrustum(new Vector3(0.12f, y, -0.06f), new Vector3(0.12f, y, 0.44f), 0.08f, 0.30f, 16, PaintBase, SlotPaint, true, true);
+            mb.SmoothFrustum(new Vector3(0.12f, y, 0.44f), new Vector3(0.12f, y, 0.455f), 0.26f, 0.26f, 16, Glow(CyanGlow, 1f), SlotLight, false, true);
+            mb.SmoothFrustum(new Vector3(0.12f, y, -0.06f), new Vector3(-0.10f, y, -0.20f), 0.045f, 0.045f, 8, Metal, SlotMetal, false, false);
             if (tier < 2) return;
 
-            // Tier 2: a compressor block between tank and funnel with a lit band, a lit ring round
-            // the tank, and a smaller second intake above the first.
-            mb.Box(new Vector3(0.12f, 0.2f, -0.28f), new Vector3(0.32f, 0.16f, 0.22f), HullDark);
-            mb.Box(new Vector3(0.12f, 0.24f, -0.394f), new Vector3(0.26f, 0.03f, 0.012f), strip);
-            mb.Frustum(new Vector3(-0.22f, 0.40f, -0.24f), new Vector3(-0.22f, 0.43f, -0.24f), 0.156f, 0.156f, 8, strip);
-            Beam(mb, new Vector3(0.12f, y + 0.08f, 0.0f), new Vector3(-0.08f, y + 0.30f, 0.02f), 0.025f, HullDark);
-            mb.Frustum(new Vector3(-0.08f, y + 0.30f, -0.02f), new Vector3(-0.08f, y + 0.30f, 0.26f), 0.05f, 0.16f, 8, Amber);
-            mb.Frustum(new Vector3(-0.08f, y + 0.30f, 0.26f), new Vector3(-0.08f, y + 0.30f, 0.272f), 0.135f, 0.135f, 8, intake);
+            // Tier 2: a compressor block between tank and funnel with a grille and a lit band, a lit
+            // ring round the tank, and a smaller second intake above the first.
+            rng = TierRng(FacilityType.Harvester, 2);
+            BBox(mb, new Vector3(0.12f, 0.2f, -0.28f), new Vector3(0.32f, 0.16f, 0.22f), PaintBase, SlotPaint);
+            SBox(mb, SlotLight, new Vector3(0.12f, 0.24f, -0.394f), new Vector3(0.26f, 0.03f, 0.012f), strip);
+            Greebles(mb, rng, new Vector3(0.28f, 0, -0.28f), Vector3.right, 0.07f, 0.14f, 0.26f, rng.Range(3, 4));
+            mb.SmoothFrustum(new Vector3(-0.22f, 0.40f, -0.24f), new Vector3(-0.22f, 0.43f, -0.24f), 0.154f, 0.154f, 12, strip, SlotLight, false, false);
+            Strut(mb, new Vector3(0.12f, y + 0.08f, 0.0f), new Vector3(-0.08f, y + 0.30f, 0.02f), 0.025f);
+            mb.SmoothFrustum(new Vector3(-0.08f, y + 0.30f, -0.02f), new Vector3(-0.08f, y + 0.30f, 0.26f), 0.05f, 0.16f, 12, PaintBase, SlotPaint, true, true);
+            mb.SmoothFrustum(new Vector3(-0.08f, y + 0.30f, 0.26f), new Vector3(-0.08f, y + 0.30f, 0.272f), 0.135f, 0.135f, 12, Glow(CyanGlow, 1f), SlotLight, false, true);
             if (tier < 3) return;
 
-            // Tier 3: a second tank, a bright collar on the main funnel mouth, a beacon mast and lit
-            // trim round the slab.
-            mb.Frustum(new Vector3(-0.30f, 0.12f, 0.16f), new Vector3(-0.30f, 0.50f, 0.16f), 0.11f, 0.11f, 8, Hull);
-            mb.Dome(new Vector3(-0.30f, 0.50f, 0.16f), 0.11f, 8, 2, Hull);
-            mb.Frustum(new Vector3(0.12f, y, 0.44f), new Vector3(0.12f, y, 0.47f), 0.31f, 0.31f, 8, CyanBright);   // a bright rim over the intake
-            Beam(mb, new Vector3(0.36f, 0.12f, -0.36f), new Vector3(0.36f, 1.15f, -0.36f), 0.02f, HullDark);
-            mb.Frustum(new Vector3(0.36f, 1.15f, -0.36f), new Vector3(0.36f, 1.25f, -0.36f), 0.05f, 0f, 6, CyanBright);
+            // Tier 3: a second domed tank, a bright collar on the main funnel mouth, a beacon mast
+            // and lit trim round the slab.
+            mb.SmoothFrustum(new Vector3(-0.30f, 0.12f, 0.16f), new Vector3(-0.30f, 0.50f, 0.16f), 0.11f, 0.11f, 12, PaintBase, SlotPaint, false, false, 0.08f);
+            mb.SmoothDome(new Vector3(-0.30f, 0.50f, 0.16f), 0.11f, 12, 3, PaintBase, SlotPaint);
+            mb.SmoothFrustum(new Vector3(0.12f, y, 0.44f), new Vector3(0.12f, y, 0.47f), 0.31f, 0.31f, 16, CyanBright, SlotLight, true, true);   // a bright rim over the intake
+            Strut(mb, new Vector3(0.36f, 0.12f, -0.36f), new Vector3(0.36f, 1.15f, -0.36f), 0.02f);
+            mb.Phase(0.55f);
+            SFrustum(mb, SlotNav, new Vector3(0.36f, 1.15f, -0.36f), new Vector3(0.36f, 1.25f, -0.36f), 0.05f, 0f, 6, CyanBright);
             for (int s = -1; s <= 1; s += 2)
             {
-                mb.Box(new Vector3(0, 0.125f, s * 0.435f), new Vector3(0.62f, 0.014f, 0.025f), strip);
-                mb.Box(new Vector3(s * 0.435f, 0.125f, 0), new Vector3(0.025f, 0.014f, 0.62f), strip);
+                SBox(mb, SlotLight, new Vector3(0, 0.125f, s * 0.425f), new Vector3(0.62f, 0.014f, 0.025f), strip);
+                SBox(mb, SlotLight, new Vector3(s * 0.425f, 0.125f, 0), new Vector3(0.025f, 0.014f, 0.62f), strip);
             }
         }
 
         /// <summary>
-        /// Light scaffold drawn around a facility while it is being upgraded: thin amber posts and
-        /// rails with a warning light. Same frame as the facility model (base on y = 0).
+        /// Light scaffold drawn around a facility while it is being upgraded: hazard-painted posts
+        /// and rails, two braces and warning lights. Same frame as the facility model (base on y = 0).
         /// </summary>
         public static Mesh UpgradeScaffold()
         {
@@ -712,45 +1624,46 @@ namespace LongOrbit.Client
                 // The posts stand just outside the pad, where the curved ground falls away, so they
                 // start below y = 0 and the planet hides the excess.
                 const float h = 0.49f, top = 0.9f, foot = -0.12f;
-                Color frame = Glow(Amber, 0.2f);
                 for (int x = -1; x <= 1; x += 2)
                     for (int z = -1; z <= 1; z += 2)
-                        Beam(mb, new Vector3(x * h, foot, z * h), new Vector3(x * h, top, z * h), 0.022f, frame);
+                        Strut(mb, new Vector3(x * h, foot, z * h), new Vector3(x * h, top, z * h), 0.022f, Hazard);
                 for (int s = -1; s <= 1; s += 2)
                 {
                     foreach (float y in new[] { 0.45f, top })
                     {
-                        mb.Box(new Vector3(0, y, s * h), new Vector3(2f * h, 0.025f, 0.025f), frame);
-                        mb.Box(new Vector3(s * h, y, 0), new Vector3(0.025f, 0.025f, 2f * h), frame);
+                        SBox(mb, SlotMetal, new Vector3(0, y, s * h), new Vector3(2f * h, 0.025f, 0.025f), Hazard);
+                        SBox(mb, SlotMetal, new Vector3(s * h, y, 0), new Vector3(0.025f, 0.025f, 2f * h), Hazard);
                     }
                 }
-                Beam(mb, new Vector3(-h, 0.02f, -h), new Vector3(h, 0.45f, -h), 0.012f, HullDark);
-                Beam(mb, new Vector3(h, 0.02f, -h), new Vector3(h, 0.45f, h), 0.012f, HullDark);
-                mb.Box(new Vector3(h, top + 0.04f, -h), new Vector3(0.07f, 0.06f, 0.07f), AmberBright);
-                mb.Box(new Vector3(-h, top + 0.035f, h), new Vector3(0.05f, 0.05f, 0.05f), AmberGlow);
+                Strut(mb, new Vector3(-h, 0.02f, -h), new Vector3(h, 0.45f, -h), 0.02f);
+                Strut(mb, new Vector3(h, 0.02f, -h), new Vector3(h, 0.45f, h), 0.02f);
+                Blinker(mb, SlotNav, new Vector3(h, top + 0.04f, -h), 0.07f, AmberBright, 0f);
+                SBox(mb, SlotLight, new Vector3(-h, top + 0.035f, h), new Vector3(0.05f, 0.05f, 0.05f), AmberGlow);
                 return mb;
             });
         }
 
         /// <summary>
         /// Small colony rover, about 0.25 units long, pointing along +Z with its wheels on y = 0.
+        /// Headlights (slot 6) at (±0.035, 0.06) with their faces on z = 0.125, and a roof beacon.
         /// </summary>
         public static Mesh Rover()
         {
-            return Cached("rover", mb =>
+            return CachedHull("rover", StableSeed("rover"), 0.05f, true, mb =>
             {
-                mb.Box(new Vector3(0, 0.055f, 0), new Vector3(0.12f, 0.035f, 0.24f), Hull);
-                mb.Box(new Vector3(0, 0.095f, 0.06f), new Vector3(0.11f, 0.05f, 0.08f), Hull);
-                mb.Box(new Vector3(0, 0.1f, 0.101f), new Vector3(0.09f, 0.025f, 0.006f), HullDark);
-                mb.Box(new Vector3(0, 0.09f, -0.06f), new Vector3(0.1f, 0.035f, 0.1f), Amber);
+                mb.BevelBox(new Vector3(0, 0.055f, 0), new Vector3(0.12f, 0.035f, 0.24f), Quaternion.identity, PaintBase, SlotPaint, 0.008f);
+                mb.BevelBox(new Vector3(0, 0.095f, 0.06f), new Vector3(0.11f, 0.05f, 0.08f), Quaternion.identity, PaintBase, SlotPaint, 0.008f);
+                SBox(mb, SlotWindow, new Vector3(0, 0.1f, 0.101f), new Vector3(0.09f, 0.025f, 0.006f), WindowWarm);
+                SBox(mb, SlotMetal, new Vector3(0, 0.09f, -0.06f), new Vector3(0.1f, 0.035f, 0.1f), Metal);
                 for (int x = -1; x <= 1; x += 2)
                 {
-                    mb.Box(new Vector3(x * 0.035f, 0.06f, 0.122f), new Vector3(0.025f, 0.014f, 0.006f), AmberGlow);
+                    SBox(mb, SlotLight, new Vector3(x * 0.035f, 0.06f, 0.122f), new Vector3(0.025f, 0.014f, 0.006f), Headlight);
                     for (int z = -1; z <= 1; z += 2)
-                        mb.Frustum(new Vector3(x * 0.06f, 0.03f, z * 0.075f), new Vector3(x * 0.085f, 0.03f, z * 0.075f), 0.03f, 0.03f, 8, Steel);
+                    {
+                        mb.SmoothFrustum(new Vector3(x * 0.06f, 0.03f, z * 0.075f), new Vector3(x * 0.085f, 0.03f, z * 0.075f), 0.03f, 0.03f, 10, Composite, SlotDark, false, true);
+                    }
                 }
-                Beam(mb, new Vector3(-0.04f, 0.12f, 0.03f), new Vector3(-0.04f, 0.19f, 0.03f), 0.004f, HullDark);
-                mb.Box(new Vector3(-0.04f, 0.195f, 0.03f), new Vector3(0.012f, 0.012f, 0.012f), AmberGlow);
+                Blinker(mb, SlotNav, new Vector3(-0.035f, 0.126f, 0.05f), 0.012f, AmberGlow, 0.25f);
                 return mb;
             });
         }
@@ -772,14 +1685,81 @@ namespace LongOrbit.Client
             });
         }
 
-        /// <summary>Hexagonal landing pad that marks a facility site.</summary>
+        private const int FoundationSides = 14;
+
+        /// <summary>A flat band of the 14-sided foundation between two radii at height y, facing up, one colour per side.</summary>
+        private static void FoundationRing(MeshBuilder mb, float y, float inner, float outer, System.Func<int, Color> colour)
+        {
+            mb.BeginPart();
+            for (int i = 0; i < FoundationSides; i++)
+            {
+                float a0 = Mathf.PI * 2f * i / FoundationSides, a1 = Mathf.PI * 2f * (i + 1) / FoundationSides;
+                Vector3 d0 = new Vector3(Mathf.Cos(a0), 0, Mathf.Sin(a0)), d1 = new Vector3(Mathf.Cos(a1), 0, Mathf.Sin(a1));
+                Vector3 up = Vector3.up * y;
+                if (inner <= 0.0001f) mb.Tri(up, up + d0 * outer, up + d1 * outer, colour(i), Vector3.up);
+                else mb.Quad(up + d0 * inner, up + d1 * inner, up + d1 * outer, up + d0 * outer, colour(i), Vector3.up);
+            }
+            mb.EndPart();
+        }
+
+        /// <summary>A faceted side band of the 14-sided foundation from (y0, r0) up to (y1, r1).</summary>
+        private static void FoundationSide(MeshBuilder mb, float y0, float r0, float y1, float r1, Color col)
+        {
+            mb.BeginPart();
+            for (int i = 0; i < FoundationSides; i++)
+            {
+                float a0 = Mathf.PI * 2f * i / FoundationSides, a1 = Mathf.PI * 2f * (i + 1) / FoundationSides;
+                Vector3 d0 = new Vector3(Mathf.Cos(a0), 0, Mathf.Sin(a0)), d1 = new Vector3(Mathf.Cos(a1), 0, Mathf.Sin(a1));
+                Vector3 outward = (d0 + d1).normalized * (y1 - y0) + Vector3.up * (r0 - r1);
+                mb.Quad(d0 * r0 + Vector3.up * y0, d1 * r0 + Vector3.up * y0, d1 * r1 + Vector3.up * y1, d0 * r1 + Vector3.up * y1, col, outward);
+            }
+            mb.EndPart();
+        }
+
+        /// <summary>
+        /// The 14-sided bevelled foundation in bare metal (slot 1): sides from (<paramref name="bottomY"/>,
+        /// <paramref name="bottomR"/>) to (0.04, 0.47), a 45-degree chamfer to the top at (0.05, 0.46),
+        /// the top ring in to the deck, and the deck from 0.34 at y = 0.05 to 0.30 at y = 0.07. With
+        /// <paramref name="markings"/>, the paint is in the vertex colour: hazard dashes round the
+        /// rim and two white approach marks. The deck, which a building covers, is plain. No emission.
+        /// 182 triangles (plus 14 with a bottom).
+        /// </summary>
+        private static void Foundation(MeshBuilder mb, float bottomY, float bottomR, bool markings, bool bottom)
+        {
+            int saved = mb.Slot;
+            mb.Slot = SlotMetal;
+            // One part, so the plating detail runs on across the painted lines.
+            mb.BeginPart();
+            FoundationSide(mb, bottomY, bottomR, 0.04f, 0.47f, Metal);
+            FoundationSide(mb, 0.04f, 0.47f, 0.05f, 0.46f, Metal);
+            FoundationRing(mb, 0.05f, 0.43f, 0.46f, i => markings && i % 2 == 0 ? Hazard : Metal);
+            FoundationRing(mb, 0.05f, 0.40f, 0.43f, i => Metal);
+            FoundationRing(mb, 0.05f, 0.34f, 0.40f, i => markings && i % 7 == 3 ? MarkWhite : Metal);
+            FoundationSide(mb, 0.05f, 0.34f, 0.07f, 0.30f, Metal);
+            FoundationRing(mb, 0.07f, 0f, 0.30f, i => Metal);
+            if (bottom) mb.Disc(new Vector3(0, bottomY, 0), Vector3.down, bottomR, FoundationSides, Metal, SlotMetal);
+            mb.EndPart();
+            mb.Slot = saved;
+        }
+
+        /// <summary>
+        /// Landing pad that marks a facility site: the 14-sided bevelled foundation (base radius
+        /// 0.50 on y = 0, top 0.46 at y = 0.05, deck 0.34 to 0.30 up to y = 0.07, where a building
+        /// sits). A locked site has no slab, only four dim survey stakes inside radius 0.40, at most
+        /// 0.12 high. Neither glows.
+        /// </summary>
         public static Mesh Pad(bool locked)
         {
-            return Cached("pad:" + locked, mb =>
+            return CachedHull("pad:" + locked, StableSeed("pad"), 0.08f, true, mb =>
             {
-                Color top = locked ? Hex("#3a4060") : Hex("#3fd6c9", 0.55f);
-                mb.Frustum(Vector3.zero, new Vector3(0, 0.05f, 0), 0.5f, 0.46f, 6, Steel);
-                mb.Frustum(new Vector3(0, 0.05f, 0), new Vector3(0, 0.07f, 0), 0.34f, 0.30f, 6, top);
+                if (!locked) { Foundation(mb, 0f, 0.5f, true, false); return mb; }
+                for (int k = 0; k < 4; k++)
+                {
+                    float a = Mathf.PI * 0.5f * k + Mathf.PI * 0.25f;
+                    var p = new Vector3(Mathf.Cos(a) * 0.34f, 0, Mathf.Sin(a) * 0.34f);
+                    Strut(mb, p + Vector3.down * 0.02f, p + Vector3.up * 0.09f, 0.02f, Composite, SlotDark);
+                    SBox(mb, SlotMetal, p + Vector3.up * 0.105f, new Vector3(0.03f, 0.03f, 0.03f), Hazard);
+                }
                 return mb;
             });
         }
@@ -787,43 +1767,42 @@ namespace LongOrbit.Client
         /// <summary>
         /// Ring-station platform that carries one facility in orbit round a gas giant (v0.12.0). The
         /// deck top is at y = 0.07 like a pad's, so a facility model sits on it the same way; below
-        /// hang a hub with a thruster glow and a habitat ring on three spokes. Front is +Z.
+        /// hang a hub with an engine and a habitat ring on three spokes. Front is +Z.
         /// </summary>
         public static Mesh OrbitalPlatform() { return OrbitalPlatform(false); }
 
-        /// <summary>The platform; a locked one has a dim deck and no running lights.</summary>
+        /// <summary>The platform; a locked one has no markings, no lit windows and no running lights.</summary>
         public static Mesh OrbitalPlatform(bool locked)
         {
-            return Cached("platform:" + locked, mb =>
+            return CachedHull("platform:" + locked, StableSeed("platform"), 0.2f, false, mb =>
             {
-                Color top = locked ? Hex("#3a4060") : Hex("#3fd6c9", 0.55f);
-                Color lights = locked ? HullDark : Glow(CyanGlow, 0.8f);
-                // Deck: a hexagonal slab with the lit landing square on top.
-                mb.Frustum(new Vector3(0, -0.05f, 0), new Vector3(0, 0.05f, 0), 0.5f, 0.5f, 6, Steel);
-                mb.Frustum(new Vector3(0, 0.05f, 0), new Vector3(0, 0.07f, 0), 0.34f, 0.30f, 6, top);
-                // Hub under the deck, with an engine glow at the bottom.
-                mb.Frustum(new Vector3(0, -0.05f, 0), new Vector3(0, -0.30f, 0), 0.2f, 0.09f, 8, HullDark);
-                mb.Frustum(new Vector3(0, -0.30f, 0), new Vector3(0, -0.34f, 0), 0.09f, 0.06f, 8, locked ? Steel : Glow(AmberGlow, 0.9f));
-                // Habitat ring on three spokes, with running lights.
-                const int segments = 12;
+                // Deck: the foundation on a straight-sided slab from y = -0.05, closed underneath.
+                Foundation(mb, -0.05f, 0.5f, !locked, true);
+                // Hub under the deck, with an engine bell and its glow at the bottom.
+                mb.SmoothFrustum(new Vector3(0, -0.05f, 0), new Vector3(0, -0.30f, 0), 0.2f, 0.09f, 12, PaintBase, SlotPaint, false, true);
+                mb.SmoothFrustum(new Vector3(0, -0.30f, 0), new Vector3(0, -0.34f, 0), 0.05f, 0.075f, 12, Metal, SlotMetal, false, false);
+                if (locked) mb.Disc(new Vector3(0, -0.34f, 0), Vector3.down, 0.07f, 12, Composite, SlotDark);
+                else mb.Disc(new Vector3(0, -0.34f, 0), Vector3.down, 0.07f, 12, AmberGlow, SlotLight);
+                // Habitat ring on three spokes, with windows along the outside and running lights.
                 const float ringR = 0.66f, ringY = -0.14f;
-                for (int i = 0; i < segments; i++)
+                mb.Torus(ringY, ringR, 0.05f, 16, 6, s => s == 0 && !locked ? (WindowWarm, SlotWindow) : s == 3 ? (Metal, SlotMetal) : (PaintBase, SlotPaint));
+                for (int i = 0; i < 6; i++)
                 {
-                    float a0 = Mathf.PI * 2f * i / segments, a1 = Mathf.PI * 2f * (i + 1) / segments;
-                    var p0 = new Vector3(Mathf.Cos(a0) * ringR, ringY, Mathf.Sin(a0) * ringR);
-                    var p1 = new Vector3(Mathf.Cos(a1) * ringR, ringY, Mathf.Sin(a1) * ringR);
-                    mb.Frustum(p0, p1, 0.05f, 0.05f, 6, Hull);
-                    if (i % 2 == 0) mb.Box(p0 + Vector3.up * 0.05f, new Vector3(0.04f, 0.02f, 0.04f), lights);
+                    float a = Mathf.PI * 2f * i / 6f;
+                    var p = new Vector3(Mathf.Cos(a) * ringR, ringY + 0.06f, Mathf.Sin(a) * ringR);
+                    if (locked) SBox(mb, SlotMetal, p, new Vector3(0.04f, 0.02f, 0.04f), Metal);
+                    else if (i % 3 == 0) Blinker(mb, SlotStrobe, p, 0.035f, StrobeWhite, 0.5f + 0.1f * i);
+                    else Blinker(mb, SlotNav, p, 0.035f, i < 3 ? NavGreen : NavRed, 0f);
                 }
                 for (int k = 0; k < 3; k++)
                 {
                     float a = Mathf.PI * 2f * k / 3f + Mathf.PI / 6f;
-                    var rim = new Vector3(Mathf.Cos(a) * ringR, ringY, Mathf.Sin(a) * ringR);
-                    Beam(mb, new Vector3(0, ringY, 0), rim, 0.022f, Steel);
+                    var rim = new Vector3(Mathf.Cos(a) * (ringR - 0.04f), ringY, Mathf.Sin(a) * (ringR - 0.04f));
+                    Strut(mb, new Vector3(Mathf.Cos(a) * 0.12f, ringY, Mathf.Sin(a) * 0.12f), rim, 0.022f);
                 }
-                // Two small radiator fins on the sides.
+                // Two radiator fins on the sides.
                 for (int x = -1; x <= 1; x += 2)
-                    mb.Box(new Vector3(x * 0.86f, ringY, 0), new Vector3(0.36f, 0.015f, 0.2f), locked ? Steel : Glow(PanelGlow, 0.3f));
+                    mb.BevelBox(new Vector3(x * 0.86f, ringY, 0), new Vector3(0.36f, 0.02f, 0.2f), Quaternion.identity, Radiator, SlotRadiator, 0.006f);
                 return mb;
             });
         }
@@ -837,118 +1816,164 @@ namespace LongOrbit.Client
         /// <summary>Tier 1 station; kept for callers that do not know the level.</summary>
         public static Mesh Station() { return Station(1); }
 
+        /// <summary>A lattice spoke: two rails and three diagonals in a vertical plane, from <paramref name="a"/> to <paramref name="b"/>.</summary>
+        private static void Truss(MeshBuilder mb, Vector3 a, Vector3 b, float halfHeight)
+        {
+            Vector3 up = Vector3.up * halfHeight;
+            Strut(mb, a + up, b + up, 0.02f);
+            Strut(mb, a - up, b - up, 0.02f);
+            for (int k = 0; k < 3; k++)
+            {
+                Vector3 p0 = Vector3.Lerp(a, b, k / 3f), p1 = Vector3.Lerp(a, b, (k + 1) / 3f);
+                Strut(mb, p0 + (k % 2 == 0 ? up : -up), p1 + (k % 2 == 0 ? -up : up), 0.02f);
+            }
+        }
+
+        /// <summary>
+        /// A solar wing: a boom from <paramref name="root"/> along <paramref name="dir"/> for
+        /// <paramref name="length"/>, carrying four solar panels (slot 4) of <paramref name="width"/>
+        /// on metal backing, rolled by <paramref name="roll"/> about the boom.
+        /// </summary>
+        private static void SolarWing(MeshBuilder mb, Vector3 root, Vector3 dir, float start, float length, float width, Quaternion roll)
+        {
+            Strut(mb, root, root + dir * (start + length), 0.02f);
+            const int panels = 4;
+            float gap = 0.02f, step = length / panels;
+            Quaternion frame = roll * Quaternion.LookRotation(dir, Vector3.up);
+            for (int k = 0; k < panels; k++)
+            {
+                Vector3 c = root + dir * (start + step * (k + 0.5f));
+                SBox(mb, SlotSolar, c + roll * Vector3.up * 0.006f, new Vector3(width, 0.012f, step - gap), frame, Solar);
+                SBox(mb, SlotMetal, c - roll * Vector3.up * 0.006f, new Vector3(width + 0.02f, 0.008f, step - gap + 0.01f), frame, Metal);
+            }
+        }
+
         /// <summary>
         /// The command station, centred on the origin with its spine along Y. Each tier keeps the
-        /// model of the one before and adds to it: tier 2 a second habitat ring, a second pair of
-        /// solar wings and two docking arms; tier 3 two more docking arms, an antenna array, a lit
-        /// band round the spine and brighter windows and beacons. Everything stays within about
-        /// 1.2 units of the spine so haulers holding near the station stay clear of it.
+        /// model of the one before and adds to it: tier 1 a smooth spine with window bands, a
+        /// 24-segment habitat torus (windows along its outer face) on four truss spokes, bulkhead
+        /// collars, radiators and two solar wings with nav lights; tier 2 a second torus on its own
+        /// spokes, a second pair of solar wings and two docking arms; tier 3 two more docking arms,
+        /// an antenna array, lit rings round the spine and blinking beacons on the outer torus.
+        /// Everything stays within about 1.2 units of the spine (the wing tips, as before) so haulers
+        /// holding near the station stay clear of it; the tier 3 whips reach 1.37 up, as before.
         /// </summary>
         public static Mesh Station(int tier)
         {
             tier = Mathf.Clamp(tier, 1, 3);
-            return Cached("station:" + tier, mb =>
+            return CachedHull("station:" + tier, StableSeed("station"), 0.22f, false, mb =>
             {
-                Color window = Glow(CyanGlow, tier == 1 ? 0.5f : tier == 2 ? 0.65f : 0.85f);
-                Color panel = Glow(PanelGlow, tier == 1 ? 0.25f : tier == 2 ? 0.32f : 0.4f);
+                System.Func<int, (Color col, int slot)> ringLook = s => s == 0 || s == 1 ? (WindowWarm, SlotWindow) : s == 4 ? (Metal, SlotMetal) : (PaintBase, SlotPaint);
 
-                // Tier 1: spine, end caps, mast, a habitat ring of 12 segments on four spokes, and
-                // two solar wings.
-                mb.Frustum(new Vector3(0, -0.45f, 0), new Vector3(0, 0.45f, 0), 0.22f, 0.22f, 8, Hull);
-                mb.Frustum(new Vector3(0, 0.45f, 0), new Vector3(0, 0.75f, 0), 0.22f, 0.06f, 8, HullDark);
-                mb.Frustum(new Vector3(0, -0.45f, 0), new Vector3(0, -0.7f, 0), 0.22f, 0.10f, 8, HullDark);
-                mb.Frustum(new Vector3(0, 0.75f, 0), new Vector3(0, 1.05f, 0), 0.02f, 0.02f, 4, tier == 3 ? CyanBright : CyanGlow);
-                for (int i = 0; i < 12; i++)
+                // Tier 1: spine, end cones, a mast with a strobe, the habitat torus on four truss
+                // spokes, bulkhead collars, radiators and two solar wings.
+                mb.SmoothFrustum(new Vector3(0, -0.45f, 0), new Vector3(0, 0.45f, 0), 0.22f, 0.22f, 16, PaintBase, SlotPaint, false, false);
+                mb.SmoothFrustum(new Vector3(0, 0.45f, 0), new Vector3(0, 0.75f, 0), 0.22f, 0.06f, 16, Metal, SlotMetal, false, true);
+                mb.SmoothFrustum(new Vector3(0, -0.45f, 0), new Vector3(0, -0.7f, 0), 0.22f, 0.10f, 16, Metal, SlotMetal, false, true);
+                foreach (float y in new[] { 0.16f, -0.30f })
+                    mb.SmoothFrustum(new Vector3(0, y, 0), new Vector3(0, y + 0.07f, 0), 0.224f, 0.224f, 16, WindowWarm, SlotWindow, false, false);
+                mb.SmoothFrustum(new Vector3(0, -0.7f, 0), new Vector3(0, -0.76f, 0), 0.07f, 0.07f, 12, Composite, SlotDark, false, true);
+                Strut(mb, new Vector3(0, 0.75f, 0), new Vector3(0, 1.05f, 0), 0.02f);
+                Blinker(mb, SlotStrobe, new Vector3(0.035f, 1.0f, 0), 0.04f, StrobeWhite, 0.5f);
+                mb.Torus(0f, 0.8f, 0.085f, 24, 8, ringLook);
+                for (int i = 0; i < 8; i++)
                 {
-                    float a = Mathf.PI * 2f * i / 12f;
-                    var pos = new Vector3(Mathf.Cos(a) * 0.8f, 0, Mathf.Sin(a) * 0.8f);
-                    var rot = Quaternion.Euler(0, -a * Mathf.Rad2Deg, 0);
-                    mb.Box(pos, new Vector3(0.16f, 0.16f, 0.44f), rot, i % 3 == 0 ? window : Hull);
+                    float a = Mathf.PI * 2f * i / 8f + Mathf.PI / 8f;
+                    var c = new Vector3(Mathf.Cos(a) * 0.8f, 0, Mathf.Sin(a) * 0.8f);
+                    var t = new Vector3(-Mathf.Sin(a), 0, Mathf.Cos(a));
+                    mb.SmoothFrustum(c - t * 0.02f, c + t * 0.02f, 0.097f, 0.097f, 8, Metal, SlotMetal, true, true);
                 }
                 for (int i = 0; i < 4; i++)
                 {
                     float a = Mathf.PI * 0.5f * i;
                     var dir = new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a));
-                    mb.Frustum(dir * 0.2f, dir * 0.74f, 0.035f, 0.035f, 4, HullDark);
+                    Truss(mb, dir * 0.2f, dir * 0.72f, 0.035f);
                 }
-                mb.Box(new Vector3(0, -0.15f, 0.72f), new Vector3(0.5f, 0.02f, 0.9f), Quaternion.Euler(0, 0, 18f), panel);
-                mb.Box(new Vector3(0, -0.15f, -0.72f), new Vector3(0.5f, 0.02f, 0.9f), Quaternion.Euler(0, 0, -18f), panel);
+                for (int s = -1; s <= 1; s += 2)
+                    mb.BevelBox(new Vector3(s * 0.31f, 0.27f, 0), new Vector3(0.18f, 0.16f, 0.02f), Quaternion.identity, Radiator, SlotRadiator, 0.005f);
+                for (int s = -1; s <= 1; s += 2)
+                {
+                    var dir = new Vector3(0, 0, s);
+                    SolarWing(mb, new Vector3(0, -0.15f, s * 0.2f), dir, 0.08f, 0.89f, 0.5f, Quaternion.Euler(0, 0, s * 18f));
+                    Blinker(mb, SlotNav, new Vector3(0, -0.15f, s * 1.19f), 0.035f, s > 0 ? NavGreen : NavRed, 0f);
+                }
                 if (tier < 2) return mb;
 
-                // Tier 2: a smaller second habitat ring above the first, on spokes set between the
-                // lower ones; a second pair of solar wings on struts along X, below the rings; and
-                // two docking arms angled down from the lower cap, each ending in a lit collar.
+                // Tier 2: a smaller second torus above the first, on truss spokes set between the
+                // lower ones; a second pair of solar wings along X, below the rings, with strobes;
+                // and two docking arms angled down from the lower cone, each ending in a lit collar.
                 const float ring2Y = 0.34f, ring2R = 0.58f;
-                for (int i = 0; i < 10; i++)
+                mb.Torus(ring2Y, ring2R, 0.065f, 20, 8, ringLook);
+                for (int i = 0; i < 5; i++)
                 {
-                    float a = Mathf.PI * 2f * (i + 0.5f) / 10f;
-                    var pos = new Vector3(Mathf.Cos(a) * ring2R, ring2Y, Mathf.Sin(a) * ring2R);
-                    var rot = Quaternion.Euler(0, -a * Mathf.Rad2Deg, 0);
-                    mb.Box(pos, new Vector3(0.13f, 0.13f, 0.36f), rot, i % 2 == 0 ? window : Hull);
+                    float a = Mathf.PI * 2f * i / 5f;
+                    var c = new Vector3(Mathf.Cos(a) * ring2R, ring2Y, Mathf.Sin(a) * ring2R);
+                    var t = new Vector3(-Mathf.Sin(a), 0, Mathf.Cos(a));
+                    mb.SmoothFrustum(c - t * 0.018f, c + t * 0.018f, 0.076f, 0.076f, 8, Metal, SlotMetal, true, true);
                 }
                 for (int i = 0; i < 4; i++)
                 {
                     float a = Mathf.PI * 0.5f * i + Mathf.PI * 0.25f;
                     var dir = new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a));
-                    mb.Frustum(dir * 0.2f + Vector3.up * ring2Y, dir * (ring2R - 0.06f) + Vector3.up * ring2Y, 0.03f, 0.03f, 4, HullDark);
+                    Truss(mb, dir * 0.2f + Vector3.up * ring2Y, dir * (ring2R - 0.06f) + Vector3.up * ring2Y, 0.025f);
                 }
                 for (int s = -1; s <= 1; s += 2)
                 {
-                    Beam(mb, new Vector3(s * 0.2f, -0.34f, 0), new Vector3(s * 0.32f, -0.34f, 0), 0.025f, HullDark);
-                    mb.Box(new Vector3(s * 0.74f, -0.34f, 0), new Vector3(0.86f, 0.02f, 0.44f), Quaternion.Euler(s * 14f, 0, 0), panel);
-                    mb.Box(new Vector3(s * 0.74f, -0.355f, 0), new Vector3(0.88f, 0.015f, 0.46f), Quaternion.Euler(s * 14f, 0, 0), HullDark);
+                    var dir = new Vector3(s, 0, 0);
+                    Strut(mb, new Vector3(s * 0.2f, -0.34f, 0), new Vector3(s * 0.32f, -0.34f, 0), 0.025f);
+                    SolarWing(mb, new Vector3(s * 0.2f, -0.34f, 0), dir, 0.12f, 0.85f, 0.44f, Quaternion.Euler(s * 14f, 0, 0));
+                    Blinker(mb, SlotStrobe, new Vector3(s * 1.18f, -0.34f, 0), 0.035f, StrobeWhite, s > 0 ? 0.25f : 0.75f);
                 }
                 // Two opposite arms at tier 2 (45 and 225 degrees); tier 3 adds the other two.
                 for (int i = 0; i < (tier == 2 ? 2 : 4); i++)
                     DockingArm(mb, Mathf.PI * (tier == 2 ? i : 0.5f * i) + Mathf.PI * 0.25f, tier);
                 if (tier < 3) return mb;
 
-                // Tier 3: an antenna array above the mast (a dish and two whips with bright tips),
-                // a lit band round the spine, and beacons on the outer ring.
-                mb.Frustum(new Vector3(0, 1.05f, 0), new Vector3(0, 1.12f, 0), 0.06f, 0.06f, 6, Steel);
+                // Tier 3: an antenna array above the mast (a dish and two whips with strobes), lit
+                // rings round the spine, and blinking beacons on the outer torus.
+                mb.SmoothFrustum(new Vector3(0, 1.05f, 0), new Vector3(0, 1.12f, 0), 0.06f, 0.06f, 12, Metal, SlotMetal, true, true);
                 var dishPos = new Vector3(0, 1.12f, 0);
                 Vector3 aim = new Vector3(0.5f, 0.8f, 0.2f).normalized;
-                mb.Frustum(dishPos, dishPos + aim * 0.07f, 0.03f, 0.17f, 8, Hull);
-                Beam(mb, dishPos + aim * 0.07f, dishPos + aim * 0.2f, 0.01f, HullDark);
-                mb.Frustum(dishPos + aim * 0.2f, dishPos + aim * 0.25f, 0.025f, 0f, 4, CyanBright);
+                mb.SmoothFrustum(dishPos, dishPos + aim * 0.07f, 0.03f, 0.17f, 16, PaintBase, SlotPaint, true, true);
+                Strut(mb, dishPos + aim * 0.07f, dishPos + aim * 0.2f, 0.02f);
+                SFrustum(mb, SlotLight, dishPos + aim * 0.2f, dishPos + aim * 0.25f, 0.025f, 0f, 4, CyanBright);
                 for (int s = -1; s <= 1; s += 2)
                 {
-                    Beam(mb, new Vector3(s * 0.12f, 0.6f, 0), new Vector3(s * 0.12f, 1.32f, 0), 0.012f, HullDark);
-                    mb.Box(new Vector3(s * 0.12f, 1.34f, 0), new Vector3(0.04f, 0.04f, 0.04f), AmberBright);
+                    Strut(mb, new Vector3(s * 0.12f, 0.6f, 0), new Vector3(s * 0.12f, 1.32f, 0), 0.02f);
+                    Blinker(mb, SlotStrobe, new Vector3(s * 0.12f, 1.34f, 0), 0.04f, StrobeWhite, s > 0 ? 0f : 0.5f);
                 }
-                mb.Frustum(new Vector3(0, 0.12f, 0), new Vector3(0, 0.18f, 0), 0.228f, 0.228f, 8, Glow(CyanBright, 0.9f));
-                mb.Frustum(new Vector3(0, -0.28f, 0), new Vector3(0, -0.24f, 0), 0.228f, 0.228f, 8, Glow(CyanBright, 0.9f));
+                mb.SmoothFrustum(new Vector3(0, 0.40f, 0), new Vector3(0, 0.43f, 0), 0.226f, 0.226f, 16, CyanBright, SlotLight, false, false);
+                mb.SmoothFrustum(new Vector3(0, -0.42f, 0), new Vector3(0, -0.39f, 0), 0.226f, 0.226f, 16, CyanBright, SlotLight, false, false);
                 for (int i = 0; i < 4; i++)
                 {
                     float a = Mathf.PI * 0.5f * i + Mathf.PI / 12f;
-                    mb.Box(new Vector3(Mathf.Cos(a) * 0.8f, 0.1f, Mathf.Sin(a) * 0.8f), new Vector3(0.05f, 0.05f, 0.05f), AmberBright);
+                    Blinker(mb, SlotNav, new Vector3(Mathf.Cos(a) * 0.8f, 0.1f, Mathf.Sin(a) * 0.8f), 0.045f, AmberBright, 0.25f * i);
                 }
                 return mb;
             });
         }
 
-        /// <summary>A docking arm from the station's lower cap, out and down along an azimuth, with a lit collar.</summary>
+        /// <summary>A docking arm from the station's lower cone, out and down along an azimuth, with a lit collar.</summary>
         private static void DockingArm(MeshBuilder mb, float azimuth, int tier)
         {
             var dir = new Vector3(Mathf.Cos(azimuth), 0, Mathf.Sin(azimuth));
             Vector3 root = new Vector3(0, -0.55f, 0) + dir * 0.14f;
             Vector3 elbow = root + dir * 0.42f + Vector3.down * 0.12f;
             Vector3 tip = elbow + dir * 0.2f;
-            Beam(mb, root, elbow, 0.035f, Steel);
-            mb.Frustum(elbow, tip, 0.05f, 0.05f, 6, Hull);
-            mb.Frustum(tip, tip + dir * 0.06f, 0.075f, 0.075f, 6, HullDark);
-            mb.Frustum(tip + dir * 0.06f, tip + dir * 0.08f, 0.06f, 0.06f, 6, tier == 3 ? AmberBright : AmberGlow);
+            Strut(mb, root, elbow, 0.035f);
+            mb.SmoothFrustum(elbow, tip, 0.05f, 0.05f, 12, PaintBase, SlotPaint, true, false);
+            mb.SmoothFrustum(tip, tip + dir * 0.06f, 0.075f, 0.075f, 12, Metal, SlotMetal, true, true);
+            mb.SmoothFrustum(tip + dir * 0.06f, tip + dir * 0.08f, 0.06f, 0.06f, 12, tier == 3 ? AmberBright : AmberGlow, SlotLight, false, true);
         }
 
         /// <summary>
-        /// Light scaffold drawn round the station while it is upgrading: a cage of thin amber posts
-        /// and rails around the spine, inside the habitat ring, with warning lights. Same frame as Station().
+        /// Light scaffold drawn round the station while it is upgrading: a cage of hazard-painted
+        /// posts and rails around the spine, inside the habitat ring, with warning lights. Same frame as Station().
         /// </summary>
         public static Mesh StationScaffold()
         {
             return Cached("station-scaffold", mb =>
             {
-                Color frame = Glow(Amber, 0.3f);
                 const float r = 0.36f, bottom = -0.62f, top = 0.86f;
                 var corners = new Vector3[8];
                 for (int i = 0; i < 8; i++)
@@ -956,49 +1981,128 @@ namespace LongOrbit.Client
                     float a = Mathf.PI * 2f * (i + 0.5f) / 8f;
                     corners[i] = new Vector3(Mathf.Cos(a) * r, 0, Mathf.Sin(a) * r);
                 }
-                for (int i = 0; i < 8; i += 2) Beam(mb, corners[i] + Vector3.up * bottom, corners[i] + Vector3.up * top, 0.016f, frame);
+                for (int i = 0; i < 8; i += 2) Strut(mb, corners[i] + Vector3.up * bottom, corners[i] + Vector3.up * top, 0.02f, Hazard);
                 foreach (float y in new[] { -0.5f, 0.55f, top })
                     for (int i = 0; i < 8; i++)
-                        Beam(mb, corners[i] + Vector3.up * y, corners[(i + 1) % 8] + Vector3.up * y, 0.012f, frame);
-                mb.Box(corners[0] + Vector3.up * (top + 0.04f), new Vector3(0.06f, 0.06f, 0.06f), AmberBright);
-                mb.Box(corners[4] + Vector3.up * (top + 0.04f), new Vector3(0.06f, 0.06f, 0.06f), AmberBright);
-                mb.Box(corners[2] + Vector3.up * (bottom - 0.03f), new Vector3(0.05f, 0.05f, 0.05f), AmberGlow);
+                        Strut(mb, corners[i] + Vector3.up * y, corners[(i + 1) % 8] + Vector3.up * y, 0.02f, Hazard);
+                Blinker(mb, SlotNav, corners[0] + Vector3.up * (top + 0.04f), 0.06f, AmberBright, 0f);
+                Blinker(mb, SlotNav, corners[4] + Vector3.up * (top + 0.04f), 0.06f, AmberBright, 0.5f);
+                SBox(mb, SlotLight, corners[2] + Vector3.up * (bottom - 0.03f), new Vector3(0.05f, 0.05f, 0.05f), AmberGlow);
                 return mb;
             });
         }
 
-        /// <summary>Ship meshes point along +Z.</summary>
+        /// <summary>
+        /// Ship meshes point along +Z. Each ends in engine bells whose glowing nozzle discs (slot 6)
+        /// sit exactly on the nozzle exits: Scout (0, 0, -0.45) r 0.09; Hauler (±0.10, 0, -0.60)
+        /// r 0.05; Research (0, 0, -0.52) r 0.07. Red nav light to port (-X), green to starboard.
+        /// </summary>
         public static Mesh Ship(ShipRole role)
         {
-            return Cached("ship:" + role, mb =>
+            return CachedHull("ship:" + role, StableSeed("ship:" + role), 0.15f, false, mb =>
             {
-                if (role == ShipRole.Scout)
-                {
-                    mb.Frustum(new Vector3(0, 0, -0.35f), new Vector3(0, 0, 0.25f), 0.16f, 0.12f, 6, Hull);
-                    mb.Frustum(new Vector3(0, 0, 0.25f), new Vector3(0, 0, 0.72f), 0.12f, 0.0f, 6, Hull);
-                    mb.Box(new Vector3(0, 0.09f, 0.18f), new Vector3(0.12f, 0.07f, 0.24f), CyanGlow * new Color(1, 1, 1, 0.6f));
-                    mb.Box(new Vector3(0.30f, -0.02f, -0.18f), new Vector3(0.42f, 0.03f, 0.30f), Quaternion.Euler(0, -18f, -8f), Cyan);
-                    mb.Box(new Vector3(-0.30f, -0.02f, -0.18f), new Vector3(0.42f, 0.03f, 0.30f), Quaternion.Euler(0, 18f, 8f), Cyan);
-                    mb.Frustum(new Vector3(0, 0, -0.35f), new Vector3(0, 0, -0.45f), 0.12f, 0.09f, 6, CyanGlow);
-                }
+                if (role == ShipRole.Scout) BuildScout(mb);
                 else if (role == ShipRole.Research) BuildResearchVessel(mb);
-                else
-                {
-                    mb.Box(new Vector3(0, 0, 0.42f), new Vector3(0.30f, 0.24f, 0.30f), Hull);
-                    mb.Box(new Vector3(0, 0.06f, 0.6f), new Vector3(0.2f, 0.08f, 0.1f), CyanGlow * new Color(1, 1, 1, 0.5f));
-                    mb.Box(new Vector3(0, 0, 0), new Vector3(0.14f, 0.14f, 0.62f), HullDark);
-                    for (int i = 0; i < 3; i++)
-                    {
-                        float z = 0.2f - i * 0.22f;
-                        mb.Box(new Vector3(0.19f, 0, z), new Vector3(0.22f, 0.26f, 0.19f), Amber);
-                        mb.Box(new Vector3(-0.19f, 0, z), new Vector3(0.22f, 0.26f, 0.19f), i == 1 ? Hull : Amber);
-                    }
-                    mb.Box(new Vector3(0, 0, -0.42f), new Vector3(0.36f, 0.28f, 0.2f), Steel);
-                    mb.Frustum(new Vector3(0.1f, 0, -0.52f), new Vector3(0.1f, 0, -0.6f), 0.07f, 0.05f, 6, AmberGlow);
-                    mb.Frustum(new Vector3(-0.1f, 0, -0.52f), new Vector3(-0.1f, 0, -0.6f), 0.07f, 0.05f, 6, AmberGlow);
-                }
+                else BuildHauler(mb);
                 return mb;
             });
+        }
+
+        /// <summary>An engine bell from its throat to the nozzle exit, closed by a glowing nozzle disc facing aft.</summary>
+        private static void EngineBell(MeshBuilder mb, Vector3 throat, Vector3 exit, float throatR, float exitR, Color glow)
+        {
+            mb.SmoothFrustum(throat, exit, throatR, exitR, 12, Metal, SlotMetal, false, false);
+            mb.Disc(exit, exit - throat, exitR * 0.94f, 12, glow, SlotLight);
+        }
+
+        private static void BuildScout(MeshBuilder mb)
+        {
+            // Fuselage and nose, a canopy, swept wings with radiator panels and wing-tip nav lights,
+            // side intakes, a dorsal fin with a strobe, and one engine.
+            mb.SmoothFrustum(new Vector3(0, 0, -0.35f), new Vector3(0, 0, 0.25f), 0.16f, 0.12f, 12, PaintBase, SlotPaint, true, false);
+            mb.SmoothFrustum(new Vector3(0, 0, 0.25f), new Vector3(0, 0, 0.72f), 0.12f, 0.0f, 12, PaintBase, SlotPaint, false, false);
+            mb.BevelBox(new Vector3(0, 0.09f, 0.18f), new Vector3(0.12f, 0.07f, 0.24f), Quaternion.identity, WindowWarm, SlotWindow, 0.02f);
+            for (int s = -1; s <= 1; s += 2)
+            {
+                var rot = Quaternion.Euler(0, -18f * s, -8f * s);
+                var wing = new Vector3(0.30f * s, -0.02f, -0.18f);
+                mb.BevelBox(wing, new Vector3(0.42f, 0.03f, 0.30f), rot, PaintBase, SlotPaint, 0.01f);
+                SBox(mb, SlotRadiator, wing + rot * new Vector3(0, 0.017f, -0.02f), new Vector3(0.28f, 0.006f, 0.16f), rot, Radiator);
+                Blinker(mb, SlotNav, wing + rot * new Vector3(0.215f * s, 0, -0.06f), 0.03f, s > 0 ? NavGreen : NavRed, 0f);
+                mb.BevelBox(new Vector3(0.12f * s, -0.05f, 0.0f), new Vector3(0.06f, 0.06f, 0.18f), Quaternion.identity, Composite, SlotDark, 0.012f);
+            }
+            mb.BevelBox(new Vector3(0, 0.19f, -0.26f), new Vector3(0.03f, 0.1f, 0.14f), Quaternion.identity, PaintBase, SlotPaint, 0.006f);
+            Blinker(mb, SlotStrobe, new Vector3(0, 0.25f, -0.29f), 0.025f, StrobeWhite, 0.5f);
+            mb.SmoothFrustum(new Vector3(0, 0, -0.35f), new Vector3(0, 0, -0.38f), 0.13f, 0.10f, 12, Metal, SlotMetal, false, true);
+            EngineBell(mb, new Vector3(0, 0, -0.38f), new Vector3(0, 0, -0.45f), 0.06f, 0.09f, CyanGlow);
+        }
+
+        private static void BuildHauler(MeshBuilder mb)
+        {
+            // Cab with a window band, a spine carrying six bevelled containers (paint A or B each), an
+            // engine block with radiator panels, two engines, nav lights and a strobe on the cab.
+            mb.BevelBox(new Vector3(0, 0, 0.42f), new Vector3(0.30f, 0.24f, 0.30f), Quaternion.identity, PaintBase, SlotPaint, 0.03f);
+            SBox(mb, SlotWindow, new Vector3(0, 0.05f, 0.575f), new Vector3(0.24f, 0.07f, 0.03f), WindowWarm);
+            SBox(mb, SlotMetal, new Vector3(0, 0, 0), new Vector3(0.14f, 0.14f, 0.62f), Metal);   // mostly hidden between the containers
+            // Container hashes are chosen, not seeded, so two of the six always take the second paint.
+            float[] containerHash = { 0.21f, 0.83f, 0.47f, 0.09f, 0.91f, 0.36f };
+            for (int i = 0; i < 3; i++)
+            {
+                float z = 0.2f - i * 0.22f;
+                mb.Phase(containerHash[i * 2]);
+                mb.BevelBox(new Vector3(0.19f, 0, z), new Vector3(0.22f, 0.26f, 0.19f), Quaternion.identity, PaintBase, SlotPaint, 0.02f);
+                mb.Phase(containerHash[i * 2 + 1]);
+                mb.BevelBox(new Vector3(-0.19f, 0, z), new Vector3(0.22f, 0.26f, 0.19f), Quaternion.identity, PaintBase, SlotPaint, 0.02f);
+            }
+            mb.BevelBox(new Vector3(0, 0, -0.42f), new Vector3(0.36f, 0.28f, 0.2f), Quaternion.identity, Metal, SlotMetal, 0.025f);
+            for (int s = -1; s <= 1; s += 2)
+            {
+                Strut(mb, new Vector3(0.17f * s, 0.08f, -0.42f), new Vector3(0.2f * s, 0.08f, -0.42f), 0.02f);
+                SBox(mb, SlotRadiator, new Vector3(0.29f * s, 0.08f, -0.42f), new Vector3(0.18f, 0.014f, 0.16f), Radiator);
+                mb.SmoothFrustum(new Vector3(0.1f * s, 0, -0.52f), new Vector3(0.1f * s, 0, -0.535f), 0.065f, 0.065f, 10, Composite, SlotDark, false, true);
+                EngineBell(mb, new Vector3(0.1f * s, 0, -0.535f), new Vector3(0.1f * s, 0, -0.60f), 0.035f, 0.05f, AmberGlow);
+                Blinker(mb, SlotNav, new Vector3(0.305f * s, 0.1f, 0.2f), 0.025f, s > 0 ? NavGreen : NavRed, 0f);
+            }
+            Blinker(mb, SlotStrobe, new Vector3(0, 0.135f, 0.42f), 0.025f, StrobeWhite, 0.5f);
+        }
+
+        /// <summary>
+        /// The research vessel: a long science hull pointing along +Z, a sensor dish on a mast, a
+        /// glowing violet sensor ring round the middle, side pods and one engine with a violet glow.
+        /// </summary>
+        private static void BuildResearchVessel(MeshBuilder mb)
+        {
+            Color violetGlow = Hex("#c2a8ff", 1f);
+            mb.SmoothFrustum(new Vector3(0, 0, -0.42f), new Vector3(0, 0, 0.32f), 0.13f, 0.13f, 12, PaintBase, SlotPaint, true, false);
+            mb.SmoothFrustum(new Vector3(0, 0, 0.32f), new Vector3(0, 0, 0.62f), 0.13f, 0.05f, 12, PaintBase, SlotPaint, false, true);
+            mb.BevelBox(new Vector3(0, 0.095f, 0.38f), new Vector3(0.1f, 0.06f, 0.16f), Quaternion.identity, WindowWarm, SlotWindow, 0.015f);
+            // Sensor ring round the hull on four struts.
+            const int sections = 10;
+            mb.BeginPart();
+            for (int i = 0; i < sections; i++)
+            {
+                float a0 = Mathf.PI * 2f * i / sections, a1 = Mathf.PI * 2f * (i + 1) / sections;
+                Vector3 p0 = new Vector3(Mathf.Cos(a0) * 0.3f, Mathf.Sin(a0) * 0.3f, 0.02f), p1 = new Vector3(Mathf.Cos(a1) * 0.3f, Mathf.Sin(a1) * 0.3f, 0.02f);
+                SFrustum(mb, SlotLight, p0, p1, 0.022f, 0.022f, 4, violetGlow);
+            }
+            mb.EndPart();
+            for (int i = 0; i < 4; i++)
+            {
+                float a = Mathf.PI * 0.5f * i + Mathf.PI * 0.25f;
+                Strut(mb, new Vector3(Mathf.Cos(a) * 0.12f, Mathf.Sin(a) * 0.12f, 0.02f), new Vector3(Mathf.Cos(a) * 0.29f, Mathf.Sin(a) * 0.29f, 0.02f), 0.02f);
+            }
+            // Mast and dish on top, facing forward, with a strobe on the mast.
+            Strut(mb, new Vector3(0, 0.12f, -0.18f), new Vector3(0, 0.34f, -0.18f), 0.02f);
+            mb.SmoothFrustum(new Vector3(0, 0.36f, -0.24f), new Vector3(0, 0.36f, -0.12f), 0.02f, 0.16f, 12, PaintBase, SlotPaint, true, true);
+            SBox(mb, SlotLight, new Vector3(0, 0.36f, -0.1f), new Vector3(0.04f, 0.04f, 0.04f), violetGlow);
+            Blinker(mb, SlotStrobe, new Vector3(0, 0.26f, -0.18f), 0.03f, StrobeWhite, 0.5f);
+            // Side pods with nav lights, and the engine.
+            for (int s = -1; s <= 1; s += 2)
+            {
+                mb.BevelBox(new Vector3(0.17f * s, -0.05f, -0.2f), new Vector3(0.08f, 0.08f, 0.3f), Quaternion.identity, PaintBase, SlotPaint, 0.015f);
+                Blinker(mb, SlotNav, new Vector3(0.217f * s, -0.05f, -0.1f), 0.02f, s > 0 ? NavGreen : NavRed, 0f);
+            }
+            EngineBell(mb, new Vector3(0, 0, -0.42f), new Vector3(0, 0, -0.52f), 0.05f, 0.07f, violetGlow);
         }
 
         // ------------------------------------------------------------------ megaprojects (v0.16.0)
@@ -1316,40 +2420,7 @@ namespace LongOrbit.Client
             if (stages >= 5) mb.Box(new Vector3(0, top + 0.02f, 0), new Vector3(0.12f, 0.04f, 0.12f), AmberBright);
         }
 
-        // ------------------------------------------------------------------ research vessel and anomalies (v0.19.0)
-
-        /// <summary>
-        /// The research vessel: a long white science hull pointing along +Z, a sensor dish on a mast,
-        /// a glowing sensor ring round the middle and violet engine glow. About 230 triangles.
-        /// </summary>
-        private static void BuildResearchVessel(MeshBuilder mb)
-        {
-            Color violet = Hex("#9b7bff"), violetGlow = Hex("#c2a8ff", 1f);
-            mb.Frustum(new Vector3(0, 0, -0.42f), new Vector3(0, 0, 0.32f), 0.13f, 0.13f, 6, Hull);
-            mb.Frustum(new Vector3(0, 0, 0.32f), new Vector3(0, 0, 0.62f), 0.13f, 0.05f, 6, Hull);
-            mb.Box(new Vector3(0, 0.08f, 0.38f), new Vector3(0.1f, 0.06f, 0.16f), Glow(CyanGlow, 0.7f));
-            // Sensor ring round the hull on four struts.
-            const int sections = 10;
-            for (int i = 0; i < sections; i++)
-            {
-                float a0 = Mathf.PI * 2f * i / sections, a1 = Mathf.PI * 2f * (i + 1) / sections;
-                Vector3 p0 = new Vector3(Mathf.Cos(a0) * 0.3f, Mathf.Sin(a0) * 0.3f, 0.02f), p1 = new Vector3(Mathf.Cos(a1) * 0.3f, Mathf.Sin(a1) * 0.3f, 0.02f);
-                mb.Frustum(p0, p1, 0.022f, 0.022f, 4, violetGlow);
-            }
-            for (int i = 0; i < 4; i++)
-            {
-                float a = Mathf.PI * 0.5f * i + Mathf.PI * 0.25f;
-                Beam(mb, new Vector3(Mathf.Cos(a) * 0.12f, Mathf.Sin(a) * 0.12f, 0.02f), new Vector3(Mathf.Cos(a) * 0.29f, Mathf.Sin(a) * 0.29f, 0.02f), 0.012f, HullDark);
-            }
-            // Mast and dish on top, facing forward.
-            Beam(mb, new Vector3(0, 0.12f, -0.18f), new Vector3(0, 0.34f, -0.18f), 0.018f, Steel);
-            mb.Frustum(new Vector3(0, 0.36f, -0.24f), new Vector3(0, 0.36f, -0.12f), 0.02f, 0.16f, 8, Hull);
-            mb.Box(new Vector3(0, 0.36f, -0.1f), new Vector3(0.04f, 0.04f, 0.04f), violetGlow);
-            // Side pods and engines.
-            mb.Box(new Vector3(0.17f, -0.05f, -0.2f), new Vector3(0.08f, 0.08f, 0.3f), violet);
-            mb.Box(new Vector3(-0.17f, -0.05f, -0.2f), new Vector3(0.08f, 0.08f, 0.3f), violet);
-            mb.Frustum(new Vector3(0, 0, -0.42f), new Vector3(0, 0, -0.52f), 0.1f, 0.07f, 6, violetGlow);
-        }
+        // ------------------------------------------------------------------ anomalies (v0.19.0)
 
         /// <summary>
         /// The marker of an anomaly in the system view, centred on its origin, about 1 unit across
