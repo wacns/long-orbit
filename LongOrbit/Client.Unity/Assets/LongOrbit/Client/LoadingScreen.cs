@@ -102,12 +102,23 @@ namespace LongOrbit.Client
         /// <summary>True while the error line and the Retry button are shown.</summary>
         public bool ErrorShown { get; private set; }
 
+        /// <summary>
+        /// True while the planet above the name is the rendered logo texture and that texture is still
+        /// alive; false when the plain fallback planet is drawn (no logo in the scene, or a destroyed one).
+        /// </summary>
+        public bool UsesLogo { get { return _usesLogo && _logo != null; } }
+
+        private readonly Texture2D _logo;
+        private readonly bool _usesLogo;
+
         /// <summary>Every text this screen has shown that was a missing string-table key ("[loading.x]"). Empty when all is well.</summary>
         public IList<string> MissingKeys { get { return _missing; } }
 
         public LoadingScreen(UIDocument document, Texture2D logo)
         {
             _document = document;
+            _logo = logo;
+            _usesLogo = logo != null;
 
             _overlay = new VisualElement { name = OverlayName };
             _overlay.style.position = Position.Absolute;

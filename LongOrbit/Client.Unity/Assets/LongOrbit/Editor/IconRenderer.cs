@@ -38,6 +38,29 @@ namespace LongOrbit.EditorTools
         public const string ForegroundPath = Folder + "/AppIcon_Foreground_432.png";
         public const string BackgroundPath = Folder + "/AppIcon_Background_432.png";
         public const string SplashLogoPath = Folder + "/Splash_Logo_512.png";
+        /// <summary>
+        /// A copy of the splash logo for the loading screen. Not the splash file itself: a player
+        /// releases the splash screen's textures once the splash ends, which left the loading screen
+        /// holding a destroyed texture (it then drew its plain fallback planet).
+        /// </summary>
+        public const string LoadingLogoPath = Folder + "/Loading_Logo_512.png";
+
+        /// <summary>Copies the splash logo to <see cref="LoadingLogoPath"/> when it is missing or differs. Returns the copy, or null.</summary>
+        public static Texture2D SyncLoadingLogo()
+        {
+            try
+            {
+                if (!File.Exists(SplashLogoPath)) return AssetDatabase.LoadAssetAtPath<Texture2D>(LoadingLogoPath);
+                byte[] splash = File.ReadAllBytes(SplashLogoPath);
+                if (!File.Exists(LoadingLogoPath) || !System.Linq.Enumerable.SequenceEqual(File.ReadAllBytes(LoadingLogoPath), splash))
+                {
+                    File.WriteAllBytes(LoadingLogoPath, splash);
+                    AssetDatabase.ImportAsset(LoadingLogoPath, ImportAssetOptions.ForceUpdate);
+                }
+            }
+            catch (System.Exception e) { Debug.LogWarning("[LongOrbit] Could not copy the splash logo for the loading screen: " + e.Message); }
+            return AssetDatabase.LoadAssetAtPath<Texture2D>(LoadingLogoPath);
+        }
         public const string RegenerateFlag = "-regenerate-icons";
 
         /// <summary>

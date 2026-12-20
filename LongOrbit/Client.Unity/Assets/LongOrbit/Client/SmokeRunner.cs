@@ -206,6 +206,7 @@ namespace LongOrbit.Client
                 Check(loading.StepText.Length > 0 && !StringTable.IsMissing(loading.StepText), "it names the current step (\"" + loading.StepText + "\")");
                 Check(loading.LayoutLooksValid(), "the loading screen covers the screen and its bar and texts have a size (" + loading.Diagnostics() + ")");
                 Check(_app.Hud == null, "the loading screen is up before the HUD exists");
+                Check(loading.UsesLogo, "the loading screen shows the rendered planet logo, not the plain fallback planet");
                 var missing = loading.FindMissingKeys();
                 Check(missing.Count == 0, "no missing string keys on the loading screen" + (missing.Count > 0 ? " (" + string.Join(", ", missing) + ")" : ""));
                 yield return Shot("00_loading");
