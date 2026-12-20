@@ -70,6 +70,7 @@ namespace Frontier.Core
             var game = new Game(config, state);
             game.EnsureCommissionBase();
             game.LoadAnomalies();
+            game.LoadTerraforming();
             game.LoadMilestones();
             game.LoadMegaprojects();
             game.LoadEvents();
@@ -274,7 +275,11 @@ namespace Frontier.Core
         {
             var body = FindBody(c.BodyId);
             int bySlots = body != null ? SiteCount(body) : 0;
-            return Math.Min(Config.TierSlots[c.Tier], bySlots);
+            int open = Math.Min(Config.TierSlots[c.Tier], bySlots);
+            // A fully terraformed world (v0.21.0) opens one more site, after every site of its own;
+            // terraforming needs a tier that opens all of those (TerraformTierNeeded).
+            if (open >= bySlots && TerraformSiteOpen(c)) open = bySlots + 1;
+            return open;
         }
 
         // ------------------------------------------------------------------ orbital platforms
@@ -682,9 +687,10 @@ namespace Frontier.Core
             plan.Colonies = new ColonyPlan[colonies.Count];
             var index = new Dictionary<int, ColonyPlan>();
 
-            int extractBonus = 1000 + Bonus(EffectKind.ExtractPermille);
-            int refineBonus = 1000 + Bonus(EffectKind.RefinePermille);
-            int labBonus = 1000 + Bonus(EffectKind.LabPermille);
+            int extractGroup = Bonus(EffectKind.ExtractPermille);
+            int refineGroup = Bonus(EffectKind.RefinePermille);
+            int labGroup = Bonus(EffectKind.LabPermille);
+            int ceiling = Config.BonusCeilingPermille;
             int powerBonus = 1000 + Bonus(EffectKind.PowerPermille);
             int marketBonus = MarketBonusPermille(StationLevel());
 
@@ -706,6 +712,12 @@ namespace Frontier.Core
                     int generator = GeneratorPermille(body) * (1000 + WorldBonusPermille(c.BodyId, AnomalyOutcome.PowerBonus)) / 1000;
                     long oreRichness = (long)body.OreRichness * (1000 + WorldBonusPermille(c.BodyId, AnomalyOutcome.OreBonus)) / 1000;
                     long labBonusHere = (long)body.LabBonus * (1000 + WorldBonusPermille(c.BodyId, AnomalyOutcome.LabBonus)) / 1000;
+                    // Terraforming (v0.21.0) adds this world's environment bonus to the research
+                    // groups, under their ceiling. With no terraforming these are the groups as they were.
+                    int environment = TerraformBonusPermille(c.BodyId);
+                    int extractBonus = 1000 + Math.Min(extractGroup + environment, ceiling);
+                    int refineBonus = 1000 + Math.Min(refineGroup + environment, ceiling);
+                    int labBonus = 1000 + Math.Min(labGroup + environment, ceiling);
                     foreach (var f in c.Facilities)
                     {
                         if (f.Level <= 0) continue;
@@ -933,6 +945,8 @@ namespace Frontier.Core
             if (State.StationUpgradeEndMs > 0 && State.StationUpgradeEndMs < next) next = State.StationUpgradeEndMs;
             long mega = NextMegaEndMs();
             if (mega < next) next = mega;
+            long terraform = NextTerraformEndMs();
+            if (terraform < next) next = terraform;
             long anomaly = NextAnomalyEndMs();
             if (anomaly < next) next = anomaly;
             // A week's end is handled like a job: the settlement stops on its first tick.
@@ -990,6 +1004,7 @@ namespace Frontier.Core
                 report.Completed.Add(Strings.F("job.station_upgraded", State.StationLevel));
             }
             if (ApplyDueMegaprojects(timeMs, report)) changed = true;
+            if (ApplyDueTerraforms(timeMs, report)) changed = true;
             ApplyDueAnomalies(timeMs, report);   // no rate changes: results are chosen by a command
             return changed;
         }

@@ -34,6 +34,8 @@ namespace Frontier.Core
                 case MilestoneKind.AnomaliesAnalysed: return "milestone.goal.anomalies_analysed";
                 case MilestoneKind.EventsEntered: return "milestone.goal.events_entered";
                 case MilestoneKind.Commendations: return "milestone.goal.commendations";
+                case MilestoneKind.TerraformStages: return "milestone.goal.terraform_stages";
+                case MilestoneKind.WorldsTerraformed: return "milestone.goal.worlds_terraformed";
                 default: return "milestone.goal.research";
             }
         }
@@ -70,7 +72,9 @@ namespace Frontier.Core
              .Add("milestone.goal.anomalies_found", "Find {0} anomalies")
              .Add("milestone.goal.anomalies_analysed", "Analyse {0} anomalies")
              .Add("milestone.goal.events_entered", "Reach the first tier of {0} weekly events")
-             .Add("milestone.goal.commendations", "Earn {0} commendations");
+             .Add("milestone.goal.commendations", "Earn {0} commendations")
+             .Add("milestone.goal.terraform_stages", "Finish {0} terraforming stage")
+             .Add("milestone.goal.worlds_terraformed", "Terraform {0} worlds completely");
 
             t.Add("job.milestone_reached", "Milestone reached: {0}");
 

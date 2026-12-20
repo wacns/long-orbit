@@ -34,6 +34,10 @@ namespace Frontier.Core
         EventsEntered = 18,
         /// <summary>Commendations received: weekly events whose third tier reward was received (v0.20.0).</summary>
         Commendations = 19,
+        /// <summary>Terraforming stages finished, on any world (v0.21.0).</summary>
+        TerraformStages = 20,
+        /// <summary>Worlds whose terraforming is complete (v0.21.0).</summary>
+        WorldsTerraformed = 21,
     }
 
     /// <summary>A permanent achievement: reached once, its reward claimed once.</summary>
@@ -125,6 +129,9 @@ namespace Frontier.Core
             // Weekly events (v0.20.0)
             Add(list, 37, 1, MilestoneKind.EventsEntered, 4, "Regular", 3000, 80);
             Add(list, 38, 2, MilestoneKind.Commendations, 3, "Decorated", 10000, 200);
+            // Terraforming (v0.21.0)
+            Add(list, 39, 2, MilestoneKind.TerraformStages, 1, "First Breath", 10000, 200);
+            Add(list, 40, 3, MilestoneKind.WorldsTerraformed, 2, "Worldshaper", 40000, 500);
             return list;
         }
 
@@ -258,6 +265,8 @@ namespace Frontier.Core
                 case MilestoneKind.AnomaliesAnalysed: value = st.AnomaliesAnalysed; break;
                 case MilestoneKind.EventsEntered: value = st.EventsEntered; break;
                 case MilestoneKind.Commendations: value = st.Commendations; break;
+                case MilestoneKind.TerraformStages: value = Math.Max(st.TerraformStages, TerraformStagesTotal()); break;
+                case MilestoneKind.WorldsTerraformed: value = Math.Max(st.WorldsTerraformed, WorldsTerraformed()); break;
                 default: value = 0; break;
             }
             return new[] { value, target };

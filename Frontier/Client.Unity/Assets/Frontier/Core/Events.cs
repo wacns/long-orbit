@@ -13,7 +13,7 @@ namespace Frontier.Core
         IndustrialInitiative = 2,
         /// <summary>Research data from laboratories, plus the data cost of research projects and analyses that finish.</summary>
         ScientificBreakthrough = 3,
-        /// <summary>Credits invested in colonies, facilities, ships, the station, megaprojects and jumps.</summary>
+        /// <summary>Credits invested in colonies, facilities, ships, the station, megaprojects, terraforming and jumps.</summary>
         ColonyDevelopment = 4,
     }
 
