@@ -5,7 +5,7 @@ and what is still open. All numbers are prototype tuning (spec section 2).
 
 - **v0.29.0 (rules version 14): the opening that grabs.** A 5-second first survey, the first
   hauler's launch with an Autopilot fallback, breakpoints (facility levels 5 and 10, hauler levels
-  4 and 8), x1 / x10 / Max buying, a written target curve that the simulator asserts, and save
+  4 and 8), x1 / Next / Max buying, a written target curve that the simulator asserts, and save
   version 2. **The promise that the first hour stays unchanged is retired** (owner sign-off). See
   the next section.
 - **v0.26.0 (no rules change): the opening's three stalls.** HUD and guide only; prices,
@@ -43,30 +43,35 @@ retiring that promise for v0.29.0; the written target curve below replaces it.
   survey of a home world, while `Stats.Surveys` is 0. Later home surveys take 20 s as before.
 - **The first launch, with an Autopilot.** A new game's starting hauler waits for the player
   (`GameState.LaunchPending`): the Fleet tab offers a hold-to-launch control and a one-tap
-  alternative (`Game.LaunchFirstHauler`), and the route editor still works. If the player does
+  alternative (`Game.LaunchFirstHauler`); the route editor works once it has flown. If the player does
   neither, the Autopilot launches it `AutopilotDelaySeconds` (30) after the first Extractor
   finishes (`GameState.AutopilotAtMs`). It is a settlement job like a finished facility, so a
   player who closes the app right after building still earns while away. Any route given to any
-  hauler ends the wait. Supply Line's goal reads "Launch your hauler and deliver 100 ore to the
-  station."; its progress rule is unchanged.
+  hauler ends the wait. Supply Line's goal reads "Send your hauler out and deliver 100 ore to the
+  station." (true for a launch, the Autopilot and an older save's route editor); its progress rule
+  is unchanged.
 - **Breakpoints.** At facility levels 5 and 10 every producer's output doubles (Generator,
   Extractor, Refinery, Laboratory, Gas Harvester; never the Depot), and an Extractor (ore) or
-  Refinery (alloy) there also doubles the cargo of every route from its colony
+  Refinery (alloy) there also doubles the cargo of the routes from its colony carrying that resource
   (`Game.RouteCargoPermille`: 1000, 2000 or 4000), so both links of the supply line grow together.
   Hauler levels 4 and 8 double a hauler's capacity. All inside the existing caps (levels 10 and 8).
   They live in `GameConfig.Output`, `HaulerCapacity` and `Game.RouteRate`, so every display, the
   economy plan and the simulator see them with no other change. Names: Twin Drills and Deep Bore
   (Extractor), Twin Cores and Star Furnace, Twin Crucibles and Blast Forge, Twin Arrays and Quantum
   Stack, Twin Scoops and Storm Siphon, Twin Holds and Bulk Freighter (haulers).
-- **x1 / x10 / Max.** `Game.UpgradeLevels` and `UpgradeHaulerLevels` buy several levels at once
-  (Max: as many as the credits and alloy pay for; x10 never buys part). A facility still builds one
+- **x1 / Next / Max.** `Game.UpgradeLevels` and `UpgradeHaulerLevels` buy several levels at once
+  (a count, all or nothing, or `BuyMax`: as many as the credits and alloy pay for); the simulator
+  uses these. The HUD quotes by `BuyAmount` (`QuoteFacilityBuy`, `QuoteHaulerBuy`): Next is every
+  level to the next breakpoint, all or nothing, and Max as many as can be paid but never past the
+  next breakpoint, so a tap never spends on levels 6-9 that the player did not see coming; it buys
+  exactly the level it showed (`UpgradeFacilityTo`, `UpgradeHaulerTo`). A facility still builds one
   level at a time: levels paid ahead wait in `Facility.QueuedLevels` and each starts at the exact
   end of the one before, so `Level` and `UpgradeEndMs` mean what they always did. Hauler levels
   apply at once.
 - **Save version 2.** The loader accepts versions 1 to `SaveMigration.CurrentVersion` and migrates
   up step by step; anything else is refused. The v1 -> v2 step sets `LaunchPending` false and
-  `AutopilotAtMs` 0 (an older game never waits and never gets an Autopilot) and clamps
-  `QueuedLevels` to 0 or more. Fixtures: `save_v0.27.1.json` (written by the unchanged v0.27.1
+  `AutopilotAtMs` 0 (an older game never waits and never gets an Autopilot), clamps
+  `QueuedLevels` to 0 or more, and sets `RulesNoteDue` when the game had built something. Fixtures: `save_v0.27.1.json` (written by the unchanged v0.27.1
   rules) and `migration/v1_opening_no_route.json` (mid-opening, no route).
 
 ## The numbers (`Definitions.cs`; `PacingReport.UndoV029Tuning` lists the v0.27.1 values)
@@ -85,9 +90,10 @@ retiring that promise for v0.29.0; the written target curve below replaces it.
 - **Output against v0.27, per level** (Extractor, from the formula): level 2 1.16x (was 1.35x),
   4 1.48x (2.05x), 5 3.28x (2.4x), 6 3.33x (2.75x), 8 3.44x (3.45x), 9 3.50x (3.8x), 10 7.10x
   (4.15x). Haulers: level 3 1.5x (1.6x), 4 3.5x (1.9x), 8 7.7x (3.1x). Old saves keep their levels
-  and get these rates: a facility at level 2-4 produces up to 28% less, at 9 8% less, at 5-7 and
-  10 more; generators lose the same way at levels 2-4, so a colony there may also run short of
-  power. Not measured on a real mid-game save. The `save_v0.27.1.json` colony is held back by its
+  and get these rates: a facility at level 2-4 produces up to 30% less (Generator 30%, Harvester
+  29%, Extractor and Refinery 28%, Laboratory 27% at level 4), at 9 8% less, at 5-7 and 10 more,
+  so a colony at levels 2-4 may also run short of power. Such a save is told once
+  (`GameState.RulesNoteDue`, set by the v1 -> v2 step when it had built something). Not measured on a real mid-game save. The `save_v0.27.1.json` colony is held back by its
   hauler, so its income does not change. Queued megaproject stages keep the price they were paid
   (a reprice only ever lowers it).
 - **The Generator keeps its cost growth (1500).** Its level 2 costs 90 as before, which keeps the
@@ -147,14 +153,17 @@ the v0.29 rules with the v0.27 numbers fail five bands (station 10 on day 1, 2.4
 
 The 30-day player with a new player's first hour, for the target curve. Its first-hour habits
 apply to the "before" runs too (with one level per command and nothing queued there, as v0.27 had
-no x10 / Max), so both columns are the same person:
+no multi-level buys), so both columns are the same person:
 
 - Looks every 1-5 seconds for ten minutes, then every 5-15 seconds to the hour, then every ten
   minutes to two hours, then as an engaged player.
 - Holds Launch the moment the hauler is ready, and buys upgrades several levels at a time, queued
   behind a level under construction.
 - Reads the facility card: while a route is held back by its hauler, it levels the Extractor or
-  Refinery there towards its next breakpoint ("next: Twin Drills, x2 cargo on every route").
+  Refinery there towards its next breakpoint ("Next: Twin Drills at Lv 5 (x2 ore, x2 ore cargo)"),
+  as the guide's breakpoint step after the launch also asks. It buys with a level count or
+  `BuyMax` (which may pass a breakpoint), not the HUD's Max (which stops at one); the bands were
+  tuned with this player and are unchanged.
 - Keeps 50 alloy for upgrades and sells the rest (with 150 the smallest reserve on the button was
   500, and alloy worth over half its income piled up unsold through minutes 3-10: credits came in
   at 4/s against 10/s of deliveries), saves only for goals within five minutes of income, and

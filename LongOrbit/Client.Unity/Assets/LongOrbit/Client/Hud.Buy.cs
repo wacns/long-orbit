@@ -139,12 +139,23 @@ namespace LongOrbit.Client
             }
             int queued = Queued(f);
             if (queued > 0) Text(sheet, Strings.F("hud.buy.queued", queued), "sub");
-            int bp = from > 0 ? G.NextFacilityBreakpoint(f.Type, from) : 0;
-            if (bp > 0)
-            {
-                var toBp = bp - from > 1 ? G.QuoteFacilityUpgrade(colonyId, slot, bp - from) : default(Game.BuyQuote);
-                Text(sheet, BreakpointLine(Strings.BreakpointName(f.Type, bp), bp, Strings.BreakpointEffect(f.Type), bp - from, toBp.Credits, toBp.Alloy), "sub");
-            }
+            string line = FacilityBreakpointText(colonyId, slot);
+            if (line != null) Text(sheet, line, "sub");
+        }
+
+        /// <summary>
+        /// A facility's next-breakpoint line, counted from the last level paid for; null when it has
+        /// none left (or is not built). Also read by the scripted smoke run.
+        /// </summary>
+        public string FacilityBreakpointText(int colonyId, int slot)
+        {
+            var c = G.FindColony(colonyId);
+            var f = c != null ? G.FindFacility(c, slot) : null;
+            int from = G.FacilityLevelPaid(colonyId, slot);
+            int bp = f != null && from > 0 ? G.NextFacilityBreakpoint(f.Type, from) : 0;
+            if (bp <= 0) return null;
+            var toBp = bp - from > 1 ? G.QuoteFacilityUpgrade(colonyId, slot, bp - from) : default(Game.BuyQuote);
+            return BreakpointLine(Strings.BreakpointName(f.Type, bp), bp, Strings.BreakpointEffect(f.Type), bp - from, toBp.Credits, toBp.Alloy);
         }
 
         // ------------------------------------------------------------------ hauler upgrade

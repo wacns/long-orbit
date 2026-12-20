@@ -7,11 +7,14 @@ namespace LongOrbit.Client
     /// <summary>
     /// v0.29.0, the opening's controls, in the full run right after the Extractor is built:
     /// - RunLaunch: the starting hauler waits for its first launch with the autopilot counting down;
-    ///   the guide points at the hold control, a full hold launches it (ore, colony to station), the
-    ///   route editor still opens and closes, and the first deliveries are sold;
-    /// - RunBuyAmounts: x1 / x10 / Max switch what the facility and hauler upgrade buttons buy; x10
-    ///   never buys part of its levels; Max buys several levels at once and the ones after the first
-    ///   wait in the queue.
+    ///   its card shows only the launch; the guide points at the hold control; a short press does
+    ///   not launch and says to keep holding; a full hold launches it (ore, colony to station) with
+    ///   a toast; the route editor still opens and closes, and the first deliveries are sold;
+    /// - RunBuyAmounts: x1 / Next / Max switch what the facility and hauler upgrade buttons buy;
+    ///   Next aims at the next breakpoint and never buys part of its levels; Max buys several
+    ///   levels at once, never past the next breakpoint, and the ones after the first wait in the
+    ///   queue; a hauler bought to its breakpoint says so; the Fleet tab fits at Larger text;
+    /// - RunTapLaunch: on the fresh game RunStoryOpening leaves, the one-tap "Launch now".
     /// </summary>
     public sealed partial class SmokeRunner
     {
@@ -29,7 +32,10 @@ namespace LongOrbit.Client
             Check(G.AutopilotAtMs > 0 && left > 0, "the autopilot countdown is running (" + Format.Duration(left) + " left)");
             Check(hud.Has("hauler-launch-1") && hud.ShowsText(Strings.T("hud.launch.hold")) && hud.ShowsText(Strings.T("hud.launch.waiting")),
                   "the hauler card has the hold-to-launch control");
-            Check(hud.ButtonReady("hauler-launch-tap-1") && hud.ShowsText(Strings.T("hud.launch.tap")), "the one-tap launch is a real button beside it");
+            Check(hud.ButtonReady("hauler-launch-tap-1") && hud.ShowsText(Strings.T("hud.launch.tap")), "the one-tap launch is a real button under it");
+            // v0.29.0 review: one thing to do while it waits, so no route editor, upgrade, buy amounts or warning beside it.
+            Check(!hud.Has("route-edit-1") && !hud.Has("hauler-upgrade-1") && !hud.Has("buy-amount-1") && !hud.ShowsText(Strings.T("hud.fleet.no_route")),
+                  "the waiting hauler's card shows only the launch");
             bool countdown = false;
             for (long d = -2000; d <= 2000 && !countdown; d += 1000)
                 countdown = hud.ShowsText(Strings.F("hud.launch.autopilot_in", Format.Duration(G.AutopilotAtMs - _app.NowMs + d)));
@@ -37,9 +43,15 @@ namespace LongOrbit.Client
             var guide = hud.GuideNow;
             Check(guide.Kind == GuideKind.Button && guide.Button == "hauler-launch-1" && hud.GuideHighlights("hauler-launch-1"),
                   "the guide highlights the launch control (" + guide + ")");
+            Check(guide.Hint == Strings.T("guide.launch.hold"), "the guide's hint names the hold (\"" + guide.Hint + "\")");
             var missing = hud.FindMissingKeys();
             Check(missing.Count == 0, "no missing string keys on the waiting hauler's card" + (missing.Count > 0 ? " (" + string.Join(", ", missing) + ")" : ""));
             yield return Shot("08a_launch_ready");
+
+            // --- a quick tap on the hold control does not launch, and says why
+            Check(!hud.PressHoldFor("hauler-launch-1", 0.2f) && G.LaunchableHauler() != null, "a press shorter than the hold does not launch");
+            yield return Frames(2);
+            Check(hud.KeepHoldingShown && hud.ShowsText(Strings.T("hud.launch.keep_holding")), "a press too short says to keep holding");
 
             // --- hold to launch (the autopilot must not have done it meanwhile, or the hold proves nothing)
             Check(G.LaunchableHauler() != null && G.State.Routes.Count == 0, "the hauler still waits for the player after the shot");
@@ -52,6 +64,7 @@ namespace LongOrbit.Client
             yield return Frames(2);
             Check(!hud.Has("hauler-launch-1") && !hud.Has("hauler-launch-tap-1"), "the launch control is gone once the hauler flies");
             Check(!hud.HoldButton("hauler-launch-1"), "there is nothing left to hold");
+            Check(hud.ShowsText(Strings.T("hud.launch.done")), "the player's launch is celebrated with a toast");
             yield return Shot("08b_launch");
 
             // --- the route editor is still there to change the route
@@ -68,7 +81,7 @@ namespace LongOrbit.Client
         /// <summary>
         /// The buy amounts on the Extractor of <paramref name="body"/>'s colony (slot 1: the scripted
         /// loop later upgrades slot 0 by itself) and on the first hauler. Ends on the Fleet tab with x1
-        /// selected and no site selected, as RunLaunch left it.
+        /// selected and no site selected.
         /// </summary>
         private IEnumerator RunBuyAmounts(int body)
         {
@@ -84,61 +97,75 @@ namespace LongOrbit.Client
             _app.FocusBody(body);
             _app.SelectSlot(slot);
             yield return Frames(2);
-            Check(hud.ButtonReady("buy-amount-1") && hud.ButtonReady("buy-amount-10") && hud.ButtonReady("buy-amount-max"),
-                  "the facility panel offers x1, x10 and Max");
-            var q1 = G.QuoteFacilityUpgrade(colonyId, slot, 1);
-            Check(q1.Levels == 1 && hud.ShowsText(BuyTitle(q1)), "x1 is selected at first: the upgrade button buys one level (" + BuyTitle(q1) + ")");
+            Check(hud.ButtonReady("buy-amount-1") && hud.ButtonReady("buy-amount-next") && hud.ButtonReady("buy-amount-max"),
+                  "the facility panel offers x1, Next and Max");
+            int from = G.FacilityLevelPaid(colonyId, slot);
+            var q1 = G.QuoteFacilityBuy(colonyId, slot, BuyAmount.One);
+            string t1 = hud.FacilityBuyTitle(f.Type, from, q1);
+            Check(q1.Levels == 1 && hud.ShowsText(t1), "x1 is selected at first: the upgrade button buys one level (" + t1 + ")");
             if (Settings.StatusMarkers)
                 Check(hud.ShowsText(Strings.F("hud.buy.selected", Strings.T("hud.buy.x1"))), "the selected amount is marked in words, not by colour alone");
-            int bp = G.NextFacilityBreakpoint(f.Type, f.Level);
+            int bp = G.NextFacilityBreakpoint(f.Type, from);
+            string line = hud.FacilityBreakpointText(colonyId, slot);
             if (bp > 0)
-                Check(hud.ShowsText(Strings.F("hud.breakpoint.next", f.Level, bp, Strings.BreakpointName(f.Type, bp))),
-                      "the panel names the next breakpoint (" + Strings.BreakpointName(f.Type, bp) + " at level " + bp + ")");
+                Check(line != null && line.StartsWith(Strings.F("hud.breakpoint.next", Strings.BreakpointName(f.Type, bp), bp, Strings.BreakpointEffect(f.Type)).TrimEnd(')'))
+                      && hud.ShowsText(line), "the panel names the next breakpoint in one line (" + line + ")");
+            int gain = G.FacilityGainPercent(f.Type, f.Level, f.Level + 1);
+            if (gain > 0 && f.Level < def.MaxLevel)
+                Check(hud.ShowsText(Strings.F("hud.slot.level_gain", f.Level + 1, gain)), "the next level's row says what it adds (+" + gain + "%)");
 
-            // --- x10: the whole ten levels or nothing
-            Check(hud.Click("buy-amount-10"), "x10 can be chosen");
+            // --- Next: every level to the breakpoint, or nothing
+            Check(hud.Click("buy-amount-next"), "Next can be chosen");
             yield return Frames(2);
-            var q10 = G.QuoteFacilityUpgrade(colonyId, slot, 10);
-            Check(q10.Levels > 1 && hud.ShowsText(BuyTitle(q10)) && !hud.ShowsText(BuyTitle(q1)), "x10 switches the upgrade button to " + BuyTitle(q10));
-            if (!q10.Affordable)
+            var qn = G.QuoteFacilityBuy(colonyId, slot, BuyAmount.Next);
+            string tn = hud.FacilityBuyTitle(f.Type, from, qn);
+            Check(qn.TargetLevel == (bp > 0 ? bp : from + 1) && hud.ShowsText(tn) && !hud.ShowsText(t1), "Next switches the upgrade button to " + tn);
+            if (bp > 0)
+                Check(tn == Strings.F("hud.buy.upgrade_breakpoint", bp, Strings.BreakpointName(f.Type, bp)), "the Next button names the breakpoint it reaches");
+            if (!qn.Affordable)
             {
                 int owned0 = Owned(f);
-                Check(!hud.Click("act-upgrade") && Owned(f) == owned0, "x10 stays greyed out while its whole price cannot be paid: no partial buy");
+                Check(!hud.Click("act-upgrade") && Owned(f) == owned0, "Next stays greyed out while its whole price cannot be paid: no partial buy");
             }
 
-            // --- Max: several levels at once. TEST GRANT (in-memory run): the alloy of the next three
-            // levels, since no refinery runs this early; the credits come from the colony's own work.
-            int from = Owned(f), top = Mathf.Min(from + 3, def.MaxLevel), wanted = Mathf.Min(3, def.MaxLevel - from);
+            // --- Max: several levels at once, never past the breakpoint. TEST GRANT (in-memory run):
+            // the alloy of the levels wanted, since no refinery runs this early; the credits come from
+            // the colony's own work.
+            int cap = bp > 0 ? bp : def.MaxLevel;
+            int wanted = Mathf.Min(3, cap - from);
             long alloy = 0;
-            for (int level = from + 1; level <= top; level++) alloy += G.Config.CostAlloy(def, level);
+            for (int level = from + 1; level <= from + wanted; level++) alloy += G.Config.CostAlloy(def, level);
             G.State.Station.Alloy += alloy * Units.Alloy;
             int minutes = 0;
-            while (minutes < 30 && G.QuoteFacilityUpgrade(colonyId, slot, Game.BuyMax).Levels < wanted)
+            while (minutes < 30 && G.QuoteFacilityBuy(colonyId, slot, BuyAmount.Max).Levels < wanted)
             {
                 Advance(60_000);
                 minutes++;
                 if (minutes % 5 == 0) yield return null;
             }
             string seeded = minutes + " min of income and " + alloy + " alloy granted";
-            if (G.QuoteFacilityUpgrade(colonyId, slot, Game.BuyMax).Levels < 2 && from + 2 <= def.MaxLevel)
+            int several = Mathf.Min(2, cap - from);
+            if (G.QuoteFacilityBuy(colonyId, slot, BuyAmount.Max).Levels < several)
             {
-                // TEST GRANT: the income fell short of two levels in half an hour; say so, and top it up.
-                long need = (G.FacilityCostCredits(def, from + 1) + G.FacilityCostCredits(def, from + 2)) * Units.Credits;
+                // TEST GRANT: the income fell short in half an hour; say so, and top it up.
+                long need = G.QuoteFacilityUpgrade(colonyId, slot, several).Credits * Units.Credits;
                 if (G.State.Credits < need) G.State.Credits = need;
                 seeded += ", credits topped up";
             }
             Check(hud.Click("buy-amount-max"), "Max can be chosen");
             yield return Frames(2);
-            var qm = G.QuoteFacilityUpgrade(colonyId, slot, Game.BuyMax);
-            Check(qm.Affordable && qm.Levels >= 2, "Max covers several levels once they can be paid (" + qm.Levels + " levels after " + seeded + ")");
-            Check(hud.ShowsText(BuyTitle(qm)), "Max switches the upgrade button to " + BuyTitle(qm));
+            var qm = G.QuoteFacilityBuy(colonyId, slot, BuyAmount.Max);
+            string tm = hud.FacilityBuyTitle(f.Type, from, qm);
+            Check(qm.Affordable && qm.Levels >= several && qm.TargetLevel <= cap,
+                  "Max covers several levels once they can be paid, never past the breakpoint (" + qm.Levels + " levels to " + qm.TargetLevel + " after " + seeded + ")");
+            Check(hud.ShowsText(tm), "Max switches the upgrade button to " + tm);
 
             int before = Owned(f), queuedBefore = QueuedOf(f);
             bool running = f.UpgradeEndMs > 0;
             Check(hud.Click("act-upgrade"), "the upgrade button buys " + qm.Levels + " levels at once");
-            // The click settles first, so a few more credits may arrive: at least the quoted levels.
+            // v0.29.0 review: the button buys the level it named and no more, so never past the breakpoint.
             int bought = Owned(f) - before;
-            Check(bought >= qm.Levels && f.UpgradeEndMs > 0, "every level bought is running or queued (level " + f.Level + ", "
+            Check(bought >= several && Owned(f) <= cap && f.UpgradeEndMs > 0, "every level bought is running or queued, none past the breakpoint (level " + f.Level + ", "
                   + QueuedOf(f) + " queued, " + bought + " bought, " + qm.Levels + " quoted)");
             Check(QueuedOf(f) == queuedBefore + bought - (running ? 0 : 1) && QueuedOf(f) >= 1, "the levels after the first wait in the queue (" + QueuedOf(f) + ")");
             yield return Frames(2);
@@ -150,8 +177,10 @@ namespace LongOrbit.Client
             // --- back to x1
             Check(hud.Click("buy-amount-1"), "x1 can be chosen again");
             yield return Frames(2);
-            var qBack = G.QuoteFacilityUpgrade(colonyId, slot, 1);
-            Check(qBack.Levels == 1 && hud.ShowsText(BuyTitle(qBack)), "x1 brings back the single level after the queue (" + BuyTitle(qBack) + ")");
+            int fromBack = G.FacilityLevelPaid(colonyId, slot);
+            var qBack = G.QuoteFacilityBuy(colonyId, slot, BuyAmount.One);
+            if (qBack.Levels > 0)
+                Check(qBack.Levels == 1 && hud.ShowsText(hud.FacilityBuyTitle(f.Type, fromBack, qBack)), "x1 brings back the single level after the queue (" + hud.FacilityBuyTitle(f.Type, fromBack, qBack) + ")");
 
             // --- the same amounts on the hauler's upgrade
             _app.SelectSlot(-1);
@@ -159,21 +188,84 @@ namespace LongOrbit.Client
             yield return Frames(2);
             Ship hauler = null;
             foreach (var s in G.State.Ships) if (hauler == null && s.Role == ShipRole.Hauler) hauler = s;
-            if (hauler != null && hauler.Level < G.Config.HaulerMaxLevel)
+            int hbp = hauler != null ? G.NextHaulerBreakpoint(hauler.Level) : 0;
+            if (hauler != null && hauler.Level < G.Config.HaulerMaxLevel && hbp > 0)
             {
-                Check(hud.Click("buy-amount-10"), "x10 can be chosen on the Fleet tab");
+                int level0 = hauler.Level;
+                Check(hud.Click("buy-amount-next"), "Next can be chosen on the Fleet tab");
                 yield return Frames(2);
-                var qh = G.QuoteHaulerUpgrade(hauler.Id, 10);
-                Check(qh.Levels > 1 && hud.Has("hauler-upgrade-1") && hud.ShowsText(BuyTitle(qh)), "the hauler upgrade follows the amount (" + BuyTitle(qh) + ")");
+                var qh = G.QuoteHaulerBuy(hauler.Id, BuyAmount.Next);
+                string th = hud.HaulerBuyTitle(level0, qh);
+                Check(qh.TargetLevel == hbp && hud.Has("hauler-upgrade-1") && hud.ShowsText(th), "the hauler upgrade aims at its breakpoint (" + th + ")");
+
+                // At Larger text the Fleet tab, with the amount row and the hauler card, still fits.
+                var size = Settings.TextSize;
+                Settings.TextSize = TextSize.Larger;
+                yield return Frames(4);
+                Check(hud.LayoutFits(), "the Fleet tab with the buy amounts fits at Larger text (" + hud.LayoutSummary() + ")");
+                Settings.TextSize = size;
+                yield return Frames(4);
+
+                // Max on the hauler, bought: up to its breakpoint at most. TEST GRANT (in memory): the price of those levels.
+                Check(hud.Click("buy-amount-max"), "Max can be chosen on the Fleet tab");
+                var all = G.QuoteHaulerUpgrade(hauler.Id, hbp - level0);
+                if (G.State.Credits < all.Credits * Units.Credits) G.State.Credits = all.Credits * Units.Credits;
+                if (G.State.Station.Alloy < all.Alloy * Units.Alloy) G.State.Station.Alloy = all.Alloy * Units.Alloy;
+                _app.StructureVersion++;
+                yield return Frames(2);
+                var qhm = G.QuoteHaulerBuy(hauler.Id, BuyAmount.Max);
+                Check(qhm.Affordable && qhm.TargetLevel == hbp, "Max on the hauler stops at its breakpoint (" + hud.HaulerBuyTitle(level0, qhm) + ")");
                 yield return Shot("08d_buy_fleet");
+                Check(hud.Click("hauler-upgrade-1"), "the hauler upgrade buys its levels with Max");
+                yield return Frames(2);
+                Check(hauler.Level == hbp, "the hauler is at its breakpoint at once (level " + level0 + " -> " + hauler.Level + ")");
+                Check(hud.ShowsText(Strings.F("hud.breakpoint.hauler_reached", Strings.HaulerBreakpointName(hbp), 1)), "reaching a hauler breakpoint says so");
                 Check(hud.Click("buy-amount-1"), "x1 is chosen again on the Fleet tab");
                 yield return Frames(2);
-                var qh1 = G.QuoteHaulerUpgrade(hauler.Id, 1);
-                Check(qh1.Levels == 1 && hud.ShowsText(BuyTitle(qh1)), "the hauler upgrade is back to one level (" + BuyTitle(qh1) + ")");
+                if (hauler.Level < G.Config.HaulerMaxLevel)
+                {
+                    var qh1 = G.QuoteHaulerBuy(hauler.Id, BuyAmount.One);
+                    Check(qh1.Levels == 1 && hud.ShowsText(hud.HaulerBuyTitle(hauler.Level, qh1)), "the hauler upgrade is back to one level (" + hud.HaulerBuyTitle(hauler.Level, qh1) + ")");
+                }
             }
         }
 
-        private static string BuyTitle(Game.BuyQuote q) { return Strings.F("hud.buy.upgrade_levels", q.TargetLevel, q.Levels); }
+        /// <summary>
+        /// v0.29.0 review: the one-tap "Launch now" on the fresh game RunStoryOpening leaves (in
+        /// memory). The outpost, its Generator and its Extractor are set up through the rules, with a
+        /// test grant of credits; then the Fleet tab offers the launch and one tap launches.
+        /// </summary>
+        private IEnumerator RunTapLaunch()
+        {
+            var hud = _app.Hud;
+            int rocky = BodyOfType(BodyType.Rocky);
+            long now = _app.NowMs;
+            G.MarkStory(Story.Outpost);   // no story card over the HUD for this check
+            G.State.Credits += 10_000L * Units.Credits;   // TEST GRANT (in memory)
+            if (G.ContractReady()) G.ClaimContract(now);
+            if (G.FindColonyOnBody(rocky) == null && G.FindBody(rocky).Surveyed) G.EstablishOutpost(rocky, now);
+            if (G.ContractReady()) G.ClaimContract(now);
+            var colony = G.FindColonyOnBody(rocky);
+            Check(colony != null, "tap launch: an outpost on the new game");
+            if (colony == null) yield break;
+            if (G.FindFacility(colony, 0) == null) G.Build(colony.Id, 0, FacilityType.Generator, now);
+            if (G.FindFacility(colony, 1) == null) G.Build(colony.Id, 1, FacilityType.Extractor, now);
+            var extractor = G.FindFacility(colony, 1);
+            Check(extractor != null && extractor.Type == FacilityType.Extractor, "tap launch: an Extractor ordered");
+            if (extractor == null) yield break;
+            if (extractor.UpgradeEndMs > _app.NowMs) Advance(extractor.UpgradeEndMs - _app.NowMs + 1000);
+            _app.SetTab(Tab.Fleet);
+            yield return Frames(3);
+            Check(G.LaunchableHauler() != null && G.AutopilotAtMs > _app.NowMs && hud.ButtonReady("hauler-launch-tap-1"),
+                  "tap launch: the new game's hauler waits, with Launch now offered");
+            Check(hud.Click("hauler-launch-tap-1"), "Launch now can be pressed");
+            yield return Frames(2);
+            Check(G.State.Routes.Count == 1 && G.State.Routes[0].Resource == Res.Ore && G.LaunchableHauler() == null && G.AutopilotAtMs == 0,
+                  "one tap on Launch now launches the hauler: one ore route, no countdown left");
+            Check(hud.ShowsText(Strings.T("hud.launch.done")), "the tap launch is celebrated with the same toast");
+            _app.SetTab(Tab.Map);
+            yield return Frames(2);
+        }
 
         /// <summary>Levels a facility has, is building or has paid for: where its next bought level starts.</summary>
         private static int Owned(Facility f) { return f.Level + (f.UpgradeEndMs > 0 ? 1 : 0) + QueuedOf(f); }
