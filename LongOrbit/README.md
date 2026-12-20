@@ -156,7 +156,9 @@ One command builds Windows, Android and iOS from the current commit, runs every 
 publishes a GitHub pre-release named after `VERSION`. Before running it: bump `VERSION`, add the
 matching `## vX.Y.Z` entry to `../CHANGELOG.md` (it becomes the release notes) and commit.
 `--dry-run` builds and checks without publishing; `--resume` reuses files already built for the
-same commit after an interrupted run. The script refuses to publish if the working tree is dirty,
+same commit after an interrupted run, and the iOS cloud build started for it; `--no-ccache` builds
+iOS on the Mac without its compiler cache (to throw a bad cache away for good, raise
+`cache_version` in `.github/workflows/ios-unsigned.yml`). The script refuses to publish if the working tree is dirty,
 if a build's version is wrong, or if the local Windows account name appears inside any file.
 
 ## How the economy is computed

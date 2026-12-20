@@ -4,6 +4,7 @@
     python LongOrbit/tools/release.py              full release of the version in LongOrbit/VERSION
     python LongOrbit/tools/release.py --dry-run    build and check everything, publish nothing
     python LongOrbit/tools/release.py --skip-ios   Windows and Android only
+    python LongOrbit/tools/release.py --no-ccache  iOS cloud build without its compiler cache
 
 What it does, in order, stopping at the first failure:
 
@@ -21,8 +22,11 @@ What it does, in order, stopping at the first failure:
   7. Publishes a GitHub pre-release (draft, upload, publish) and re-downloads every file
      anonymously to confirm the checksums.
 
-With --resume, files already built from this commit are reused, and so is a cloud build started
-for it that is still running or has succeeded (recorded in Build/release/ios-run.json).
+Each package is written to Build/release/unchecked/ and moved into Build/release/ only once
+every check on it has passed. With --resume, packages already in Build/release/ from this commit
+are reused, and so is a cloud build started for it that is still running or has succeeded
+(recorded in Build/release/ios-run.json). If the export was uploaded but no run was seen, --resume
+finds the run by its request id, or starts one from the uploaded export without exporting again.
 
 All three builds come from the same commit: nothing is committed while it runs, and changes Unity
 makes to tracked files while switching platforms are discarded at the end.
@@ -32,12 +36,12 @@ It works with the screen off or the session locked. It never accepts licences or
 from __future__ import annotations
 
 import argparse
-import calendar
 import hashlib
 import json
 import os
 import plistlib
 import re
+import secrets
 import shutil
 import subprocess
 import sys
@@ -64,6 +68,8 @@ MIN_FREE_GB = {"windows": 2.0, "android": 8.0, "ios": 4.0}
 IOS_WORKFLOW = "ios-unsigned.yml"
 IOS_RUN_RECORD = "ios-run.json"  # in OUT: the cloud build started for this commit
 IOS_WAIT_MINUTES = 90  # from the dispatch: time queued for a Mac plus the job's own 60-minute limit
+IOS_GRACE_MINUTES = 30  # at least this long from when the wait starts, e.g. on --resume
+IOS_CCACHE_FALLBACK_STEP = "Upload the failed ccache build log"  # step name in ios-unsigned.yml
 # Package size limits in MB (v0.27.0 art budget): above the first a warning, above the second the release fails.
 SIZE_LIMITS_MB = {"apk": (45.0, 50.0), "ipa": (55.0, 60.0)}
 # The Windows zip may grow by at most this much over v0.26.0's (LongOrbit-0.26.0-win-x64.zip, 40,274,166 bytes).
@@ -316,62 +322,131 @@ def ios_run_url(run_id: int) -> str:
     return f"https://github.com/{REPO}/actions/runs/{run_id}"
 
 
+IOS_ACTIONS_URL = f"https://github.com/{REPO}/actions/workflows/{IOS_WORKFLOW}"
+
+
 def ios_run_state(run_id: int) -> dict | None:
-    out = gh("run", "view", str(run_id), "--repo", REPO, "--json", "status,conclusion", check=False)
-    try:
-        return json.loads(out) if out else None
-    except ValueError:
-        return None
+    """The run's status and conclusion, or None only when GitHub answers that the run does not
+    exist. Any other failure (network, login, rate limit) is retried, then raised: the run stays
+    recorded, so a later --resume can still use it."""
+    problem = ""
+    for attempt in range(4):
+        if attempt:
+            time.sleep(15)
+        try:
+            result = run(["gh", "run", "view", str(run_id), "--repo", REPO, "--json", "status,conclusion"],
+                         cwd=REPO_ROOT, check=False, timeout=120)
+        except subprocess.TimeoutExpired:
+            problem = "gh did not answer within 2 minutes"
+            continue
+        output = ((result.stdout or "") + (result.stderr or "")).strip()
+        if result.returncode == 0:
+            try:
+                state = json.loads(result.stdout)
+                if isinstance(state, dict) and state.get("status"):
+                    return state
+            except ValueError:
+                pass
+            problem = "unreadable reply: " + output[-200:]
+        elif "HTTP 404" in output:
+            return None
+        else:
+            problem = output[-300:]
+    raise ReleaseError(f"could not get the state of iOS cloud build {run_id}: {problem}\n"
+                       f"It is still recorded, so --resume can use it once GitHub answers: {ios_run_url(run_id)}")
 
 
-def resumable_ios_run() -> dict | None:
-    """The cloud build recorded for this commit, if it is still running or has succeeded."""
+def load_ios_record() -> dict | None:
     try:
-        run = json.loads((OUT / IOS_RUN_RECORD).read_text(encoding="utf-8"))
-        run = {"run_id": int(run["run_id"]), "dispatched": float(run["dispatched"])}
-    except (OSError, ValueError, KeyError, TypeError):
+        record = json.loads((OUT / IOS_RUN_RECORD).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
         return None
-    run_id = run["run_id"]
+    if not isinstance(record, dict) or not isinstance(record.get("request"), str):
+        return None
+    return record
+
+
+def save_ios_record(record: dict) -> None:
+    (OUT / IOS_RUN_RECORD).write_text(json.dumps(record) + "\n", encoding="utf-8")
+
+
+def find_ios_run(request: str) -> int | None:
+    """The run started with this request id. The workflow puts it in the run's title."""
+    runs = json.loads(gh("run", "list", "--repo", REPO, "--workflow", IOS_WORKFLOW, "--limit", "20",
+                         "--json", "databaseId,displayTitle", timeout=120))
+    ids = [r["databaseId"] for r in runs if f"({request})" in (r.get("displayTitle") or "")]
+    return max(ids) if ids else None
+
+
+def dispatch_ios_build(record: dict, ccache: bool) -> dict:
+    """Starts the workflow for the export already uploaded and returns {"run_id", "dispatched"}.
+
+    The record is saved at each step, so --resume knows whether the run was started and can find
+    it by its request id even when this function did not get as far as seeing it.
+    """
+    args = ["workflow", "run", IOS_WORKFLOW, "--repo", REPO, "-f", "export_tag=ios-export",
+            "-f", f"request_id={record['request']}"]
+    if not ccache:
+        args += ["-f", "ccache=false"]
+    gh(*args)
+    record["dispatched"] = time.time()
+    save_ios_record(record)
+    for _ in range(30):
+        time.sleep(6)
+        try:
+            run_id = find_ios_run(record["request"])
+        except (ReleaseError, ValueError, subprocess.TimeoutExpired):
+            continue
+        if run_id:
+            record["run_id"] = run_id
+            save_ios_record(record)
+            log(f"ios: cloud build {run_id} started{'' if ccache else ' (compiler cache off)'}")
+            return {"run_id": run_id, "dispatched": record["dispatched"]}
+    raise ReleaseError(f"could not find the iOS workflow run started as '{record['request']}'; check {IOS_ACTIONS_URL}\n"
+                       "The upload is recorded: --resume uses that run if it shows up, or starts one without exporting again.")
+
+
+def resumable_ios_run(ccache: bool) -> dict | None:
+    """The cloud build recorded for this commit, if it is still running or has succeeded. When the
+    export was uploaded but no run was seen, finds the run by its request id or starts one."""
+    record = load_ios_record()
+    if record is None:
+        return None
+    run_id = record.get("run_id")
+    if run_id is None:
+        run_id = find_ios_run(record["request"])
+        if run_id is None:
+            log("resume: the iOS export from this commit is already uploaded; starting its cloud build without exporting again")
+            return dispatch_ios_build(record, ccache)
+        log(f"resume: found iOS cloud build {run_id}, started for this commit")
+        record["run_id"] = run_id
+        record.setdefault("dispatched", record.get("uploaded", time.time()))
+        save_ios_record(record)
+    run_id = int(run_id)
+    found = {"run_id": run_id, "dispatched": float(record.get("dispatched") or record.get("uploaded") or time.time())}
     state = ios_run_state(run_id)
     if state is None:
-        log(f"resume: iOS cloud build {run_id} not found; starting a new one")
+        log(f"resume: iOS cloud build {run_id} no longer exists; starting a new one")
         return None
     if state["status"] != "completed":
         log(f"resume: iOS cloud build {run_id} is {state['status']}; using it instead of exporting again")
-        return run
+        return found
     if state["conclusion"] == "success":
         log(f"resume: iOS cloud build {run_id} already succeeded; using its .ipa")
-        return run
+        return found
     log(f"resume: iOS cloud build {run_id} ended with '{state['conclusion']}'; starting a new one")
     return None
 
 
-def dispatch_ios_build() -> tuple[int, float]:
-    """Starts the iOS workflow and returns its run id and the time it was started."""
-    def recent_runs() -> list[dict]:
-        return json.loads(gh("run", "list", "--repo", REPO, "--workflow", IOS_WORKFLOW, "--limit", "5",
-                             "--json", "databaseId,createdAt,status"))
-
-    known = {r["databaseId"] for r in recent_runs()}
-    started = time.time()
-    gh("workflow", "run", IOS_WORKFLOW, "--repo", REPO, "-f", "export_tag=ios-export")
-    for _ in range(30):
-        time.sleep(6)
-        fresh = [r for r in recent_runs() if r["databaseId"] not in known
-                 and calendar.timegm(time.strptime(r["createdAt"], "%Y-%m-%dT%H:%M:%SZ")) >= started - 90]
-        if fresh:
-            return max(r["databaseId"] for r in fresh), started
-    raise ReleaseError("could not find the iOS workflow run that was just started")
-
-
-def start_ios(name: str, resuming: bool) -> dict:
+def start_ios(name: str, resuming: bool, ccache: bool) -> dict:
     """Exports the Xcode project, uploads it and starts the cloud build without waiting for it.
 
-    Returns {"run_id", "dispatched"} for finish_ios. The run is recorded in OUT so that --resume
-    can use a cloud build that is still running, or already done, instead of starting over.
+    Returns {"run_id", "dispatched"} for finish_ios. The upload and the run are recorded in OUT so
+    that --resume can use a cloud build that is still running, or already done, or start one from
+    the uploaded export, instead of exporting again.
     """
     if resuming:
-        run = resumable_ios_run()
+        run = resumable_ios_run(ccache)
         if run:
             return run
     (OUT / IOS_RUN_RECORD).unlink(missing_ok=True)
@@ -399,36 +474,56 @@ def start_ios(name: str, resuming: bool) -> dict:
     log(f"ios: export zipped, scrubbed {scrubbed} account-name occurrences, {bundle.stat().st_size / 2**20:.0f} MB")
 
     gh("release", "upload", "ios-export", str(bundle), "--repo", REPO, "--clobber")
+    record = {"request": f"release-{secrets.token_hex(4)}", "uploaded": time.time()}
+    save_ios_record(record)
     # The cloud build works from the uploaded copy. Free the space now: the Android build needs it.
     shutil.rmtree(export, ignore_errors=True)
     bundle.unlink(missing_ok=True)
     log("ios: export uploaded, local copy deleted")
 
-    run_id, dispatched = dispatch_ios_build()
-    run = {"run_id": run_id, "dispatched": dispatched}
-    (OUT / IOS_RUN_RECORD).write_text(json.dumps(run) + "\n", encoding="utf-8")
-    log(f"ios: cloud build {run_id} started")
-    return run
+    return dispatch_ios_build(record, ccache)
+
+
+def warn_if_ccache_fell_back(run_id: int) -> None:
+    """The workflow builds a second time without ccache when the cached build fails, and the run
+    still succeeds. Says so, since every release would then take a full build longer."""
+    try:
+        jobs = json.loads(gh("run", "view", str(run_id), "--repo", REPO, "--json", "jobs", timeout=120))["jobs"]
+        steps = {step["name"]: step.get("conclusion") for job in jobs for step in job.get("steps", [])}
+    except (ReleaseError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired):
+        log("ios: could not read the cloud build's steps to check how the compiler cache did")
+        return
+    if steps.get(IOS_CCACHE_FALLBACK_STEP) not in (None, "skipped"):
+        log(f"ios: WARNING the build with the compiler cache failed on the Mac, so the app was built a second "
+            f"time without it (log: the xcodebuild-ccache-log artifact of {ios_run_url(run_id)}). If this keeps "
+            "happening, release with --no-ccache, or raise cache_version in .github/workflows/ios-unsigned.yml.")
 
 
 def finish_ios(version: str, run: dict) -> Path:
     """Waits for the cloud build started by start_ios, then downloads and checks the .ipa."""
     run_id = run["run_id"]
-    deadline = run["dispatched"] + IOS_WAIT_MINUTES * 60
+    # A resumed run, or one still queued after a long Android build, gets at least another
+    # IOS_GRACE_MINUTES rather than failing at its first check.
+    deadline = max(run["dispatched"] + IOS_WAIT_MINUTES * 60, time.time() + IOS_GRACE_MINUTES * 60)
     reported = None
     while True:
-        state = json.loads(gh("run", "view", str(run_id), "--repo", REPO, "--json", "status,conclusion"))
+        state = ios_run_state(run_id)
+        if state is None:
+            raise ReleaseError(f"iOS cloud build {run_id} no longer exists: {ios_run_url(run_id)}")
         if state["status"] != reported:
             reported = state["status"]
             log(f"ios: cloud build {run_id} is {reported}")
         if state["status"] == "completed":
             break
         if time.time() > deadline:
-            raise ReleaseError(f"iOS cloud build {run_id} did not finish within {IOS_WAIT_MINUTES} minutes "
-                               f"of being started: {ios_run_url(run_id)}")
+            raise ReleaseError(
+                f"iOS cloud build {run_id} is still {state['status']} {(time.time() - run['dispatched']) / 60:.0f} minutes "
+                f"after it was started: {ios_run_url(run_id)}\nIt is still recorded: --resume waits for it again. To give "
+                f"up on it instead, cancel it (gh run cancel {run_id} --repo {REPO}); --resume then starts a new one.")
         time.sleep(30)
     if state["conclusion"] != "success":
         raise ReleaseError(f"iOS cloud build {run_id} ended with '{state['conclusion']}': {ios_run_url(run_id)}")
+    warn_if_ccache_fell_back(run_id)
 
     download = BUILD / "iOS" / "ipa"
     shutil.rmtree(download, ignore_errors=True)
@@ -525,6 +620,7 @@ def main() -> int:
     parser.add_argument("--skip-ios", action="store_true", help="leave out the iOS build")
     parser.add_argument("--skip-android", action="store_true", help="leave out the Android build")
     parser.add_argument("--resume", action="store_true", help="reuse artifacts already built for this commit by an interrupted run")
+    parser.add_argument("--no-ccache", action="store_true", help="build iOS on the Mac without the compiler cache")
     args = parser.parse_args()
 
     version = (APP_ROOT / "VERSION").read_text(encoding="utf-8").strip()
@@ -559,7 +655,7 @@ def main() -> int:
         if not args.skip_ios:
             ipa = reuse(f"{APP}-{version}-ios-unsigned.ipa")
             if ipa is None:
-                ios_run = start_ios(name, resuming)
+                ios_run = start_ios(name, resuming, ccache=not args.no_ccache)
         if not args.skip_android:
             try:
                 assets.append(stage(f"{APP}-{version}-android-debug.apk", lambda: build_android(version)))

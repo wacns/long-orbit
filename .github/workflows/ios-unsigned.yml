@@ -17,8 +17,16 @@
 #     Xcode toolchain (symlinks) whose clang and clang++ are ccache wrappers.
 # The cache directory is kept between runs with actions/cache. Every cache step may fail without
 # failing the job, and if the cached build fails for any reason, the job rebuilds once without
-# ccache from the unmodified export.
+# ccache from the unmodified export. release.py warns when that happened (it looks for the step
+# "Upload the failed ccache build log" by name).
+#
+# Switching the cache off or throwing it away:
+#   - ccache=false builds this run without it (release.py --no-ccache).
+#   - cache_version is part of the cache key. A different value starts from an empty cache. To
+#     drop a bad cache for good, raise the default below and commit it: a value given only at
+#     dispatch applies to that one run, and the next run restores the old cache again.
 name: iOS unsigned IPA
+run-name: ${{ inputs.request_id && format('iOS unsigned IPA ({0})', inputs.request_id) || 'iOS unsigned IPA' }}
 
 on:
   workflow_dispatch:
@@ -27,6 +35,20 @@ on:
         description: Release tag that holds LongOrbitXcode.zip
         required: true
         default: ios-export
+      ccache:
+        description: Use the compiler cache ('false' builds without it)
+        required: false
+        type: choice
+        options: ['true', 'false']
+        default: 'true'
+      cache_version:
+        description: Compiler cache generation; a new value starts from an empty cache
+        required: false
+        default: '1'
+      request_id:
+        description: Set by release.py to find this run again (shown in the run's title)
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -59,8 +81,11 @@ jobs:
           if [ -d xcode/Il2CppOutputProject/IL2CPP/build ]; then chmod -R +x xcode/Il2CppOutputProject/IL2CPP/build; fi
 
       # Not fatal: without ccache the build simply runs uncached, as it always did.
+      # Restore, set up, save and the statistics all depend on this step, so turning it off
+      # turns the compiler cache off entirely.
       - name: Install ccache
         id: ccache_install
+        if: inputs.ccache != 'false'
         continue-on-error: true
         timeout-minutes: 5
         run: |
@@ -76,7 +101,7 @@ jobs:
           fi
 
       # Each run saves a new entry (the key ends in the run id) and starts from the newest one made
-      # with the same Xcode. GitHub keeps 10 GB of caches per repository and evicts the oldest.
+      # with the same Xcode and cache_version. GitHub keeps 10 GB of caches per repository and evicts the oldest.
       - name: Restore the compiler cache
         if: steps.ccache_install.outputs.ok == 'true'
         continue-on-error: true
@@ -84,9 +109,9 @@ jobs:
         with:
           path: |
             ~/.ccache
-          key: ccache-${{ runner.os }}-${{ runner.arch }}-xcode-${{ steps.toolchain.outputs.xcode }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: ccache-v${{ inputs.cache_version || '1' }}-${{ runner.os }}-${{ runner.arch }}-xcode-${{ steps.toolchain.outputs.xcode }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            ccache-${{ runner.os }}-${{ runner.arch }}-xcode-${{ steps.toolchain.outputs.xcode }}-
+            ccache-v${{ inputs.cache_version || '1' }}-${{ runner.os }}-${{ runner.arch }}-xcode-${{ steps.toolchain.outputs.xcode }}-
 
       # Writes ready=true as its very last act: if anything here fails, the build runs uncached.
       - name: Set up the compiler cache
@@ -270,17 +295,8 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-      # Saved only when the cached build succeeded, so a cache that breaks the build is not kept.
-      - name: Save the compiler cache
-        if: steps.build.outputs.mode == 'ccache'
-        continue-on-error: true
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            ~/.ccache
-          key: ccache-${{ runner.os }}-${{ runner.arch }}-xcode-${{ steps.toolchain.outputs.xcode }}-${{ github.run_id }}-${{ github.run_attempt }}
-
       # The build succeeded only on the second, uncached attempt: keep the log that says why.
+      # release.py matches this step's name to warn that the Mac built twice; keep them in step.
       - name: Upload the failed ccache build log
         if: steps.build.outputs.mode == 'plain' && steps.ccache_setup.outputs.ready == 'true'
         continue-on-error: true
@@ -326,6 +342,17 @@ jobs:
           name: LongOrbit-unsigned-ipa
           path: LongOrbit-unsigned.ipa
           if-no-files-found: error
+
+      # Saved only when the cached build succeeded and the .ipa was made and uploaded, so a cache
+      # that breaks the build or the app is not kept. release.py waits for the whole run anyway.
+      - name: Save the compiler cache
+        if: steps.build.outputs.mode == 'ccache'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.ccache
+          key: ccache-v${{ inputs.cache_version || '1' }}-${{ runner.os }}-${{ runner.arch }}-xcode-${{ steps.toolchain.outputs.xcode }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Upload the build log on failure
         if: failure()
