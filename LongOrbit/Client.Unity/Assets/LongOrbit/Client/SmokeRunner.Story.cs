@@ -240,7 +240,7 @@ namespace LongOrbit.Client
 
         // ------------------------------------------------------------------ v0.28.0 "Feel it"
 
-        private static string Inv(float v, string format) { return v.ToString(format, System.Globalization.CultureInfo.InvariantCulture); }
+        private static string FeelInv(float v, string format) { return v.ToString(format, System.Globalization.CultureInfo.InvariantCulture); }
 
         /// <summary>
         /// The feedback of v0.28.0 on the late game, after the story cards: text marks, a docking with
@@ -365,7 +365,7 @@ namespace LongOrbit.Client
                 Vector2 band = hud.FreeBandPixels();
                 float star = world.FeelStarScreenShare();
                 Check(world.FeelFleetFramed, "the Fleet tab frames the fleet");
-                Check(star < 0.2f, "the star stays small behind the Fleet sheet (" + Inv(star * 100f, "0") + "% of the screen height)");
+                Check(star < 0.2f, "the star stays small behind the Fleet sheet (" + FeelInv(star * 100f, "0") + "% of the screen height)");
                 int inside = 0, ends = 0;
                 string outside = "";
                 if (FeelInBand(world.StationWorld(), band)) inside++; else outside += " station";
@@ -379,12 +379,12 @@ namespace LongOrbit.Client
                         if (FeelInBand(world.BodyPosition(c.BodyId), band)) inside++; else outside += " " + G.BodyName(c.BodyId);
                     }
                 Check(inside == ends, "the station and every route end in this system are inside the band the Fleet sheet leaves free (" + inside + " of " + ends
-                      + (outside.Length > 0 ? ", outside:" + outside : "") + ", band " + Inv(band.x, "0") + "-" + Inv(band.y, "0") + " px)");
+                      + (outside.Length > 0 ? ", outside:" + outside : "") + ", band " + FeelInv(band.x, "0") + "-" + FeelInv(band.y, "0") + " px)");
                 yield return Shot("33a_fleet_camera");
                 Check(hud.Click("tab-map"), "Map tab opens again");
                 yield return Frames(2);
                 Check(!world.FeelFleetFramed && Mathf.Abs(_app.Rig.Distance - distance0) < 0.01f,
-                      "leaving the Fleet tab puts the system framing back (distance " + Inv(_app.Rig.Distance, "0.0") + ", was " + Inv(distance0, "0.0") + ")");
+                      "leaving the Fleet tab puts the system framing back (distance " + FeelInv(_app.Rig.Distance, "0.0") + ", was " + FeelInv(distance0, "0.0") + ")");
 
                 // --- a world's close-up with the Fleet tab over it, after a skip of time (v0.27's 09_fleet_running)
                 int colonyBody = -1;
@@ -405,7 +405,7 @@ namespace LongOrbit.Client
                     float share = world.FeelStarScreenShare();
                     Check(colonyAt.z > 0f && colonyAt.x > 0f && colonyAt.x < 1f && colonyAt.y > 0f && colonyAt.y < 1f,
                           "after a skip of time in a close-up the view is still on the colony, not swept off it (colony at "
-                          + Inv(colonyAt.x, "0.00") + ", " + Inv(colonyAt.y, "0.00") + " of the screen; the star spans " + Inv(share * 100f, "0") + "% of its height)");
+                          + FeelInv(colonyAt.x, "0.00") + ", " + FeelInv(colonyAt.y, "0.00") + " of the screen; the star spans " + FeelInv(share * 100f, "0") + "% of its height)");
                     yield return Shot("33b_closeup_after_skip");
                     _app.BackToSystem();
                 }
