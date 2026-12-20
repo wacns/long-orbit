@@ -31,7 +31,11 @@ namespace LongOrbit.Client
 
         // ------------------------------------------------------------------ budgets
 
-        /// <summary>Every station, facility and ship mesh is within its triangle budget.</summary>
+        /// <summary>
+        /// Every station, facility and ship mesh is within its triangle budget. One mesh per frame:
+        /// each new mesh bakes its occlusion, so building them all at once would be one long frame
+        /// in the run's worst-frame figure.
+        /// </summary>
         private IEnumerator CheckHardwareMeshes()
         {
             int station = 0, facility = 0, ship = 0;
@@ -40,17 +44,20 @@ namespace LongOrbit.Client
             {
                 int n = MeshTriangles(MeshFactory.Station(tier));
                 if (n > station) { station = n; stationWorst = "tier " + tier; }
+                yield return null;
             }
             foreach (FacilityType type in Enum.GetValues(typeof(FacilityType)))
                 for (int tier = 1; tier <= 3; tier++)
                 {
                     int n = MeshTriangles(MeshFactory.Facility(type, tier));
                     if (n > facility) { facility = n; facilityWorst = type + " tier " + tier; }
+                    yield return null;
                 }
             foreach (ShipRole role in Enum.GetValues(typeof(ShipRole)))
             {
                 int n = MeshTriangles(MeshFactory.Ship(role));
                 if (n > ship) { ship = n; shipWorst = role.ToString(); }
+                yield return null;
             }
             Check(station > 0 && station <= StationTriangleBudget, "every station look is within " + StationTriangleBudget + " triangles (largest " + station + ", " + stationWorst + ")");
             Check(facility > 0 && facility <= FacilityTriangleBudget, "every building is within " + FacilityTriangleBudget + " triangles (largest " + facility + ", " + facilityWorst + ")");
