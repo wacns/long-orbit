@@ -135,9 +135,10 @@ def apk_signers(apk: Path, build_tools: Path, env: dict | None = None) -> tuple[
     """(verifies, certificate SHA-256 digests, apksigner output)."""
     result = _run([_tool(build_tools, "apksigner"), "verify", "--verbose", "--print-certs", apk], env)
     output = result.stdout + result.stderr
-    # Older apksigner labels signers "Signer #1"; newer ones may label them by SDK range
-    # ("Signer (minSdkVersion=24, maxSdkVersion=2147483647)"). Accept any label.
-    digests = re.findall(r"^Signer\b[^\n]*?certificate SHA-256 digest: ([0-9a-fA-F]{64})\s*$", output, re.MULTILINE)
+    # apksigner's signer labels vary by version: "Signer #1 certificate ...", "Signer (minSdkVersion=24,
+    # maxSdkVersion=...) certificate ...", and build-tools 37's "V3.0 Signer: certificate ...".
+    # Accept any of them; the digest itself is what is checked.
+    digests = re.findall(r"^(?:V[\d.]+ )?Signer\b[^\n]*?certificate SHA-256 digest: ([0-9a-fA-F]{64})\s*$", output, re.MULTILINE)
     return result.returncode == 0 and "Verifies" in output, [d.lower() for d in digests], output
 
 
