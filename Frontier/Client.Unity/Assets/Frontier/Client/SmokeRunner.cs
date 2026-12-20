@@ -824,6 +824,8 @@ namespace Frontier.Client
             Check(hud.Click("set-markers") && Settings.StatusMarkers, "a second press on Status markers turns them back on");
 
             // Text size cycles Normal, Large, Larger: press until Larger, whatever the device had.
+            float width0 = hud.PanelWidth;
+            Vector2 bars0 = hud.FixedBarHeights();
             for (int press = 0; press < 3 && Settings.TextSize != TextSize.Larger; press++) hud.Click("set-text-size");
             Check(Settings.TextSize == TextSize.Larger, "Text size button reaches Larger");
             if (!Settings.HighContrast) hud.Click("set-contrast");
@@ -836,6 +838,13 @@ namespace Frontier.Client
             yield return Frames(4);
             Check(hud.TextSizeApplied == TextSize.Larger && hud.TextScaleApplied > 1.25f && hud.HighContrastShown, "larger text and high contrast are applied without a restart (scale "
                   + hud.TextScaleApplied.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) + ")");
+            // Measured, not just what the HUD asked for: the panel really is narrower in panel units.
+            float expected = Settings.TextScale(TextSize.Larger) / Settings.TextScale(_textSize0), width1 = hud.PanelWidth;
+            Check(width1 > 0f && Mathf.Abs(width0 / width1 - expected) < 0.03f, "the panel scale took effect (root width " + width0.ToString("0") + " -> " + width1.ToString("0")
+                  + ", expected ratio " + expected.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) + ")");
+            Vector2 bars1 = hud.FixedBarHeights();
+            Check(bars1.x >= bars0.x - 1f && bars1.y >= bars0.y - 1f, "the resource bar and tab bar are not squashed at Larger text (heights "
+                  + bars0.x.ToString("0") + "/" + bars0.y.ToString("0") + " -> " + bars1.x.ToString("0") + "/" + bars1.y.ToString("0") + ")");
             Check(hud.LayoutLooksValid(), "HUD has a valid layout at Larger text with high contrast");
             Check(hud.LayoutFits(), "at Larger text the top area, sheet and tab bar fit the screen without overlapping (" + hud.LayoutSummary() + ")");
             yield return MeasureText();

@@ -66,7 +66,7 @@ namespace Frontier.Client
             // Larger text makes the top area (resources, contract, hint, toasts) taller in panel
             // units, so the sheet (which scrolls) gives up some of its share of the screen.
             _sheetHost.style.maxHeight = Length.Percent(size == TextSize.Larger ? 42 : size == TextSize.Large ? 48 : 52);
-            _maxToasts = size == TextSize.Larger ? 2 : 3;
+            _maxToasts = size == TextSize.Normal ? 3 : 2;
         }
 
         // ------------------------------------------------------------------ settings card buttons
@@ -223,6 +223,19 @@ namespace Frontier.Client
             bool sheetShown = _sheetHost.childCount > 0 && sheet.height > 1f;
             return !float.IsNaN(topEnd) && tabs.yMax <= root.yMax + 2f && tabs.yMin >= root.yMin
                    && (!sheetShown || (topEnd <= sheet.yMin + 2f && sheet.yMax <= tabs.yMin + 2f));
+        }
+
+        /// <summary>Width of the HUD root in panel units: 1080 at Normal on a 1080-wide reference, less at larger text sizes.</summary>
+        public float PanelWidth { get { return _root.resolvedStyle.width; } }
+
+        /// <summary>
+        /// Heights of the resource bar (x) and tab bar (y) in panel units. Their content never wraps, so
+        /// they stay the same at every text size unless the column is overfull and squashes them.
+        /// </summary>
+        public Vector2 FixedBarHeights()
+        {
+            var resbar = _root.Q(className: "resbar");
+            return new Vector2(resbar != null ? resbar.layout.height : 0f, _tabbar.layout.height);
         }
 
         /// <summary>Layout facts for the accessibility smoke check message.</summary>

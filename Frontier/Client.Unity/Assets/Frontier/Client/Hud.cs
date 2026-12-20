@@ -274,7 +274,7 @@ namespace Frontier.Client
                 t.Root.pickingMode = PickingMode.Ignore;
                 Text(t.Root, message, null);
                 _toasts.Add(t);
-                if (_toasts.Count > _maxToasts)
+                while (_toasts.Count > _maxToasts)
                 {
                     _toasts[0].Root.RemoveFromHierarchy();
                     _toasts.RemoveAt(0);
