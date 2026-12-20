@@ -348,7 +348,12 @@ namespace LongOrbit.Client
         private void PollStory()
         {
             if (!StoryAuto || OverlayOpen) return;
-            if (_routeShip >= 0 || _confirmReset || _confirmDemolishSlot >= 0) return;
+            // Only while the route editor or a confirmation is on screen: the flags outlive a tab change.
+            bool routeEditor = _routeShip >= 0 && _app.Tab == Tab.Fleet;
+            bool resetConfirm = _confirmReset && _app.Tab == Tab.Command;
+            bool demolishConfirm = _confirmDemolishSlot >= 0 && _app.Tab == Tab.Map && !_app.GalaxyOpen
+                                   && _app.FocusedBody >= 0 && _app.SelectedSlot == _confirmDemolishSlot;
+            if (routeEditor || resetConfirm || demolishConfirm) return;
             float now = Time.unscaledTime;
             if (!StoryNoWait && (now - _overlayClosedAt < StoryAfterOverlay || now - _storyClosedAt < StoryAfterStory)) return;
             int beat = Story.NextBeat(G);

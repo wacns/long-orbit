@@ -9,16 +9,20 @@ namespace LongOrbit.Client
     /// <summary>
     /// v0.26.0: the story section of the full run, played last so every pinned check before it sees
     /// the screens it always did. Story cards, notes and the introduction never appear by themselves
-    /// in a scripted run (Hud.StoryAuto is false); this section switches them on, plays them, and
-    /// switches them off again before the run's closing checks.
+    /// in a scripted run (Hud.StoryAuto is false); each part switches them on, plays them, and
+    /// switches them off again. It comes in two parts around the run's closing checks, so those
+    /// still look at the fixed-seed late game, not at the new game Start over makes.
+    /// RunStoryCards, on the late game:
     ///   1. the late game's story cards, one at a time (their waiting times zeroed by a test hook);
-    ///   2. the Handbook and its expedition log;
+    ///   2. the Handbook and its expedition log.
+    /// RunStoryOpening, after the closing checks:
     ///   3. Start over: the introduction opens by itself, card by card, with its camera shots, and
     ///      fits at Larger text with high contrast; Begin hands over to the guide;
     ///   4. the introduction comes before a welcome-back summary, and Skip clears it;
     ///   5. the first survey brings the data briefing note;
-    ///   6. ships cannot be bought before the first outpost;
-    ///   7. Settings replays the introduction without changing the save.
+    ///   6. ships cannot be bought before the first outpost, even with the money for them;
+    ///   7. the first welcome-back summary carries the away line, once;
+    ///   8. Settings replays the introduction without changing the save.
     /// </summary>
     public sealed partial class SmokeRunner
     {
@@ -28,9 +32,9 @@ namespace LongOrbit.Client
             Check(missing.Count == 0, "no missing string keys " + where + (missing.Count > 0 ? " (" + string.Join(", ", missing) + ")" : ""));
         }
 
-        private IEnumerator RunStory()
+        /// <summary>Switches the story on for a part of this section, on the plain map.</summary>
+        private IEnumerator StoryOn()
         {
-            var hud = _app.Hud;
             TakeSettings();
             Settings.Guidance = true;
             Hud.StoryAuto = true;
@@ -38,6 +42,26 @@ namespace LongOrbit.Client
             _app.SetTab(Tab.Map);
             _app.ClearSelection();
             yield return Frames(2);
+        }
+
+        /// <summary>Hand back: nothing appears by itself again, settings as they were, the plain map.</summary>
+        private IEnumerator StoryOff()
+        {
+            Hud.StoryAuto = false;
+            Hud.StoryNoWait = false;
+            RestoreSettings();
+            Settings.Guidance = true;
+            _app.SetTab(Tab.Map);
+            _app.ClearSelection();
+            _app.StructureVersion++;
+            yield return new WaitForSecondsRealtime(0.6f);
+        }
+
+        /// <summary>Sections 1 and 2, on the late game, before the run's closing checks.</summary>
+        private IEnumerator RunStoryCards()
+        {
+            var hud = _app.Hud;
+            yield return StoryOn();
 
             // --- 1. story cards on the late game: each due beat once, lowest first
             var shown = new List<int>();
@@ -74,6 +98,14 @@ namespace LongOrbit.Client
             Check(hud.Click("help-close"), "Close leaves the Handbook");
             yield return Frames(2);
             Check(!hud.OverlayOpen && hud.ModalPicking == PickingMode.Ignore, "the overlay slot lets taps through again after the Handbook");
+            yield return StoryOff();
+        }
+
+        /// <summary>Sections 3 to 8, after the run's closing checks: Start over replaces the late game.</summary>
+        private IEnumerator RunStoryOpening()
+        {
+            var hud = _app.Hud;
+            yield return StoryOn();
 
             // --- 3. Start over: the introduction opens by itself (the full run never saves)
             _app.StartNewGame();
@@ -88,14 +120,17 @@ namespace LongOrbit.Client
 
             Check(hud.Click("intro-next"), "Next moves to the station card");
             yield return new WaitForSecondsRealtime(1.0f);
-            Vector3 station = _app.World.StationWorld(), target = _app.Rig.Target;
-            float off = new Vector2(station.x - target.x, station.z - target.z).magnitude;
-            Check(hud.IntroPage == 1 && off < 1f, "the second card frames the station (" + off.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) + " units off)");
+            // Where the rendered camera is, not what the rig was asked for: the shot sits 5.5 to 6.5 units from the station.
+            Vector3 station = _app.World.StationWorld();
+            float off = Vector3.Distance(_app.Cam.transform.position, new Vector3(station.x, 0f, station.z));
+            Check(hud.IntroPage == 1 && off > 4.5f && off < 8f, "the second card frames the station (camera " + off.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) + " units from it)");
             yield return Shot("31e_intro_card_2");
 
             Check(hud.Click("intro-next"), "Next moves to the last card");
             yield return new WaitForSecondsRealtime(2.8f);
             int world = Story.IntroWorld(G);
+            // Only the pull-back can have set this before Begin: the station shot is 5.5 to 6.5 units out.
+            Check(Mathf.Abs(_app.Rig.Distance - 37f) < 0.01f, "the last card pulls back to the system view (" + _app.Rig.Distance.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) + ")");
             Check(hud.IntroPage == 2 && hud.Has("intro-begin") && !hud.Has("intro-skip"), "the last card offers Begin and no Skip");
             Check(world >= 0 && hud.OverlayText().Contains(G.BodyName(world)), "the last card names the first world to survey");
             CheckNoMissingKeys("on the last introduction card");
@@ -151,14 +186,34 @@ namespace LongOrbit.Client
             yield return Frames(2);
             Check(!hud.Has("tip-ok"), "the note does not come back");
 
-            // --- 6. no ships for sale before the first outpost
+            // --- 6. no ships for sale before the first outpost, even with the money for both (in memory only)
+            G.State.Credits += 10_000L * Units.Credits;
+            G.State.Station.Alloy += 200 * Units.Alloy;
+            _app.StructureVersion++;
             _app.SetTab(Tab.Fleet);
             yield return Frames(3);
-            bool offered = hud.Has("hauler-buy") || hud.Has("scout-buy");
+            bool offered = hud.Has("hauler-buy") && hud.Has("scout-buy");
             Check(offered && !hud.Click("hauler-buy") && !hud.Click("scout-buy"), "ships cannot be bought before the first outpost");
             Check(hud.ShowsText(Strings.T("hud.fleet.too_early")), "the Fleet tab says why");
 
-            // --- 7. Settings replays the introduction and changes nothing saved
+            // --- 7. the first welcome-back summary carries the away line, and only the first
+            _app.SetTab(Tab.Map);
+            _app.OfflineReport = new SettleReport { ElapsedMs = 120_000 };
+            _app.StructureVersion++;
+            yield return Frames(3);
+            Check(hud.Has("offline-ok") && hud.OverlayText().Contains(Strings.T("story.away")), "the first welcome-back summary carries the away line");
+            CheckNoMissingKeys("on the welcome-back summary");
+            Check(hud.Click("offline-ok"), "Continue closes the welcome-back summary");
+            yield return Frames(2);
+            Check(G.IsStoryShown(Story.Away), "Continue records the away line");
+            _app.OfflineReport = new SettleReport { ElapsedMs = 120_000 };
+            _app.StructureVersion++;
+            yield return Frames(3);
+            Check(hud.Has("offline-ok") && !hud.OverlayText().Contains(Strings.T("story.away")), "the next welcome-back summary has no away line");
+            Check(hud.Click("offline-ok"), "Continue closes the second welcome-back summary");
+            yield return Frames(2);
+
+            // --- 8. Settings replays the introduction and changes nothing saved
             _app.SetTab(Tab.Command);
             yield return Frames(2);
             hud.ScrollTo("settings-card");
@@ -171,16 +226,7 @@ namespace LongOrbit.Client
             Check(hud.Click("intro-skip"), "Skip closes the replay");
             yield return Frames(2);
             Check(!hud.OverlayOpen && G.State.TipsSeen == tips && string.Join(",", G.State.StoryShown) == story, "the replay changed nothing in the save");
-
-            // Hand back: nothing appears by itself again, settings as they were, the plain map.
-            Hud.StoryAuto = false;
-            Hud.StoryNoWait = false;
-            RestoreSettings();
-            Settings.Guidance = true;
-            _app.SetTab(Tab.Map);
-            _app.ClearSelection();
-            _app.StructureVersion++;
-            yield return new WaitForSecondsRealtime(0.6f);
+            yield return StoryOff();
         }
     }
 }
