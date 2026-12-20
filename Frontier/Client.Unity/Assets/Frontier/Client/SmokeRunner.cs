@@ -532,7 +532,11 @@ namespace Frontier.Client
                 Check(G.StationUpgrading(), "station upgrade to level " + target + " is under way");
                 yield return Frames(2);
                 Check(!hud.Click("act-station-upgrade"), "Upgrade button is disabled while the station upgrades");
-                if (target == stationStart + 1) yield return Shot("22a_station_card_upgrading");
+                if (target == stationStart + 1)
+                {
+                    hud.ScrollTo("station-card");   // below the This week card since v0.20.0
+                    yield return Shot("22a_station_card_upgrading");
+                }
                 Advance(G.State.StationUpgradeEndMs - _app.NowMs + 2000);
                 yield return Frames(2);
                 Check(G.StationLevel() == target && !G.StationUpgrading(), "station reached level " + target);
@@ -1166,10 +1170,30 @@ namespace Frontier.Client
                             if (G.Upgrade(c.Id, f.Slot, now) == Err.Ok) return "upgraded " + Strings.FacilityName(f.Type) + " on " + G.BodyName(c.BodyId);
                         }
                     return "nothing to build";
-                default:
-                    // Industrial Initiative and Scientific Breakthrough: the haulers and laboratories at work.
+                case WeeklyEventKind.IndustrialInitiative:
+                {
+                    // Room at the station (alloy is kept by default, and a full station takes no
+                    // deliveries), and a hauler bringing alloy from a refinery colony.
+                    if (G.State.Station.Alloy > 0) G.Sell(Res.Alloy, -1, now);
+                    bool route = false;
+                    foreach (var r in G.State.Routes) if (r.Resource == Res.Alloy && r.ToLoc == 0) route = true;
+                    if (!route)
+                    {
+                        Colony refinery = null;
+                        foreach (var c in G.State.Colonies)
+                            foreach (var f in c.Facilities)
+                                if (refinery == null && f.Type == FacilityType.Refinery && f.Level > 0) refinery = c;
+                        Ship hauler = null;
+                        foreach (var s in G.State.Ships) if (s.Role == ShipRole.Hauler && (hauler == null || G.FindRouteByShip(s.Id) == null)) hauler = s;
+                        if (refinery != null && hauler != null) G.AssignRoute(hauler.Id, refinery.Id, 0, Res.Alloy, now);
+                    }
                     Advance(10 * 60_000);
-                    return "ten minutes of deliveries and laboratory work";
+                    return "ten minutes of alloy deliveries";
+                }
+                default:
+                    // Scientific Breakthrough: the laboratories at work.
+                    Advance(10 * 60_000);
+                    return "ten minutes of laboratory work";
             }
         }
 

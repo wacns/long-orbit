@@ -40,7 +40,8 @@ namespace Frontier.Core
              .Add("event.colonydevelopment.blurb", "Invest in your empire: credits spent on colonies, facilities, colony tiers, ships, the command station, megaprojects and jumps count.")
              .Add("event.colonydevelopment.progress", "{0} / {1} cr invested");
 
-            t.Add("job.event_tier", "{0}: tier {1} reached. Its reward waits on the Command tab.");
+            t.Add("job.event_tier", "{0}: tier {1} reached. Its reward waits on the Command tab.")
+             .Add("job.event_granted", "Unclaimed rewards from {0} were added for you.");
 
             // The "This week" card (Command tab)
             t.Add("hud.event.this_week", "THIS WEEK")

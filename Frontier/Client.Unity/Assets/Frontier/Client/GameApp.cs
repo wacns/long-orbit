@@ -80,6 +80,8 @@ namespace Frontier.Client
 
         private const string SaveFile = "frontier_save_v1.json";
         private float _settleTimer, _saveTimer;
+        /// <summary>The weekly event the HUD was last built for (WeekPlus1), so a new week rebuilds it.</summary>
+        private int _eventWeek;
         private long _savedRevision = -1;
         private bool _started;
         private string _saveDir;
@@ -354,6 +356,14 @@ namespace Frontier.Client
             {
                 _settleTimer = 0f;
                 var report = Game.Settle(NowMs, true);
+                // A new week brings a new weekly event: the Command tab's card shows it at once.
+                var weekly = Game.CurrentEvent();
+                int week = weekly != null ? weekly.WeekPlus1 : 0;
+                if (week != _eventWeek)
+                {
+                    _eventWeek = week;
+                    StructureVersion++;
+                }
                 if (report.Completed.Count > 0)
                 {
                     StructureVersion++;

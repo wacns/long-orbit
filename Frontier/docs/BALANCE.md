@@ -40,7 +40,8 @@ are given, progress from counters the rules keep, and nothing is paid for.
   out then and stored in the event, so nothing in flight changes. They are rounded up to two
   significant figures.
 - **Joining mid-week** (a new game, or an older save loading) shortens the goals to the share of
-  the week left, a seventh at least. The floors are not shortened, and neither are the rewards.
+  the week left (rounded up), a seventh at least. The floors are not shortened, and neither are
+  the rewards.
 - **Rewards**, a few hours of the economy's own output:
   - tier 1: 1 hour of income in credits (at least 100);
   - tier 2: 2 hours of income (at least 200) and an hour of alloy deliveries (at least 10);
@@ -51,8 +52,8 @@ are given, progress from counters the rules keep, and nothing is paid for.
     rewards, not sales. No reward moves a scored counter.
   - A commendation is a count on the Empire card. It gives no bonus.
 - **Claiming.** `ClaimEventReward(week, tier)` pays a reached tier once. Last week's rewards can
-  be claimed until the end of the following week. Then the settlement grants whatever is left, so
-  nothing is lost by being away.
+  be claimed until the end of the following week. Then the settlement grants whatever is left,
+  with a line in its report, so nothing is lost by being away.
 - **Time.** A week's end is handled like a finished job: the settlement stops on the first tick
   at or after Monday 00:00 UTC and, in this order:
   1. grants last week's unclaimed rewards;
@@ -121,8 +122,8 @@ Five seeds × three profiles × 30 days. Before is v0.19.0 (`V019Config`, events
   - Casual and Daily: at least tier 1 every week.
 - `EveryMilestoneIsReachableByAnEngagedPlayer` now covers 38 milestones.
 - No band moved. Casual seed 7 keeps 10 facility levels to buy after day 6 (the band is 10).
-- **Test time:** unchanged. The same four 30-day games run; on this machine today the whole
-  suite takes 18 s before and after this release (9 s earlier in the day, under less load).
+- **Test time:** the same four 30-day games run. The new `EventTests` take about 0.4 s; the
+  suite as a whole took as long before this release as after it when timed side by side.
 
 ## Remaining concerns (v0.20.0)
 
@@ -133,6 +134,10 @@ Five seeds × three profiles × 30 days. Before is v0.19.0 (`V019Config`, events
   Development or Frontier Survey week will do better than the daily bot.
 - **A harvest-only empire** delivers no alloy, so Industrial Initiative weeks would stay at the
   floors for it; every real empire refines.
+- **Coming back mid-week.** A week starts on Monday whether or not the game is open, with goals
+  for the whole week. A player who returns on Thursday finds three days gone; what the colonies
+  produced while they were away (up to the away limit) counts. Only a new game, or a save from
+  before v0.20.0 last played earlier that week, starts with shortened goals.
 - **Local time.** Weeks follow the device clock, which the player can change. The M5 backend
   should pass server time, as for everything else.
 

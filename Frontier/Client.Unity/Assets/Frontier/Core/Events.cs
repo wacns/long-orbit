@@ -228,8 +228,9 @@ namespace Frontier.Core
 
             long income, alloy, lab;
             MeasureRates(out income, out alloy, out lab);
+            // Rounded up: a week's event starts on the first tick at or after Monday, up to a second late.
             long window = Math.Max(0, e.EndMs - atMs);
-            int share = (int)Math.Max(Config.EventMinWindowPermille, Math.Min(1000, window * 1000 / WeeklyEvents.WeekMs));
+            int share = (int)Math.Max(Config.EventMinWindowPermille, Math.Min(1000, (window * 1000 + WeeklyEvents.WeekMs - 1) / WeeklyEvents.WeekMs));
             long[] goals = new long[WeeklyEvents.Tiers];
             long scale = WeeklyEvents.Scale(e.Kind);
             for (int i = 0; i < goals.Length; i++)
@@ -291,8 +292,14 @@ namespace Frontier.Core
             var last = LastEvent();
             if (last != null)
             {
+                bool granted = false;
                 for (int tier = 1; tier <= WeeklyEvents.Tiers; tier++)
-                    if (EventTierClaimable(last, tier)) GrantEventTier(last, tier);
+                {
+                    if (!EventTierClaimable(last, tier)) continue;
+                    GrantEventTier(last, tier);
+                    granted = true;
+                }
+                if (granted) _eventNotices.Add(Strings.F("job.event_granted", Strings.EventName(last.Kind)));
             }
             State.EventLast = new WeeklyEventState();
 

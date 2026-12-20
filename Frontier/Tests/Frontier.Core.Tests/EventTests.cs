@@ -409,8 +409,9 @@ namespace Frontier.Core.Tests
             long end = Monday + Week;
             g.Settle(end - 1000, true);
             Assert.Equal(rewarded, g.State.Stats.CreditsRewarded);
-            g.Settle(end + 1000, true);
+            var granted = g.Settle(end + 1000, true);
             Assert.Equal(rewarded + last.Credits2 * Units.Credits, g.State.Stats.CreditsRewarded);
+            Assert.Contains(Strings.F("job.event_granted", Strings.EventName(last.Kind)), granted.Completed);
             Assert.Equal(alloy + last.Alloy2 * Units.Alloy, g.State.Station.Alloy);
             Assert.True(g.LastEvent() == null || Game.WeekOfEvent(g.LastEvent()) == week + 1);
             Assert.Equal(Err.UnknownTarget, g.ClaimEventReward(week, 2, end + 2000));
@@ -441,8 +442,9 @@ namespace Frontier.Core.Tests
         [Fact]
         public void SettlingAcrossAWeekEndInOnePieceOrManyGivesTheSameState()
         {
-            // A research project and a station upgrade still running when the week ends.
-            long now = Monday - 100_000;
+            // A research project and a station upgrade still running when the week ends; the game
+            // was not started on a whole second, so its ticks do not fall on Monday 00:00.
+            long now = Monday - 100_000 + 437;
             var a = Producing(2026, now);
             a.FindResearch(2).Status = ResearchStatus.Done;
             a.FindResearch(3).Status = ResearchStatus.Done;
@@ -459,7 +461,22 @@ namespace Frontier.Core.Tests
             long t = now;
             while (t < end) { t = Math.Min(end, t + rng.Range(1, 3 * 3600) * 1000L + rng.Range(0, 999)); b.Settle(t, false); }
             Assert.Equal(WeekT0 + 1, Game.WeekOfEvent(a.CurrentEvent()));
+            Assert.Equal(Monday + 437, a.CurrentEvent().StartMs);   // the first tick of the week
             Assert.Equal(Dump(a.State), Dump(b.State));
+        }
+
+        [Fact]
+        public void AWeekStartingOnALateTickStillGetsTheWholeWeeksGoals()
+        {
+            // Created 495 ms past a whole second: the week's first tick is 495 ms after Monday 00:00.
+            long seed = SeedFor(WeeklyEventKind.FrontierSurvey, WeekT0);
+            var g = Game.NewGame(GameConfig.CreateDefault(), seed, T0 - Week + 495);
+            g.Settle(T0, true);
+            var e = g.CurrentEvent();
+            Assert.Equal(WeeklyEvents.WeekStartMs(WeekT0) + 495, e.StartMs);
+            Assert.Equal(g.Config.EventSurveyGoals[0], e.Goal1);
+            Assert.Equal(g.Config.EventSurveyGoals[1], e.Goal2);
+            Assert.Equal(g.Config.EventSurveyGoals[2], e.Goal3);
         }
 
         [Fact]
