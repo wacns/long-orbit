@@ -164,7 +164,8 @@ namespace Frontier.Core
     {
         // 3: the research tree grew to three branches (v0.5.0).
         // 4: sector gates lead to further sectors (v0.7.0).
-        public int RulesVersion = 4;
+        // 5: the command station can be upgraded (v0.8.0).
+        public int RulesVersion = 5;
         public int GenVersion = 1;
 
         public long StartCredits = 400;
@@ -246,6 +247,25 @@ namespace Frontier.Core
         // normal jump (credits and alloy, before research) and takes this much longer (before research).
         public int GateCostMultiplier = 3;
         public int GateExtraSeconds = 300;
+
+        // Command station upgrades (v0.8.0). The cost of reaching level L (2..StationMaxLevel) grows
+        // from the level 2 price by the growth factor for every level after 2; so does the time,
+        // from 60 seconds at level 2 to about two hours at level 10 (before research).
+        public int StationMaxLevel = 10;
+        public long StationBaseCredits = 1500;
+        public int StationCreditGrowthPermille = 1800;
+        public long StationBaseAlloy = 40;
+        public int StationAlloyGrowthPermille = 1600;
+        public int StationBaseSeconds = 60;
+        public int StationTimeGrowthPermille = 1820;
+        /// <summary>Station ore and alloy storage per level above 1, as a share of the level 1 storage.</summary>
+        public int StationStoragePermillePerLevel = 500;
+        /// <summary>One more hauler can be owned at every multiple of this level (3, 6 and 9).</summary>
+        public int StationHaulerEveryLevels = 3;
+        /// <summary>Round trips to or from the station take this much less time per level above 1 (docking).</summary>
+        public int StationRouteTimePermillePerLevel = 30;
+        /// <summary>Ore and alloy sell for this much more per level above 1 (adds to the Trade Exchange group).</summary>
+        public int StationMarketPermillePerLevel = 20;
 
         public int MaxScouts = 3;
         /// <summary>Price of the next scout, indexed by the number already owned.</summary>
@@ -526,5 +546,14 @@ namespace Frontier.Core
         }
 
         public long JumpCostAlloy(int systems) { return JumpAlloyPerSystem * systems; }
+
+        /// <summary>Credits to upgrade the command station to <paramref name="targetLevel"/> (2 or more).</summary>
+        public long StationUpgradeCredits(int targetLevel) { return GrowCeil(StationBaseCredits, StationCreditGrowthPermille, Math.Max(0, targetLevel - 2)); }
+
+        /// <summary>Station alloy to upgrade the command station to <paramref name="targetLevel"/> (2 or more).</summary>
+        public long StationUpgradeAlloy(int targetLevel) { return GrowCeil(StationBaseAlloy, StationAlloyGrowthPermille, Math.Max(0, targetLevel - 2)); }
+
+        /// <summary>Upgrade time in milliseconds to <paramref name="targetLevel"/>, before research.</summary>
+        public long StationUpgradeMs(int targetLevel) { return GrowCeil(StationBaseSeconds, StationTimeGrowthPermille, Math.Max(0, targetLevel - 2)) * 1000; }
     }
 }

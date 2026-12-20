@@ -147,6 +147,13 @@ namespace Frontier.Core
         public long Credits;
         public long ResearchData;
         public Inventory Station = new Inventory();
+        /// <summary>
+        /// Command station level, 1 to GameConfig.StationMaxLevel. 0 (saves from before v0.8.0)
+        /// means level 1; read it through Game.StationLevel().
+        /// </summary>
+        public int StationLevel;
+        /// <summary>When the station upgrade under way finishes; 0 when none is running.</summary>
+        public long StationUpgradeEndMs;
         public bool AutoSellOre = true;
         public bool AutoSellAlloy;
 

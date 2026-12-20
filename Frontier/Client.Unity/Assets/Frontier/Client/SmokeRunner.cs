@@ -499,6 +499,63 @@ namespace Frontier.Client
             _app.BackToSystem();
             yield return Frames(3);
 
+            // --- command station upgrades, pressed on the Command tab's Station card
+            // (test grant of each step's price: scripted run only, in-memory game)
+            Check(hud.Click("tab-command"), "Command tab opens for the station card");
+            yield return Frames(2);   // the HUD builds the new tab's panel on the next frame
+            Check(hud.Has("station-card") && hud.Has("act-station-upgrade"), "Station card with an Upgrade button is on the Command tab");
+            int stationStart = G.StationLevel();
+            const int stationGoal = 7;   // the top look (levels 7-10)
+            for (int guardStation = 0; guardStation < 12 && G.StationLevel() < stationGoal; guardStation++)
+            {
+                int target = G.StationLevel() + 1;
+                G.State.Credits += G.Config.StationUpgradeCredits(target) * Units.Credits;
+                G.State.Station.Alloy += G.Config.StationUpgradeAlloy(target) * Units.Alloy;
+                _app.StructureVersion++;
+                yield return Frames(2);
+                Check(hud.Click("act-station-upgrade"), "Upgrade button starts the station upgrade to level " + target);
+                Check(G.StationUpgrading(), "station upgrade to level " + target + " is under way");
+                yield return Frames(2);
+                Check(!hud.Click("act-station-upgrade"), "Upgrade button is disabled while the station upgrades");
+                if (target == stationStart + 1) yield return Shot("22a_station_card_upgrading");
+                Advance(G.State.StationUpgradeEndMs - _app.NowMs + 2000);
+                yield return Frames(2);
+                Check(G.StationLevel() == target && !G.StationUpgrading(), "station reached level " + target);
+            }
+            Check(G.StationLevel() >= stationGoal, "station upgraded from level " + stationStart + " to " + G.StationLevel());
+            Check(G.MaxHaulers() == G.Config.MaxHaulers + 2, "station hauler bays raise the hauler limit (" + G.MaxHaulers() + ")");
+
+            // Frame the upgraded station in the system view: select it, then point the camera at it.
+            _app.SetTab(Tab.Map);
+            _app.SelectStation();
+            Check(_app.StationSelected, "the station can be selected");
+            for (float until = Time.realtimeSinceStartup + 1.4f; Time.realtimeSinceStartup < until; )
+            {
+                Vector3 stationAt = _app.World.StationWorld();
+                _app.Rig.Target = new Vector3(stationAt.x, 0f, stationAt.z);
+                _app.Rig.Distance = _app.Rig.MinDistance;
+                _app.Rig.Lift = 0.3f;   // the Command tab's sheet covers the lower half
+                yield return null;
+            }
+            yield return Shot("22_station_upgraded");
+            // One more upgrade left running shows the scaffold.
+            int scaffoldTarget = G.StationLevel() + 1;
+            G.State.Credits += G.Config.StationUpgradeCredits(scaffoldTarget) * Units.Credits;
+            G.State.Station.Alloy += G.Config.StationUpgradeAlloy(scaffoldTarget) * Units.Alloy;
+            Check(G.UpgradeStation(_app.NowMs) == Err.Ok, "a further station upgrade can be started to show the scaffold");
+            _app.StructureVersion++;
+            for (float until = Time.realtimeSinceStartup + 0.5f; Time.realtimeSinceStartup < until; )
+            {
+                Vector3 stationAt = _app.World.StationWorld();
+                _app.Rig.Target = new Vector3(stationAt.x, 0f, stationAt.z);
+                yield return null;
+            }
+            yield return Shot("22b_station_scaffold");
+            _app.ClearSelection();
+            _app.SetTab(Tab.Map);
+            _app.World.OnFocusChanged();   // back to the usual system camera
+            yield return Frames(3);
+
             _hudEnd = hud.Diagnostics();
             Check(hud.LayoutLooksValid(), "HUD has a valid layout at the end");
             yield return MeasureText();
