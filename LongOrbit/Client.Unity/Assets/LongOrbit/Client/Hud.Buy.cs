@@ -67,7 +67,7 @@ namespace LongOrbit.Client
         }
 
         /// <summary>Paid levels waiting behind the running upgrade.</summary>
-        private static int Queued(Facility f) { return 0; }
+        private static int Queued(Facility f) { return f.QueuedLevels; }
 
         // ------------------------------------------------------------------ facility upgrade
 

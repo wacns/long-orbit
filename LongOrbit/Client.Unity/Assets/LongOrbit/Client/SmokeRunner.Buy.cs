@@ -136,9 +136,11 @@ namespace LongOrbit.Client
             int before = Owned(f), queuedBefore = QueuedOf(f);
             bool running = f.UpgradeEndMs > 0;
             Check(hud.Click("act-upgrade"), "the upgrade button buys " + qm.Levels + " levels at once");
-            Check(Owned(f) == before + qm.Levels && f.UpgradeEndMs > 0, "every level bought is running or queued (level " + f.Level + ", "
-                  + QueuedOf(f) + " queued, " + qm.Levels + " bought)");
-            Check(QueuedOf(f) == queuedBefore + qm.Levels - (running ? 0 : 1) && QueuedOf(f) >= 1, "the levels after the first wait in the queue (" + QueuedOf(f) + ")");
+            // The click settles first, so a few more credits may arrive: at least the quoted levels.
+            int bought = Owned(f) - before;
+            Check(bought >= qm.Levels && f.UpgradeEndMs > 0, "every level bought is running or queued (level " + f.Level + ", "
+                  + QueuedOf(f) + " queued, " + bought + " bought, " + qm.Levels + " quoted)");
+            Check(QueuedOf(f) == queuedBefore + bought - (running ? 0 : 1) && QueuedOf(f) >= 1, "the levels after the first wait in the queue (" + QueuedOf(f) + ")");
             yield return Frames(2);
             Check(hud.ShowsText(Strings.F("hud.buy.queued", QueuedOf(f))), "the panel shows the queued levels");
             var missing = hud.FindMissingKeys();
@@ -176,6 +178,6 @@ namespace LongOrbit.Client
         /// <summary>Levels a facility has, is building or has paid for: where its next bought level starts.</summary>
         private static int Owned(Facility f) { return f.Level + (f.UpgradeEndMs > 0 ? 1 : 0) + QueuedOf(f); }
 
-        private static int QueuedOf(Facility f) { return 0; }
+        private static int QueuedOf(Facility f) { return f.QueuedLevels; }
     }
 }
