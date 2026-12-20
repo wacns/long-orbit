@@ -3,6 +3,40 @@
 Every release is listed here, newest first. The text under a version heading becomes that
 release's notes on GitHub.
 
+## v0.27.0 - 2026-12-20
+
+A new look, from orbit to the HUD.
+
+### What's Changed
+
+- Every world now has its own terrain, worked out the first time you see it: continents, coastlines, mountain ridges, basins, craters, dunes and polar caps, coloured from a palette seeded for that world, so no two worlds look alike. The terrain has relief that catches the light of its star, and near the line between day and night the mountains cast long shadows.
+- Seen small in the system view, worlds keep their continents, clouds and polar caps instead of fading to one flat colour, and their edges are smooth.
+- Up close, the ground shows fine surface grain (rock, cracked earth, sand ripples, snow, cratered dust and dark basalt), tinted to the world's own colours.
+- Atmospheres scatter the light: a blue haze on the day side, a reddish sunset band along the line between day and night, and a glow round the edge when the star is behind the world.
+- Clouds form bands and spiralling storms, drift slowly, cast shadows on the ground below and catch a bright edge near the line between day and night. Once a colony has grown, its city lights show through the gaps.
+- Gas giants have a dozen or more bands of different widths and colours, with swirls along their edges and small oval storms, and each band drifts at its own speed.
+- Oceans catch a glint of sunlight and shade from shallow to deep, volcanic worlds glow along the seams between their crust plates, and the night side of every world keeps a faint cool light so its shape still shows. Terraformed worlds turn green by latitude, with steppe and tundra toward the poles.
+- Each star system has its own sky: a nebula in its own colours, with bright cores and dark dust lanes, and a band of the Milky Way at its own angle. Jumping to another star changes the view.
+- The stars behind it are sharp points of light in many brightnesses and colours, denser along the Milky Way, with a few brighter stars carrying short spikes, in place of the soft blobs.
+- Your star has a moving surface: slowly churning cells, sunspots, an edge darker than its centre and a softer corona with a few prominences. Its colour follows its type.
+- The galaxy map sits on a galaxy: spiral arms, dust lanes and a bright core, lighter where you have explored. Stars are points of light whose spikes show whether they are open, charted or uncharted, and lanes glow, with pulses running along open ones.
+- A new finish on the whole picture: deeper blue-black space, a little more contrast and colour, and a glow kept for the brightest lights (stars, engines, windows, city lights and lava). Thin lines and the edges of worlds are smoother on phones. On Low graphics quality the glow stays on, at a lower cost, instead of switching off.
+- Orbit lines are brightest just behind each world and fade round the rest of the loop, and engine trails fade from white-hot to the engine's colour.
+- Ships, the station and buildings are made of painted and bare metal with panel detail and glints of sunlight, instead of pale plastic. Each colony and each ship has its own paint scheme. Solar panels are dark and glossy rather than glowing.
+- Hulls reflect the sky of the system they are in.
+- Shapes have bevelled edges and small details. The station's ring is a smooth band with rows of small lit windows, some on and some off. Engines have a hot flare and a short plume that grows with speed, and navigation lights blink.
+- Opening a colony now shows the settlement from a three-quarter angle, with the curve of the world and its sky behind it, fitted into the clear space between the top of the screen and the bottom panel. Route lines, orbit rings, the station and passing ships no longer cross the view.
+- Buildings stand on bevelled foundation slabs with markings and a dusty apron, and cast soft shadows on the ground. Empty sites show a pulsing ring, locked sites a few survey stakes. A building under construction rises from the ground behind a glowing line. Rovers are larger and have headlights.
+- New fonts: Chakra Petch for headings, numbers and buttons, and Noto Sans for everything else. Resource counters keep a fixed width, so they no longer shift as they change.
+- Icons throughout: credits, ore, alloy and data in the resource bar and in prices, an icon on every tab, and status markers told apart by shape as well as colour. Prices show as icon chips that turn red when you can't afford them, and tabs show a badge when something there is ready to claim or finished.
+- Panels are dark indigo instead of grey, with a bright top edge. Disabled buttons show a lock and stay readable. Colours keep one meaning each: teal to act, gold for rewards, amber or red with an icon for a problem. Progress bars are thicker.
+- The contract card is now a slim bar at the top that opens when you tap it and shimmers when its reward is ready. Long descriptions sit behind Details, colony rows can be tapped anywhere, and the names over worlds are small plates that no longer overlap each other or the panels.
+- Panels slide in, messages slide and fade, resource counts roll up to their new values, and claims and unlocks flash.
+- The loading screen shows the Long Orbit wordmark and a glowing progress bar and fades into the game. The introduction and story cards have page dots and type out their text, and Welcome back shows resource icons and counts up.
+- A new Credits & licences screen, opened from the Settings card, lists every texture and font in the game with its author and licence. The textures are public domain (CC0) from Poly Haven and ambientCG, and the fonts are under the SIL Open Font License, whose full text you can read there.
+- Reduced motion stops every new animation: twinkling, flickering windows, blinking lights, drifting clouds and bands, shimmer, sliding panels and rolling counts. Low graphics quality uses lighter versions of the new detail, and High contrast keeps opaque panels, white icons and thick borders.
+- Saves from earlier versions load as they are.
+
 ## v0.26.0 - 2026-12-20
 
 A proper welcome.

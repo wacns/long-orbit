@@ -2,18 +2,24 @@
 
 # Long Orbit
 
-An idle space-exploration and colony game for phones, in stylized low-poly 3D. Scout unknown
+An idle space-exploration and colony game for phones, in stylized 3D. Scout unknown
 worlds, settle colonies, run hauler routes back to your station, research new technology and
 push out across an endless galaxy, while your empire keeps working when the game is closed.
 
-Built with Unity 6 and URP, portrait first. Everything you see, from the planets and the sky to the
-ships and the app icon, is generated in code. There are no imported textures or models.
+Built with Unity 6 and URP, portrait first. Shapes, colours and variety come from code: every
+world, star system sky, ship and colony is generated from the game's seed, so no two look alike.
+There are no imported models.
+
+**Art and credits:** the fine surface grain on worlds and hulls comes from nine public-domain (CC0)
+textures from Poly Haven and ambientCG, and the text is set in Chakra Petch and Noto Sans, both under
+the SIL Open Font License. Each is listed with its author and licence on the in-game Credits &
+licences screen (from the Settings card) and in [THIRD_PARTY_NOTICES.md](LongOrbit/THIRD_PARTY_NOTICES.md).
 
 <p>
-<img src="docs/media/colony.png" width="200" alt="A rocky colony world up close, with buildings on its sites">
-<img src="docs/media/gas-giant.png" width="200" alt="A teal gas giant with orbital platforms">
+<img src="docs/media/colony.png" width="200" alt="A colony up close, with buildings on a terraformed world">
+<img src="docs/media/gas-giant.png" width="200" alt="A banded teal gas giant">
 <img src="docs/media/galaxy.png" width="200" alt="The galaxy map with explored and reachable stars">
-<img src="docs/media/megaprojects.png" width="200" alt="The home system with megaproject landmarks round the star">
+<img src="docs/media/megaprojects.png" width="200" alt="The home system under its nebula sky, with megaproject landmarks round the star">
 </p>
 
 ## Download
@@ -32,6 +38,9 @@ versions.
 
 ## What is in the game
 
+- **Look:** every world has its own seeded terrain, palette, clouds and atmosphere, every star
+  system has its own nebula sky, and ships and colonies wear their own paint. Open a colony for a
+  close view of the settlement on its world's surface.
 - **Explore:** scouts survey worlds of six types, each with its own trade-offs. Jump drives open
   neighbouring stars, and sector gates lead to new sectors without end.
 - **Build:** colonies grow from outpost to developed world on fixed building sites. Gas giants
@@ -47,8 +56,8 @@ versions.
   visibly changes the planet, raises its output and opens a new building site.
 - **Idle:** production, hauling and timers carry on while you are away, and a summary greets
   you on return.
-- **Accessibility:** larger text, high contrast, status markers that don't rely on colour, and
-  reduced motion.
+- **Accessibility:** larger text, high contrast, status markers told apart by shape as well as
+  colour, and reduced motion, which also stills the new animations.
 
 ## For developers
 
