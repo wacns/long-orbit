@@ -3,6 +3,17 @@
 Every release is listed here, newest first. The text under a version heading becomes that
 release's notes on GitHub.
 
+## v0.12.0 - 2026-12-20
+
+Orbital platforms: gas giants open for business.
+
+### What's Changed
+
+- New research, Orbital Platforms (Development), lets you settle surveyed gas giants with ring stations that orbit the planet instead of buildings on the ground.
+- New facility, the Gas Harvester, built only on gas-giant platforms: it skims atmospheric gases and sells them on the spot, earning credits every second. Market bonuses from research and the station apply.
+- Generators on gas giants run at 150% from atmospheric fusion. There is no ore to mine in orbit, so bring ore in by hauler if you want to refine there.
+- Gas-giant colonies show four platforms circling the planet, each carrying its facility; tap a platform to build or upgrade.
+
 ## v0.11.0 - 2026-12-20
 
 Groundwork for more languages.

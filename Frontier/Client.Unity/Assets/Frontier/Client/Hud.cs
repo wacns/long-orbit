@@ -881,6 +881,7 @@ namespace Frontier.Client
             if (p.ExtractRate > 0) parts.Add(p.ExtractLimit == LimitReason.StorageFull ? Strings.T("hud.status.ore_full") : Strings.F("hud.status.mining", Format.PerMinute(p.LastExtract, Res.Ore)));
             if (p.RefineOutRate > 0) parts.Add(p.RefineLimit == LimitReason.NoInput ? Strings.T("hud.status.refinery_short") : p.RefineLimit == LimitReason.OutputFull ? Strings.T("hud.status.alloy_full") : Strings.F("hud.status.smelting", Format.PerMinute(p.LastRefineOut, Res.Alloy)));
             if (p.LabRate > 0) parts.Add(Strings.F("hud.status.research", Format.PerMinute(p.LabRate, Res.Data)));
+            if (p.HarvestRate > 0) parts.Add(Strings.F("hud.status.gas_sales", Format.PerMinute(p.HarvestRate, Res.Credits)));
             return parts.Count == 0 ? Strings.T("hud.status.nothing") : string.Join(Strings.T("hud.status.join"), parts);
         }
 

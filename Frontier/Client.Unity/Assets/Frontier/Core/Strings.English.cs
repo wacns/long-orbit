@@ -311,6 +311,7 @@ namespace Frontier.Core
              .Add("hud.status.alloy_full", "Alloy storage full")
              .Add("hud.status.smelting", "Smelting {0}")
              .Add("hud.status.research", "Research {0}")
+             .Add("hud.status.gas_sales", "Gas sales {0} credits")
              .Add("hud.status.nothing", "Nothing built yet.")
              .Add("hud.status.join", "  -  ");
 
