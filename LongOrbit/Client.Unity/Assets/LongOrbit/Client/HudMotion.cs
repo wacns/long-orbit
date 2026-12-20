@@ -23,7 +23,7 @@ namespace LongOrbit.Client
         public const float EnterSeconds = 0.18f, RollSeconds = 0.4f, OverlayFadeSeconds = 0.4f, TypeCharsPerSecond = 40f;
 
         /// <summary>Distance an entering panel rises, and a toast slides, in panel units.</summary>
-        private const float EnterRise = 14f, ToastSlide = 18f;
+        private const float EnterRise = 14f, ToastSlide = 18f, SheetSlide = 48f;
         private const float PressScale = 0.95f, PressSeconds = 0.08f;
         private const float FlareSeconds = 0.45f, ShimmerSweepSeconds = 1.1f;
         private const long ShimmerPeriodMs = 2500, StartDelayMs = 16;
@@ -52,6 +52,19 @@ namespace LongOrbit.Client
             NoTransitions(e);
             e.style.opacity = 0f;
             if (!Reduced) e.style.translate = new Translate(0f, EnterRise);
+            e.schedule.Execute(SettleIn(e, EnterSeconds)).StartingIn(StartDelayMs);
+        }
+
+        /// <summary>
+        /// The bottom sheet growing to a taller state (Hud.Peek): it rises the last
+        /// <see cref="SheetSlide"/> units into place over the entrance time, without fading.
+        /// Reduced motion or <see cref="InstantText"/>: it snaps.
+        /// </summary>
+        public static void SlideIn(VisualElement e)
+        {
+            if (e == null || Snap || Reduced) return;
+            NoTransitions(e);
+            e.style.translate = new Translate(0f, SheetSlide);
             e.schedule.Execute(SettleIn(e, EnterSeconds)).StartingIn(StartDelayMs);
         }
 

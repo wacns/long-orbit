@@ -47,7 +47,7 @@ namespace LongOrbit.Client
             HelpSection(content, IconId.Info, Strings.T("hud.help.tabs_title"), Strings.T("hud.help.tabs"));
 
             var away = HelpSection(content, IconId.Timer, Strings.T("hud.command.away"), Strings.F("hud.command.away_text", G.AccrualCapTicks() / 3600));
-            Text(away, Strings.F("hud.command.relief", G.Config.ReliefFloorCredits), "sub");
+            Text(away, Strings.F("hud.command.relief", Format.Compact(G.Config.ReliefFloorCredits, 1)), "sub");
 
             var log = Add(content, "inner");
             log.name = "help-log";

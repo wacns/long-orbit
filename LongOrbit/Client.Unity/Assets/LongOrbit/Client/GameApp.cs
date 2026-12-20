@@ -570,13 +570,7 @@ namespace LongOrbit.Client
                     _eventWeek = week;
                     StructureVersion++;
                 }
-                if (report.Completed.Count > 0)
-                {
-                    StructureVersion++;
-                    foreach (string line in report.Completed) Hud.Toast(line);
-                    // One chime however many finished together; a reached milestone gets the reward sound.
-                    AudioDirector.Fx(report.Milestones.Count > 0 ? Sfx.Reward : Sfx.Complete);
-                }
+                Announce(report);
             }
 
             _saveTimer += Time.unscaledDeltaTime;
@@ -585,6 +579,25 @@ namespace LongOrbit.Client
                 _saveTimer = 0f;
                 Save();
             }
+        }
+
+        /// <summary>
+        /// What a settlement finished, told to the player: reached milestones become one full-width
+        /// banner under the resource bar (Hud.MilestoneBanner), every other finished job a toast. One
+        /// sound however many finished together: the reward sound when a milestone is among them.
+        /// Also used by the scripted smoke run to check the routing.
+        /// </summary>
+        public void Announce(SettleReport report)
+        {
+            if (report == null || report.Completed.Count == 0) return;
+            StructureVersion++;
+            // The report announces each milestone as a line too ("Milestone reached: ..."): those lines go to the banner.
+            var bannerLines = new System.Collections.Generic.List<string>(report.Milestones.Count);
+            foreach (int id in report.Milestones) bannerLines.Add(Strings.F("job.milestone_reached", Strings.MilestoneName(id)));
+            foreach (string line in report.Completed)
+                if (!bannerLines.Contains(line)) Hud.Toast(line);
+            if (report.Milestones.Count > 0) Hud.MilestoneBanner(report.Milestones);
+            AudioDirector.Fx(report.Milestones.Count > 0 ? Sfx.Reward : Sfx.Complete);
         }
 
         // ------------------------------------------------------------------ commands and selection
