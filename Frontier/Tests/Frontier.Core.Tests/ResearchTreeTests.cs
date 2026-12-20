@@ -27,6 +27,7 @@ namespace Frontier.Core.Tests
             EffectKind.SectorGates,   // probed in SectorTests
             EffectKind.OrbitalPlatforms,   // probed in OrbitalTests
             EffectKind.ResearchVessels,    // probed in AnomalyTests
+            EffectKind.Terraforming,       // probed in TerraformingTests
         };
 
         // ------------------------------------------------------------------ helpers

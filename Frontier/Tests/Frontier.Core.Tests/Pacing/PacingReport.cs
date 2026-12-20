@@ -45,6 +45,17 @@ namespace Frontier.Core.Tests.Pacing
         }
 
         /// <summary>
+        /// The rules of v0.20.0, before terraforming: no Planetary Engineering project, so the
+        /// current bot never terraforms and plays as the v0.20.0 player did.
+        /// </summary>
+        public static GameConfig V020Config()
+        {
+            var c = GameConfig.CreateDefault();
+            c.Research.RemoveAll(r => r.Id == GameConfig.ResearchTerraforming);
+            return c;
+        }
+
+        /// <summary>
         /// The rules of v0.19.0, before weekly events. The current bot finds nothing to claim there,
         /// so it plays as the v0.19.0 player did.
         /// </summary>
@@ -79,14 +90,14 @@ namespace Frontier.Core.Tests.Pacing
             {
                 foreach (bool before in new[] { true, false })
                 {
-                    w.WriteLine(before ? "######## BEFORE (v0.19.0: no weekly events)" : "######## AFTER (v0.20.0)");
+                    w.WriteLine(before ? "######## BEFORE (v0.20.0: no terraforming)" : "######## AFTER (v0.21.0)");
                     var summaries = new System.Text.StringBuilder();
                     foreach (var profile in new[] { PlayerProfile.Engaged, PlayerProfile.Casual, PlayerProfile.Daily })
                         foreach (long seed in new long[] { 2026, 7, 12345, 99, 31337 })
                         {
                             var sw = Stopwatch.StartNew();
                             bool detail = seed == 2026 && profile != PlayerProfile.Daily;
-                            var r = before ? PacingSim.Run(seed, days, profile, V019Config(), detail)
+                            var r = before ? PacingSim.Run(seed, days, profile, V020Config(), detail)
                                            : PacingSim.Run(seed, days, profile, GameConfig.CreateDefault(), detail);
                             w.WriteLine(r.Describe(detail));
                             w.WriteLine("(" + sw.ElapsedMilliseconds + " ms)");
@@ -111,6 +122,7 @@ namespace Frontier.Core.Tests.Pacing
             var variants = new System.Collections.Generic.List<Tuple<string, Action<GameConfig>>>
             {
                 Tuple.Create<string, Action<GameConfig>>("current", c => { }),
+                Tuple.Create<string, Action<GameConfig>>("v0.20.0", c => c.Research.RemoveAll(r => r.Id == GameConfig.ResearchTerraforming)),
             };
             string only = Environment.GetEnvironmentVariable("FRONTIER_PACING_SWEEP_VARIANT");
             using (var w = new StreamWriter(path))
@@ -179,6 +191,8 @@ namespace Frontier.Core.Tests.Pacing
             double first = r.FirstHours("anomaly");
             sb.Append(" | first result ").Append(first < 0 ? "never" : PacingResult.Stamp((long)(first * 3600_000)));
             if (r.Weeks.Count > 0) sb.AppendLine().Append("    weekly events ").Append(r.DescribeWeeks());
+            sb.AppendLine().Append("    terraforming stages/worlds");
+            foreach (int d in new[] { 7, 10, 14, 21, 29 }) sb.Append(" d").Append(d).Append('=').Append(r.DayStats[d].TerraformStages).Append('/').Append(r.DayStats[d].WorldsTerraformed);
             return sb.ToString();
         }
     }

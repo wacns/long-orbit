@@ -37,6 +37,7 @@ namespace Frontier.Client
             LiveStatRow(card, Strings.T("hud.empire.age"), () => Format.Duration(Now - G.State.CreatedMs));
             // One for each weekly event whose third tier was received (v0.20.0). A badge, no bonus.
             LiveStatRow(card, Strings.T("hud.empire.commendations"), () => Format.Compact(G.State.Stats.Commendations, 1));
+            TerraformEmpireRow(card);   // Hud.Terraform (v0.21.0): which world is being terraformed
 
             var head = Add(card, "row");
             Text(head, Strings.T("hud.empire.milestones"), "eyebrow");

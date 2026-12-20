@@ -621,7 +621,9 @@ namespace Frontier.Client
                 var stats = Add(sheet, "inner");
                 RatedRow(stats, Strings.T("hud.body.ore_richness"), body.OreRichness);
                 RatedRow(stats, Strings.T("hud.body.sunlight"), body.Solar);
-                StatRow(stats, Strings.T("hud.body.sites"), body.Slots.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                // A terraformed colony world counts the site terraforming opened (v0.21.0).
+                int sites = colony != null ? G.ColonySites(colony) : body.Slots;
+                StatRow(stats, Strings.T("hud.body.sites"), sites.ToString(System.Globalization.CultureInfo.InvariantCulture));
             }
 
             if (colony != null)
@@ -753,6 +755,8 @@ namespace Frontier.Client
                 EnableWhen(up, () => CanPay(credits, alloy, 0));
                 PayReason(sheet, credits, alloy, 0);
             }
+
+            BuildTerraformCard(sheet, colony, body);   // Hud.Terraform (v0.21.0)
         }
 
         /// <summary>"focus.mining", "focus.industry", "focus.science".</summary>

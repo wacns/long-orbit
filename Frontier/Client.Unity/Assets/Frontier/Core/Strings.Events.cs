@@ -37,7 +37,7 @@ namespace Frontier.Core
              .Add("event.scientificbreakthrough.blurb", "Research data from your laboratories counts, and so does the data cost of every research project and anomaly analysis that finishes.")
              .Add("event.scientificbreakthrough.progress", "{0} / {1} data")
              .Add("event.colonydevelopment.name", "Colony Development")
-             .Add("event.colonydevelopment.blurb", "Invest in your empire: credits spent on colonies, facilities, colony tiers, ships, the command station, megaprojects and jumps count.")
+             .Add("event.colonydevelopment.blurb", "Invest in your empire: credits spent on colonies, facilities, colony tiers, ships, the command station, megaprojects, terraforming and jumps count.")
              .Add("event.colonydevelopment.progress", "{0} / {1} cr invested");
 
             t.Add("job.event_tier", "{0}: tier {1} reached. Its reward waits on the Command tab.")

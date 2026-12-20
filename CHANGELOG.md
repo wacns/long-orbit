@@ -3,6 +3,21 @@
 Every release is listed here, newest first. The text under a version heading becomes that
 release's notes on GitHub.
 
+## v0.21.0 - 2026-12-20
+
+Make your worlds your own.
+
+### What's Changed
+
+- Terraforming: research Planetary Engineering, then open a colony that has every building site of its world open and start terraforming it from the new Terraforming card. A world goes through four stages, each taking hours, and keeps working normally all the while.
+- What changes depends on the world: a rocky world gains an atmosphere and seas, a desert world gains water, a frozen world warms and its ice melts into seas, a volcanic world cools and its skies clear, and an ocean world fills with life. The card shows each of these and how far it has come.
+- Every stage adds 10% to ore extraction, smelting and laboratory output on that world, and the last one opens a new building site there. Nothing is ever undone.
+- You can see it happen: the planet's sky thickens and turns blue, seas spread, ice recedes, lava fades and green spreads across the land, both in the system view and up close.
+- One world is terraformed at a time. Each costs credits, alloy and research data, and every world you finish makes the next one dearer, so it stays a goal for weeks. The Empire card shows which world is under way, and its label in the system view says so too.
+- Credits spent on terraforming count for Colony Development weeks.
+- Two new milestones: First Breath and Worldshaper.
+- Saves from earlier versions load with every world as it was.
+
 ## v0.20.0 - 2026-12-20
 
 Something new every week.

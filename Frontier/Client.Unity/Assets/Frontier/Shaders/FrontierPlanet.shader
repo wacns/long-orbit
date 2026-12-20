@@ -3,6 +3,8 @@
 // little shading inside each step; optional latitude banding with turbulence and a storm (gas
 // giants), craters, dunes, cracks (lava or crevasses), polar caps, coastal shallows, glowing lava,
 // sea glint and a drifting cloud layer are all driven by material properties set per world type.
+// Terraformed worlds (v0.21.0) also get vegetation over their lowlands (_Terraform, _TerraColor);
+// the rest of a terraformed look is the same properties moved by PlanetLook.ApplyTerraform.
 // Every detail layer fades out by its on-screen size (fwidth of the surface direction), so small
 // and distant worlds stay calm instead of shimmering, and skip the finest noise.
 // PERFORMANCE NOTE: one noise evaluation is eight hashes. Close up the cost is 6-12 noise
@@ -49,6 +51,8 @@ Shader "Frontier/Planet"
         _Gloss ("Sea Glint", Range(0,3)) = 1
         _Turbulence ("Band Turbulence", Range(0,2)) = 0
         _Storm ("Storm Centre (object space) xyz, size w (0 = none)", Vector) = (0,-0.3,0.95,0)
+        _Terraform ("Terraformed Life (0 = none)", Range(0,1)) = 0
+        _TerraColor ("Vegetation Color", Color) = (0.3,0.58,0.25,1)
     }
     SubShader
     {
@@ -93,6 +97,8 @@ Shader "Frontier/Planet"
             half _Gloss;
             float _Turbulence;
             float4 _Storm;
+            half _Terraform;
+            half4 _TerraColor;
         CBUFFER_END
 
         float4 _FrontierSunPos;
@@ -302,6 +308,19 @@ Shader "Frontier/Planet"
                     col = lerp(col, half3(0.88, 0.95, 0.93), (half)(surf * 0.35 * fine * (1.0 - pole)));
                 }
                 float land = 1.0 - water;
+
+                // ---- terraformed life (v0.21.0): vegetation spreads over the land from the coasts
+                // up, below the highest step and off the ice, in patches that grow with _Terraform.
+                // No new noise: it reuses the height, the swirl and the grain. Uniform branch, so
+                // untouched worlds pay nothing; no derivatives inside.
+                [branch] if (_Terraform > 0.001)
+                {
+                    float lowland = smoothstep(_SeaLevel + 0.005, _SeaLevel + 0.04, h) * (1.0 - smoothstep(_Steps.z - 0.03, _Steps.z + 0.01, h));
+                    float patch = smoothstep(0.35, 0.6, swirl * 0.7 + grainSeen * 0.3 + (_Terraform - 0.6) * 0.9);
+                    float veg = lowland * patch * land * (1.0 - pole) * saturate(_Terraform * 3.0);
+                    half3 green = _TerraColor.rgb * (half)(0.8 + 0.35 * inStep);
+                    col = lerp(col, green, (half)(veg * 0.85));
+                }
 
                 // ---- relief: craters and dunes shade the colour and tilt the lighting normal
                 float3 tiltOS = float3(0.0, 0.0, 0.0);

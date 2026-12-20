@@ -20,8 +20,9 @@ namespace Frontier.Core.Tests.Pacing
     public enum PacingBot
     {
         /// <summary>
-        /// v0.20.0: sells alloy above a reserve, saves for and builds megaprojects, buys research
-        /// vessels to analyse anomalies, and claims weekly event rewards as soon as they are reached.
+        /// v0.21.0: sells alloy above a reserve, saves for and builds megaprojects, buys research
+        /// vessels to analyse anomalies, claims weekly event rewards as soon as they are reached,
+        /// and terraforms its colony worlds one after another once the station is finished.
         /// </summary>
         Current = 0,
         /// <summary>
@@ -38,7 +39,7 @@ namespace Frontier.Core.Tests.Pacing
     {
         /// <summary>Game time since the game was created.</summary>
         public long AtMs;
-        /// <summary>contract, commission, milestone, research, station, systems, sector, colonies, scouts, haulers, tier, facility, mega (a megaproject stage; Value = stages built in total), megaproject (a whole project; Value = projects complete), vessels (research vessels owned), anomaly (a result chosen; Value = results chosen in total), event (a weekly event tier claimed; Value = the tier).</summary>
+        /// <summary>contract, commission, milestone, research, station, systems, sector, colonies, scouts, haulers, tier, facility, mega (a megaproject stage; Value = stages built in total), megaproject (a whole project; Value = projects complete), vessels (research vessels owned), anomaly (a result chosen; Value = results chosen in total), event (a weekly event tier claimed; Value = the tier), terraform (a terraforming stage; Value = stages finished in total), terraformed (a whole world; Value = worlds complete).</summary>
         public string Kind;
         public string Label;
         public long Value;
@@ -68,8 +69,14 @@ namespace Frontier.Core.Tests.Pacing
         public int MilestonesClaimed;
         public long HighestFacilityLevel;
         public long FacilityLevels;
-        /// <summary>Levels still to buy before every standing facility is at its maximum.</summary>
+        /// <summary>
+        /// Levels still to buy before every standing facility is at its maximum, on the sites the
+        /// worlds came with. The site a terraformed world opens (v0.21.0) is counted apart, in
+        /// NewSiteLevelsToMax: it is built late, so it would otherwise reopen the ladder.
+        /// </summary>
         public long LevelsToMax;
+        /// <summary>Levels still to buy on the sites terraforming opened.</summary>
+        public long NewSiteLevelsToMax;
         /// <summary>Whole units produced during the day: alloy delivered, ore extracted, research data.</summary>
         public long AlloyDelivered, OreExtracted, DataProduced;
         public int Haulers;
@@ -80,6 +87,8 @@ namespace Frontier.Core.Tests.Pacing
         public long Data;
         /// <summary>Anomalies found and analyses finished, in total.</summary>
         public long AnomaliesFound, AnomaliesAnalysed;
+        /// <summary>Terraforming stages finished and worlds fully terraformed, in total (v0.21.0).</summary>
+        public int TerraformStages, WorldsTerraformed;
         /// <summary>Hours of absence during the day in which nothing was produced because the accrual cap ran out.</summary>
         public double CappedHours;
         public int CheckIns;
@@ -268,7 +277,10 @@ namespace Frontier.Core.Tests.Pacing
                 + ", mega 1 done " + When("megaproject", 1, false)
                 + ", mega 2 done " + When("megaproject", 2, false)
                 + ", anomaly 1 " + When("anomaly", 1, false)
-                + ", anomaly 25 " + When("anomaly", 25, false);
+                + ", anomaly 25 " + When("anomaly", 25, false)
+                + ", terraform stage 1 " + When("terraform", 1, false)
+                + ", world 1 terraformed " + When("terraformed", 1, false)
+                + ", world 2 " + When("terraformed", 2, false);
         }
 
         /// <summary>Time of the first event of a kind with this label; "never" otherwise.</summary>
@@ -337,6 +349,11 @@ namespace Frontier.Core.Tests.Pacing
     /// Since v0.19.0 it also buys research vessels, analyses the furthest anomaly its spare data
     /// allows and picks a result at once (Anomalies, ChooseResult). Since v0.20.0 it claims every
     /// weekly event tier it has reached at each check-in (Claims); it does not play for the events.
+    /// Since v0.21.0 it terraforms once the station is finished (Terraforming): its most productive
+    /// world first, a stage whenever one is within eight hours of income and none is under way,
+    /// but while saving for a megaproject stage only a stage costing at most a quarter of its
+    /// credits; it keeps the alloy and data for the next stage, and builds on the site a finished
+    /// world opens like on any other (the templates have a sixth entry for a terraformed ocean world).
     /// </summary>
     public sealed class PacingSim
     {
@@ -350,10 +367,10 @@ namespace Frontier.Core.Tests.Pacing
         // Research order: the onboarding projects, then the cheap bonuses, then the long ones.
         // Autonomous Operations (7) needs the Colonial Charter (20) since v0.16.0, so it comes last
         // with Long Watch (19); the v0.15.0 player researched it eleventh.
-        // Anomaly Science (23, v0.19.0) comes last. Research runs one project at a time and most
+        // Anomaly Science (23, v0.19.0) and Planetary Engineering (24, v0.21.0) come last. Research runs one project at a time and most
         // finish between check-ins, so a project earlier in the order moves every later one back a
         // check-in (Autonomous Operations by a night): see docs/BALANCE.md.
-        private static readonly int[] ResearchOrderCurrent = { 1, 2, 3, 6, 5, 4, 8, 9, 10, 14, 18, 15, 16, 11, 22, 12, 13, 17, 20, 21, 7, 19, 23 };
+        private static readonly int[] ResearchOrderCurrent = { 1, 2, 3, 6, 5, 4, 8, 9, 10, 14, 18, 15, 16, 11, 22, 12, 13, 17, 20, 21, 7, 19, 23, 24 };
         private static readonly int[] ResearchOrderV016 = { 1, 2, 3, 6, 5, 4, 8, 9, 10, 14, 18, 15, 16, 11, 22, 12, 13, 17, 20, 21, 7, 19 };
         private static readonly int[] ResearchOrderV015 = { 1, 2, 3, 6, 5, 4, 8, 9, 10, 14, 7, 18, 15, 16, 11, 22, 12, 13, 17, 19, 20, 21 };
 
@@ -367,8 +384,9 @@ namespace Frontier.Core.Tests.Pacing
         private readonly PacingBot _bot;
         private int[] ResearchOrder { get { return _bot == PacingBot.V015 ? ResearchOrderV015 : _bot == PacingBot.V016 ? ResearchOrderV016 : ResearchOrderCurrent; } }
 
-        private static readonly FacilityType[] IndustryTemplate = { FacilityType.Generator, FacilityType.Extractor, FacilityType.Refinery, FacilityType.Refinery, FacilityType.Generator };
-        private static readonly FacilityType[] ScienceTemplate = { FacilityType.Generator, FacilityType.Laboratory, FacilityType.Laboratory, FacilityType.Laboratory, FacilityType.Generator };
+        // The sixth site only exists on a terraformed ocean world (v0.21.0).
+        private static readonly FacilityType[] IndustryTemplate = { FacilityType.Generator, FacilityType.Extractor, FacilityType.Refinery, FacilityType.Refinery, FacilityType.Generator, FacilityType.Refinery };
+        private static readonly FacilityType[] ScienceTemplate = { FacilityType.Generator, FacilityType.Laboratory, FacilityType.Laboratory, FacilityType.Laboratory, FacilityType.Generator, FacilityType.Laboratory };
         private static readonly FacilityType[] HarvestTemplate = { FacilityType.Generator, FacilityType.Harvester, FacilityType.Harvester, FacilityType.Harvester, FacilityType.Generator };
 
         private readonly Game _g;
@@ -527,12 +545,24 @@ namespace Frontier.Core.Tests.Pacing
             foreach (var c in st.Colonies) foreach (var f in c.Facilities) levels += f.Level;
             d.FacilityLevels = levels;
             long toMax = 0;
-            foreach (var c in st.Colonies) foreach (var f in c.Facilities) toMax += _g.Config.Facilities[f.Type].MaxLevel - f.Level;
+            long newSites = 0;
+            foreach (var c in st.Colonies)
+            {
+                int own = _g.SiteCount(_g.FindBody(c.BodyId));
+                foreach (var f in c.Facilities)
+                {
+                    long left = _g.Config.Facilities[f.Type].MaxLevel - f.Level;
+                    if (f.Slot >= own) newSites += left; else toMax += left;
+                }
+            }
             d.LevelsToMax = toMax;
+            d.NewSiteLevelsToMax = newSites;
             d.Haulers = _g.CountHaulers();
             d.Scouts = _g.CountScouts();
             d.MegaStages = _g.MegaStagesTotal();
             d.MegaComplete = _g.MegaprojectsCompleted();
+            d.TerraformStages = _g.TerraformStagesTotal();
+            d.WorldsTerraformed = _g.WorldsTerraformed();
             d.Data = st.ResearchData / Units.Data;
             d.AnomaliesFound = st.Stats.AnomaliesFound;
             d.AnomaliesAnalysed = st.Stats.AnomaliesAnalysed;
@@ -555,6 +585,7 @@ namespace Frontier.Core.Tests.Pacing
             any |= Logistics(now);
             any |= Exploration(now);
             any |= Station(now);
+            any |= Terraforming(now);
             any |= Megaprojects(now);
             any |= Anomalies(now);
             any |= Upgrades(now);
@@ -598,6 +629,7 @@ namespace Frontier.Core.Tests.Pacing
             }
             int mega = NextMegaproject();
             if (mega != 0 && _g.MegaprojectsUnlocked() && _g.StationLevel() >= 8) reserve += _g.MegaStageData(_g.MegaNextStage(mega));
+            reserve += TerraformDataWanted();
             // The most valuable one the data allows: the furthest sector first (bigger rewards),
             // falling back to cheaper ones nearer home when data is short.
             foreach (var a in AnomalyCandidates())
@@ -726,6 +758,94 @@ namespace Frontier.Core.Tests.Pacing
         private readonly Dictionary<int, long> _megaEnds = new Dictionary<int, long>();
         private int _megaStages, _megaComplete, _anomalies;
 
+        // ------------------------------------------------------------------ terraforming (v0.21.0)
+
+        /// <summary>
+        /// The colony the player terraforms next: the world already under way, else its most
+        /// productive fully grown colony on a world with a surface (industry first, by extraction;
+        /// then science, by laboratory output). 0 when there is none or the research is missing.
+        /// </summary>
+        private int TerraformColony()
+        {
+            if (_bot != PacingBot.Current || !_g.HasTerraforming()) return 0;
+            Colony best = null;
+            long bestScore = -1;
+            var active = _g.ActiveTerraform();
+            foreach (var c in _g.State.Colonies)
+            {
+                Err why;
+                if (!_g.CanTerraform(c.Id, out why) && why != Err.Busy) continue;
+                var cp = _g.Plan.FindColony(c.Id);
+                Role role;
+                _roles.TryGetValue(c.Id, out role);
+                bool started = _g.TerraformStagesDone(c.BodyId) > 0 || active != null && active.BodyId == c.BodyId;
+                long score = started ? long.MaxValue
+                           : cp == null ? 0 : role == Role.Industry ? 1_000_000_000L + cp.ExtractRate : cp.LabRate / 1000;
+                if (score > bestScore) { best = c; bestScore = score; }
+            }
+            return best != null ? best.Id : 0;
+        }
+
+        /// <summary>
+        /// Credits (internal) for the next terraforming stage while the player is saving for it, or 0.
+        /// The player terraforms once the station is finished, alongside megaprojects, while no
+        /// stage is under way; like a megaproject stage, one within eight hours of income is saved for.
+        /// </summary>
+        private long TerraformGoal()
+        {
+            if (_g.StationLevel() < _g.Config.StationMaxLevel || _g.ActiveTerraform() != null) return 0;
+            int id = TerraformColony();
+            if (id == 0) return 0;
+            long cost = _g.TerraformStageCredits(_g.TerraformNextStage(_g.FindColony(id).BodyId)) * Units.Credits;
+            return cost <= _g.State.Credits + 8 * IncomePerHour() ? cost : 0;
+        }
+
+        /// <summary>The stage the player will start next: the next on the chosen world, counting one under way. 0 when none.</summary>
+        private int TerraformStageWanted(out int colonyId)
+        {
+            colonyId = 0;
+            if (_g.StationLevel() < _g.Config.StationMaxLevel) return 0;
+            colonyId = TerraformColony();
+            if (colonyId == 0) return 0;
+            var c = _g.FindColony(colonyId);
+            int stage = _g.TerraformNextStage(c.BodyId);
+            var active = _g.ActiveTerraform();
+            if (active != null && active.BodyId == c.BodyId) stage++;
+            return stage <= TerraformCatalog.StageCount ? stage : 1;
+        }
+
+        /// <summary>Alloy (whole units) for the terraforming stage the player will start next, so the station fills up for it.</summary>
+        private long TerraformAlloyWanted()
+        {
+            int colony;
+            int stage = TerraformStageWanted(out colony);
+            return stage > 0 ? _g.TerraformStageAlloy(stage) : 0;
+        }
+
+        /// <summary>Research data (whole units) for the terraforming stage the player will start next.</summary>
+        private long TerraformDataWanted()
+        {
+            int colony;
+            int stage = TerraformStageWanted(out colony);
+            return stage > 0 ? _g.TerraformStageData(stage) : 0;
+        }
+
+        private bool Terraforming(long now)
+        {
+            long cost = TerraformGoal();
+            if (cost == 0) return false;
+            // While saving for a megaproject stage, a terraforming stage only goes ahead when it
+            // costs at most a quarter of the credits banked: megaprojects stay the main sink.
+            if (MegaGoal() > 0 && cost > _g.State.Credits / 4) return false;
+            var c = _g.FindColony(TerraformColony());
+            if (!Did(_g.StartTerraform(c.Id, now))) return false;
+            _terraformEnds[c.BodyId] = _g.FindTerraform(c.BodyId).EndMs - StartMs;
+            return true;
+        }
+
+        private readonly Dictionary<int, long> _terraformEnds = new Dictionary<int, long>();
+        private int _terraformStages, _worldsTerraformed;
+
         private bool Did(Err e)
         {
             if (e != Err.Ok) return false;
@@ -837,6 +957,7 @@ namespace Frontier.Core.Tests.Pacing
                 if (target >= 0) want += _g.JumpCostAlloy(target);
             }
             want += MegaAlloyWanted();
+            want += TerraformAlloyWanted();
             want = Math.Min(want, cap * 9 / 10);
             _alloyWant = want;
             long have = _g.State.Station.Alloy / Units.Alloy;
@@ -1227,6 +1348,8 @@ namespace Frontier.Core.Tests.Pacing
             else if (StationCost() > 0 && StationCost() < goal) { goal = StationCost(); what = "station " + (_g.StationLevel() + 1); }
             long mega = station > 0 ? 0 : MegaGoal();
             if (mega > 0) { goal = mega; what = "megaproject " + _g.Config.FindMegaproject(NextMegaproject()).Name + " " + _g.MegaNextStage(NextMegaproject()); }
+            long terraform = station > 0 || mega > 0 ? 0 : TerraformGoal();
+            if (terraform > 0) { goal = terraform; what = "terraforming " + _g.BodyName(_g.FindColony(TerraformColony()).BodyId) + " " + _g.TerraformNextStage(_g.FindColony(TerraformColony()).BodyId); }
             long income = IncomePerHour();
             _waiting = goal == long.MaxValue ? what : what + " " + PacingResult.Short(goal) + (income > 0 ? string.Format(CultureInfo.InvariantCulture, " ({0:0.0}h)", Math.Max(0, goal - _g.State.Credits) / (double)income) : "");
             if (goal == long.MaxValue) return 0;
@@ -1317,6 +1440,8 @@ namespace Frontier.Core.Tests.Pacing
             if (_g.InCommissions && _g.CurrentContract().TextKey == "commission.data") return true;
             int mega = NextMegaproject();
             if (mega != 0 && _g.MegaprojectsUnlocked() && _g.StationLevel() >= 8 && _g.State.ResearchData < _g.MegaStageData(_g.MegaNextStage(mega)) * Units.Data) return true;
+            long terraformData = TerraformDataWanted();
+            if (terraformData > 0 && _g.State.ResearchData < terraformData * Units.Data) return true;
             var next = NextResearch();
             return next != null && _g.State.ResearchData < next.CostData * Units.Data;
         }
@@ -1391,6 +1516,28 @@ namespace Frontier.Core.Tests.Pacing
                     }
                 }
                 _megaStages = _g.MegaStagesTotal();
+            }
+            // Terraforming stages (v0.21.0), logged when they finished, like megaproject stages.
+            foreach (var ts in _g.State.Terraforms)
+                if (ts.EndMs > 0) _terraformEnds[ts.BodyId] = ts.EndMs - StartMs;
+            if (_g.TerraformStagesTotal() > _terraformStages)
+            {
+                foreach (var ts in _g.State.Terraforms)
+                {
+                    if (ts.EndMs > 0) continue;
+                    long at;
+                    if (!_terraformEnds.TryGetValue(ts.BodyId, out at) || at < 0) continue;
+                    _terraformEnds[ts.BodyId] = -1;
+                    _terraformStages++;
+                    string world = _g.BodyName(ts.BodyId) + " (" + _g.FindBody(ts.BodyId).Type + ")";
+                    _r.Events.Add(new PacingEvent { AtMs = at, Kind = "terraform", Label = world + " stage " + ts.Stages, Value = _terraformStages });
+                    if (_g.TerraformComplete(ts.BodyId))
+                    {
+                        _worldsTerraformed++;
+                        _r.Events.Add(new PacingEvent { AtMs = at, Kind = "terraformed", Label = world + " terraformed", Value = _worldsTerraformed });
+                    }
+                }
+                _terraformStages = _g.TerraformStagesTotal();
             }
         }
 

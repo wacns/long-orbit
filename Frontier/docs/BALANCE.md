@@ -3,14 +3,151 @@
 What the pacing simulator found when it played 30 days of Project Frontier, what was changed,
 and what is still open. All numbers are prototype tuning (spec section 2).
 
+- **v0.21.0 (rules version 12): terraforming.** A long project per colony world, four
+  stages, a bounded production bonus and one more building site. See the next section.
 - **v0.20.0 (rules version 11): weekly events.** One event a week, four kinds in turn,
-  goals and rewards from the player's own economy. See the next section.
+  goals and rewards from the player's own economy. See "Weekly events, v0.20.0" below.
 - **v0.19.0 (rules version 10): anomalies.** Exploration finds, research vessels, a use for
   research data. See "Anomalies, v0.19.0" below.
 - **v0.16.0 (rules version 9): the late game.** Megaprojects, auto-sell above a reserve, and
   Autonomous Operations moved deeper. See "The late game, v0.16.0" below.
 - **v0.14.0 (rules version 8): the balance pass.** Long-term ladders priced for a built-up
   economy. See "Balance pass, v0.14.0" below.
+
+# Terraforming, v0.21.0
+
+The spec (section 7, "Terraforming (phased)") asks for a few understandable attributes with
+visible effects, never simulation-grade physics, never progress lost through hidden
+interactions, and an optional specialisation rather than micro-management. This is that, kept
+small: one long project per world.
+
+## What changed (`Core/Terraforming.cs`)
+
+- **Research.** Planetary Engineering (id 24, Industry): 1,800 data, 700 alloy, 90 minutes,
+  after Arc Furnaces and Autonomous Operations. The last project of the tree. Industry was the
+  only branch with room (the others have 8 projects); the tree now has 24.
+- **Which worlds.** Any colony world with a surface. Gas giants (orbital platforms) have none.
+  The colony must have grown far enough to use every site of its world (`TerraformTierNeeded`):
+  a settlement on a world of four sites, a colony on an ocean world of five. No world is special:
+  the home system's worlds are ordinary colony worlds.
+- **Stages.** Four per world. Each changes one attribute, and the list follows from the world
+  type (`TerraformCatalog`). Saves keep only the number of stages done, so a released list never
+  changes.
+
+| World | Stage 1 | Stage 2 | Stage 3 | Stage 4 |
+|---|---|---|---|---|
+| Rocky | Atmosphere | Atmosphere | Water | Biosphere |
+| Desert | Water | Water | Atmosphere | Biosphere |
+| Frozen | Temperature (warm) | Temperature | Water (melt) | Biosphere |
+| Volcanic | Temperature (cool) | Temperature | Atmosphere (clear the ash) | Biosphere |
+| Ocean | Temperature | Biosphere | Biosphere | Biosphere |
+
+- **Prices and times.** Stage s costs the base grown by the factor s - 1 times:
+
+| Stage | Credits | Alloy | Data | Time |
+|---|---|---|---|---|
+| 1 | 500K | 200 | 4K | 4 h |
+| 2 | 1.15M | 400 | 8K | 6.4 h |
+| 3 | 2.65M | 800 | 16K | 10.2 h |
+| 4 | 6.08M | 1,600 | 32K | 16.4 h |
+| A world | 10.4M | 3,000 | 60K | 37 h |
+
+  - Every world already complete adds 100% to the credits and data of later stages: the second
+    world costs 20.8M, the fifth 52M. Alloy stays as it is, so every stage fits the station.
+  - Times are not shortened by research, like megaproject stages.
+- **One at a time.** One stage is under way across the empire. Stages finish through the
+  settlement job loop, like megaproject stages, so settling in one piece or in many gives the
+  same state (`TerraformingTests`).
+- **Effects.**
+  - Each finished stage adds 10% (`TerraformStageBonusPermille`) to that world's ore
+    extraction, refining and laboratory groups: +40% when complete. It adds to the research
+    groups, so the bonus ceiling (300%) applies to the sum.
+  - The last stage opens one more building site, after the world's own: site 5 on a world of
+    four, site 6 on an ocean world. The client draws it on the planet.
+  - Nothing is ever undone, and nothing outside that world changes.
+- **Credits paid count as invested** for Colony Development weeks.
+- **State.** `GameState.Terraforms`, sorted by world: stages done and the start and end of a stage
+  under way. Two counters in `Stats`. An older save has no list and every world untouched.
+- **Two milestones:** First Breath (finish a terraforming stage) and Worldshaper (terraform 2
+  worlds completely).
+
+## Why these numbers
+
+- **A mid-game option, a late-game goal.** A first world costs 6-10 hours of a built-up
+  economy's income (1-1.7M an hour), well under one megaproject (63M). The doubling per world
+  makes the fourth and fifth worlds a goal for the end of the month.
+- **The bonus is felt, not decisive.** +40% to one world's groups is about a fifth more of that
+  world's output once research is done (the groups already stand at +60-115%). The extra site is
+  worth more than the bonus.
+- **Hours, not minutes.** 37 hours a world, one world at a time: five worlds take a week of
+  building at the least, whatever the credits.
+
+## The bot (`PacingSim`)
+
+- It researches Planetary Engineering last.
+- Once the station is at level 10, it terraforms its most productive world first.
+- It starts a stage whenever one is within eight hours of income and none is under way. While
+  saving for a megaproject stage, it only starts one costing at most a quarter of its credits,
+  so megaprojects stay the main sink.
+- It keeps the next stage's alloy and data, and builds on the new site like any other.
+- Jumps do not wait for terraforming. When they did, engaged players opened 16 sectors by day
+  29 instead of 18-21.
+
+## Pacing before and after
+
+Five seeds × three profiles × 30 days. Before is v0.20.0 (`PacingReport.V020Config`: no
+Planetary Engineering, so the same bot never terraforms).
+
+| | Engaged | Casual | Daily |
+|---|---|---|---|
+| **First stage done** | **day 6.1-11.6** | **day 4.7-7.1** | **day 8.6** |
+| **First world complete** | **day 9.6-15.9** | **day 7.2-9.2** | **day 12.1-12.2** |
+| **Worlds complete by day 29** | **2-3** | **4-5** | **5** |
+| Production per hour, day 29 | 1.41-1.65M → 1.50-1.93M | 1.48-1.79M → 1.54-2.07M | 1.49-1.67M → 1.54-2.07M |
+| Megaproject stages by day 29 | 13-24 → 14-24 | 24-30 → 22-30 | 16-18 → 17-23 |
+| Credits banked, day 29 | 2-18M → 3-39M | 80-296M → 17-304M | 386-593M → 227-411M |
+| Sectors by day 29 | 18-21 → 17-22 | 10-11 → 10-12 | 6-7 → 6-7 |
+| Whole research tree | day 1 (+4 h) | day 3.5 → day 4.0 | day 6.5 → day 7.5 |
+| Station 10 | d5.6-d11.4, unchanged range (seeds move up to 1.4 days both ways) | unchanged | unchanged |
+| First hour, contracts | unchanged | unchanged | unchanged |
+| Milestones by day 29 | 38 of 38 → 40 of 40 (day 17-22) | 38 → 40 | 38 → 40 |
+
+- Industrialist (every Industry project) now waits for Planetary Engineering, so its reward
+  comes hours later: engaged seed 2026 ends day 0 with 3 more facility levels to buy (67, was
+  64). Casual and daily players are unchanged on day 0.
+- An engaged player starts once the station is finished (day 5.6-11.4), so seed 7, which
+  finishes it last, completes its first world on day 15.9.
+- Engaged players terraform fewer worlds than daily ones: they put their credits into
+  megaprojects, while the daily bot banks hundreds of millions between visits.
+- Megaprojects keep their pace: terraforming raises income, which pays for more stages (casual
+  seed 31337 builds 3 fewer, daily seeds up to 6 more).
+- Production on day 29 is up to 24% higher; one engaged seed ends 9% lower. Where credits run
+  short first is chaotic and goes both ways across seeds, as in earlier releases.
+
+## Pacing tests changed
+
+- **New:** `TerraformingIsALongProjectForTheSecondWeekOn`:
+  - no stage before day 3;
+  - at least 2 worlds by day 30 for every profile;
+  - Engaged: a world complete by day 17;
+  - Casual: a stage done by day 10;
+  - Daily: a world complete by day 16.
+- `FacilityLevelsLastDaysNotHours`: "every level bought by day 20" no longer counts the sites
+  terraforming opens (`PacingDay.NewSiteLevelsToMax`). A facility built on a site that opened on
+  day 18 is not maxed by day 20, and the band is about the facility ladder the worlds came with.
+- `EveryMilestoneIsReachableByAnEngagedPlayer` now covers 40 milestones.
+- No other band moved.
+- **Test time:** the same four 30-day games run. The new `TerraformingTests` take about 0.4 s;
+  the suite took 18-19 s before this release and 19 s after it.
+
+## Remaining concerns (v0.21.0)
+
+- **Engaged players terraform slowly.** The bot's quarter-of-credits rule keeps megaprojects
+  first; a player who prefers worlds will finish all five sooner.
+- **The fifth world opens late.** At 52M a stage set, it is a goal for players beyond a month.
+  Nothing more is planned after it.
+- **The extra site re-opens the facility ladder** late in the month (a new facility from level 1),
+  which is intended but makes "all facilities maxed" a moving target.
 
 # Weekly events, v0.20.0
 

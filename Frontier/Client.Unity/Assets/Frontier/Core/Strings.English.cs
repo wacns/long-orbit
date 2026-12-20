@@ -22,6 +22,7 @@ namespace Frontier.Core
             AddMegaprojects(t, config);
             AddAnomalies(t, config);
             AddEvents(t);
+            AddTerraforming(t);
             return t;
         }
 

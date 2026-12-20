@@ -6,7 +6,7 @@ namespace Frontier.Core.Tests.Pacing
     /// <summary>
     /// Locks in the pacing of the v0.14.0 balance pass, the v0.16.0 late game (megaprojects,
     /// auto-sell above a reserve, a later Autonomous Operations), the v0.19.0 anomalies and the
-    /// v0.20.0 weekly events (docs/BALANCE.md). The simulated player
+    /// v0.20.0 weekly events and v0.21.0 terraforming (docs/BALANCE.md). The simulated player
     /// (PacingSim) plays 30 days of game time; these tests check broad bands, not exact numbers,
     /// so ordinary tuning passes but a change that makes a ladder race or stall again fails.
     /// Bands come from five seeds per profile, with margin; each run happens once and is shared.
@@ -78,7 +78,8 @@ namespace Frontier.Core.Tests.Pacing
         {
             foreach (var r in EngagedRuns())
             {
-                // Plenty still to build after three days; everything maxed by the end of week three.
+                // Plenty still to build after three days; everything maxed by the end of week three
+                // (since v0.21.0 not counting the sites terraforming opens, which are built later).
                 Assert.True(r.DayStats[2].LevelsToMax >= 10, Why(r) + ", levels to max on day 3: " + r.DayStats[2].LevelsToMax);
                 Assert.Equal(0, r.DayStats[20].LevelsToMax);
                 // The first level 10 (usually a generator at 564K) comes at 8 h to day 2 since alloy is
@@ -235,6 +236,28 @@ namespace Frontier.Core.Tests.Pacing
             // Once a day is enough for the first tier every week; the third may need more.
             foreach (var w in Daily.Value.EndedWeeks()) Assert.True(w.TiersReached >= 1, "daily: " + Daily.Value.DescribeWeeks());
             foreach (var w in Casual.Value.EndedWeeks()) Assert.True(w.TiersReached >= 1, "casual: " + Casual.Value.DescribeWeeks());
+        }
+
+        // ------------------------------------------------------------------ terraforming (v0.21.0)
+
+        [Fact]
+        public void TerraformingIsALongProjectForTheSecondWeekOn()
+        {
+            foreach (var r in AllRuns())
+            {
+                // Not in the first days: it needs the last research project, and this player
+                // finishes the station first (the first stage ends on day 4.7-8.6 across five seeds).
+                double first = r.FirstHours("terraform");
+                Assert.True(first >= 3 * 24, Why(r) + ", first terraforming stage at " + first.ToString("0.0") + " h");
+                // Something to come back to for weeks: two to five worlds in the month.
+                Assert.True(r.DayStats[Days - 1].WorldsTerraformed >= 2, Why(r) + ", worlds terraformed: " + r.DayStats[Days - 1].WorldsTerraformed);
+            }
+            // An engaged player completes a world in the second week (day 9.6-15.9 across five seeds;
+            // seed 7 reaches station level 10 last, on day 11.4) ...
+            foreach (var r in EngagedRuns()) Assert.InRange(r.FirstHours("terraformed", 1), 0, 17 * 24);
+            // ... a casual player has a stage done within ten days (day 4.7-7.1), a daily one a world within 16 (day 12.1-12.2).
+            Assert.InRange(Casual.Value.FirstHours("terraform", 1), 0, 10 * 24);
+            Assert.InRange(Daily.Value.FirstHours("terraformed", 1), 0, 16 * 24);
         }
 
         // ------------------------------------------------------------------ no dead air

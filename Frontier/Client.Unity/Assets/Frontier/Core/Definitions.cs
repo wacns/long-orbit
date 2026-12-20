@@ -77,6 +77,11 @@ namespace Frontier.Core
 
         /// <summary>Lets research vessels be bought to analyse anomalies (Anomalies.cs).</summary>
         ResearchVessels = 21,
+
+        // Added in rules version 12 (v0.21.0).
+
+        /// <summary>Lets colony worlds be terraformed (Terraforming.cs).</summary>
+        Terraforming = 22,
     }
 
     /// <summary>The three branches of the research tree (spec: propulsion, industry, development).</summary>
@@ -200,7 +205,8 @@ namespace Frontier.Core
         // 9: megaprojects, auto-sell above a reserve, Autonomous Operations deeper in the tree (v0.16.0).
         // 10: anomalies and research vessels (v0.19.0).
         // 11: weekly events (v0.20.0).
-        public int RulesVersion = 11;
+        // 12: terraforming (v0.21.0).
+        public int RulesVersion = 12;
         public int GenVersion = 1;
 
         public long StartCredits = 400;
@@ -434,6 +440,28 @@ namespace Frontier.Core
         public int EventRewardDataHours = 4;
         public long EventRewardDataFloor = 20;
 
+        // Terraforming (v0.21.0, Terraforming.cs): a long project on one colony world at a time,
+        // in TerraformCatalog.StageCount stages (which attribute each changes depends on the world
+        // type). Stage s (1 to 4) costs the base grown by the growth factor s - 1 times: 500K,
+        // 1.15M, 2.6M and 6.1M credits (10.4M a world, 6-10 hours of a built-up economy), 200 to
+        // 1,600 alloy and 4K to 32K data, and takes 3 to 12.3 hours (28 hours a world). Every world
+        // already complete adds TerraformCompletedPermille to the credits and data of later stages,
+        // so the first world is a mid-game option and the fifth a late-game goal. See docs/BALANCE.md.
+        public long TerraformBaseCredits = 500_000;
+        public int TerraformCreditGrowthPermille = 2300;
+        public long TerraformBaseAlloy = 200;
+        public int TerraformAlloyGrowthPermille = 2000;
+        public long TerraformBaseData = 4_000;
+        public int TerraformDataGrowthPermille = 2000;
+        public int TerraformBaseSeconds = 4 * 3600;
+        public int TerraformTimeGrowthPermille = 1600;
+        public int TerraformCompletedPermille = 1000;
+        /// <summary>
+        /// Environment bonus of each finished stage, in permille: it adds to the ore extraction,
+        /// refining and laboratory groups on that world only, under the same ceiling as research.
+        /// </summary>
+        public int TerraformStageBonusPermille = 100;
+
         public readonly Dictionary<FacilityType, FacilityDef> Facilities = new Dictionary<FacilityType, FacilityDef>();
         public readonly List<ResearchDef> Research = new List<ResearchDef>();
         public readonly List<ContractDef> Contracts = new List<ContractDef>();
@@ -446,6 +474,7 @@ namespace Frontier.Core
         public const int ResearchSectorGate = 21;
         public const int ResearchOrbitalPlatforms = 22;
         public const int ResearchAnomalyScience = 23;
+        public const int ResearchTerraforming = 24;
 
         public static GameConfig CreateDefault()
         {
@@ -522,6 +551,8 @@ namespace Frontier.Core
             c.Research.Add(new ResearchDef { Id = 15, Branch = I, Name = "Standard Parts", Blurb = "Facilities cost 20% fewer credits to build and upgrade.", CostData = 110, CostAlloy = 25, Seconds = 600, Prereqs = new[] { 14 }, Effect = EffectKind.FacilityCostPermille, Value = 200 });
             c.Research.Add(new ResearchDef { Id = 16, Branch = I, Name = "Deep-Core Drills", Blurb = "A further +35% ore extraction on every world.", CostData = 160, CostAlloy = 50, Seconds = 900, Prereqs = new[] { 1, 14 }, Effect = EffectKind.ExtractPermille, Value = 350 });
             c.Research.Add(new ResearchDef { Id = 17, Branch = I, Name = "Arc Furnaces", Blurb = "A further +40% refinery throughput.", CostData = 400, CostAlloy = 140, Seconds = 3000, Prereqs = new[] { 4, 16 }, Effect = EffectKind.RefinePermille, Value = 400 });
+            // Added in v0.21.0: the last project of the tree, after Arc Furnaces and Autonomous Operations.
+            c.Research.Add(new ResearchDef { Id = ResearchTerraforming, Branch = I, Name = "Planetary Engineering", Blurb = "Lets you terraform your colony worlds: a long project in four stages that makes a world more productive, changes its look and finally opens one more building site.", CostData = 1800, CostAlloy = 700, Seconds = 5400, Prereqs = new[] { 17, 7 }, Effect = EffectKind.Terraforming, Value = 0 });
 
             // Development: colonies, the station and time away.
             c.Research.Add(new ResearchDef { Id = 18, Branch = D, Name = "Trade Exchange", Blurb = "Ore and alloy sell for 20% more at the station.", CostData = 120, CostAlloy = 30, Seconds = 600, Prereqs = new[] { 5 }, Effect = EffectKind.MarketPermille, Value = 200 });

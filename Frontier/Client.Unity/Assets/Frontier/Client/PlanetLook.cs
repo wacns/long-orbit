@@ -119,6 +119,7 @@ namespace Frontier.Client
             m.SetFloat("_Gloss", 1f);
             m.SetFloat("_Turbulence", 0f);
             m.SetVector("_Storm", new Vector4(0f, -0.3f, 0.95f, 0f));
+            m.SetFloat(TerraformId, 0f);   // untouched; ApplyTerraform moves it
 
             // Close-up cost per pixel, in noise evaluations (eight hashes each), is noted per type.
             switch (type)
@@ -248,6 +249,150 @@ namespace Frontier.Client
             m.SetFloat("_Gloss", 0f);
             m.SetFloat("_Turbulence", 0f);
             m.SetVector("_Storm", new Vector4(0f, -0.3f, 0.95f, 0f));
+            m.SetFloat(TerraformId, 0f);
+        }
+
+        // ------------------------------------------------------------------ terraforming (v0.21.0)
+
+        private static readonly int TerraformId = Shader.PropertyToID("_Terraform");
+        private static readonly int TerraColorId = Shader.PropertyToID("_TerraColor");
+
+        /// <summary>The habitable sky a thickened atmosphere turns towards: halo, rim and terminator.</summary>
+        private static readonly Color HabitableSky = new Color(0.49f, 0.77f, 1f);
+
+        /// <summary>
+        /// How far a world's terraforming has come, per attribute, 0 to 1: the share of that
+        /// attribute's stages done (TerraformCatalog). On a world with no atmosphere stage the air
+        /// follows the whole project, so every terraformed world ends with a thicker, bluer sky.
+        /// </summary>
+        public struct TerraformLook
+        {
+            public float Air, Water, Heat, Life;
+
+            public bool Any { get { return Air > 0f || Water > 0f || Heat > 0f || Life > 0f; } }
+
+            /// <summary>The look of a world of this type with this many stages done. Deterministic.</summary>
+            public static TerraformLook Of(BodyType type, int stagesDone)
+            {
+                var look = new TerraformLook();
+                if (stagesDone <= 0 || !TerraformCatalog.Terraformable(type)) return look;
+                look.Air = Share(type, TerraformAttribute.Atmosphere, stagesDone);
+                if (TerraformCatalog.StepsOf(type, TerraformAttribute.Atmosphere) == 0)
+                    look.Air = Mathf.Clamp01((float)stagesDone / TerraformCatalog.StageCount);
+                look.Water = Share(type, TerraformAttribute.Water, stagesDone);
+                look.Heat = Share(type, TerraformAttribute.Temperature, stagesDone);
+                look.Life = Share(type, TerraformAttribute.Biosphere, stagesDone);
+                return look;
+            }
+
+            private static float Share(BodyType type, TerraformAttribute a, int done)
+            {
+                int steps = TerraformCatalog.StepsOf(type, a);
+                return steps > 0 ? Mathf.Clamp01((float)TerraformCatalog.StepsDone(type, a, done) / steps) : 0f;
+            }
+
+            /// <summary>Moves every channel towards <paramref name="target"/> by at most <paramref name="step"/>.</summary>
+            public static TerraformLook Towards(TerraformLook from, TerraformLook target, float step)
+            {
+                return new TerraformLook
+                {
+                    Air = Mathf.MoveTowards(from.Air, target.Air, step),
+                    Water = Mathf.MoveTowards(from.Water, target.Water, step),
+                    Heat = Mathf.MoveTowards(from.Heat, target.Heat, step),
+                    Life = Mathf.MoveTowards(from.Life, target.Life, step),
+                };
+            }
+
+            public bool Same(TerraformLook o)
+            {
+                return Mathf.Approximately(Air, o.Air) && Mathf.Approximately(Water, o.Water)
+                    && Mathf.Approximately(Heat, o.Heat) && Mathf.Approximately(Life, o.Life);
+            }
+        }
+
+        /// <summary>
+        /// The look of a world partway or fully terraformed: the type's own look (Apply), moved
+        /// towards a habitable one. The halo thickens and turns sky blue with the air; seas rise
+        /// in the lowlands of rocky and desert worlds with the water; the ice recedes on a frozen
+        /// world and the lava dims on a volcanic one with the temperature; vegetation spreads with
+        /// life (the shader's _Terraform). Everything here is a material property, so the cost per
+        /// pixel stays that of the type (plus a few operations for the vegetation). Applying an
+        /// untouched look gives exactly Apply's. Turns the city lights off, like Apply.
+        /// </summary>
+        public static void ApplyTerraform(Material m, Material halo, BodyType type, long visualSeed, TerraformLook t)
+        {
+            Apply(m, type, visualSeed);
+            Color atmosphere = Atmosphere(type, visualSeed);
+            float strength = AtmosphereStrength(type);
+            if (halo != null)
+            {
+                halo.SetColor("_BaseColor", Color.Lerp(atmosphere, HabitableSky, t.Air));
+                halo.SetFloat("_Intensity", Mathf.Lerp(strength, Mathf.Max(strength, 0.95f), t.Air));
+                halo.SetFloat("_Falloff", Mathf.Lerp(2f, 1.35f, t.Air));   // a lower falloff is a thicker shell
+            }
+            if (!t.Any) return;
+
+            m.SetColor("_RimColor", Color.Lerp(atmosphere, HabitableSky, t.Air));
+            m.SetFloat("_RimStrength", Mathf.Lerp(strength, Mathf.Max(strength, 0.8f), t.Air));
+            // More, whiter cloud as the air thickens (and the ash clears over a cooled volcanic world).
+            Vector4 cloud = m.GetVector("_Cloud");
+            cloud.y = Mathf.Lerp(cloud.y, Mathf.Max(cloud.y, 0.5f), t.Air);
+            m.SetVector("_Cloud", cloud);
+            m.SetColor("_CloudColor", Color.Lerp(m.GetColor("_CloudColor"), Color.white, Mathf.Max(t.Air, t.Heat)));
+            m.SetFloat(TerraformId, t.Life);
+            m.SetColor(TerraColorId, C(type == BodyType.Ocean ? "#3f9a52" : type == BodyType.Desert ? "#6f9a3c" : "#4f9442"));
+
+            switch (type)
+            {
+                case BodyType.Rocky:
+                    // Seas fill the lowest step (the palette gives the sea its colour), with shallows.
+                    Sea(m, 0.40f, "#154a86", t.Water);
+                    Blend(m, "_ColB", "#6f6a4c", t.Life * 0.5f);
+                    m.SetVector("_Craters", new Vector4(Mathf.Lerp(1f, 0.45f, Mathf.Max(t.Water, t.Life)), 5.5f, 0.32f, 0.22f));
+                    break;
+                case BodyType.Desert:
+                    Sea(m, 0.36f, "#164c84", t.Water);
+                    Blend(m, "_ColB", "#b98a4e", t.Life * 0.5f);
+                    m.SetFloat("_Banding", Mathf.Lerp(0.35f, 0.12f, t.Water));
+                    m.SetVector("_Dunes", new Vector4(Mathf.Lerp(1f, 0.25f, Mathf.Max(t.Water, t.Life)), 18f, 5f, 0f));
+                    break;
+                case BodyType.Frozen:
+                    // The caps shrink towards the poles and the pale ice thaws to tundra.
+                    m.SetFloat("_PoleStart", Mathf.Lerp(0.72f, 0.93f, t.Heat));
+                    Blend(m, "_ColB", "#7d9a78", t.Heat * 0.85f);
+                    Blend(m, "_ColC", "#a9b9a4", t.Heat * 0.6f);
+                    m.SetVector("_Cracks", new Vector4(Mathf.Lerp(0.8f, 0.15f, t.Heat), 3.2f, 0.035f, 0f));
+                    Blend(m, "_ColA", "#1a5aa0", t.Water);
+                    m.SetColor("_ShallowColor", new Color(0.24f, 0.74f, 0.80f, 0.035f * t.Water));
+                    break;
+                case BodyType.Volcanic:
+                    // The lava cools to dark basalt and its glow dies away.
+                    m.SetFloat("_EmitStrength", Mathf.Lerp(2.6f, 0.2f, t.Heat));
+                    Blend(m, "_ColA", "#4a4440", t.Heat);
+                    Blend(m, "_ColB", "#3e3634", t.Heat);
+                    m.SetVector("_Cracks", new Vector4(1f, 2.8f, 0.022f, Mathf.Lerp(1.8f, 0.15f, t.Heat)));
+                    Blend(m, "_CrackColor", "#4a3530", t.Heat);
+                    break;
+                case BodyType.Ocean:
+                    m.SetFloat("_PoleStart", Mathf.Lerp(0.84f, 0.95f, t.Heat));
+                    Blend(m, "_ColD", "#5f8a4a", t.Life);
+                    break;
+            }
+        }
+
+        /// <summary>Raises the sea to <paramref name="level"/> (the top of the lowest palette step) and colours it, with shallows.</summary>
+        private static void Sea(Material m, float level, string deep, float water)
+        {
+            if (water <= 0f) return;
+            m.SetFloat("_SeaLevel", level * water);
+            Blend(m, "_ColA", deep, water);
+            m.SetColor("_ShallowColor", new Color(0.24f, 0.74f, 0.80f, 0.035f * water));
+        }
+
+        private static void Blend(Material m, string property, string target, float k)
+        {
+            if (k <= 0f) return;
+            m.SetColor(property, Color.Lerp(m.GetColor(property), C(target), Mathf.Clamp01(k)));
         }
 
         private static void Palette(Material m, string a, string b, string c, string d, float t0, float t1, float t2, float softness, float scale)

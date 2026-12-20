@@ -119,6 +119,23 @@ namespace Frontier.Core
     }
 
     /// <summary>
+    /// One world's terraforming (v0.21.0, Terraforming.cs). An entry exists once its first stage
+    /// was started; a world with no entry is untouched, as every world in an older save is.
+    /// </summary>
+    [Serializable]
+    public class TerraformState
+    {
+        /// <summary>The world being terraformed (not the colony: the project belongs to the planet).</summary>
+        public int BodyId;
+        /// <summary>Stages finished, 0 to TerraformCatalog.StageCount.</summary>
+        public int Stages;
+        /// <summary>When the stage under way started; 0 when none is.</summary>
+        public long StartMs;
+        /// <summary>When the stage under way finishes; 0 when none is.</summary>
+        public long EndMs;
+    }
+
+    /// <summary>
     /// An anomaly a research vessel has been sent to (v0.19.0). Anomalies themselves come from the
     /// universe seed (AnomalyGenerator) and show once a scout has surveyed the world they are near;
     /// an entry exists from the moment an analysis starts. What the generator said is copied here,
@@ -191,7 +208,7 @@ namespace Frontier.Core
         public long BreakthroughData;
         /// <summary>
         /// Credits paid for colonies, facilities, colony tiers, ships, station levels, megaproject
-        /// stages and jumps (internal units). Colony Development weeks score it.
+        /// stages, terraforming stages (v0.21.0) and jumps (internal units). Colony Development weeks score it.
         /// </summary>
         public long CreditsInvested;
         /// <summary>Weekly events in which at least the first tier was reached.</summary>
@@ -200,6 +217,12 @@ namespace Frontier.Core
         public long EventTiers;
         /// <summary>Commendations: one for each weekly event whose third tier reward was received.</summary>
         public long Commendations;
+
+        // Added in v0.21.0 for terraforming. Older saves start at 0.
+        /// <summary>Terraforming stages finished, on every world.</summary>
+        public long TerraformStages;
+        /// <summary>Worlds whose terraforming is complete.</summary>
+        public long WorldsTerraformed;
     }
 
     /// <summary>
@@ -320,6 +343,12 @@ namespace Frontier.Core
         public WeeklyEventState EventNow = new WeeklyEventState();
         /// <summary>Last week's event while its rewards wait to be claimed (a 7-day grace); otherwise empty.</summary>
         public WeeklyEventState EventLast = new WeeklyEventState();
+
+        /// <summary>
+        /// Terraforming (v0.21.0), sorted by body id; a world appears once its first stage was
+        /// started. Empty in older saves. At most one entry has a stage under way.
+        /// </summary>
+        public List<TerraformState> Terraforms = new List<TerraformState>();
     }
 
     /// <summary>What a settlement produced, for the return summary screen.</summary>

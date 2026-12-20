@@ -70,6 +70,8 @@ namespace Frontier.Client
             public Material HaloMat;
             public BodyType ShownType = (BodyType)(-1);
             public float CityShown = -1f;  // city-light level on Mat; -1 forces a refresh
+            public PlanetLook.TerraformLook TerraShown;   // terraformed look on Mat and HaloMat (WorldView.Terraform)
+            public bool TerraKnown;        // false forces the terraformed look to be applied at once
             public string SiteSignature;
             public Vector3 ColonyDir;
             public bool Orbital;           // the colony here lives on orbital platforms (a gas giant)
@@ -444,7 +446,9 @@ namespace Frontier.Client
                     bv.HaloMat.SetFloat("_Intensity", PlanetLook.AtmosphereStrength(type));
                     bv.SiteSignature = null;   // the surface height changes with the type, so re-seat the sites
                     bv.CityShown = -1f;        // Apply switched the city lights off
+                    bv.TerraKnown = false;     // and reset the terraformed look
                 }
+                UpdateTerraformLook(bv, game, state, allowFlash);   // WorldView.Terraform
 
                 bv.Root.position = OrbitPosition(bv.Layout, seconds);
                 float spin = (float)(seconds / (90.0 + bv.Layout.Slot * 25.0) * 360.0 % 360.0);
@@ -505,7 +509,8 @@ namespace Frontier.Client
             if (colony != null)
             {
                 var body = game.FindBody(bv.Layout.Id);
-                int count = game.SiteCount(body);
+                // A terraformed world has one more site than it was generated with (v0.21.0).
+                int count = bv.Orbital ? game.SiteCount(body) : game.ColonySites(colony);
                 signature = (bv.Orbital ? "o" : "") + colony.Tier + "/" + count;
                 for (int s = 0; s < count; s++)
                 {
@@ -526,7 +531,8 @@ namespace Frontier.Client
             var state = game.FindBody(bv.Layout.Id);
             int unlocked = game.UnlockedSlots(colony);
             if (bv.Orbital) { BuildPlatforms(bv, game, colony, game.SiteCount(state), unlocked); return; }
-            for (int s = 0; s < state.Slots; s++)
+            int sites = game.ColonySites(colony);
+            for (int s = 0; s < sites; s++)
             {
                 Vector3 dir = SlotDir(bv.ColonyDir, s);
                 var site = new SiteView { Slot = s, LocalDir = dir };
@@ -556,12 +562,21 @@ namespace Frontier.Client
             BuildRovers(bv, game, colony);
         }
 
-        /// <summary>Direction of a building site in the globe frame: slot 0 at the colony centre, the rest in a ring round it.</summary>
+        /// <summary>
+        /// Direction of a building site in the globe frame: slot 0 at the colony centre, slots 1-4 in
+        /// a ring round it, and slot 5 (the site a terraformed ocean world opens, v0.21.0) further out
+        /// to the east, clear of the ring. A terraformed world of four sites opens slot 4, in the ring.
+        /// </summary>
         private static Vector3 SlotDir(Vector3 c, int s)
         {
             if (s <= 0) return c;
             Vector3 east = Vector3.Cross(Vector3.up, c).normalized;
             Vector3 north = Vector3.Cross(c, east).normalized;
+            if (s >= 5)
+            {
+                float outer = 60f * Mathf.Deg2Rad, b = (s - 5) * Mathf.PI * 0.5f;
+                return (c * Mathf.Cos(outer) + (east * Mathf.Cos(b) + north * Mathf.Sin(b)) * Mathf.Sin(outer)).normalized;
+            }
             float a = Mathf.PI * 0.5f * (s - 1) + Mathf.PI * 0.25f;
             float spread = 34f * Mathf.Deg2Rad;
             return (c * Mathf.Cos(spread) + (east * Mathf.Cos(a) + north * Mathf.Sin(a)) * Mathf.Sin(spread)).normalized;
@@ -843,7 +858,12 @@ namespace Frontier.Client
                 if (mission != null && mission.State == MissionState.Traveling) { label.Sub = Strings.F("world.scout_en_route", Format.Duration(mission.EndMs - _app.NowMs)); label.Tone = 0; }
                 else if (mission != null) { label.Sub = Strings.T("world.survey_ready"); label.Tone = 1; }
                 else if (state == null || !state.Surveyed) { label.Sub = Strings.T("body.unsurveyed"); label.Tone = 3; }
-                else if (colony != null) { label.Sub = TierName(colony.Tier); label.Tone = 2; }
+                else if (colony != null)
+                {
+                    var terraform = game.ActiveTerraform();
+                    label.Sub = terraform != null && terraform.BodyId == id ? Strings.F("world.terraforming", TierName(colony.Tier)) : TierName(colony.Tier);
+                    label.Tone = 2;
+                }
                 else if (!game.CanSettle(state)) { label.Sub = TypeName(state.Type); label.Tone = 3; }
                 else { label.Sub = Strings.F("world.type_open", TypeName(state.Type)); label.Tone = 0; }
                 Labels.Add(label);

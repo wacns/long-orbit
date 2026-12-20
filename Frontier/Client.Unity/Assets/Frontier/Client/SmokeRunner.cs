@@ -612,6 +612,7 @@ namespace Frontier.Client
             yield return RunMegaprojects();
             yield return RunAnomalies();
             yield return RunWeeklyEvent();
+            yield return RunTerraforming();
 
             _hudEnd = hud.Diagnostics();
             Check(hud.LayoutLooksValid(), "HUD has a valid layout at the end");
@@ -1112,6 +1113,123 @@ namespace Frontier.Client
             Check(!hud.Has("event-claim-1"), "the Claim button is gone after claiming");
             missing = hud.FindMissingKeys();
             Check(missing.Count == 0, "no missing string keys after the claim" + (missing.Count > 0 ? " (" + string.Join(", ", missing) + ")" : ""));
+            _app.SetTab(Tab.Map);
+            yield return Frames(2);
+        }
+
+        // ------------------------------------------------------------------ terraforming (v0.21.0)
+
+        /// <summary>
+        /// v0.21.0: terraforms a colony world through the Terraforming card of its colony sheet.
+        /// Each stage is started with the card's Start button ("terraform-start") and finished by
+        /// advancing the clock; then the environment bonus, the new building site (in the rules and
+        /// on the planet, where a facility is built on it) and the world's changed look are checked.
+        /// Test grants (the research, a colony tier and each stage's price) are fine: the run is in memory.
+        /// </summary>
+        private IEnumerator RunTerraforming()
+        {
+            var hud = _app.Hud;
+            var research = G.FindResearch(GameConfig.ResearchTerraforming);
+            if (research != null) research.Status = ResearchStatus.Done;
+            Check(G.HasTerraforming(), "Planetary Engineering is done");
+
+            // The home rocky world's colony if there is one, else any colony on a world with a surface.
+            Colony colony = G.FindColonyOnBody(BodyOfType(BodyType.Rocky));
+            if (colony == null || !Game.CanBeTerraformed(G.FindBody(colony.BodyId)))
+                foreach (var c in G.State.Colonies) if (colony == null && Game.CanBeTerraformed(G.FindBody(c.BodyId))) colony = c;
+            Check(colony != null, "a colony on a world with a surface can be terraformed");
+            if (colony == null) yield break;
+            int bodyId = colony.BodyId, colonyId = colony.Id;
+            var body = G.FindBody(bodyId);
+            while (colony.Tier < G.TerraformTierNeeded(body))
+            {
+                G.State.Credits += G.Config.TierCostCredits[colony.Tier + 1] * Units.Credits;
+                G.State.Station.Alloy += G.Config.TierCostAlloy[colony.Tier + 1] * Units.Alloy;
+                if (G.UpgradeTier(colonyId, _app.NowMs) != Err.Ok) break;
+            }
+            Check(G.ActiveTerraform() == null && G.TerraformStagesDone(bodyId) == 0, G.BodyName(bodyId) + " is untouched and nothing is being terraformed");
+            int sites = G.SiteCount(body), unlocked0 = G.UnlockedSlots(colony);
+            var plan0 = G.Plan.FindColony(colonyId);
+            long extract0 = plan0 != null ? plan0.ExtractRate : 0, lab0 = plan0 != null ? plan0.LabRate : 0;
+            Check(unlocked0 == sites, "every site of " + G.BodyName(bodyId) + " is open before terraforming (" + unlocked0 + " of " + sites + ")");
+
+            _app.SwitchSystem(WorldGenerator.SystemOf(bodyId));
+            _app.FocusBody(bodyId);
+            yield return new WaitForSecondsRealtime(1.3f);   // the camera eases in
+            Check(hud.Has("terraform-card"), "the colony sheet has a Terraforming card");
+
+            for (int stage = 1; stage <= TerraformCatalog.StageCount; stage++)
+            {
+                // Test grant: this stage's price.
+                G.State.Credits += G.TerraformStageCredits(stage) * Units.Credits;
+                G.State.Station.Alloy = System.Math.Max(G.State.Station.Alloy, G.TerraformStageAlloy(stage) * Units.Alloy);
+                G.State.ResearchData += G.TerraformStageData(stage) * Units.Data;
+                _app.StructureVersion++;
+                yield return Frames(2);   // the rebuilt card enables the Start button on its first update
+                hud.ScrollTo("terraform-card");
+                Check(hud.Click("terraform-start"), "Start button begins terraforming stage " + stage + " of " + G.BodyName(bodyId));
+                var active = G.ActiveTerraform();
+                Check(active != null && active.BodyId == bodyId && active.EndMs > _app.NowMs, "stage " + stage + " is under way");
+                if (active == null) yield break;
+                yield return Frames(2);
+                if (stage == 1)
+                {
+                    Check(hud.Has("terraform-status") && !hud.Has("terraform-start"), "the card shows the stage under way with its progress instead of a Start button");
+                    // One world at a time: another colony cannot start while this one works.
+                    foreach (var c in G.State.Colonies)
+                        if (c.Id != colonyId && Game.CanBeTerraformed(G.FindBody(c.BodyId)))
+                        {
+                            Check(G.StartTerraform(c.Id, _app.NowMs) == Err.Busy, "only one world is terraformed at a time");
+                            break;
+                        }
+                    Advance((active.EndMs - _app.NowMs) / 2);   // halfway, for the progress bar in the shot
+                    yield return Frames(2);
+                    hud.ScrollTo("terraform-card");
+                    yield return Shot("29a_terraform_card");
+                    var missing = hud.FindMissingKeys();
+                    Check(missing.Count == 0, "no missing string keys on the Terraforming card" + (missing.Count > 0 ? " (" + string.Join(", ", missing) + ")" : ""));
+                }
+                Advance(active.EndMs - _app.NowMs + 2000);
+                yield return Frames(2);
+                Check(G.TerraformStagesDone(bodyId) == stage, "terraforming stage " + stage + " finished (" + G.TerraformStagesDone(bodyId) + " of " + TerraformCatalog.StageCount + ")");
+            }
+
+            // --- the effects: a bounded environment bonus, the new site and the changed look
+            Check(G.TerraformComplete(bodyId) && G.ActiveTerraform() == null, G.BodyName(bodyId) + " is fully terraformed");
+            int bonus = G.TerraformBonusPermille(bodyId);
+            var plan = G.Plan.FindColony(colonyId);
+            Check(bonus == TerraformCatalog.StageCount * G.Config.TerraformStageBonusPermille && plan != null
+                  && (plan.ExtractRate > extract0 || plan.LabRate > lab0 || extract0 + lab0 == 0),
+                  "the environment bonus is " + Format.Percent(bonus) + " (extraction " + Format.PerMinute(extract0, Res.Ore) + " -> "
+                  + Format.PerMinute(plan != null ? plan.ExtractRate : 0, Res.Ore) + ")");
+            int extra = sites;   // the new site comes after the world's own
+            Check(G.UnlockedSlots(colony) == sites + 1 && G.ColonySites(colony) == sites + 1, "one more building site is open (" + G.UnlockedSlots(colony) + " of " + G.ColonySites(colony) + ")");
+            yield return Frames(3);
+            Vector3 site = _app.World.SitePosition(bodyId, extra);
+            Check(Vector3.Distance(site, _app.World.BodyPosition(bodyId)) > 0.05f, "the new site " + (extra + 1) + " is drawn on the planet");
+            Check(_app.World.TerraformShown(bodyId) > 0.99f, "the planet shows its terraformed look (" + _app.World.TerraformShown(bodyId).ToString("0.00") + ")");
+
+            // A facility on the new site, from its build menu.
+            G.State.Credits += 1_000_000L * Units.Credits;
+            _app.SelectSlot(extra);
+            yield return Frames(2);
+            Check(hud.Click("build-Generator"), "a Generator can be built on the terraformed site");
+            Advance(30_000);
+            var built = G.FindFacility(colony, extra);
+            Check(built != null && built.Level >= 1, "the Generator on site " + (extra + 1) + " finished building");
+            _app.SelectSlot(-1);
+            yield return new WaitForSecondsRealtime(1.2f);
+            yield return Shot("29_terraformed_world");
+            var after = hud.FindMissingKeys();
+            Check(after.Count == 0, "no missing string keys on the terraformed colony" + (after.Count > 0 ? " (" + string.Join(", ", after) + ")" : ""));
+
+            _app.BackToSystem();
+            _app.SwitchSystem(0);
+            _app.SetTab(Tab.Command);
+            yield return Frames(2);
+            Check(G.IsMilestoneUnlocked(39), "the First Breath milestone was reached");
+            var command = hud.FindMissingKeys();
+            Check(command.Count == 0, "no missing string keys on the Command tab with terraforming" + (command.Count > 0 ? " (" + string.Join(", ", command) + ")" : ""));
             _app.SetTab(Tab.Map);
             yield return Frames(2);
         }
