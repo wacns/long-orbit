@@ -933,7 +933,7 @@ namespace Frontier.Client
                     else if (mission.Kind == MissionKind.Jump)
                     {
                         // Leaving the home system on a jump: fly out towards that star, then vanish.
-                        float p = Mathf.InverseLerp(mission.StartMs, mission.EndMs, _app.NowMs);
+                        float p = Progress(mission.StartMs, mission.EndMs, _app.NowMs);
                         visible = _builtSystem == 0 && mission.State == MissionState.Traveling && p < 0.35f;
                         Vector3 start = StationPosition(seconds);
                         pos = Vector3.Lerp(start, EdgePoint(mission.TargetSystem), Mathf.Clamp01(p / 0.35f));
@@ -952,7 +952,7 @@ namespace Frontier.Client
                         }
                         else
                         {
-                            float p = Mathf.InverseLerp(mission.StartMs, mission.EndMs, _app.NowMs);
+                            float p = Progress(mission.StartMs, mission.EndMs, _app.NowMs);
                             p = p * p * (3f - 2f * p);
                             Vector3 stop = end + (start - end).normalized * (r + 0.45f);
                             pos = Vector3.Lerp(start, stop, p) + Vector3.up * Mathf.Sin(p * Mathf.PI) * 1.2f;
@@ -1087,6 +1087,17 @@ namespace Frontier.Client
             rig.Yaw = Mathf.Atan2(-d.x, -d.z) * Mathf.Rad2Deg;
             // Look across the surface rather than straight down, so buildings show their sides.
             rig.Pitch = Mathf.Asin(Mathf.Clamp(d.y, -1f, 1f)) * Mathf.Rad2Deg - 6f;
+        }
+
+        /// <summary>
+        /// How far through [start, end] the time <paramref name="now"/> is, 0 to 1. Times are epoch
+        /// milliseconds (about 1.8e12): taking them through floats, as Mathf.InverseLerp does, leaves
+        /// steps of about two minutes, so work out the difference in longs first.
+        /// </summary>
+        public static float Progress(long startMs, long endMs, long nowMs)
+        {
+            if (endMs <= startMs) return nowMs >= endMs ? 1f : 0f;
+            return Mathf.Clamp01((float)((double)(nowMs - startMs) / (endMs - startMs)));
         }
 
         private void UpdateCamera(double seconds)

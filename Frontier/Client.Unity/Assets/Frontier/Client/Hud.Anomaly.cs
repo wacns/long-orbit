@@ -59,6 +59,8 @@ namespace Frontier.Client
                     string detail = AnomalyEffectText(a, choice);
                     if (IsWorldBonus(outcomes[i - 1]) && G.FindColonyOnBody(a.BodyId) == null)
                         detail += "  " + Strings.F("hud.anomaly.no_colony", G.BodyName(a.BodyId));
+                    if (outcomes[i - 1] == AnomalyOutcome.Coordinates && !G.CoordinatesUsable(a.Sector))
+                        detail += "  " + Strings.F("hud.anomaly.no_jump_left", a.Sector + 1);
                     Option(sheet, "anomaly-choose-" + choice, Strings.AnomalyResultName(a.Kind, choice), detail, i == 1 ? "btn-gold" : "btn-primary",
                         () => _app.Run(G.ChooseAnomalyOutcome(id, choice, Now), Sfx.Reward));
                 }
@@ -88,7 +90,7 @@ namespace Frontier.Client
                 var line = Text(sheet, "", "sub warn");
                 long start = st.StartMs, end = st.EndMs;
                 Live(line, () => Strings.F("hud.anomaly.analysing", Format.Duration(end - Now)));
-                Bar(sheet, "", () => Mathf.InverseLerp(start, end, Now));
+                Bar(sheet, "", () => WorldView.Progress(start, end, Now));
                 return;
             }
             if (!G.HasResearchVessels())
@@ -125,7 +127,7 @@ namespace Frontier.Client
             var status = Text(card, "", "sub");
             long start = job.StartMs, end = job.EndMs;
             Live(status, () => Strings.F("hud.fleet.vessel_busy", title, Format.Duration(end - Now)));
-            Bar(card, "", () => Mathf.InverseLerp(start, end, Now));
+            Bar(card, "", () => WorldView.Progress(start, end, Now));
             int id = job.Id;
             Btn(card, "vessel-open-" + number, Strings.F("hud.common.open_named", title), "btn-ghost btn-small", () => _app.OpenAnomaly(id));
         }

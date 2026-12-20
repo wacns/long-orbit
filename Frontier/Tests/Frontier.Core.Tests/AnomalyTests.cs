@@ -59,6 +59,19 @@ namespace Frontier.Core.Tests
             g.State.Systems.Add(state);
         }
 
+        [Fact]
+        public void SavedCoordinatesAreUsableOnlyWhileAJumpIsLeft()
+        {
+            long now;
+            var g = Rich(2026, out now);
+            Assert.True(g.CoordinatesUsable(0));
+            for (int s = 0; s < GalaxyGenerator.SectorSize; s++) Open(g, s);
+            Assert.True(g.CoordinatesUsable(0));          // the gate to sector 2 is still closed
+            Open(g, GalaxyGenerator.EntryStarOf(1));
+            Assert.False(g.CoordinatesUsable(0));
+            Assert.True(g.CoordinatesUsable(1));
+        }
+
         private static long Survey(Game g, int bodyId, long now)
         {
             Assert.Equal(Err.Ok, g.StartSurvey(bodyId, now));

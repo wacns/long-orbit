@@ -16,6 +16,8 @@ Anomalies: something to find out there.
 - A new Discoveries card on the Fleet tab lists everything your scouts have found and what came of it.
 - Three new milestones: Field Scientist, Strange Skies and Xenologist.
 - Saves from earlier versions load as before, and anomalies near worlds you already surveyed are waiting for you.
+- Scouts and other ships now fly smoothly along their whole trip; before, their position only moved every couple of minutes.
+- Detail lines on coloured buttons are easier to read.
 
 ## v0.18.0 - 2026-12-20
 

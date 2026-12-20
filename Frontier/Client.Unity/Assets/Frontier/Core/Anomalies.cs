@@ -542,6 +542,26 @@ namespace Frontier.Core
             return null;
         }
 
+        /// <summary>
+        /// Whether saved coordinates from <paramref name="sector"/> could still be used: some star of
+        /// that sector, or the entry star of the next one, is neither open nor being jumped to.
+        /// </summary>
+        public bool CoordinatesUsable(int sector)
+        {
+            if (sector < 0) return false;
+            int first = sector * GalaxyGenerator.SectorSize;
+            for (int system = first; system < first + GalaxyGenerator.SectorSize; system++)
+                if (!IsSystemOpenOrOpening(system)) return true;
+            return !IsSystemOpenOrOpening(GalaxyGenerator.EntryStarOf(sector + 1));
+        }
+
+        private bool IsSystemOpenOrOpening(int system)
+        {
+            if (IsSystemUnlocked(system)) return true;
+            foreach (var m in State.Missions) if (m.Kind == MissionKind.Jump && m.TargetSystem == system) return true;
+            return false;
+        }
+
         /// <summary>Unused saved coordinates of a sector (from 0), for the HUD.</summary>
         public int CountCoordinates(int sector)
         {

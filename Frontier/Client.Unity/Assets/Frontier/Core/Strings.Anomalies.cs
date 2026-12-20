@@ -89,6 +89,7 @@ namespace Frontier.Core
              .Add("hud.anomaly.coords_ready", "The coordinates are saved for your next jump in or out of Sector {0}.")
              .Add("hud.anomaly.coords_used", "The saved coordinates have been used.")
              .Add("hud.anomaly.no_colony", "{0} has no colony yet. The bonus starts once you settle it.")
+             .Add("hud.anomaly.no_jump_left", "Every star in Sector {0} and its gate is already open, so there is no jump left to use these on.")
              .Add("hud.anomaly.open_fleet", "Open Fleet");
 
             // Fleet tab: research vessels and the discoveries log

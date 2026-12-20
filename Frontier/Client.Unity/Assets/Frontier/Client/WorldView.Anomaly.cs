@@ -68,7 +68,19 @@ namespace Frontier.Client
                 var a = game.FindAnomaly(v.Id);
                 if (a != null) Labels.Add(AnomalyLabel(game, a, v.Root.position));
             }
+
+            // A newly selected anomaly (tapped, or opened from the Discoveries card in another system)
+            // is brought to the middle of the view once, so it is not left under the banner or the drawer.
+            if (!overview || _app.SelectedAnomaly == _framedAnomaly) return;
+            if (_app.SelectedAnomaly < 0) { _framedAnomaly = -1; return; }
+            var selected = FindAnomalyView(_app.SelectedAnomaly);
+            if (selected == null) return;   // its system is still being built: try next frame
+            _framedAnomaly = _app.SelectedAnomaly;
+            Vector3 at = selected.Root.position;
+            _app.Rig.Target = new Vector3(at.x, 0f, at.z);
         }
+
+        private int _framedAnomaly = -1;
 
         /// <summary>Adds and removes markers to match the found anomalies of the shown system.</summary>
         private void SyncAnomalyViews(Game game, List<AnomalySpec> found)
@@ -183,7 +195,7 @@ namespace Frontier.Client
                 if (AnomalyGenerator.SystemOf(job.Id) != _builtSystem)
                 {
                     // Working in another system: seen leaving the home system, then gone.
-                    float pOut = Mathf.InverseLerp(job.StartMs, job.StartMs + VesselFlightMs, now);
+                    float pOut = Progress(job.StartMs, job.StartMs + VesselFlightMs, now);
                     pos = Vector3.Lerp(home, EdgePoint(AnomalyGenerator.SystemOf(job.Id)), pOut);
                     return _builtSystem == 0 && pOut < 1f;
                 }
@@ -191,7 +203,7 @@ namespace Frontier.Client
                 Vector3 hover = site + Circle(seconds / 12.0 + index * 0.5, VesselHover, 0.15f);
                 if (now < job.StartMs + flight)
                 {
-                    float p = Mathf.InverseLerp(job.StartMs, job.StartMs + flight, now);
+                    float p = Progress(job.StartMs, job.StartMs + flight, now);
                     p = p * p * (3f - 2f * p);
                     pos = Vector3.Lerp(home, hover, p) + Vector3.up * Mathf.Sin(p * Mathf.PI) * 1.2f;
                 }
@@ -204,7 +216,7 @@ namespace Frontier.Client
                 if (st.ShipId == ship.Id && st.Status != AnomalyStatus.Analysing && now >= st.EndMs && now < st.EndMs + VesselFlightMs && (last == null || st.EndMs > last.EndMs)) last = st;
             if (last != null && AnomalyGenerator.SystemOf(last.Id) == _builtSystem)
             {
-                float p = Mathf.InverseLerp(last.EndMs, last.EndMs + VesselFlightMs, now);
+                float p = Progress(last.EndMs, last.EndMs + VesselFlightMs, now);
                 p = p * p * (3f - 2f * p);
                 pos = Vector3.Lerp(AnomalyWorld(game, last.Id), home, p) + Vector3.up * Mathf.Sin(p * Mathf.PI) * 1.2f;
                 return true;
