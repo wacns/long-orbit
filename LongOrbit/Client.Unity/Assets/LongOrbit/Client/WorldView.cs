@@ -187,6 +187,8 @@ namespace LongOrbit.Client
         {
             _app = app;
             _lineMat = new Material(app.AlphaMaterial);
+            // Route lines fade out as they pass close to the camera, so they never cut across a close-up.
+            _lineMat.SetVector("_DepthFade", new Vector4(1.2f, 3f, 0f, 0f));
             _shipMat = new Material(app.ToonMaterial);
             _shipMat.SetFloat("_Ambient", 0.45f);
             _shipMat.SetFloat("_RimStrength", 0.35f);
@@ -287,7 +289,7 @@ namespace LongOrbit.Client
                 bv.Mat = new Material(_app.PlanetMaterial);
                 // Atmosphere halo: a slightly larger shell that does not spin with the globe.
                 const float haloScale = 1.14f;
-                bv.HaloMat = new Material(_app.AtmosphereMaterial);
+                bv.HaloMat = new Material(_app.AtmosphereMaterial) { renderQueue = 2995 };   // halos draw together, before the other transparents
                 bv.HaloMat.SetFloat("_Edge", Mathf.Sqrt(1f - 1f / (haloScale * haloScale)));
                 var halo = NewObject("Halo", bv.Root, MeshFactory.SmoothSphere(3), bv.HaloMat);
                 halo.transform.localScale = Vector3.one * (ViewRadius(layout) * haloScale);

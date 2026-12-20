@@ -780,7 +780,7 @@ namespace LongOrbit.Client
         private static void UpdateCityLights(BodyView bv, Colony colony)
         {
             // Tuned after the first on-screen check: a new outpost is a small cluster, not a haze.
-            float want = colony == null ? 0f : colony.Tier >= 3 ? 1.0f : colony.Tier == 2 ? 0.8f : 0.6f;
+            float want = colony == null || colony.Tier <= 1 ? 0f : colony.Tier >= 3 ? 1.0f : 0.8f;   // an outpost has no city lights yet
             if (want == bv.CityShown) return;
             bv.CityShown = want;
             float spreadDeg = colony == null ? 20f : colony.Tier >= 3 ? 40f : colony.Tier == 2 ? 28f : 18f;

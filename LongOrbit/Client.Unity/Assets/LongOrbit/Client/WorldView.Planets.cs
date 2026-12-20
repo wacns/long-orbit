@@ -42,7 +42,7 @@ namespace LongOrbit.Client
         {
             if (layout.HasRing)
             {
-                var ringMat = new Material(_app.AlphaMaterial);
+                var ringMat = new Material(_app.AlphaMaterial) { renderQueue = 2995 };
                 ringMat.SetFloat("_Cull", 0f);
                 var ring = NewObject("Ring", bv.Root, MeshFactory.Ring(1.35f, 2.1f, new Color(0.95f, 0.85f, 0.65f, 0.55f), new Color(0.8f, 0.6f, 0.5f, 0.05f)), ringMat);
                 ring.transform.localScale = Vector3.one * (ViewRadius(layout));

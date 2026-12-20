@@ -386,15 +386,18 @@ namespace LongOrbit.Client
             return _plumeMats[i];
         }
 
-        private Material NewFlareMaterial(Color engine) { return Glow(Additive(Color.Lerp(engine, Color.white, 0.55f), FlareIntensity, 2.5f)); }
-        private Material NewStreakMaterial(Color engine) { return Glow(Additive(Color.Lerp(engine, Color.white, 0.25f), StreakIntensity, 1.4f)); }
+        private Material NewFlareMaterial(Color engine) { return NearFade(Glow(Additive(Color.Lerp(engine, Color.white, 0.55f), FlareIntensity, 2.5f))); }
+        private Material NewStreakMaterial(Color engine) { return NearFade(Glow(Additive(Color.Lerp(engine, Color.white, 0.25f), StreakIntensity, 1.4f))); }
+
+        /// <summary>Engine effects skimming the camera fade out instead of crossing the view as a beam.</summary>
+        private static Material NearFade(Material m) { m.SetVector("_DepthFade", new Vector4(0.6f, 1.5f, 0f, 0f)); return m; }
 
         private Material NewPlumeMaterial(Color engine)
         {
             var m = Glow(Additive(engine, PlumeIntensity, 0f));
             m.SetFloat("_EdgeSoft", 1f);
             m.SetFloat("_Cull", 0f);
-            return m;
+            return NearFade(m);
         }
 
         /// <summary>
