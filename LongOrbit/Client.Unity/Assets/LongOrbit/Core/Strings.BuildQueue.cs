@@ -12,10 +12,10 @@ namespace LongOrbit.Core
              .Add("job.queue_terraform_started", "{0}: queued terraforming stage {1} started");
 
             // Megaprojects card (Command tab) and Terraforming card (colony sheet)
-            t.Add("hud.mega.queue", "Queue stage {0}  -  {1}  -  {2}")
+            t.Add("hud.mega.queue", "Queue next: stage {0}  -  {1}  -  {2}")
              .Add("hud.mega.queued", "Stage {0} queued: starts in {1}")
              .Add("hud.mega.all_queued", "Every stage left is under way or queued.")
-             .Add("hud.terraform.queue", "Queue stage {0}  -  {1}  -  {2}")
+             .Add("hud.terraform.queue", "Queue next: stage {0}  -  {1}  -  {2}")
              .Add("hud.terraform.queued", "Stage {0} queued: starts in {1}")
              .Add("hud.terraform.all_queued", "Every stage left is under way or queued.")
              .Add("hud.queue.full", "The queue is full: {0} stages already wait. Cancel one on the Command tab, or wait for the next to start.");

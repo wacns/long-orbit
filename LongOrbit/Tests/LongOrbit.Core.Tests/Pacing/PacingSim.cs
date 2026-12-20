@@ -873,7 +873,7 @@ namespace LongOrbit.Core.Tests.Pacing
         /// <summary>
         /// Hours of income the player keeps after paying for a queued stage. Without it an engaged
         /// player pays stages hours early that it would have started at its next look, and builds
-        /// fewer (seed 2026: 14 stages by day 29 instead of 19; with it 22).
+        /// fewer (seed 2026: 14 megaproject stages by day 29 instead of 19).
         /// </summary>
         private const long QueueKeepHours = 4;
 

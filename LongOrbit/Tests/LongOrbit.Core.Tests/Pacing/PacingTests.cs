@@ -266,13 +266,13 @@ namespace LongOrbit.Core.Tests.Pacing
         public void TheBuildQueueStopsADailyPlayerBankingHundredsOfMillions()
         {
             // v0.23.0: daily players banked 227-411M on day 29, one stage of each kind a visit. With
-            // the queue (five seeds): 10-35M, or 237M for the one seed with every megaproject and
+            // the queue (five seeds): 26-72M, or 242M for the one seed with every megaproject and
             // world already done (nothing left to spend on).
             var daily = Daily.Value;
             long limit = 100L * 1_000_000 * Units.Credits;
             Assert.True(daily.DayStats[Days - 1].Credits <= limit || daily.EverythingBuilt(), Why(daily) + ", banked on day 29: " + PacingResult.Short(daily.DayStats[Days - 1].Credits));
             Assert.True(MostBanked(daily, 10) <= limit || daily.EverythingBuilt(), Why(daily) + ", most banked after day 10: " + PacingResult.Short(MostBanked(daily, 10)));
-            // It uses the queue (5-11 megaproject and 2-7 terraforming stages in the month; alloy for
+            // It uses the queue (4-10 megaproject and 2-5 terraforming stages in the month; alloy for
             // the dearer stages is what limits it), and builds more (17-23 megaproject stages by day
             // 29 before, 27-30 now).
             Assert.True(daily.MegaQueued >= 3 && daily.TerraformQueued >= 2, "daily queued " + daily.MegaQueued + " megaproject and " + daily.TerraformQueued + " terraforming stages");
@@ -282,8 +282,8 @@ namespace LongOrbit.Core.Tests.Pacing
             // complete in the first two weeks.
             Assert.True(daily.FirstHours("megaproject", 6) < 0 || daily.FirstHours("megaproject", 6) >= 14 * 24, Why(daily));
 
-            // Casual players bank less than before (17-59M on day 29 across five seeds; now 14-21M,
-            // or 294M for the seed that built everything, 304M before).
+            // Casual players bank less than before (17-59M on day 29 across five seeds; now 10-43M,
+            // or 279M for the seed that built everything, 304M before).
             var casual = Casual.Value;
             Assert.True(casual.DayStats[Days - 1].Credits <= limit || casual.EverythingBuilt(), Why(casual));
             // Engaged players look in every few hours and seldom need it: they play as before

@@ -28,10 +28,13 @@ the late game is about had nowhere to go.
 
 - **Two lines, three waiting in each.** While a megaproject stage is under way, the next stages
   of any project can be queued behind it; the same for terraforming, on any world. Up to
-  `BuildQueueLimit` (3) wait in each line. Three is what a daily player needs: the stage under way
-  and three behind it cover a day for every megaproject stage after the second and for a whole
-  world of terraforming (37 hours). The pacing runs with 2 and 5 gave the same results, because
-  alloy, not the limit, is what holds a daily player back (below).
+  `BuildQueueLimit` (3) wait in each line, six in all. Three is what a daily player needs at most:
+  the stage under way and three behind it cover a day for every megaproject stage after the second
+  and a whole world of terraforming (37 hours). In the pacing runs the limit hardly binds: with
+  2, 3 or 5 the eight sweep runs (three engaged, two casual, three daily) end the same, but for
+  daily seed 2026 banking 9M on day 29 with 5 instead of 72M, a difference of when the last
+  stage was paid. Alloy, not the limit, holds a daily player back (below); a small limit keeps
+  the queue short enough to read.
 - **Paid when queued, at the price it will have.** A queued stage costs what a Start would charge
   the moment it begins: the stages ahead of it in its line are counted (a project's fourth stage
   costs a fourth stage's price), and so is a project or world that will be complete by then (+25%
