@@ -419,6 +419,8 @@ Shader "LongOrbit/Planet"
                     half sk = (half)smoothstep(0.15, 0.85, g.b);
                     col = lerp(col, _CrackColor.rgb * (half)(0.6 + 0.8 * g.r), sk * (half)0.55);
                     col *= (half)(1.0 + (g.g - 0.5) * 0.8);
+                    // Soft limb darkening (tune1): a deep atmosphere dims toward the edge of the disc.
+                    col *= (half)(0.55 + 0.45 * sqrt(ndvS));
                 }
                 else
                 {
@@ -439,10 +441,13 @@ Shader "LongOrbit/Planet"
                     water = (1.0 - smoothstep(seaLevel - seaAA, seaLevel + seaAA, R)) * step(0.001, seaLevel) * (1.0 - pole);
                     float land = 1.0 - water;
 
-                    // Relief: the gradient tilts the normal, on land only (seas stay flat).
-                    float3 tilt = (grad.x * t1 + grad.y * t2) * (reliefAmp * land * limbK);
+                    // Relief: the gradient tilts the normal, on land only (seas stay flat). The slope
+                    // test for the detail layers uses the unscaled relief (0.03), so a stronger
+                    // _ReliefStrength sharpens the lighting without moving the layer blend.
+                    float3 tilt0 = (grad.x * t1 + grad.y * t2) * (0.03 * land * limbK);
+                    float3 tilt = tilt0 * _ReliefStrength;
                     nObj = normalize(dir - tilt);
-                    float steep = saturate(dot(tilt, tilt) * 40.0);
+                    float steep = saturate(dot(tilt0, tilt0) * 40.0);
 
                     // Colour: the world's biome LUT by height and temperature (latitude, the star's
                     // heat and terraforming in _LutTemp, moisture as jitter). Its rows below
@@ -585,14 +590,22 @@ Shader "LongOrbit/Planet"
 
                 // ---- clouds from cube A, drifting about the pole; their shadow is one tap offset
                 // toward the sun (big discs only).
-                float cover = 0.0, cloud = 0.0, cloudSh = 0.0;
+                // tune1: the shadow tap reads 1.5 mips blurrier (a soft shadow), and its difference
+                // from the cover here shades the cloud itself: the flank turned from the sun (more
+                // cloud toward the sun than here) darkens, so the deck has volume instead of reading
+                // as flat paint.
+                float cover = 0.0, cloud = 0.0, cloudSh = 0.0, cloudSelf = 1.0;
                 [branch] if (_BakeMode < 0.5 && _Cloud.y > 0.001)
                 {
                     float drift = frac(t * _Cloud.w * 0.15915494) * 6.2831853;
                     cover = LOCube(LORotY(dir, drift), lod).a;
                     cloud = cover * _Cloud.y;
                     [branch] if (nearK > 0.01 && ndlS > -0.1)
-                        cloudSh = LOCube(LORotY(dir + sunT * 0.012, drift), lod).a * _Cloud.y * 0.7 * nearK;
+                    {
+                        float coverSun = LOCube(LORotY(dir + sunT * 0.012, drift), lod + 1.5).a;
+                        cloudSh = coverSun * _Cloud.y * 0.7 * nearK;
+                        cloudSelf = 1.0 - saturate((coverSun - cover) * 1.6) * 0.4 * nearK;
+                    }
                 }
 
                 // ---- light: the classic wrap, or Lommel-Seeliger on airless worlds (an even disc
@@ -612,7 +625,12 @@ Shader "LongOrbit/Planet"
                 // The classic ambient plus a cool skylight fill of 0.06 that follows the relief, so
                 // night sides keep their form; cavity darkens both.
                 half3 sky = half3(0.82, 0.9, 1.12);
-                half3 ambient = (half)((_Ambient + 0.06 * saturate(dot(nObj, dir) * 2.0 - 1.0)) * cavity * siteAO) * sky;
+                // Night fill (tune1): a dim cool light from the viewer's side where the sun does not
+                // reach, so a night side (the colony close-up at night, worlds between the camera and
+                // the star) shows its relief instead of a flat dark grey. Terrain only; strongest on
+                // airless worlds, whose night side has no glow of its own.
+                float nightFill = (0.04 + 0.08 * _Airless) * saturate(dot(nObj, V)) * (1.0 - lit) * (1.0 - _BakeMode);
+                half3 ambient = (half)((_Ambient + 0.06 * saturate(dot(nObj, dir) * 2.0 - 1.0) + nightFill) * cavity * siteAO) * sky;
                 half3 sunCol = _LongOrbitSunColor.rgb;
                 half3 surface = col * (ambient + (half)((1.0 - _Ambient) * direct) * sunCol) + emit;
 
@@ -674,8 +692,10 @@ Shader "LongOrbit/Planet"
                 // ---- cloud layer over the ground (it hides the lava glow and the glint)
                 [branch] if (cloud > 0.001)
                 {
-                    float cl = LongOrbitDiffuse(ndlS, wrap);
-                    half3 cloudCol = _CloudColor.rgb * (_Ambient * sky + (half)((1.0 - _Ambient) * cl) * sunCol);
+                    // Self-shaded in sunlight; only a little ambient (0.6 of the ground's), so night
+                    // clouds stay dim shapes rather than flat grey paint over the dark side.
+                    float cl = LongOrbitDiffuse(ndlS, wrap) * cloudSelf;
+                    half3 cloudCol = _CloudColor.rgb * ((half)(_Ambient * 0.6) * sky + (half)((1.0 - _Ambient) * cl) * sunCol);
                     // Silver lining: thin cloud edges near the terminator glow when lit from behind,
                     // only where sunlight still reaches them.
                     float edge = saturate(4.0 * cover * (1.0 - cover));
@@ -694,7 +714,8 @@ Shader "LongOrbit/Planet"
                 half3 haze = _RimColor.rgb * (half)(_RimStrength * dayK);
                 float aerial = 1.0 - ndvS;
                 aerial *= aerial * aerial * saturate(_RimStrength * 1.5);
-                surface = lerp(surface, haze, (half)(aerial * 0.85));
+                // Gas giants keep less of it (tune1), so their limb darkens instead of glowing.
+                surface = lerp(surface, haze, (half)(aerial * (0.85 - 0.45 * _BakeMode)));
                 float termGlow = saturate(1.0 - abs(ndlS + 0.05) * 3.5);
                 surface += _RimColor.rgb * (half)(termGlow * termGlow * _Terminator * _RimStrength * 0.15);
                 // Limb: the last pixel and a half fade into the haze, smooth at any size.
