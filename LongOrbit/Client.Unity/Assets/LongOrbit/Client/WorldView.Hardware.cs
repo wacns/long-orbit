@@ -19,8 +19,9 @@ namespace LongOrbit.Client
     ///    plume whose length follows the ship's speed.
     ///  - Sites. A slab with a dust apron under every building, a pulsing ring on an empty site,
     ///    and the site footprints written to the planet material for its contact shadows. Every
-    ///    world but the focused one draws its sites at far detail (MeshBuilder.Far), which keeps the
-    ///    system view within its triangle budget. A building going up uses LongOrbit/ToonCut.
+    ///    world but the focused one (or one the camera is close to) draws its sites at far detail
+    ///    (MeshBuilder.Far), which keeps the system view within its triangle budget. A building
+    ///    going up uses LongOrbit/ToonCut.
     ///
     /// Everything that pulses stops under Reduced motion. Meshes made here use the MeshBuilder API
     /// as it stood at the art seam and are cached for the life of the app.
@@ -76,6 +77,10 @@ namespace LongOrbit.Client
         private const float HullSkyLevel = 0.38f, HullSkyShare = 0.65f;
         /// <summary>Apron brightness at night, as a share of its daylight colour.</summary>
         private const float ApronNight = 0.05f;
+        /// <summary>Camera distances, in world radii, inside which an unfocused world's sites switch to full detail, and outside which they go back to far.</summary>
+        private const float SiteNearRadii = 8f, SiteFarRadii = 9f;
+        /// <summary>Camera distances (world units) inside which a ship is drawn at full detail (about 80 px long and up), and outside which at far detail.</summary>
+        private const float ShipNearDistance = 20f, ShipFarDistance = 24f;
 
         // Site furniture, in site-local units (one unit = SiteScale of the unit globe).
         private const float DeckTop = 0.07f;                 // facility models stand on the slab's deck (frozen pad dimensions)
@@ -426,13 +431,30 @@ namespace LongOrbit.Client
         // ------------------------------------------------------------------ sites
 
         /// <summary>
-        /// True when this world's site furniture is drawn at far detail: every world but the focused
-        /// one (the system view, and the worlds behind a close-up). Part of the site signature, so
-        /// the sites are re-seated when the focus changes.
+        /// True when this world's site furniture is drawn at far detail (see <see cref="UpdateSiteDetail"/>).
+        /// Part of the site signature, so the sites are re-seated when it changes.
         /// </summary>
-        private bool SiteFar(BodyView bv)
+        private static bool SiteFar(BodyView bv)
         {
-            return _app == null || _app.FocusedBody != bv.Layout.Id;
+            return !bv.SitesNear;
+        }
+
+        /// <summary>
+        /// Per frame, before the sites are seated: full detail on the focused world and on any world
+        /// the camera is close to (a scripted or story shot framed near it: buildings over about 80 px
+        /// tall), far detail everywhere else, so the system view keeps within its triangle budget.
+        /// Between <see cref="SiteNearRadii"/> and <see cref="SiteFarRadii"/> world radii the detail
+        /// stays as it was, so a slow zoom does not flip it back and forth.
+        /// </summary>
+        private void UpdateSiteDetail(BodyView bv, Camera cam)
+        {
+            bool near = _app != null && _app.FocusedBody == bv.Layout.Id;
+            if (!near && cam != null)
+            {
+                float d = Vector3.Distance(cam.transform.position, bv.Root.position);
+                near = d < (bv.SitesNear ? SiteFarRadii : SiteNearRadii) * ViewRadius(bv.Layout);
+            }
+            bv.SitesNear = near;
         }
 
         /// <summary>
@@ -453,7 +475,7 @@ namespace LongOrbit.Client
                 site.HasPad = true;
                 var pad = NewObject("Pad", site.Root, MeshFactory.Pad(false, far), _siteMat);
                 bv.Parts.Add(new HullPart { Renderer = pad.GetComponent<MeshRenderer>() });
-                var apron = NewObject("Apron", site.Root, ApronMesh(), ApronMat(bv.ShownType));
+                var apron = NewObject("Apron", site.Root, ApronMesh(far), ApronMat(bv.ShownType));
                 apron.transform.localPosition = new Vector3(0f, SiteSink + ApronLift, 0f);
                 bv.Aprons.Add(apron.GetComponent<MeshRenderer>());
                 return;
@@ -491,7 +513,7 @@ namespace LongOrbit.Client
             bv.Parts.Add(part);
             if (building || f.UpgradeEndMs > 0)
             {
-                var scaffold = NewObject("Scaffold", model.transform, MeshFactory.UpgradeScaffold(), _siteMat);
+                var scaffold = NewObject("Scaffold", model.transform, MeshFactory.UpgradeScaffold(SiteFar(bv)), _siteMat);
                 bv.Parts.Add(new HullPart { Renderer = scaffold.GetComponent<MeshRenderer>() });
             }
             if (f.Level > 0) site.Model = renderer;
@@ -696,6 +718,20 @@ namespace LongOrbit.Client
         private static void SetShown(Transform t, bool show)
         {
             if (t != null && t.gameObject.activeSelf != show) t.gameObject.SetActive(show);
+        }
+
+        /// <summary>
+        /// Per frame: a ship far from the camera (the system view) is drawn with its far-detail mesh,
+        /// a close one with the full model; between the two distances it keeps the one it has.
+        /// </summary>
+        private void UpdateShipDetail(ShipView view, Camera cam)
+        {
+            if (view.Filter == null || cam == null) return;
+            float d = Vector3.Distance(cam.transform.position, view.Root.position);
+            bool far = d > (view.Far ? ShipNearDistance : ShipFarDistance);
+            if (far == view.Far && view.Filter.sharedMesh != null) return;
+            view.Far = far;
+            view.Filter.sharedMesh = MeshFactory.Ship(view.Role, far);
         }
 
         /// <summary>Per frame: a ship's block, with the nearest world below it for the ground light when one is close.</summary>
@@ -937,16 +973,17 @@ namespace LongOrbit.Client
         /// <summary>
         /// Dust apron round a slab, radius 1 site unit before scaling: opaque-ish in the middle
         /// (hidden under the slab), fading to nothing at the rim, dished to follow the globe's curve
-        /// (the unit globe has radius 1 / SiteScale in site units).
+        /// (the unit globe has radius 1 / SiteScale in site units). 112 triangles; 32 at far detail.
         /// </summary>
-        private static Mesh ApronMesh()
+        private static Mesh ApronMesh(bool far)
         {
-            return HardwareMesh("apron", () =>
+            return HardwareMesh(far ? "apron:far" : "apron", () =>
             {
                 var mb = new MeshBuilder();
                 Color mid = new Color(1f, 1f, 1f, 0.85f), edge = new Color(1f, 1f, 1f, 0f);
-                mb.Annulus(0f, 0.6f * ApronRadius, 28, mid, mid);
-                mb.Annulus(0.6f * ApronRadius, ApronRadius, 28, mid, edge);
+                int segments = far ? 8 : 28;
+                mb.Annulus(0f, 0.6f * ApronRadius, segments, mid, mid);
+                mb.Annulus(0.6f * ApronRadius, ApronRadius, segments, mid, edge);
                 var mesh = mb.ToMesh("Site apron");
                 var v = mesh.vertices;
                 for (int i = 0; i < v.Length; i++) v[i].y -= (v[i].x * v[i].x + v[i].z * v[i].z) * SiteScale * 0.5f;
@@ -1005,14 +1042,14 @@ namespace LongOrbit.Client
                 case 7: MeshFactory.OrbitalPlatform(true, true); return true;
                 case 8: MeshFactory.OrbitalPlatform(false, false); return true;
                 case 9: MeshFactory.OrbitalPlatform(true, false); return true;
-                case 10: MeshFactory.UpgradeScaffold(); return true;
+                case 10: MeshFactory.UpgradeScaffold(true); MeshFactory.UpgradeScaffold(false); return true;
                 case 11: MeshFactory.StationScaffold(); return true;
                 case 12: MeshFactory.Station(1); return true;
                 case 13: MeshFactory.Station(2); return true;
                 case 14: MeshFactory.Station(3); return true;
-                case 15: MeshFactory.Ship(ShipRole.Scout); return true;
-                case 16: MeshFactory.Ship(ShipRole.Hauler); return true;
-                case 17: MeshFactory.Ship(ShipRole.Research); return true;
+                case 15: MeshFactory.Ship(ShipRole.Scout, true); MeshFactory.Ship(ShipRole.Scout, false); return true;
+                case 16: MeshFactory.Ship(ShipRole.Hauler, true); MeshFactory.Ship(ShipRole.Hauler, false); return true;
+                case 17: MeshFactory.Ship(ShipRole.Research, true); MeshFactory.Ship(ShipRole.Research, false); return true;
                 default: return false;
             }
         }
@@ -1065,7 +1102,7 @@ namespace LongOrbit.Client
             var pad = NewObject("Slab", root, MeshFactory.Pad(false), _siteMat).transform;
             Place(pad, slot++);
             WriteBlock(pad.GetComponent<MeshRenderer>(), paintA, paintB, ground, groundPos, 1f, BuildCutOff);
-            var apron = NewObject("Apron", pad, ApronMesh(), apronMat);
+            var apron = NewObject("Apron", pad, ApronMesh(false), apronMat);
             apron.transform.localPosition = new Vector3(0f, 0.02f, 0f);
             WriteApronBlock(apron.GetComponent<MeshRenderer>(), ApronColor(BodyType.Rocky, 0.5f));
             NewObject("Ring", pad, SiteRingMesh(), ringMat).transform.localPosition = new Vector3(0f, 0.12f, 0f);

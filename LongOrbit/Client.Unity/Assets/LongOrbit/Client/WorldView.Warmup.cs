@@ -81,7 +81,11 @@ namespace LongOrbit.Client
             }
             yield return (float)++done / total;
 
-            foreach (var ship in game.State.Ships) MeshFactory.Ship(ship.Role);
+            foreach (var ship in game.State.Ships)
+            {
+                MeshFactory.Ship(ship.Role);
+                MeshFactory.Ship(ship.Role, true);   // the system view draws ships at far detail (WorldView.Hardware)
+            }
             yield return (float)++done / total;
 
             // Colonies in view: pads, the buildings on them and what moves between them, at the far

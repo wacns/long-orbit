@@ -89,6 +89,7 @@ namespace LongOrbit.Client
             // Dust aprons under the slabs, dimmed with the colony's daylight (WorldView.Hardware).
             public readonly List<Renderer> Aprons = new List<Renderer>();
             public float ApronDay = -1f;   // daylight the aprons were last coloured for; -1 forces it
+            public bool SitesNear;         // sites at full detail (focused or the camera close), else far (WorldView.Hardware)
 
             // Facility state seen on the previous frame, per slot, to spot completed builds.
             public readonly int[] PrevLevel = new int[TrackedSlots];
@@ -108,6 +109,9 @@ namespace LongOrbit.Client
             public LineRenderer Line;
             public TrailState Trail;
             public MeshRenderer Hull;
+            public MeshFilter Filter;
+            public ShipRole Role;
+            public bool Far;               // drawn with the far-detail mesh (WorldView.Hardware)
             public Color PaintA, PaintB;   // this ship's paint (WorldView.Hardware)
             public List<EngineFx> Engines;
             public float Speed;            // smoothed world units per second, for the plume length
@@ -459,6 +463,7 @@ namespace LongOrbit.Client
                 // Platforms in orbit have no night-side cities to light.
                 UpdateCityLights(bv, bv.Orbital ? null : colony);
                 DetectCompletions(bv, game, colony, allowFlash, nowMs);
+                UpdateSiteDetail(bv, cam);   // WorldView.Hardware: full or far detail for the sites
                 UpdateSites(bv, game);
                 PlacePlatforms(bv, seconds);
                 UpdateColonyLife(bv, game, colony, nowMs);
@@ -518,7 +523,7 @@ namespace LongOrbit.Client
                 var body = game.FindBody(bv.Layout.Id);
                 // A terraformed world has one more site than it was generated with (v0.21.0).
                 int count = bv.Orbital ? game.SiteCount(body) : game.ColonySites(colony);
-                // Full detail on the focused world, far detail in the system view (WorldView.Hardware).
+                // Full detail on the focused world or close to the camera, far detail in the system view (WorldView.Hardware).
                 signature = (bv.Orbital ? "o" : "") + (SiteFar(bv) ? "f" : "n") + colony.Tier + "/" + count;
                 for (int s = 0; s < count; s++)
                 {
@@ -939,6 +944,8 @@ namespace LongOrbit.Client
             view.Trail = NewShipTrail(view.Root, ship.Role);
             // WorldView.Hardware: this ship's paint and its engine flares, streaks and plumes.
             view.Hull = view.Root.GetComponent<MeshRenderer>();
+            view.Filter = view.Root.GetComponent<MeshFilter>();
+            view.Role = ship.Role;
             ShipPaint(ship.Id, out view.PaintA, out view.PaintB);
             int role = (int)ship.Role;
             view.Engines = AddEngines(view.Root, ship.Role, FlareMat(role), StreakMat(role), PlumeMat(role));
@@ -1040,6 +1047,7 @@ namespace LongOrbit.Client
                 view.LastPos = pos;
                 TickTrail(view.Trail, visible, engines, move, ship.Id);
                 TickEngines(view, visible && engines, move, _app.Cam);   // WorldView.Hardware
+                if (visible) UpdateShipDetail(view, _app.Cam);          // WorldView.Hardware
                 if (visible) UpdateShipBlock(view);
             }
         }

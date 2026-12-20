@@ -53,8 +53,9 @@ namespace LongOrbit.Client
         /// <summary>
         /// Far detail, for a model a few pixels tall (a colony in the system view): bevelled boxes
         /// become plain boxes, smooth parts, domes, discs and tori get about half the sides, struts
-        /// and cones lose their end caps, and hull plates (greebles) and plain boxes under
-        /// <see cref="FarMinBox"/> (terminals, caps) are left out; lights always stay. Every
+        /// and cones lose their end caps, and hull plates (greebles), plain boxes under
+        /// <see cref="FarMinBox"/> (terminals, caps) and plain plates <see cref="FarThinPlate"/> thick
+        /// or less (panel backing, wall plates) are left out; lights and windows always stay. Every
         /// primitive still opens and closes its part, so the part hashes (and with them the paint)
         /// stay those of the full model.
         /// </summary>
@@ -62,6 +63,15 @@ namespace LongOrbit.Client
 
         /// <summary>Far detail leaves out unlit plain boxes whose longest side is under this (mesh units).</summary>
         public const float FarMinBox = 0.045f;
+
+        /// <summary>Far detail leaves out unlit plain boxes whose thinnest side is this or less (mesh units).</summary>
+        public const float FarThinPlate = 0.0201f;
+
+        /// <summary>
+        /// When false, far detail keeps every part (no plates or small boxes left out) and only
+        /// simplifies shapes: for ships, whose radiators and panels still read at system-view size.
+        /// </summary>
+        public bool FarDropsParts { get; set; } = true;
 
         /// <summary>Sides of a round part at the current detail: about half when <see cref="Far"/>, never under 6.</summary>
         public int Sides(int sides) { return Far ? Mathf.Max(6, sides / 2) : sides; }
@@ -165,7 +175,12 @@ namespace LongOrbit.Client
         public void Box(Vector3 center, Vector3 size, Quaternion rot, Color col)
         {
             BeginPart();
-            if (Far && Slot < 6 && Mathf.Max(size.x, Mathf.Max(size.y, size.z)) < FarMinBox) { EndPart(); return; }
+            // Slots 3 (windows) and 6-8 (lights) glow, so they always stay.
+            if (Far && FarDropsParts && Slot < 6 && Slot != 3 && (Mathf.Max(size.x, Mathf.Max(size.y, size.z)) < FarMinBox || Mathf.Min(size.x, Mathf.Min(size.y, size.z)) <= FarThinPlate))
+            {
+                EndPart();
+                return;
+            }
             Vector3 h = size * 0.5f;
             AddBoxOccluder(center, h, rot);
             var p = new Vector3[8];
@@ -1098,33 +1113,35 @@ namespace LongOrbit.Client
         // TRIANGLE BUDGET. Primitive costs: Box 12, BevelBox 44, Frustum/SmoothFrustum 2 per side
         // (1 for a cone; 2 more with a foot band) plus 1 per side for each cap, Disc 1 per side,
         // Torus segments * tubeSides * 2, SmoothDome sides * (2 * rings - 1), a greeble plate 10,
-        // a slab 44 + 10 per greeble (3-4 per side). Far detail: BevelBox 12, no greebles, no unlit
-        // box under 0.045, no strut caps, round parts at half the sides. Totals per mesh, summed from those costs over
-        // the code below (and checked by building every mesh outside Unity). Limits: station 6000,
+        // a slab 44 + 10 per greeble (3-4 per side). Far detail (MeshBuilder.Far): BevelBox 12, round
+        // parts at half the sides (6 at least), no strut caps; sites also drop greebles, unlit boxes
+        // under 0.045 and plates 0.02 thick or less. Totals per mesh, summed from those costs over the
+        // code below (and checked by building every mesh outside Unity). Limits: station 6000,
         // building 1500, ship 1200, the whole system view 60k.
         //
-        // Full detail (the focused world, the station and ships always), and far detail (every
-        // other world's sites, MeshBuilder.Far) after the slash:
+        // Full detail, and far detail after the slash: sites on every world but the focused one or
+        // one the camera is close to, ships more than about 22 units from the camera.
         //
         // | Mesh                 | t1         | t2         | t3         | | Mesh                    | Triangles |
         // |----------------------|------------|------------|------------| |-------------------------|-----------|
-        // | Station              | 1552       | 2904       | 3480       | | Ship Scout              |       444 |
-        // | Facility Generator   |  388 / 140 |  688 / 248 |  860 / 376 | | Ship Hauler             |       600 |
-        // | Facility Extractor   |  332 /  77 |  488 / 141 |  584 / 213 | | Ship Research           |       576 |
+        // | Station              | 1552       | 2904       | 3480       | | Ship Scout              | 444 / 192 |
+        // | Facility Generator   |  388 / 104 |  688 / 188 |  860 / 304 | | Ship Hauler             | 600 / 268 |
+        // | Facility Extractor   |  332 /  65 |  488 / 129 |  584 / 201 | | Ship Research           | 576 / 282 |
         // | Facility Refinery    |  476 / 118 |  656 / 212 |  900 / 310 | | Pad (foundation)        |  182 / 91 |
-        // | Facility Laboratory  |  302 / 153 |  422 / 213 |  572 / 288 | | Pad (locked: 4 stakes)  |  112 / 32 |
+        // | Facility Laboratory  |  302 / 117 |  422 / 177 |  572 / 252 | | Pad (locked: 4 stakes)  |  112 / 32 |
         // | Facility Depot       |  450 /  60 |  698 / 156 |  790 / 216 | | Rover                   | 268 / 156 |
         // | Facility Harvester   |  476 / 138 |  686 / 224 |  934 / 348 | | Orbital platform        | 668 / 350 |
-        // | Construction site    |  448 / 116 |            |            | | Upgrade scaffold        |       216 |
-        // |                      |            |            |            | | Station scaffold        |       484 |
+        // | Construction site    |  448 / 116 |            |            | | Upgrade scaffold        | 216 / 168 |
+        // | Dust apron           |  112 /  32 |            |            | | Station scaffold        |       484 |
         //
         // Before this change a tier 3 building was 226-520, the station 344-1208, a ship 96-392 and
         // a pad 48. Scene (system view): 4 globes at 5,120 with shells, star and sky are about 31k.
         // A typical late home system (station t3, all six landmarks 6.2k, 4 haulers, 9 sites at a
-        // tier 2-3 mix on pads, 2 colonies' rovers) is about 47k with the far detail (53k without).
-        // The theoretical maximum (3 surface colonies of 6 tier 3 Generators, the largest far model,
-        // 4 platforms with tier 3 harvesters, 9 rovers, 10 haulers, the station upgrading) is
-        // about 31k + 4k station + 6.2k + 18 x 467 + 4 x 698 + 9 x 156 + 6k = 59.8k (about 74k at
+        // tier 2-3 mix on pads, 2 colonies' rovers) is about 45k with the far detail (53k without).
+        // The theoretical maximum (3 surface colonies of 6 tier 3 Refineries, the largest far surface
+        // model, each on a pad with an apron; 4 platforms with tier 3 harvesters; 9 rovers; 10
+        // research vessels; the station upgrading) is about 31k + 4k station + 6.2k + 18 x 433 +
+        // 4 x 698 + 9 x 160 + 10 x 282 = 56.0k, plus 168 for each site being upgraded (about 77k at
         // full detail). The smoke run measures the system view (SmokeRunner.Hardware).
 
         private const int SlotPaint = 0, SlotMetal = 1, SlotDark = 2, SlotWindow = 3, SlotSolar = 4,
@@ -1267,7 +1284,7 @@ namespace LongOrbit.Client
         /// </summary>
         private static void Plate(MeshBuilder mb, int slot, Vector3 onFace, Vector3 along, Vector3 normal, float w, float h, float depth, Color col)
         {
-            if (mb.Far)
+            if (mb.Far && mb.FarDropsParts)
             {
                 // Far detail: no plates, but the part still counts, so later part hashes do not move.
                 mb.BeginPart();
@@ -1675,10 +1692,14 @@ namespace LongOrbit.Client
         /// Light scaffold drawn around a facility while it is being upgraded: hazard-painted posts
         /// and rails, two braces and warning lights. Same frame as the facility model (base on y = 0).
         /// </summary>
-        public static Mesh UpgradeScaffold()
+        public static Mesh UpgradeScaffold() { return UpgradeScaffold(false); }
+
+        /// <summary>The upgrade scaffold at full or far detail (the system view).</summary>
+        public static Mesh UpgradeScaffold(bool far)
         {
-            return Cached("scaffold", mb =>
+            return Cached(far ? "scaffold:far" : "scaffold", mb =>
             {
+                mb.Far = far;
                 // The posts stand just outside the pad, where the curved ground falls away, so they
                 // start below y = 0 and the planet hides the excess.
                 const float h = 0.49f, top = 0.9f, foot = -0.12f;
@@ -2075,15 +2096,22 @@ namespace LongOrbit.Client
         /// sit exactly on the nozzle exits: Scout (0, 0, -0.45) r 0.09; Hauler (±0.10, 0, -0.60)
         /// r 0.05; Research (0, 0, -0.52) r 0.07. Red nav light to port (-X), green to starboard.
         /// </summary>
-        public static Mesh Ship(ShipRole role)
+        public static Mesh Ship(ShipRole role) { return Ship(role, false); }
+
+        /// <summary>
+        /// A ship at full or far detail (a ship tens of pixels long in the system view): the same
+        /// parts with plain boxes for bevelled ones and round parts at half the sides.
+        /// </summary>
+        public static Mesh Ship(ShipRole role, bool far)
         {
             return CachedHull("ship:" + role, StableSeed("ship:" + role), 0.15f, false, mb =>
             {
+                mb.FarDropsParts = false;
                 if (role == ShipRole.Scout) BuildScout(mb);
                 else if (role == ShipRole.Research) BuildResearchVessel(mb);
                 else BuildHauler(mb);
                 return mb;
-            });
+            }, far);
         }
 
         /// <summary>An engine bell from its throat to the nozzle exit, closed by a glowing nozzle disc facing aft.</summary>
