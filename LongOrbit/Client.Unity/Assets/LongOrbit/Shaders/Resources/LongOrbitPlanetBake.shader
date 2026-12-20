@@ -157,8 +157,11 @@ Shader "Hidden/LongOrbit/PlanetBake"
             float BkFade(float freq) { return saturate(2.0 - 5.0 * freq * gPx); }
 
             // Fractal sum normalised to a standard deviation of about 0.39 (one octave's), so the
-            // seeded octave count and gain do not change its spread. Returns (value, gradient in
-            // dir units). Lacunarity 2.03, each octave on its own lattice hash.
+            // seeded octave count and gain do not change its spread. Lacunarity 2.03, each octave on
+            // its own lattice hash. Returns (value, flow gradient): the gradient is each octave's
+            // noise-space gradient weighted by its amplitude only (not by its frequency), so the
+            // coarse octaves dominate it and it follows the large-scale slope. A direction for
+            // downhill flow, not the true slope of the value.
             float4 BkFbm(float3 x, float freq, int octaves, float gain, uint3 salt)
             {
                 float4 sum = float4(0.0, 0.0, 0.0, 0.0);
@@ -171,7 +174,7 @@ Shader "Hidden/LongOrbit/PlanetBake"
                     if (w > 0.0)
                     {
                         float4 n = BkNoise(x * freq, salt + uint3(o * 0x3C6EF372u, o, o * 0x9E37u));
-                        sum += n * float4(amp * w, amp * w * freq, amp * w * freq, amp * w * freq);
+                        sum += n * (amp * w);
                     }
                     freq *= 2.03;
                     amp *= gain;
@@ -232,9 +235,10 @@ Shader "Hidden/LongOrbit/PlanetBake"
             // equalised field is the share of the sphere below C. The relief added after it
             // (mountains centred on their mean and scaled by the headroom, craters, crevasses,
             // seams, terraces) is small or roughly zero-mean, so the final R keeps the contract:
-            // measured over 18 worlds per type, the share with R < h stays within 0.013 of h on
-            // average and within 0.08 of h for the worst world, at every h from 0.1 to 0.9
-            // (including the driver's sea levels 0.36, 0.38, 0.40 and 0.56). The per-world spread
+            // measured over 18 worlds per type at the 512, 128 and 64 face footprints, the share
+            // with R < h stays within 0.013 of h on average and within 0.08 of h for the worst
+            // world, at every h from 0.1 to 0.9 (including the driver's sea levels 0.36, 0.38,
+            // 0.40 and 0.56). The per-world spread
             // comes from the continents' low frequencies and is part of the variety.
             static const float kCq[11] = { -1.0079, -0.5114, -0.3283, -0.1995, -0.093, 0.003, 0.0995, 0.2042, 0.3285, 0.5077, 1.0104 };
 
@@ -510,18 +514,20 @@ Shader "Hidden/LongOrbit/PlanetBake"
                     float seam = 1.0 - smoothstep(0.0, sw, v1.y - v1.x);
                     float2 v2 = BkVoronoi(vp * 2.7, BkSalt(11u));
                     float crack = (1.0 - smoothstep(0.0, max(0.05, gPx * vf * 8.0), v2.y - v2.x)) * 0.55;
-                    // Rivers: a noise averaged along the downhill direction (a 3-tap line
-                    // convolution), so its zero lines run with the slope; strongest on slopes.
+                    // Rivers: a noise averaged along the downhill direction of the continents (a
+                    // 5-tap line convolution over a whole noise cell), so its zero lines run with
+                    // the slope. Gated by the flow gradient's length (measured: 10% of the sphere
+                    // below 0.8, half below 2.0), so they run on slopes, not across flats.
                     float3 gt = cont.yzw - dir * dot(cont.yzw, dir);
                     float gl = length(gt);
                     float3 down = -gt / max(gl, 1e-5);
                     float rf = lerp(5.0, 8.0, BkRand(12u));
                     uint3 rs = BkSalt(12u);
                     float rn = 0.0;
-                    [loop] for (int tap = -1; tap <= 1; tap++)
-                        rn += BkNoise((dir + down * (tap * 0.5 / rf)) * rf, rs).x * (1.0 / 3.0);
+                    [loop] for (int tap = -2; tap <= 2; tap++)
+                        rn += BkNoise((dir + down * (tap * 0.5 / rf)) * rf, rs).x * 0.2;
                     float rw = max(0.06, gPx * rf * 4.0);
-                    float river = (1.0 - smoothstep(0.0, rw, abs(rn))) * smoothstep(0.2, 0.8, gl)
+                    float river = (1.0 - smoothstep(0.0, rw, abs(rn))) * smoothstep(0.8, 2.0, gl)
                                 * (1.0 - smoothstep(seaRef + 0.1, seaRef + 0.35, h));
                     float lake = 1.0 - smoothstep(0.06, 0.12, h);
                     vol = max(max(seam, crack), max(river * 0.9, lake * 0.85));
