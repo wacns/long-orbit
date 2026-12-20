@@ -93,14 +93,15 @@ Shader "LongOrbit/Atmosphere"
                 float3 L = normalize(i.sunOS);
                 float mu = dot(rd, L);
                 float cosS = dot(pc, L) / max(b, 1e-4);                  // sun height at that point
-                // Sunlight crossing the air is reddened by the atmosphere's own colour, more on the
-                // long paths near the terminator (a blue sky gives orange sunsets).
+                // Sunlight crossing the air is reddened, more on the long paths near the terminator:
+                // a fixed Rayleigh-like extinction (blue lost first), so every world's sunset ring is
+                // warm. Using the air's own colour gave warm atmospheres a cyan or blue ring.
                 float path = 1.0 / (saturate(cosS + 0.1) * 4.0 + 0.4) - 0.21;
-                float3 redden = exp(-_BaseColor.rgb * (max(path, 0.0) * 2.0));
+                float3 redden = exp(-float3(0.25, 0.55, 1.0) * (max(path, 0.0) * 2.0));
                 float day = smoothstep(-0.3, 0.2, cosS);
                 // Rayleigh (1 + mu^2) in the air's colour, and a Henyey-Greenstein Mie lobe (g 0.72)
                 // that lights the rim when the star is behind the planet.
-                float phaseR = 0.9 * (1.0 + mu * mu);                    // about the classic level side-on
+                float phaseR = 0.55 * (1.0 + mu * mu);                   // 1.1 front- or back-lit: the classic peak
                 float hgBase = 1.5184 - 1.44 * mu;                        // 1 + g^2 - 2 g mu
                 float phaseM = 0.0383 / (hgBase * sqrt(hgBase));          // (1 - g^2) / (4 pi) / base^1.5
                 float3 sun = _LongOrbitSunColor.rgb * redden;

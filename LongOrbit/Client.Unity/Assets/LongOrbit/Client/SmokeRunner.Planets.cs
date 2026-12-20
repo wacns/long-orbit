@@ -12,10 +12,14 @@ namespace LongOrbit.Client
     /// world across its terminator, a gas giant, a world half terraformed, the system view and a
     /// volcanic world) and the planet checks:
     ///  - with the bake shader in the build, the first colony entry gets its hero cube within 12
-    ///    frames of the pick (PlanetBaker.LastHeroBakeFrames); without it the worlds keep _Baked 0;
+    ///    frames of the pick (PlanetBaker.LastHeroBakeFrames, and as seen from here: from the
+    ///    frame the globe is the hero to the frame it shows the hero cube), and the globe is picked
+    ///    within 1.2 s of entering (the camera's ease); without it the worlds keep _Baked 0;
     ///  - the worst frame of that entry is 100 ms or less;
     ///  - the art texture memory (detail arrays plus planet cubes) peaks at 64 MB or less here and at
-    ///    40 MB or less as a mobile estimate (the arrays counted at 512 ASTC 5x5 with mips);
+    ///    40 MB or less as a mobile estimate (the arrays counted at 512 ASTC 5x5 with mips), and the
+    ///    planets' own share stays within its line of the plan's budget: 2 hero cubes and 12
+    ///    system-view cubes at this quality's sizes plus the detail arrays (2 MB, 0.5 MB at Low);
     ///  - with the bake shader every world of the system view is baked.
     /// Each shot leaves the Map tab, nothing selected and the usual camera of the home system.
     /// The same checks pass with -noart (only the detail layers are off).
@@ -25,6 +29,8 @@ namespace LongOrbit.Client
         private const long ArtWindowsBudgetBytes = 64L << 20, ArtMobileBudgetBytes = 40L << 20;
         private const float PlanetEntryWorstSeconds = 0.1f;
         private const int HeroBakeFrameLimit = 12;
+        private const float HeroPickSeconds = 1.2f;
+        private const int PlanetBudgetWorlds = 12;
 
         private long _planetPeakBytes, _planetPeakMobileBytes, _planetPeakCubeBytes;
 
@@ -53,13 +59,18 @@ namespace LongOrbit.Client
             PlanetBaker.ForgetHeroes();
             var globe = _app.World.BodyRenderer(body);
             _app.FocusBody(body);
-            float worst = 0f;
-            int frames = 0, readyFrame = -1;
+            float worst = 0f, entered = Time.realtimeSinceStartup, pickSeconds = -1f;
+            int frames = 0, readyFrame = -1, pickFrame = -1;
             for (float until = Time.realtimeSinceStartup + 2f; Time.realtimeSinceStartup < until; )
             {
                 yield return null;
                 frames++;
                 worst = Mathf.Max(worst, Time.unscaledDeltaTime);
+                if (pickFrame < 0 && globe != null && PlanetBaker.Hero == globe)
+                {
+                    pickFrame = frames;
+                    pickSeconds = Time.realtimeSinceStartup - entered;
+                }
                 if (readyFrame < 0 && globe != null && PlanetBaker.HeroReady && PlanetBaker.Hero == globe) readyFrame = frames;
             }
             string where = G.BodyName(body);
@@ -69,6 +80,12 @@ namespace LongOrbit.Client
                 Check(readyFrame >= 0 && bake >= 0 && bake <= HeroBakeFrameLimit,
                       "the colony close-up of " + where + " shows its hero cube (" + PlanetBaker.HeroSize + " a face) within " + HeroBakeFrameLimit
                       + " frames of the pick (" + bake + " frames from the pick, ready " + readyFrame + " frames after entering" + note + ")");
+                Check(pickFrame >= 0 && readyFrame >= pickFrame && readyFrame - pickFrame <= HeroBakeFrameLimit,
+                      "seen from the scripted run, " + where + " shows its hero cube within " + HeroBakeFrameLimit + " frames of becoming the hero (picked "
+                      + pickFrame + ", ready " + readyFrame + " frames after entering)");
+                Check(pickSeconds >= 0f && pickSeconds <= HeroPickSeconds,
+                      where + " is picked as the hero " + pickSeconds.ToString("0.00") + " s after entering its colony close-up (at most "
+                      + HeroPickSeconds.ToString("0.0") + " s: the camera's ease)");
             }
             else
             {
@@ -235,6 +252,16 @@ namespace LongOrbit.Client
             Check(_planetPeakMobileBytes <= ArtMobileBudgetBytes,
                   "art texture memory as a mobile estimate peaked at " + Mb(_planetPeakMobileBytes) + " MB (at most " + Mb(ArtMobileBudgetBytes)
                   + "; detail arrays at " + (Settings.Quality == GraphicsQuality.Low ? 256 : 512) + " ASTC 5x5 " + Mb(mobileArrays) + ")");
+            // The planets' own line of the plan's budget (the 40 MB above is the whole app's art).
+            long cubeBudget = PlanetBaker.HeroCacheSize * PlanetBaker.CubeBytes(PlanetBaker.HeroSize)
+                            + PlanetBudgetWorlds * PlanetBaker.CubeBytes(PlanetBaker.SmallSize);
+            long arrayBudget = Settings.Quality == GraphicsQuality.Low ? 512L << 10 : 2L << 20;
+            Check(_planetPeakCubeBytes <= cubeBudget,
+                  "planet cube memory peaked at " + Mb(_planetPeakCubeBytes) + " MB (at most " + Mb(cubeBudget) + ": " + PlanetBaker.HeroCacheSize
+                  + " hero cubes of " + PlanetBaker.HeroSize + " and " + PlanetBudgetWorlds + " of " + PlanetBaker.SmallSize + ")");
+            Check(_planetPeakMobileBytes <= cubeBudget + arrayBudget,
+                  "the planets' share of the mobile art memory (cubes plus detail arrays) peaked at " + Mb(_planetPeakMobileBytes) + " MB (at most "
+                  + Mb(cubeBudget + arrayBudget) + ")");
         }
 
         // ------------------------------------------------------------------ helpers

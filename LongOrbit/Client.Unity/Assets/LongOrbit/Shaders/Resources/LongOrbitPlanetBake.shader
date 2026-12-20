@@ -19,15 +19,16 @@
 //        shadowed walls and (Frozen) crevasses, above 0.5 rims, ejecta and rays. Ocean stays 0.5.
 //        Volcanic: 0 cold crust (exactly 0 away from seams), 1 the centre of a molten seam or lava
 //        river (read as the blackbody ramp).
-//     A  cloud cover: Rocky exactly 0, Desert a thin haze, Volcanic ash plumes, Ocean the most.
+//     A  cloud cover: Desert a thin haze, Volcanic ash plumes, Ocean the most. Rocky has a field
+//        too, which the frame shows only once terraforming brings air (_Cloud.y, 0 until then).
 //   GasGiant
 //     R  band value (biome LUT x), G shade/turbulence (0.5 neutral), B storm intensity, A exactly 0.
 //
 // COST: no derivatives except one fwidth at the top. Every fractal sum fades each octave to nothing
 // as it nears the texel size (BkFade), so a 64 or 128 face computes only the coarse octaves and a
 // 512 face the rest: the small cube is a blurred copy of the hero cube, and the swap sharpens
-// rather than pops. Worst paths at 512 (Ocean, Unknown, Volcanic): about 45 simplex evaluations
-// a texel, plus the crater stamps or the two 27-cell cellular passes.
+// rather than pops. Worst paths at 512 (Ocean, Unknown, Rocky, Volcanic): about 45 simplex
+// evaluations a texel, plus the crater stamps or the two 27-cell cellular passes.
 // No keywords, no branch on quality: Low quality only halves the face size.
 Shader "Hidden/LongOrbit/PlanetBake"
 {
@@ -374,7 +375,8 @@ Shader "Hidden/LongOrbit/PlanetBake"
 
             // Cloud cover for the terrain types. Latitude bands (a narrow ITCZ, dry subtropics,
             // mid-latitude storm tracks), 3-6 seeded cyclone spirals that wind the field round their
-            // eyes, a curl-noise warp, then a soft threshold of a fractal. 'amount' is the type's
+            // eyes, a curl-noise warp, then a threshold of a fractal with a narrow soft edge (so the
+            // cover is defined cloud systems over clear ground, not a veil). 'amount' is the type's
             // opacity, 'cover' its target coverage, 'softness' the width of its edges (1 normal,
             // 2 for a haze).
             float BkClouds(float3 dir, float amount, float cover, float softness)
@@ -413,8 +415,8 @@ Shader "Hidden/LongOrbit/PlanetBake"
                 float f = BkFbm(sp, lerp(2.2, 3.2, BkRand(62u)), 6, 0.55, BkSalt(71u)).x;
                 float v = f + lat + spiral;
                 float thr = (0.5 - cover) * 0.8;
-                // An ease-out ramp: dense cores, long thin edges.
-                float c = saturate((v - thr + 0.2) / (0.8 * softness));
+                // An ease-out ramp over a narrow edge band: dense cores, soft fringes.
+                float c = saturate((v - thr) / (0.22 * softness));
                 return amount * c * (2.0 - c);
             }
 
@@ -539,18 +541,20 @@ Shader "Hidden/LongOrbit/PlanetBake"
                 float moist = 0.5 + BkFbm(dir, lerp(1.2, 2.0, BkRand(13u)), 4, 0.5, BkSalt(13u)).x * 0.7 - (h - 0.5) * 0.25;
 
                 // Clouds by type: Ocean the most, Frozen and Unknown less, a Desert haze,
-                // Volcanic ash, none on airless Rocky (exactly 0).
+                // Volcanic ash. Airless Rocky gets a moderate field for the day terraforming gives it
+                // air: the frame draws it only by _Cloud.y, which stays 0 on an untouched world.
                 float cloud = 0.0;
                 [branch] if (type == 5)
                 {
                     cloud = BkAsh(dir);
                 }
-                else if (type != 1)
+                else
                 {
                     float r = BkRand(20u);
                     float3 cl = type == 4 ? float3(1.0, lerp(0.45, 0.6, r), 1.0)       // opacity, coverage, edge softness
                               : type == 3 ? float3(0.85, lerp(0.25, 0.38, r), 1.0)
                               : type == 0 ? float3(0.9, lerp(0.32, 0.45, r), 1.0)
+                              : type == 1 ? float3(0.85, lerp(0.3, 0.42, r), 1.0)      // Rocky, once terraformed
                               : float3(0.35, lerp(0.3, 0.45, r), 2.0);                 // Desert haze
                     cloud = BkClouds(dir, cl.x, cl.y, cl.z);
                 }

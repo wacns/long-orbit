@@ -37,6 +37,14 @@ namespace LongOrbit.Client
         public const float HeroRadiusPixels = 180f;
         public const float HeroReferenceHeight = 1920f;
 
+        /// <summary>
+        /// Small cubes baked in one Update at most (12 faces of 128^2, under one hero face of
+        /// texels), the largest visible world first, so a system switch never bakes a whole system
+        /// in one frame. The rest keep the procedural look a few frames longer. The warm-up
+        /// (<see cref="FlushSmall"/>) still bakes everything at once, under the loading screen.
+        /// </summary>
+        public const int SmallWorldsPerFrame = 2;
+
         private static readonly int PlanetCubeId = Shader.PropertyToID("_PlanetCube");
         private static readonly int PlanetCubeSizeId = Shader.PropertyToID("_PlanetCubeSize");
         private static readonly int BakedId = Shader.PropertyToID("_Baked");
@@ -105,8 +113,8 @@ namespace LongOrbit.Client
 
         /// <summary>
         /// Gives <paramref name="r"/> (drawn with <paramref name="frame"/>) the baked surface of a world of
-        /// this type and seed. The same key as now does nothing; a new key bakes the small cube on the
-        /// next Update (the old cube stays bound until then), and the hero cube again if it is the hero.
+        /// this type and seed. The same key as now does nothing; a new key bakes the small cube on one of
+        /// the next Updates (a few a frame; the old cube stays bound until then), and the hero cube again if it is the hero.
         /// Without <see cref="Available"/> the renderer is only recorded and _Baked is never set.
         /// </summary>
         public static void Bind(Renderer r, Material frame, BodyType type, long visualSeed)
@@ -127,10 +135,10 @@ namespace LongOrbit.Client
             _instance.ReleaseUnusedHeroes();
         }
 
-        /// <summary>Bakes every pending small cube now (the warm-up: the system's cubes and the bake shader's compile).</summary>
+        /// <summary>Bakes every pending small cube now, with no per-frame cap (the warm-up, under the loading screen: the system's cubes and the bake shader's compile).</summary>
         public static void FlushSmall()
         {
-            if (_instance != null && Available) _instance.BakePendingSmall();
+            if (_instance != null && Available) _instance.BakePendingSmall(int.MaxValue);
         }
 
         /// <summary>
@@ -224,8 +232,25 @@ namespace LongOrbit.Client
             PruneDead();
             PlanetLook.PruneLuts();
             if (!Available) return;
+            RebakeLost();
             if (_qualityDirty) Requality();
-            BakePendingSmall();
+            BakePendingSmall(SmallWorldsPerFrame);
+        }
+
+        /// <summary>
+        /// Render textures can lose their contents (an Android context loss on resume, a D3D device
+        /// reset, a resolution or fullscreen switch): Unity recreates them empty. A lost small cube
+        /// bakes again; a lost hero cube is dropped, so the next pick bakes it again.
+        /// </summary>
+        private void RebakeLost()
+        {
+            foreach (var e in _entries)
+                if (!e.Pending && e.Small != null && !e.Small.IsCreated()) e.Pending = true;
+            for (int i = _heroes.Count - 1; i >= 0; i--)
+            {
+                var h = _heroes[i];
+                if (h.Cube != null && h.Faces > 0 && !h.Cube.IsCreated()) ReleaseHero(h);
+            }
         }
 
         private void LateUpdate()
@@ -332,14 +357,17 @@ namespace LongOrbit.Client
             CubeBake.RenderFace(cube, face, _bakeMat, 0);
         }
 
-        private void BakePendingSmall()
+        /// <summary>Bakes at most <paramref name="limit"/> pending small cubes, the largest visible world first (the hero candidate).</summary>
+        private void BakePendingSmall(int limit)
         {
             if (!EnsureBakeMaterial()) return;
             int size = SmallSize;
             bool baked = false;
-            foreach (var e in _entries)
+            var cam = Camera.main;
+            for (int n = 0; n < limit; n++)
             {
-                if (!e.Pending || e.Renderer == null || e.Mat == null) continue;
+                var e = NextPending(cam);
+                if (e == null) break;
                 baked = true;
                 var cube = CubeBake.NewCube(size, true);
                 cube.name = "Planet " + e.Type + " " + size;
@@ -358,17 +386,33 @@ namespace LongOrbit.Client
                     CubeBake.Release(old);
                 }
             }
-            _builtQuality = Settings.Quality;
             if (baked) ReleaseUnusedHeroes();   // a world that changed key leaves its old hero cube unused
         }
 
-        /// <summary>The Graphics quality changed: everything again at the new sizes (smalls at once, the hero on the next picks).</summary>
+        /// <summary>The pending entry to bake next: visible worlds by projected size, then the rest in order.</summary>
+        private Entry NextPending(Camera cam)
+        {
+            Entry best = null;
+            float bestScore = -1f;
+            foreach (var e in _entries)
+            {
+                if (!e.Pending || e.Renderer == null || e.Mat == null) continue;
+                var r = e.Renderer;
+                float score = 0f;
+                if (cam != null && r.enabled && r.isVisible && r.gameObject.activeInHierarchy)
+                    score = 1f + Mathf.Min(ProjectedRadius(cam, r.bounds), 1e6f);
+                if (score > bestScore) { best = e; bestScore = score; }
+            }
+            return best;
+        }
+
+        /// <summary>The Graphics quality changed: everything again at the new sizes (smalls a few a frame, the hero on the next picks).</summary>
         private void Requality()
         {
             _qualityDirty = false;
+            _builtQuality = Settings.Quality;
             while (_heroes.Count > 0) ReleaseHero(_heroes[0]);
             foreach (var e in _entries) if (e.Renderer != null && e.Mat != null) e.Pending = true;
-            BakePendingSmall();
         }
 
         // ------------------------------------------------------------------ the hero
@@ -467,7 +511,7 @@ namespace LongOrbit.Client
         {
             var e = Find(r);
             if (e == null || e.Mat == null || !EnsureBakeMaterial()) return;
-            if (e.Pending) BakePendingSmall();
+            if (e.Pending) BakePendingSmall(int.MaxValue);
             var hero = FindHero(e.Type, e.Seed);
             if (hero != null && (!hero.Complete || hero.Size != size))
             {
@@ -548,7 +592,8 @@ namespace LongOrbit.Client
             _hero = null;
         }
 
-        private static long CubeBytes(int size) { return (long)size * size * 4L * 6L * 4L / 3L; }
+        /// <summary>GPU memory of one cube of <paramref name="size"/> a face: RGBA8, six faces, mips (4/3).</summary>
+        public static long CubeBytes(int size) { return (long)size * size * 4L * 6L * 4L / 3L; }
 
         private long Bytes()
         {

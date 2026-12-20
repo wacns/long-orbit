@@ -510,19 +510,39 @@ namespace LongOrbit.Client
             m.SetFloat(GlintRoughnessId, Mathf.Lerp(0.08f, 0.16f, Hash01(seed, 11)));
             Vector4 lutTemp = BaseLutTemp(type, seed);
             lutTemp.x += HeatShift(type) * t.Heat;
+
+            // The shore. The baked height is equalised (the share of the surface below a height is
+            // that height), so on a world that terraforming floods (rocky, desert) the baked sea is
+            // the water's share of its final sea: it grows from nothing, where the procedural shore
+            // (Sea) starts at most of its final level. Quantised to 1/128 and given to the frame
+            // shader (_LutTemp.w) and the LUT alike, so the water mask and the sea colours always
+            // agree. Every other world keeps _SeaLevel (_LutTemp.w < 0).
+            float seaShare = BakedSeaShare(type);
+            int seaKey = 0;
+            float sea;
+            if (seaShare > 0f)
+            {
+                int q = Mathf.RoundToInt(seaShare * Mathf.Clamp01(t.Water) * 128f);
+                sea = q / 128f;
+                lutTemp.w = sea;
+                seaKey = q + 1;
+            }
+            else
+            {
+                sea = m.HasProperty(SeaLevelId) ? m.GetFloat(SeaLevelId) : 0f;
+                lutTemp.w = -1f;
+            }
             m.SetVector(LutTempId, lutTemp);
             m.SetVector(DetailLayersId, DetailLayers(type, seed));
             m.SetVector(DetailFrameId, DetailFrame(seed));
             m.SetVector(GasWindId, GasWind(type, seed));
             m.SetTexture(BlackbodyLutId, BlackbodyLut());
 
-            // The LUT follows the terraformed look in 1/32 steps per channel, so a 3-second blend
-            // uploads it about 32 times at most. Its underwater span is the sea level of this moment
-            // (between two steps the shore moves less than one LUT texel).
-            int key = Quantise(t.Water) | Quantise(t.Heat) << 6 | Quantise(t.Life) << 12;
+            // The LUT follows the terraformed look in 1/32 steps per channel (and the baked shore in
+            // its 1/128 steps), so a 3-second blend uploads it about 50 times at most.
+            int key = Quantise(t.Water) | Quantise(t.Heat) << 6 | Quantise(t.Life) << 12 | seaKey << 18;
             if (b.Lut == null || key != b.LutKey)
             {
-                float sea = m.HasProperty(SeaLevelId) ? m.GetFloat(SeaLevelId) : 0f;
                 b.Lut = BuildLut(b.Lut, type, seed, t, sea);
                 b.LutKey = key;
             }
@@ -530,6 +550,12 @@ namespace LongOrbit.Client
         }
 
         private static int Quantise(float v) { return Mathf.Clamp(Mathf.RoundToInt(v * 32f), 0, 32); }
+
+        /// <summary>The share of a baked world's surface that is sea once its water stage is done (as Sea's level in ApplyTerraform); 0 where terraforming brings no sea.</summary>
+        private static float BakedSeaShare(BodyType type)
+        {
+            return type == BodyType.Rocky ? 0.40f : type == BodyType.Desert ? 0.36f : 0f;
+        }
 
         /// <summary>Destroys the LUTs of materials (or globes) that are gone. PlanetBaker calls it every frame.</summary>
         internal static void PruneLuts()
@@ -601,10 +627,15 @@ namespace LongOrbit.Client
             }
         }
 
-        /// <summary>_DetailLayers: the two terrain layers (ArtCatalog.Terrain*), a seeded tiling of 40 to 120 and the strength.</summary>
+        /// <summary>
+        /// _DetailLayers: the two terrain layers (ArtCatalog.Terrain*), a seeded tiling of 10 to 24
+        /// repeats per unit of direction and the strength. A tile then spans about 17 to 40 px on a
+        /// phone's hero globe, so the layers are read near mip 5 and their own rock, dune and snow
+        /// features still show (finer tilings average them to flat).
+        /// </summary>
         private static Vector4 DetailLayers(BodyType type, long seed)
         {
-            float tiling = Mathf.Lerp(40f, 120f, Hash01(seed, 13));
+            float tiling = Mathf.Lerp(10f, 24f, Hash01(seed, 13));
             switch (type)
             {
                 case BodyType.Rocky: return new Vector4(ArtCatalog.TerrainRock, ArtCatalog.TerrainRegolith, tiling, 0.85f);
@@ -627,13 +658,16 @@ namespace LongOrbit.Client
 
         /// <summary>
         /// _GasWind of a gas giant: equatorial drift in rad/s (one in four turns the other way), the
-        /// shear between the jets and their frequency in latitude. Zero for every other world.
+        /// shear between the jets in rad/s (30 to 80% of the drift, so the jets slide past each other
+        /// slowly: the frame shader loops it over 0.03 rad, one loop every 4 to 25 s) and their
+        /// frequency in latitude. Zero for every other world.
         /// </summary>
         private static Vector4 GasWind(BodyType type, long seed)
         {
             if (type != BodyType.GasGiant) return Vector4.zero;
             float speed = Mathf.Lerp(0.004f, 0.01f, Hash01(seed, 17)) * (Hash01(seed, 18) < 0.25f ? -1f : 1f);
-            return new Vector4(speed, Mathf.Lerp(0.3f, 0.8f, Hash01(seed, 19)), Mathf.Lerp(5f, 11f, Hash01(seed, 20)), 0f);
+            float shear = Mathf.Abs(speed) * Mathf.Lerp(0.3f, 0.8f, Hash01(seed, 19));
+            return new Vector4(speed, shear, Mathf.Lerp(5f, 11f, Hash01(seed, 20)), 0f);
         }
 
         /// <summary>A hash of the seed and a salt in [0, 1): every seeded choice of the baked look. Deterministic everywhere.</summary>
@@ -757,7 +791,7 @@ namespace LongOrbit.Client
         {
             switch (type)
             {
-                case BodyType.Ocean: shallow = new Color(0.24f, 0.74f, 0.80f); mid = C("#1d74c9"); deep = C("#0b2f6e"); break;
+                case BodyType.Ocean: shallow = new Color(0.24f, 0.74f, 0.80f); mid = C("#155a9e"); deep = C("#0b2f6e"); break;
                 case BodyType.Rocky: shallow = C("#3aa3b0"); mid = C("#1f5f9e"); deep = C("#0f3566"); break;
                 case BodyType.Desert: shallow = C("#47b3b5"); mid = C("#1e6aa0"); deep = C("#12406f"); break;
                 case BodyType.Frozen: shallow = C("#7cc0dc"); mid = C("#2a6ea8"); deep = C("#163f6e"); break;
@@ -814,7 +848,8 @@ namespace LongOrbit.Client
                     if (h < sea)
                     {
                         float depth = (sea - h) / Mathf.Max(sea, 1e-3f);
-                        c = depth < 0.25f ? Color.Lerp(shallow, mid, Smooth(0f, 0.25f, depth)) : Color.Lerp(mid, deep, Smooth(0.25f, 0.8f, depth));
+                        // A narrow shelf (the first 6% of the depth), then the open sea darkens to the deep.
+                        c = depth < 0.06f ? Color.Lerp(shallow, mid, Smooth(0f, 0.06f, depth)) : Color.Lerp(mid, deep, Smooth(0.06f, 0.45f, depth));
                         c = Color.Lerp(c, Color.Lerp(c, new Color(0.45f, 0.5f, 0.56f), 0.5f), 0.3f * Smooth(0.3f, 0f, temp));
                         if (type == BodyType.Frozen) c = Color.Lerp(c, seaIce, Smooth(0.3f, 0.1f, temp));   // a frozen sea until it warms
                     }
@@ -845,8 +880,23 @@ namespace LongOrbit.Client
                     c.a = 1f;
                     pixels[y * LutWidth + x] = c;
                 }
+
+                // The shore: the colour would step from water to ground between two texels, which a
+                // hero globe shows as a hard, crawling coastline. Blended over ShoreTexels each side
+                // instead (about a pixel there); the frame shader's water mask is antialiased itself.
+                if (sea > 0f && sea < 1f)
+                {
+                    int row = y * LutWidth;
+                    int xa = Mathf.Clamp(Mathf.FloorToInt((sea * LutWidth - 0.5f) - ShoreTexels), 0, LutWidth - 1);
+                    int xb = Mathf.Clamp(Mathf.CeilToInt((sea * LutWidth - 0.5f) + ShoreTexels), 0, LutWidth - 1);
+                    Color32 ca = pixels[row + xa], cb = pixels[row + xb];
+                    for (int x = xa + 1; x < xb; x++) pixels[row + x] = Color32.Lerp(ca, cb, (x - xa) / (float)(xb - xa));
+                }
             }
         }
+
+        /// <summary>LUT texels each side of the shore over which water blends into ground.</summary>
+        private const int ShoreTexels = 3;
 
         /// <summary>
         /// The 256x1 band LUT of a gas giant: its family follows the world's palette variant (the
