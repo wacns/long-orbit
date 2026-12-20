@@ -70,6 +70,7 @@ Shader "LongOrbit/Star"
                 float3 positionOS : TEXCOORD0;
                 float3 positionWS : TEXCOORD1;
                 float3 normalWS : TEXCOORD2;
+                float radiusPx : TEXCOORD3;   // the star's radius on screen (the same over the whole disc)
             };
 
             Varyings vert(Attributes input)
@@ -80,6 +81,11 @@ Shader "LongOrbit/Star"
                 o.positionOS = input.positionOS.xyz;
                 o.positionWS = ws;
                 o.normalWS = TransformObjectToWorldNormal(input.normalOS);
+                // Screen pixels per world unit at the star's centre (abs: y can be flipped into an
+                // intermediate target) times its world radius.
+                float3 centreWS = TransformObjectToWorld(float3(0.0, 0.0, 0.0));
+                float w = max(abs(TransformWorldToHClip(centreWS).w), 1e-5);
+                o.radiusPx = length(ws - centreWS) * 0.5 * _ScreenParams.y * abs(UNITY_MATRIX_P._m11) / w;
                 return o;
             }
 
@@ -93,14 +99,15 @@ Shader "LongOrbit/Star"
                 float3 gp = n * _Granule + _Seed.xyz;
                 float footprint = length(fwidth(gp));
                 half detail = (half)(1.0 - smoothstep(0.3, 0.85, footprint));
-                // Close up (well under half a cell per pixel; the star some 60+ px in radius and
-                // more) the disc steps down to the ACES mid-slope; the system-view star (about
-                // 45 px) keeps its full intensity and bloom.
-                half hot = _Intensity * lerp((half)1.0, (half)0.45, (half)(1.0 - smoothstep(0.12, 0.45, footprint)));
+                // Close up (the star 57 to 212 px in radius and more: about 0.45 to 0.12 cells per
+                // pixel at the disc's centre) the whole disc steps down to the ACES mid-slope; the
+                // system-view star (about 45 px) keeps its full intensity and bloom. Gated on the
+                // radius, the same over the disc, so the limb keeps its darkening.
+                half hot = _Intensity * lerp((half)1.0, (half)0.45, (half)smoothstep(57.0, 212.0, i.radiusPx));
 
                 // Granulation: soft dark lanes along the cell walls (mean 0.44, so the pattern
-                // below averages 0.8 either way: lanes about 0.47, cell centres about 1.2). Skipped where it has faded out; the second layer
-                // only on High.
+                // below averages 0.8 either way: lanes about 0.47, cell centres about 1.2). Skipped
+                // where it has faded out; the second layer only on High.
                 half gran = 0.44;
                 [branch] if (detail > 0.002)
                 {

@@ -269,7 +269,8 @@ namespace LongOrbit.Client
 
             if (_galaxyArt != null)
             {
-                if (_app.Rig != null) _galaxyArt.SetZoom(_app.Rig.Distance);
+                // The camera's actual distance (Rig.Distance is the target it eases towards).
+                if (_app.Rig != null) _galaxyArt.SetZoom(Vector3.Distance(cam.transform.position, _app.Rig.Target));
                 _galaxyArt.Tick(game);
             }
             AddSectorLabels(game);
