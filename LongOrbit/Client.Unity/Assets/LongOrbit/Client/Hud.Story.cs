@@ -95,12 +95,13 @@ namespace LongOrbit.Client
         {
             if (_openingBegun || _app == null || _app.Game == null) return;
             _openingBegun = true;
-            if (!StoryAuto || !Story.IntroDue(G) || FeelTabCardUp()) return;   // UpdateStory opens it once the card has gone
+            if (!StoryAuto || !Story.IntroDue(G)) return;
             if (_app.RecoveredFromBackup || _app.UnreadableSaveCopy != null)
             {
                 G.MarkStory(Story.Arrival);
                 return;
             }
+            if (FeelTabCardUp()) return;   // UpdateStory opens it once the HUD's tab reveal card has gone
             OpenIntro(false);
         }
 
