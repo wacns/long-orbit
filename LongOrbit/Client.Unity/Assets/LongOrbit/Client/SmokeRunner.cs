@@ -20,6 +20,10 @@ namespace LongOrbit.Client
     ///                          time spent away, and checks the loaded state and the return summary.
     /// Each writes screenshots and a result JSON and exits with 0 only if every check passed.
     ///
+    /// GameApp adds the runner in Start, before anything is loaded. Every launch first watches the
+    /// staged startup (CheckStartup): the loading screen is captured as 00_loading and checked, and
+    /// the script itself starts only once the app reports Ready.
+    ///
     /// The runs work with the screen off or the session locked: when Windows reports no display
     /// the HUD is drawn through a texture. See EnableHeadlessHud.
     /// </summary>
@@ -36,6 +40,9 @@ namespace LongOrbit.Client
         private string _summary = "run did not finish";
         private string _hudStart = "", _hudEnd = "";
         private bool _headless;
+        /// <summary>True once the app is Ready: frame statistics cover the game, not the loading steps.</summary>
+        private bool _playing;
+        private string _startupSteps = "", _loadingScreen = "";
 
         private Game G { get { return _app.Game; } }
         private string FingerprintPath { get { return Path.Combine(OutputDir, "fingerprint.txt"); } }
@@ -45,11 +52,26 @@ namespace LongOrbit.Client
             _app = GameApp.I;
             Directory.CreateDirectory(OutputDir);
             Application.logMessageReceived += OnLog;
+            yield return RunSafely(StartupThenScript());
+        }
+
+        /// <summary>
+        /// Watches the startup, then plays the launch's script. The scripts read the HUD and the
+        /// game in their first lines, so none of them is started before the app is Ready; if the
+        /// startup fails or never finishes, the run ends there with the reason in the result.
+        /// </summary>
+        private IEnumerator StartupThenScript()
+        {
+            var startup = CheckStartup();
+            while (startup.MoveNext()) yield return startup.Current;
+            if (!_app.Ready) yield break;
+
+            _playing = true;
             IEnumerator script = _app.Smoke == SmokePhase.Save ? RunSave()
                 : _app.Smoke == SmokePhase.Load ? RunLoad()
                 : _app.Smoke == SmokePhase.Recover ? RunRecover()
                 : Run();
-            yield return RunSafely(script);
+            while (script.MoveNext()) yield return script.Current;
         }
 
         private IEnumerator RunSafely(IEnumerator run)
@@ -77,6 +99,7 @@ namespace LongOrbit.Client
 
         private void Update()
         {
+            if (!_playing) return;   // the loading steps are slow frames by design; StartupTimings reports them
             _frames++;
             _frameTime += Time.unscaledDeltaTime;
             if (_frames > 30 && Time.unscaledDeltaTime > _worstFrame) _worstFrame = Time.unscaledDeltaTime;
@@ -120,8 +143,10 @@ namespace LongOrbit.Client
         /// unattended run can still check the HUD, it is rendered into a texture of the window
         /// size and drawn over the frame. Translucent panels come out slightly darker than on a
         /// real display.
-        /// Called by GameApp before the HUD is created, so the panel never changes target (and its
-        /// text is never regenerated) after the first frame. Only when there really is no display:
+        /// Called by GameApp before any UI is created (the loading screen is the first, then the HUD),
+        /// so the panel never changes target (and its text is never regenerated) after the first frame.
+        /// The texture is put on the frame by OnGUI below, which is why GameApp adds the runner in
+        /// Start, before the loading screen, and not when the game is ready. Only when there really is no display:
         /// forcing this path while a display is present draws text at the wrong scale.
         /// </summary>
         public static void EnableHeadlessHudIfNoDisplay(PanelSettings panel)
@@ -140,6 +165,125 @@ namespace LongOrbit.Client
         {
             if (HeadlessTexture == null || Event.current.type != EventType.Repaint) return;
             GUI.DrawTexture(new Rect(0, 0, Screen.width, Screen.height), HeadlessTexture, ScaleMode.StretchToFill, true);
+        }
+
+        // ------------------------------------------------------------------ startup and loading screen
+
+        /// <summary>Seconds the startup may take before the run gives up (the steps take a second or two).</summary>
+        private const float StartupLimitSeconds = 120f;
+
+        /// <summary>
+        /// The staged startup, seen from outside. GameApp holds the loading screen part-way for a
+        /// scripted run (HoldLoadingScreen), so it is on screen however fast the machine is: it is
+        /// checked and captured there, released, and then followed to 100%, the fade and Ready.
+        /// </summary>
+        private IEnumerator CheckStartup()
+        {
+            float began = Time.realtimeSinceStartup;
+            var loading = _app.Loading;
+            Check(loading != null && !_app.Ready, "a loading screen is up before the game is ready");
+            if (loading == null) _app.HoldLoadingScreen = false;
+
+            // Unity's own splash covers the first frames; the loading screen follows it.
+            while (!UnityEngine.Rendering.SplashScreen.isFinished && !StartupOver(began)) yield return null;
+
+            int lastPercent = loading != null ? loading.Percent : 0;
+            bool backwards = false;
+            if (loading != null)
+            {
+                // Wait for the hold: the bar at rest on the figure of the steps done so far, and in view.
+                while (!StartupOver(began) && _app.HoldLoadingScreen
+                       && (!_app.HoldingLoadingScreen || !loading.CaughtUp || loading.FramesInView < 3))
+                {
+                    if (loading.Percent < lastPercent) backwards = true;
+                    lastPercent = loading.Percent;
+                    yield return null;
+                }
+                _headless = HeadlessTexture != null;
+                Check(loading.Visible && !loading.Fading && _app.HoldingLoadingScreen,
+                      "the loading screen is showing after the splash (" + loading.Percent + "%, \"" + loading.StepText + "\")");
+                Check(loading.Percent > 0 && loading.Percent < 100, "it shows progress part-way while the game loads (" + loading.Percent + "%)");
+                Check(loading.StepText.Length > 0 && !StringTable.IsMissing(loading.StepText), "it names the current step (\"" + loading.StepText + "\")");
+                Check(loading.LayoutLooksValid(), "the loading screen covers the screen and its bar and texts have a size (" + loading.Diagnostics() + ")");
+                Check(_app.Hud == null, "the loading screen is up before the HUD exists");
+                var missing = loading.FindMissingKeys();
+                Check(missing.Count == 0, "no missing string keys on the loading screen" + (missing.Count > 0 ? " (" + string.Join(", ", missing) + ")" : ""));
+                yield return Shot("00_loading");
+                yield return MeasureBright();
+                Check(_brightPixels > 110, "the loading screen is drawn: name, planet and percentage (" + _brightPixels + " bright pixels in the frame)");
+                _loadingScreen = loading.Diagnostics();
+            }
+
+            // Let the startup go on, and follow it to the end.
+            _app.HoldLoadingScreen = false;
+            while (!_app.Ready)
+            {
+                if (loading != null)
+                {
+                    if (loading.Percent < lastPercent) backwards = true;
+                    lastPercent = loading.Percent;
+                }
+                if (_app.StartupError != null)
+                {
+                    // The player would see the Retry button here; an unattended run must not wait on it.
+                    _errors.Add("Startup failed at " + _app.StartupError);
+                    _summary = "startup failed";
+                    yield break;
+                }
+                if (Time.realtimeSinceStartup - began > StartupLimitSeconds)
+                {
+                    _errors.Add("Startup did not finish within " + StartupLimitSeconds + " s" + (loading != null ? " (" + loading.Diagnostics() + ")" : ""));
+                    _summary = "startup did not finish";
+                    yield break;
+                }
+                yield return null;
+            }
+
+            if (loading != null)
+            {
+                Check(!backwards, "the loading percentage never went backwards");
+                Check(loading.PeakPercent == 100, "the loading screen reached 100% before it went away (peak " + loading.PeakPercent + "%)");
+                Check(loading.MissingKeys.Count == 0, "no step of the loading screen showed a missing string key"
+                      + (loading.MissingKeys.Count > 0 ? " (" + string.Join(", ", loading.MissingKeys) + ")" : ""));
+                Check(loading.Removed && !loading.Visible && _app.Document.rootVisualElement.Q(LoadingScreen.OverlayName) == null,
+                      "the loading screen is gone before the first HUD check");
+            }
+            Check(_app.Hud != null && _app.World != null && _app.Game != null && _app.Audio != null, "the game, the view, the HUD and audio exist once the app is ready");
+
+            var timings = _app.StartupTimings;
+            bool everyStep = timings.Count == Strings.LoadingSteps.Length;
+            for (int i = 0; everyStep && i < timings.Count; i++) everyStep = timings[i].Step == Strings.LoadingSteps[i] && timings[i].Ms >= 0f;
+            _startupSteps = _app.StartupSummary();
+            Check(everyStep && _app.StartupTotalMs > 0f, "every startup step ran in order and was timed (" + _startupSteps + ")");
+        }
+
+        /// <summary>True when there is no point in waiting for the loading screen any longer.</summary>
+        private bool StartupOver(float began)
+        {
+            return _app.Ready || _app.StartupError != null || Time.realtimeSinceStartup - began > StartupLimitSeconds;
+        }
+
+        private int _brightPixels;
+
+        /// <summary>
+        /// Counts near-white pixels in the whole rendered frame, at the 540-wide scale MeasureText uses.
+        /// On the loading screen only its own name, percentage and planet are that bright (the background
+        /// is opaque deep indigo), so a low count means it was not drawn.
+        /// </summary>
+        private IEnumerator MeasureBright()
+        {
+            yield return new WaitForEndOfFrame();
+            Texture2D frame = ScreenCapture.CaptureScreenshotAsTexture();
+            float scale = frame.width / 540f;
+            Color32[] pixels = frame.GetPixels32();
+            int count = 0;
+            for (int i = 0; i < pixels.Length; i++)
+            {
+                Color32 c = pixels[i];
+                if (c.r > 190 && c.g > 190 && c.b > 190) count++;
+            }
+            Destroy(frame);
+            _brightPixels = Mathf.RoundToInt(count / (scale * scale));
         }
 
         /// <summary>
@@ -1832,6 +1976,10 @@ namespace LongOrbit.Client
             sb.Append("  \"display\": \"").Append(Display.displays[0].renderingWidth).Append("x").Append(Display.displays[0].renderingHeight).Append("\",\n");
             sb.Append("  \"graphicsDevice\": \"").Append(Escape(SystemInfo.graphicsDeviceName)).Append("\",\n");
             sb.Append("  \"noDisplayFallback\": ").Append(_headless ? "true" : "false").Append(",\n");
+            sb.Append("  \"startupMs\": ").Append(_app.StartupTotalMs.ToString("0", inv)).Append(",\n");
+            sb.Append("  \"startupWallMs\": ").Append(_app.StartupWallMs.ToString("0", inv)).Append(",\n");
+            sb.Append("  \"startupSteps\": \"").Append(Escape(_startupSteps)).Append("\",\n");
+            sb.Append("  \"loadingScreen\": \"").Append(Escape(_loadingScreen)).Append("\",\n");
             sb.Append("  \"hudAtStart\": \"").Append(Escape(_hudStart)).Append("\",\n");
             sb.Append("  \"hudAtEnd\": \"").Append(Escape(_hudEnd)).Append("\",\n");
             sb.Append("  \"checks\": [\n");

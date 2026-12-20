@@ -175,6 +175,28 @@ namespace LongOrbit.Core.Tests
         }
 
         [Fact]
+        public void EveryLoadingStepHasItsOwnShortLine()
+        {
+            Assert.Equal(8, Strings.LoadingSteps.Length);
+            var lines = new HashSet<string>();
+            foreach (string step in Strings.LoadingSteps)
+            {
+                Assert.Equal("loading.step." + step, Strings.LoadingStepKey(step));
+                string line = Strings.T(Strings.LoadingStepKey(step));
+                Resolves(line, "loading step " + step);
+                // One line under the progress bar, also at the largest text size.
+                Assert.True(line.Length <= 30, "loading step " + step + " is " + line.Length + " characters: " + line);
+                Assert.True(lines.Add(line), "two loading steps share the line: " + line);
+            }
+            Assert.Equal("Reading your save", Strings.T("loading.step.save"));
+            Assert.Equal("Long Orbit", Strings.T("loading.title"));
+            Assert.Equal("42%", Strings.F("loading.percent", 42));
+            Assert.Equal("100%", Strings.F("loading.percent", 100));
+            Resolves(Strings.T("loading.error"), "loading error line");
+            Resolves(Strings.T("loading.retry"), "loading retry button");
+        }
+
+        [Fact]
         public void MissingKeysShowAsTheKeyInBracketsAndNeverThrow()
         {
             Assert.Equal("[no.such.key]", Strings.T("no.such.key"));

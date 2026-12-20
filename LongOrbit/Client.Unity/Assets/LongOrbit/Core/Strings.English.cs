@@ -19,6 +19,7 @@ namespace LongOrbit.Core
             AddGuide(t);
             AddMilestones(t);
             AddAccessibility(t);
+            AddLoading(t);
             AddMegaprojects(t, config);
             AddAnomalies(t, config);
             AddEvents(t);

@@ -19,26 +19,61 @@ namespace LongOrbit.Client
         /// <summary>The seamless space-pad loop.</summary>
         public static AudioClip Ambience { get; private set; }
 
-        /// <summary>Wall time the synthesis took, in milliseconds.</summary>
+        /// <summary>Time the synthesis itself took, in milliseconds (waits between steps are not counted).</summary>
         public static float BuildMs { get; private set; }
 
         public static bool Built { get { return _clips != null; } }
 
+        /// <summary>How many calls to <see cref="BuildStep"/> a full build takes: one per sound, then the ambience.</summary>
+        public const int BuildSteps = SfxCount + 1;
+
+        // A build in progress (BuildStep): the clips made so far, the next one to make, and the time spent.
+        private static AudioClip[] _partial;
+        private static int _next;
+        private static double _partialMs;
+
+        // Unity's null check also catches clips destroyed between editor play sessions (domain reload is off).
+        private static bool Alive { get { return _clips != null && _clips[0] != null && Ambience != null; } }
+
+        /// <summary>How far a build has come, 0 to 1.</summary>
+        public static float BuildProgress { get { return Alive ? 1f : _partial == null ? 0f : (float)_next / BuildSteps; } }
+
         /// <summary>Synthesises every clip. Does nothing while the clips from an earlier call are alive.</summary>
         public static void Build()
         {
-            // Unity's null check also catches clips destroyed between editor play sessions (domain reload is off).
-            if (_clips != null && _clips[0] != null && Ambience != null) return;
+            while (!BuildStep()) { }
+        }
+
+        /// <summary>
+        /// Synthesises the next clip and returns true once every clip exists, so the startup can
+        /// repaint the loading screen between clips. The clips are published together at the end
+        /// (<see cref="Built"/> stays false until then), exactly as <see cref="Build"/> leaves them.
+        /// </summary>
+        public static bool BuildStep()
+        {
+            if (Alive) return true;
             var watch = System.Diagnostics.Stopwatch.StartNew();
-            var clips = new AudioClip[SfxCount];
-            for (int i = 0; i < SfxCount; i++)
+            // Start afresh if there is no build in progress, or its clips were destroyed meanwhile.
+            if (_partial == null || (_next > 0 && _partial[0] == null))
             {
-                var sfx = (Sfx)i;
-                clips[i] = MakeClip("sfx-" + sfx.ToString().ToLowerInvariant(), SoundSynth.Make(sfx));
+                _partial = new AudioClip[SfxCount];
+                _next = 0;
+                _partialMs = 0;
+            }
+            if (_next < SfxCount)
+            {
+                var sfx = (Sfx)_next;
+                _partial[_next] = MakeClip("sfx-" + sfx.ToString().ToLowerInvariant(), SoundSynth.Make(sfx));
+                _next++;
+                _partialMs += watch.Elapsed.TotalMilliseconds;
+                return false;
             }
             Ambience = MakeClip("ambience", SoundSynth.Ambience());
-            _clips = clips;
-            BuildMs = (float)watch.Elapsed.TotalMilliseconds;
+            _clips = _partial;
+            _partial = null;
+            _next = 0;
+            BuildMs = (float)(_partialMs + watch.Elapsed.TotalMilliseconds);
+            return true;
         }
 
         public static AudioClip Get(Sfx sfx)

@@ -148,6 +148,10 @@ namespace LongOrbit.EditorTools
             app.Document = document;
             app.Style = style;
             app.PostVolume = volume;
+            // The splash logo doubles as the loading screen's planet. It is a committed PNG; if it is
+            // missing here (a first Setup on a machine that cannot render it) the loading screen
+            // draws a plain ringed planet instead, and the next Setup picks the texture up.
+            app.Logo = AssetDatabase.LoadAssetAtPath<Texture2D>(IconRenderer.SplashLogoPath);
 
             EditorSceneManager.SaveScene(scene, ScenePath);
             EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };

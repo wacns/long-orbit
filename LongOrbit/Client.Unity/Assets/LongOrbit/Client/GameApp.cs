@@ -22,7 +22,7 @@ namespace LongOrbit.Client
     ///  - the save is a plain local JSON file (editable);
     ///  - commands run on the device instead of being sent to a server.
     /// </summary>
-    public sealed class GameApp : MonoBehaviour
+    public sealed partial class GameApp : MonoBehaviour
     {
         public static GameApp I { get; private set; }
 
@@ -41,6 +41,8 @@ namespace LongOrbit.Client
         public UIDocument Document;
         public StyleSheet Style;
         public Volume PostVolume;
+        /// <summary>The planet of the splash screen (Icons/Splash_Logo_512.png), shown on the loading screen. Null in a scene made before the loading screen existed: a plain ringed planet is drawn instead.</summary>
+        public Texture2D Logo;
 
         public Game Game { get; private set; }
         public WorldView World { get; private set; }
@@ -98,8 +100,14 @@ namespace LongOrbit.Client
         private void Awake() { I = this; }
 
         // Start rather than Awake: the UIDocument on another object must have created its root first.
+        //
+        // Only what the loading screen itself needs happens here, before the first frame: the device
+        // settings, the command line, and for the scripted checks the off-screen UI and the runner.
+        // Everything that takes time (the save, the time away, sounds, the star system, shaders, the
+        // HUD) runs in steps behind the loading screen: see GameApp.Startup.cs.
         private void Start()
         {
+            var prelude = System.Diagnostics.Stopwatch.StartNew();
             Settings.Load();
             // Spec section 10: a stable 30 fps is the phone baseline; desktop can run at 60.
             Application.targetFrameRate = Application.isMobilePlatform ? 30 : 60;
@@ -128,37 +136,20 @@ namespace LongOrbit.Client
                 Directory.CreateDirectory(_saveDir);
             }
 
-            ConfigureRendering();
-            ApplyQuality();
-            Settings.Changed += ApplyQuality;
-
-            if (Smoke == SmokePhase.Full) Game = Game.NewGame(GameConfig.CreateDefault(), 12345, NowMs);
-            else if (Smoke == SmokePhase.Save)
-            {
-                if (File.Exists(SavePath)) File.Delete(SavePath);
-                Game = Game.NewGame(GameConfig.CreateDefault(), 12345, NowMs);
-            }
-            else LoadOrCreate();
-
-            // Scripted checks with no display draw the HUD off-screen; set that up before the HUD exists.
-            if (SmokeMode) SmokeRunner.EnableHeadlessHudIfNoDisplay(Document.panelSettings);
-
-            Rig = gameObject.AddComponent<CameraRig>();
-            Rig.Cam = Cam;
-            Audio = gameObject.AddComponent<AudioDirector>();
-            World = gameObject.AddComponent<WorldView>();
-            World.Init(this);
-            Hud = gameObject.AddComponent<Hud>();
-            Hud.Init(this);
-            _started = true;
-            if (RecoveredFromBackup) Hud.Toast(Strings.T("app.save_restored"));
-            else if (UnreadableSaveCopy != null && !LoadedFromSave) Hud.Toast(Strings.T("app.save_unreadable"));
-
             if (SmokeMode)
             {
+                // Scripted checks with no display draw the UI off-screen; set that up before any UI
+                // exists. The loading screen is the first UI now, so this comes before it.
+                SmokeRunner.EnableHeadlessHudIfNoDisplay(Document.panelSettings);
+                // The runner starts with the app: it puts the off-screen UI on the frame, captures the
+                // loading screen, and waits for Ready before it plays. Until it has its capture the
+                // loading screen is held part-way (HoldLoadingScreen), whatever the machine's speed.
                 var smoke = gameObject.AddComponent<SmokeRunner>();
                 smoke.OutputDir = smokeDir;
+                HoldLoadingScreen = true;
             }
+
+            BeginStartup((float)prelude.Elapsed.TotalMilliseconds);
         }
 
         private void ConfigureRendering()
@@ -216,6 +207,8 @@ namespace LongOrbit.Client
         private void OnDestroy()
         {
             Settings.Changed -= ApplyQuality;
+            // A loading screen still up gives the panel scale back (the panel asset is shared in the Editor).
+            if (Loading != null) Loading.Remove();
             // In the editor the pipeline asset is the real asset: hand back the scale it had.
             var urp = GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
             if (Application.isEditor && urp != null && _assetRenderScale > 0f) urp.renderScale = _assetRenderScale;
@@ -282,6 +275,8 @@ namespace LongOrbit.Client
         /// Loads the save, falling back to the previous save if the newest one cannot be read.
         /// A save that cannot be read is never overwritten: it is renamed and kept, so a player's
         /// progress is not silently replaced by a new game.
+        /// The time away is not settled here: that is the next startup step (StepCatchUp), which
+        /// calls SettleAfterAbsence for a loaded game.
         /// </summary>
         private void LoadOrCreate()
         {
@@ -320,7 +315,6 @@ namespace LongOrbit.Client
                 Game = loaded;
                 LoadedFromSave = true;
                 if (Smoke == SmokePhase.Load) LoadedFingerprint = StateFingerprint.Of(loaded.State);
-                SettleAfterAbsence();
             }
             else
             {
@@ -397,17 +391,28 @@ namespace LongOrbit.Client
 
         private void OnApplicationPause(bool paused)
         {
-            if (!_started) return;
+            if (!_started)
+            {
+                // Still loading: nothing the player did can be lost, and a game that is only half
+                // read or half settled must not reach the disk. A real pause and resume is
+                // remembered, and that absence is settled when loading finishes (FinishStartup).
+                if (paused) _pausedWhileLoading = true;
+                else if (_pausedWhileLoading) _resumedWhileLoading = true;
+                return;
+            }
             if (paused) Save();
             else SettleAfterAbsence();
         }
 
-        private void OnApplicationQuit() { Save(); }
+        // Quitting while loading writes nothing: the save on disk is still exactly what was read.
+        private void OnApplicationQuit() { if (_started) Save(); }
 
         // ------------------------------------------------------------------ loop
 
         private void Update()
         {
+            // The loading screen is driven from here, so it keeps moving between the startup steps.
+            if (Loading != null && !Loading.Removed) Loading.Tick(Time.unscaledDeltaTime);
             if (!_started) return;
             _settleTimer += Time.unscaledDeltaTime;
             if (_settleTimer >= 0.25f)
