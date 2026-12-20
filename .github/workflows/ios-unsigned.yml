@@ -15,6 +15,18 @@ on:
         description: Release tag that holds LongOrbitXcode.zip
         required: true
         default: ios-export
+  # Called by release.yml, which passes the export as an artifact of the same run (LongOrbitXcode.zip).
+  workflow_call:
+    inputs:
+      export_artifact:
+        description: Name of the artifact of the calling run that holds LongOrbitXcode.zip
+        type: string
+        required: true
+      export_tag:
+        description: Not used when export_artifact is given
+        type: string
+        required: false
+        default: ios-export
 
 permissions:
   contents: read
@@ -32,9 +44,17 @@ jobs:
           sw_vers
           xcodebuild -version
 
+      - name: Download the Xcode export (artifact of the calling run)
+        if: inputs.export_artifact != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.export_artifact }}
+
       - name: Download the Xcode export
         run: |
-          gh release download "$EXPORT_TAG" --repo "$GITHUB_REPOSITORY" --pattern 'LongOrbitXcode.zip'
+          if [ ! -f LongOrbitXcode.zip ]; then
+            gh release download "$EXPORT_TAG" --repo "$GITHUB_REPOSITORY" --pattern 'LongOrbitXcode.zip'
+          fi
           mkdir xcode
           unzip -q LongOrbitXcode.zip -d xcode
           ls xcode

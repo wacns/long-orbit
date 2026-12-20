@@ -1,13 +1,23 @@
 #!/usr/bin/env python3
-"""Build, check and publish one Long Orbit release.
+"""Release the version in LongOrbit/VERSION.
 
-    python LongOrbit/tools/release.py              full release of the version in LongOrbit/VERSION
-    python LongOrbit/tools/release.py --dry-run    build and check everything, publish nothing
-    python LongOrbit/tools/release.py --skip-ios   Windows and Android only
+    python LongOrbit/tools/release.py              check here, then tag: GitHub builds and publishes
+    python LongOrbit/tools/release.py --dry-run    check here, then a GitHub build of main that publishes nothing
+    python LongOrbit/tools/release.py --local      the old way: build, check and publish everything from this PC
 
-What it does, in order, stopping at the first failure:
+Default (GitHub builds), in order, stopping at the first failure:
 
-  1. Preflight: clean git tree on main, tag not taken, changelog entry present, enough disk.
+  1. Preflight: clean git tree on main, pushed to GitHub, tag and release not taken, changelog entry present.
+  2. The checks that need this PC's graphics card: verify.ps1 -NoSetup (rules tests, art check, a
+     Windows build and every scripted run of it). --skip-local-checks leaves them out.
+  3. Tags the commit v<VERSION> and pushes the tag. That starts .github/workflows/release.yml, which
+     builds Windows, Android and iOS at the same time on GitHub's machines, checks every file and
+     publishes one pre-release, then refreshes the iOS source feed on main.
+  4. Follows the run (gh run watch) and prints the release URL. --no-watch stops after the push.
+
+--local (for emergencies, e.g. when GitHub's builders are down), in order:
+
+  1. Preflight as above (and pushes main).
   2. Windows: rules tests, build from the committed scene, every scripted run (verify.ps1).
      Packages the build as a zip, then runs the packaged copy as a downloader would.
   3. Android: IL2CPP ARM64 APK; checks its version and signature; clears the build cache.
@@ -17,8 +27,8 @@ What it does, in order, stopping at the first failure:
   6. Publishes a GitHub pre-release (draft, upload, publish) and re-downloads every file
      anonymously to confirm the checksums.
 
-All three builds come from the same commit: nothing is committed while it runs, and changes Unity
-makes to tracked files while switching platforms are discarded at the end.
+  All three builds come from the same commit: nothing is committed while it runs, and changes Unity
+  makes to tracked files while switching platforms are discarded at the end.
 
 It works with the screen off or the session locked. It never accepts licences or approves prompts.
 """
@@ -29,7 +39,6 @@ import calendar
 import hashlib
 import json
 import os
-import plistlib
 import re
 import shutil
 import subprocess
@@ -40,7 +49,11 @@ import zipfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import source_feed  # noqa: E402  (next to this script)
+import artifact_checks  # noqa: E402  (next to this script)
+import release_notes as notes_lib  # noqa: E402
+import source_feed  # noqa: E402
+from artifact_checks import CheckError  # noqa: E402
+from release_notes import NotesError  # noqa: E402
 
 APP_ROOT = Path(__file__).resolve().parent.parent
 REPO_ROOT = APP_ROOT.parent
@@ -52,17 +65,15 @@ UNITY = Path(r"C:\Program Files\Unity\Hub\Editor\6000.7.0f1\Editor\Unity.exe")
 ANDROID_TOOLS = UNITY.parent / "Data" / "PlaybackEngines" / "AndroidPlayer"
 REPO = "wacns/long-orbit"
 APP = "LongOrbit"
-DONT_SHIP = "LongOrbit_BackUpThisFolder_ButDontShipItWithYourGame"
+WORKFLOW = "release.yml"
 MIN_FREE_GB = {"windows": 2.0, "android": 8.0, "ios": 4.0}
-# Package size limits in MB (v0.27.0 art budget): above the first a warning, above the second the release fails.
-SIZE_LIMITS_MB = {"apk": (45.0, 50.0), "ipa": (55.0, 60.0)}
-# The Windows zip may grow by at most this much over v0.26.0's (LongOrbit-0.26.0-win-x64.zip, 40,274,166 bytes).
-WIN_ZIP_BASELINE_BYTES = 40_274_166
-WIN_ZIP_GROWTH_MB = 30.0
 
 
 class ReleaseError(Exception):
     pass
+
+
+FAILURES = (ReleaseError, CheckError, NotesError)
 
 
 def log(message: str) -> None:
@@ -96,24 +107,6 @@ def need_disk(stage: str) -> None:
     log(f"disk: {free:.1f} GB free ({stage} needs {wanted:.0f})")
     if free < wanted:
         raise ReleaseError(f"only {free:.1f} GB free on the drive; the {stage} build needs about {wanted:.0f} GB")
-
-
-def check_size(kind: str, path: Path) -> None:
-    """Fails the release if a package is over its hard size limit; warns above the target."""
-    mb = path.stat().st_size / 2**20
-    if kind == "zip":
-        limit = WIN_ZIP_BASELINE_BYTES / 2**20 + WIN_ZIP_GROWTH_MB
-        if mb > limit:
-            raise ReleaseError(f"{path.name} is {mb:.1f} MB, over the limit of {limit:.1f} MB (v0.26.0 + {WIN_ZIP_GROWTH_MB:.0f} MB)")
-        log(f"size: {path.name} {mb:.1f} MB (limit {limit:.1f} MB)")
-        return
-    target, limit = SIZE_LIMITS_MB[kind]
-    if mb > limit:
-        raise ReleaseError(f"{path.name} is {mb:.1f} MB, over the limit of {limit:.0f} MB")
-    if mb > target:
-        log(f"size: WARNING {path.name} is {mb:.1f} MB, over the {target:.0f} MB target (limit {limit:.0f} MB)")
-    else:
-        log(f"size: {path.name} {mb:.1f} MB (target {target:.0f} MB, limit {limit:.0f} MB)")
 
 
 # --------------------------------------------------------------------------- private-name scrubbing
@@ -188,9 +181,13 @@ def unity(target: str, method: str, logfile: Path, timeout_min: int) -> None:
 
 # --------------------------------------------------------------------------- stages
 
-def preflight(version: str, tag: str, dry_run: bool) -> str:
+def check_version(version: str) -> None:
     if not re.fullmatch(r"\d+\.\d{1,2}\.\d{1,2}", version):
         raise ReleaseError(f"VERSION must look like 1.2.3, got '{version}'")
+
+
+def preflight(version: str, tag: str, dry_run: bool) -> str:
+    check_version(version)
     if git("status", "--porcelain"):
         raise ReleaseError("the working tree has uncommitted changes; commit or discard them first")
     if git("rev-parse", "--abbrev-ref", "HEAD") != "main":
@@ -205,14 +202,11 @@ def preflight(version: str, tag: str, dry_run: bool) -> str:
 
 
 def changelog_section(version: str) -> str:
-    text = (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-    match = re.search(rf"^## v{re.escape(version)}\b.*?\n(.*?)(?=^## v|\Z)", text, re.S | re.M)
-    if not match or not match.group(1).strip():
-        raise ReleaseError(f"CHANGELOG.md has no entry for v{version}")
-    return match.group(1).strip()
+    return notes_lib.changelog_section(version)
 
 
-def build_windows(version: str, name: str) -> Path:
+def local_verify() -> None:
+    """verify.ps1 -NoSetup: rules tests, art check, Windows build from the committed scene, every scripted run."""
     need_disk("windows")
     log("windows: rules tests, build and scripted runs")
     result = run(["pwsh", "-NoProfile", "-File", APP_ROOT / "verify.ps1", "-NoSetup"], timeout=45 * 60, check=False)
@@ -222,21 +216,14 @@ def build_windows(version: str, name: str) -> Path:
     if result.returncode != 0 or "ALL CHECKS PASSED" not in result.stdout:
         raise ReleaseError("Windows verification failed:\n" + result.stdout[-2500:])
 
+
+def build_windows(version: str, name: str) -> Path:
+    local_verify()
     source = BUILD / "Windows"
     archive = OUT / f"{APP}-{version}-win-x64.zip"
-    files = scrubbed = 0
-    with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
-        for folder, dirs, names in os.walk(source):
-            if DONT_SHIP in dirs:
-                dirs.remove(DONT_SHIP)
-            for file_name in names:
-                path = Path(folder) / file_name
-                data, count = scrub(path.read_bytes(), name)
-                scrubbed += count
-                z.writestr(f"{APP}/" + path.relative_to(source).as_posix(), data)
-                files += 1
+    files, scrubbed = artifact_checks.package_windows(source, archive, transform=lambda data: scrub(data, name))
     log(f"windows: zipped {files} files, scrubbed {scrubbed} account-name occurrences, {archive.stat().st_size / 2**20:.1f} MB")
-    check_size("zip", archive)
+    artifact_checks.check_windows_zip(archive, log)
 
     # Run the packaged copy exactly as someone who downloads it would get it.
     test = LOGS / "pkgtest"
@@ -265,20 +252,9 @@ def build_android(version: str) -> Path:
 
     tools = ANDROID_TOOLS / "SDK" / "build-tools"
     build_tools = sorted(p for p in tools.iterdir() if p.is_dir())[-1]
-    badging = run([build_tools / "aapt2.exe", "dump", "badging", apk]).stdout
-    major, minor, patch = (int(x) for x in version.split("."))
-    code = major * 10000 + minor * 100 + patch
-    if f"versionName='{version}'" not in badging or f"versionCode='{code}'" not in badging:
-        raise ReleaseError(f"APK version does not match {version} ({code}): {badging.splitlines()[0][:200]}")
-    if "native-code: 'arm64-v8a'" not in badging:
-        raise ReleaseError("APK is not an arm64-v8a build")
     env = unity_env()
     env["JAVA_HOME"] = str(ANDROID_TOOLS / "OpenJDK")
-    verify = run([build_tools / "apksigner.bat", "verify", "--verbose", apk], env=env, check=False)
-    if "Verifies" not in verify.stdout:
-        raise ReleaseError("APK signature does not verify:\n" + (verify.stdout + verify.stderr)[-600:])
-    log(f"android: {apk.name} {apk.stat().st_size / 2**20:.1f} MB, version {version} ({code}), signature verifies")
-    check_size("apk", apk)
+    artifact_checks.check_apk(apk, version, build_tools, env=env, log=log)
 
     # The native build cache is several GB and fully regenerable.
     shutil.rmtree(PROJECT / "Library" / "Bee" / "Android", ignore_errors=True)
@@ -311,17 +287,7 @@ def build_ios(version: str, name: str, sha: str) -> Path:
     gh("release", "upload", "ios-export", str(bundle), "--repo", REPO, "--clobber")
     started = time.time()
     gh("workflow", "run", "ios-unsigned.yml", "--repo", REPO, "-f", "export_tag=ios-export")
-    run_id = None
-    for _ in range(30):
-        time.sleep(6)
-        runs = json.loads(gh("run", "list", "--repo", REPO, "--workflow", "ios-unsigned.yml", "--limit", "3",
-                             "--json", "databaseId,createdAt,status"))
-        fresh = [r for r in runs if calendar.timegm(time.strptime(r["createdAt"], "%Y-%m-%dT%H:%M:%SZ")) >= started - 90]
-        if fresh:
-            run_id = fresh[0]["databaseId"]
-            break
-    if run_id is None:
-        raise ReleaseError("could not find the iOS workflow run that was just started")
+    run_id = find_run("ios-unsigned.yml", started)
     log(f"ios: cloud build {run_id} started")
     deadline = time.time() + 60 * 60
     while True:
@@ -339,47 +305,32 @@ def build_ios(version: str, name: str, sha: str) -> Path:
     gh("run", "download", str(run_id), "--repo", REPO, "--name", "LongOrbit-unsigned-ipa", "--dir", str(download))
     ipa = OUT / f"{APP}-{version}-ios-unsigned.ipa"
     shutil.copyfile(download / "LongOrbit-unsigned.ipa", ipa)
-    with zipfile.ZipFile(ipa) as z:
-        info_name = next(n for n in z.namelist() if n.endswith(".app/Info.plist") and n.count("/") == 2)
-        info = plistlib.loads(z.read(info_name))
-        signed = [n for n in z.namelist() if "_CodeSignature" in n or "embedded.mobileprovision" in n]
-    if info.get("CFBundleShortVersionString") != version:
-        raise ReleaseError(f"IPA version is {info.get('CFBundleShortVersionString')}, expected {version}")
-    log(f"ios: {ipa.name} {ipa.stat().st_size / 2**20:.1f} MB, version {version}, minimum iOS {info.get('MinimumOSVersion')}, "
-        f"{'signed' if signed else 'unsigned'}")
-    check_size("ipa", ipa)
+    artifact_checks.check_ipa(ipa, version, log)
 
     shutil.rmtree(export, ignore_errors=True)
     bundle.unlink(missing_ok=True)
     return ipa
 
 
+def find_run(workflow: str, started: float, *, head_sha: str | None = None, branch: str | None = None,
+             event: str | None = None) -> int:
+    """The id of the run of a workflow that was started at (or just after) `started`."""
+    for _ in range(40):
+        time.sleep(6)
+        runs = json.loads(gh("run", "list", "--repo", REPO, "--workflow", workflow, "--limit", "10",
+                             "--json", "databaseId,createdAt,status,headSha,headBranch,event"))
+        fresh = [r for r in runs
+                 if calendar.timegm(time.strptime(r["createdAt"], "%Y-%m-%dT%H:%M:%SZ")) >= started - 90
+                 and (head_sha is None or r["headSha"] == head_sha)
+                 and (branch is None or r["headBranch"] == branch)
+                 and (event is None or r["event"] == event)]
+        if fresh:
+            return fresh[0]["databaseId"]
+    raise ReleaseError(f"could not find the {workflow} run that was just started")
+
+
 def release_notes(version: str, sha: str, assets: list[Path], skipped_ios: bool) -> str:
-    rows = []
-    for asset in assets:
-        if asset.suffix == ".zip":
-            rows.append(f"| `{asset.name}` | Windows 64-bit | Unzip and run `{APP}\\{APP}.exe`. |")
-        elif asset.suffix == ".apk":
-            rows.append(f"| `{asset.name}` | Android 8.0+ (ARM64) | Signed with the Android debug key: installs directly, not a store build. |")
-        elif asset.suffix == ".ipa":
-            rows.append(f"| `{asset.name}` | iOS 16+ (ARM64) | Ad-hoc signed, not for direct install: the tool you install it with (SideStore, LiveContainer, Sideloadly...) signs it with your own Apple ID. |")
-    status = [
-        "- **Windows** passes the project's automated checks, including a run of this exact packaged build.",
-        "- **Android and iOS** are built and inspected automatically but **have not been run on a device**.",
-        f"- All files were built from commit `{sha[:7]}`.",
-        "- Progress is saved on the device only. There are no accounts, purchases or online features.",
-    ]
-    if skipped_ios:
-        status.insert(2, "- No iOS build in this release.")
-    return "\n".join([
-        changelog_section(version), "",
-        "## Downloads", "",
-        "| File | Platform | Notes |", "|---|---|---|", *rows, "",
-        "`SHA256SUMS.txt` lists the checksums.", "",
-        f"iOS installers can follow every release through the source feed: `{source_feed.FEED_URL}`", "",
-        "## Status", "", *status, "",
-        f"See [CHANGELOG.md](https://github.com/{REPO}/blob/main/CHANGELOG.md) for earlier versions.", "",
-    ])
+    return notes_lib.release_notes(version, sha, [a.name for a in assets], skipped_ios)
 
 
 def publish(tag: str, sha: str, notes: str, assets: list[Path]) -> None:
@@ -424,16 +375,103 @@ def update_source_feed(tag: str) -> None:
         log("WARNING: the source feed was not updated: " + str(error))
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description="Build, check and publish a Long Orbit release.")
-    parser.add_argument("--dry-run", action="store_true", help="build and check, but publish nothing")
-    parser.add_argument("--skip-ios", action="store_true", help="leave out the iOS build")
-    parser.add_argument("--skip-android", action="store_true", help="leave out the Android build")
-    parser.add_argument("--resume", action="store_true", help="reuse artifacts already built for this commit by an interrupted run")
-    args = parser.parse_args()
+# --------------------------------------------------------------------------- GitHub builds (default)
 
-    version = (APP_ROOT / "VERSION").read_text(encoding="utf-8").strip()
-    tag = f"v{version}"
+def discard_unity_edits() -> None:
+    """Unity rewrites some tracked settings while building. Those edits are build noise, not source
+    changes; only called when the tree was verified clean beforehand, so no work is lost."""
+    changed = git("status", "--porcelain", check=False)
+    if changed:
+        log("discarding Unity's edits to tracked files:")
+        for line in changed.splitlines()[:8]:
+            log("  " + line)
+        git("checkout", "--", ".", check=False)
+
+
+def preflight_ci(version: str, tag: str, dry_run: bool) -> str:
+    check_version(version)
+    if git("status", "--porcelain"):
+        raise ReleaseError("the working tree has uncommitted changes; commit or discard them first")
+    if git("rev-parse", "--abbrev-ref", "HEAD") != "main":
+        raise ReleaseError("releases are cut from main")
+    notes = changelog_section(version)
+    git("fetch", "--quiet", "origin", "main")
+    sha = git("rev-parse", "HEAD")
+    if git("rev-parse", "origin/main") != sha:
+        raise ReleaseError("main is not the same as origin/main: push (or pull) first, so GitHub builds exactly this commit")
+    if not dry_run:
+        if git("rev-parse", "--quiet", "--verify", f"refs/tags/{tag}", check=False):
+            raise ReleaseError(f"tag {tag} already exists here; bump VERSION (or delete the tag if no release was made from it)")
+        if git("ls-remote", "--tags", "origin", f"refs/tags/{tag}"):
+            raise ReleaseError(f"tag {tag} already exists on GitHub")
+        if gh("release", "view", tag, "--repo", REPO, "--json", "tagName", check=False):
+            raise ReleaseError(f"release {tag} already exists")
+    log(f"preflight ok: {tag} at {sha[:7]}, pushed, changelog entry {len(notes)} chars")
+    return sha
+
+
+def watch(run_id: int) -> bool:
+    log(f"following https://github.com/{REPO}/actions/runs/{run_id} (Ctrl+C stops following; the run carries on)")
+    result = run(["gh", "run", "watch", str(run_id), "--repo", REPO, "--exit-status", "--interval", "60"],
+                 cwd=REPO_ROOT, check=False, capture=False, timeout=4 * 3600)
+    return result.returncode == 0
+
+
+def release_ci(args, version: str, tag: str) -> int:
+    started = time.time()
+    sha = preflight_ci(version, tag, args.dry_run)
+    if args.skip_local_checks:
+        log("WARNING: skipping verify.ps1; only GitHub's checks (no scripted runs of the game) will run")
+    else:
+        try:
+            local_verify()
+        finally:
+            discard_unity_edits()
+        if git("rev-parse", "HEAD") != sha:
+            raise ReleaseError("HEAD moved during the local checks")
+
+    if args.dry_run:
+        dispatched = time.time()
+        gh("workflow", "run", WORKFLOW, "--repo", REPO, "--ref", "main", "-f", "dry_run=true")
+        run_id = find_run(WORKFLOW, dispatched, head_sha=sha, event="workflow_dispatch")
+        log(f"dry run started on main: https://github.com/{REPO}/actions/runs/{run_id}")
+        if args.no_watch:
+            return 0
+        ok = watch(run_id)
+        log(("dry run passed: every build and check succeeded, nothing was published" if ok else "dry run FAILED")
+            + f" ({(time.time() - started) / 60:.0f} minutes)")
+        return 0 if ok else 1
+
+    pushed = time.time()
+    git("tag", tag, sha)
+    git("push", "origin", f"refs/tags/{tag}")
+    log(f"tag {tag} pushed: GitHub is building Windows, Android and iOS")
+    run_id = find_run(WORKFLOW, pushed, head_sha=sha, branch=tag, event="push")
+    log(f"release run: https://github.com/{REPO}/actions/runs/{run_id}")
+    if args.no_watch:
+        return 0
+    succeeded = watch(run_id)
+    published = gh("release", "view", tag, "--repo", REPO, "--json", "isDraft", "--jq", ".isDraft", check=False) == "false"
+    if not succeeded and not published:
+        log(f"FAILED: the release run did not succeed; see https://github.com/{REPO}/actions/runs/{run_id}. "
+            "Fix the cause, then re-run the failed jobs from that page (the tag stays).")
+        return 1
+    if not succeeded:
+        log(f"WARNING: {tag} is published, but a later step of the run failed (see "
+            f"https://github.com/{REPO}/actions/runs/{run_id}); check the public downloads and the source feed")
+    url = gh("release", "view", tag, "--repo", REPO, "--json", "url", "--jq", ".url", check=False)
+    log(f"published {url or f'https://github.com/{REPO}/releases/tag/{tag}'}")
+    # The workflow commits the refreshed source feed to main: bring it in.
+    git("pull", "--ff-only", "--quiet", "origin", "main", check=False)
+    if git("rev-parse", "HEAD") != sha:
+        log("pulled the source feed commit from main")
+    log(f"done in {(time.time() - started) / 60:.0f} minutes")
+    return 0 if succeeded else 1
+
+
+# --------------------------------------------------------------------------- local builds (--local)
+
+def release_local(args, version: str, tag: str) -> int:
     name = private_name()
     started = time.time()
     tree_was_clean = False
@@ -475,19 +513,39 @@ def main() -> int:
                 update_source_feed(tag)
         log(f"done in {(time.time() - started) / 60:.0f} minutes")
         return 0
-    except ReleaseError as error:
-        log("FAILED: " + str(error))
-        return 1
     finally:
         # Unity rewrites some tracked settings while switching platforms. Those edits are build
         # noise, not source changes, so the tree is returned to the released commit. This only
         # happens when the tree was verified clean at the start: uncommitted work is never touched.
-        changed = git("status", "--porcelain", check=False) if tree_was_clean else ""
-        if changed:
-            log("discarding Unity's platform-switch edits to tracked files:")
-            for line in changed.splitlines()[:8]:
-                log("  " + line)
-            git("checkout", "--", ".", check=False)
+        if tree_was_clean:
+            discard_unity_edits()
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Release Long Orbit: check here, then build and publish on GitHub "
+                                                 "(or everything on this PC with --local).")
+    parser.add_argument("--dry-run", action="store_true",
+                        help="build and check, but publish nothing (default mode: a GitHub build of main; --local: on this PC)")
+    parser.add_argument("--local", action="store_true", help="build all three platforms on this PC and publish from here (the old way)")
+    parser.add_argument("--no-watch", action="store_true", help="default mode: stop once the GitHub run has started")
+    parser.add_argument("--skip-local-checks", action="store_true",
+                        help="default mode: do not run verify.ps1 here first (no scripted runs of the game at all)")
+    parser.add_argument("--skip-ios", action="store_true", help="--local only: leave out the iOS build")
+    parser.add_argument("--skip-android", action="store_true", help="--local only: leave out the Android build")
+    parser.add_argument("--resume", action="store_true", help="--local only: reuse artifacts already built for this commit by an interrupted run")
+    args = parser.parse_args()
+    if not args.local and (args.skip_ios or args.skip_android or args.resume):
+        parser.error("--skip-ios, --skip-android and --resume only apply to --local; GitHub always builds all three")
+    if args.local and (args.no_watch or args.skip_local_checks):
+        parser.error("--no-watch and --skip-local-checks do not apply to --local")
+
+    version = (APP_ROOT / "VERSION").read_text(encoding="utf-8").strip()
+    tag = f"v{version}"
+    try:
+        return release_local(args, version, tag) if args.local else release_ci(args, version, tag)
+    except FAILURES as error:
+        log("FAILED: " + str(error))
+        return 1
 
 
 if __name__ == "__main__":
