@@ -6,10 +6,12 @@
 #   .\verify.ps1 -SkipBuild      reuse the existing build
 #   .\verify.ps1 -NoSetup        build from the committed scene and assets (what a release does)
 #   .\verify.ps1 -RegenerateIcons  re-render the app icon PNGs during Setup (otherwise only when missing)
+#   .\verify.ps1 -SkipNoArt     skip the second whole-loop run without the art (-noart)
 param(
     [switch]$SkipBuild,
     [switch]$NoSetup,
-    [switch]$RegenerateIcons
+    [switch]$RegenerateIcons,
+    [switch]$SkipNoArt
 )
 
 $ErrorActionPreference = 'Stop'
@@ -24,6 +26,43 @@ function Invoke-Player([string[]]$PlayerArgs) {
     $window = @('-screen-width', '540', '-screen-height', '960', '-screen-fullscreen', '0')
     $process = Start-Process -FilePath $exe -ArgumentList ($PlayerArgs + $window) -Wait -PassThru
     return $process.ExitCode
+}
+
+# The shipped third-party art (v0.27.0): every file and folder under Assets/LongOrbit/Art (but the
+# ignored Source~ downloads) has a committed .meta, every shipped texture and font has a credits.json
+# entry with a CC0 or OFL-1.1 licence, and both OFL texts ship. Returns the problems found.
+function Test-Art {
+    $issues = @()
+    $artRoot = Join-Path $root 'Client.Unity\Assets\LongOrbit\Art'
+    $shipped = Join-Path $artRoot 'Resources\LongOrbitArt'
+    if (-not (Test-Path $shipped)) { return @("missing $shipped") }
+    $tracked = @{}
+    git -C $root ls-files -- 'Client.Unity/Assets/LongOrbit/Art' 'Client.Unity/Assets/LongOrbit/Art.meta' | ForEach-Object { $tracked[$_] = $true }
+    $items = @(Get-Item $artRoot) + @(Get-ChildItem -Path $artRoot -Recurse -Force | Where-Object { $_.FullName -notmatch 'Source~' })
+    foreach ($item in $items) {
+        if ($item.Name -like '*.meta') { continue }
+        $rel = $item.FullName.Substring($root.Length + 1).Replace('\', '/')
+        if (-not $tracked.ContainsKey("$rel.meta")) { $issues += "no committed .meta for $rel" }
+        if (-not $item.PSIsContainer -and -not $tracked.ContainsKey($rel)) { $issues += "not committed: $rel" }
+    }
+    $creditsFile = Join-Path $shipped 'credits.json'
+    if (-not (Test-Path $creditsFile)) { return $issues + 'credits.json is missing' }
+    $licences = @{}
+    foreach ($entry in (Get-Content $creditsFile -Raw | ConvertFrom-Json).entries) {
+        $licences[$entry.file] = $entry.licence
+        if ($entry.licence -notin @('CC0', 'OFL-1.1')) { $issues += "credits.json: $($entry.file) has licence '$($entry.licence)' (only CC0 or OFL-1.1 may ship)" }
+        if ($entry.licenceText -and -not (Test-Path (Join-Path $artRoot ('Resources\' + $entry.licenceText.Replace('/', '\') + '.txt')))) {
+            $issues += "credits.json: the licence text $($entry.licenceText) of $($entry.file) is missing"
+        }
+    }
+    Get-ChildItem -Path $shipped -Recurse -File -Include '*.png', '*.jpg', '*.tga', '*.exr', '*.ttf', '*.otf' | ForEach-Object {
+        $rel = $_.FullName.Substring($shipped.Length + 1).Replace('\', '/')
+        if (-not $licences.ContainsKey($rel)) { $issues += "no credits.json entry for shipped file $rel" }
+    }
+    foreach ($ofl in @('OFL-ChakraPetch.txt', 'OFL-NotoSans.txt')) {
+        if (-not (Test-Path (Join-Path $shipped "Licences\$ofl"))) { $issues += "missing licence text Licences/$ofl" }
+    }
+    return $issues
 }
 
 function Show-Result([string]$File) {
@@ -41,7 +80,16 @@ Write-Host '== Rules tests'
 dotnet test (Join-Path $root 'Tests\LongOrbit.Core.Tests') --nologo -v q | Select-Object -Last 3
 if ($LASTEXITCODE -ne 0) { $failed += 'rules tests' }
 
+Write-Host '== Art: licences and .meta files'
+$artIssues = @(Test-Art)
+if ($artIssues.Count -gt 0) {
+    $failed += 'art licences or metas'
+    $artIssues | Select-Object -First 20 | ForEach-Object { Write-Host "   $_" }
+} else { Write-Host '   every art file has a committed .meta; every shipped texture and font is credited as CC0 or OFL-1.1' }
+
 if (-not $SkipBuild) {
+    # A release build (-NoSetup) must leave the tree as it found it: every .meta committed, nothing re-imported into git.
+    $statusBefore = @(git -C $root status --porcelain --untracked-files=all -- .)
     Write-Host '== Unity build (a few minutes)'
     $method = if ($NoSetup) { 'LongOrbit.EditorTools.LongOrbitBuild.ReleaseWindows' } else { 'LongOrbit.EditorTools.LongOrbitBuild.SetupAndBuildWindows' }
     $buildArgs = @('-batchmode', '-quit', '-projectPath', "`"$root\Client.Unity`"", '-buildTarget', 'StandaloneWindows64', '-executeMethod', $method, '-logFile', "`"$logs\build.log`"")
@@ -51,6 +99,14 @@ if (-not $SkipBuild) {
         $failed += 'unity build'
         Select-String -Path "$logs\build.log" -Pattern 'error CS|Shader error|\[LongOrbit\]' | Select-Object -First 15 | ForEach-Object { Write-Host "   $($_.Line)" }
     } else { Write-Host '   build ok' }
+    if ($NoSetup) {
+        $changed = @(git -C $root status --porcelain --untracked-files=all -- . | Where-Object { $statusBefore -notcontains $_ })
+        if ($changed.Count -gt 0) {
+            $failed += 'release build changed the tree'
+            Write-Host '   the release build changed files under LongOrbit (commit the .meta files Unity wrote):'
+            $changed | Select-Object -First 15 | ForEach-Object { Write-Host "   $_" }
+        } else { Write-Host '   git status unchanged by the release build' }
+    }
 }
 
 if (Test-Path $exe) {
@@ -64,6 +120,29 @@ if (Test-Path $exe) {
     Write-Host '== Scripted run: whole loop'
     if ((Invoke-Player @('-smoke', "`"$smoke`"", '-logFile', "`"$smoke\player.log`"")) -ne 0) { $failed += 'full loop run' }
     Show-Result (Join-Path $smoke 'smoke_result.json')
+    # The "art" startup step (ArtCatalog): budget 600 ms on Windows. Reported, not failed (a cold disk cache can exceed it once).
+    $fullResult = Join-Path $smoke 'smoke_result.json'
+    if (Test-Path $fullResult) {
+        $steps = (Get-Content $fullResult -Raw | ConvertFrom-Json).startupSteps
+        if ($steps -match '(^|, )art (\d+) ms') {
+            $artMs = [int]$Matches[2]
+            $note = if ($artMs -gt 600) { ' WARNING: over the 600 ms budget' } else { '' }
+            Write-Host "   art step: $artMs ms (budget 600 ms)$note"
+        }
+    }
+
+    if (-not $SkipNoArt) {
+        # The same loop with the art switched off (-noart): the procedural look must still render and pass every check.
+        $noart = Join-Path $logs 'smoke-noart'
+        if (Test-Path $noart) { Remove-Item -Recurse -Force $noart }
+        New-Item -ItemType Directory -Force $noart | Out-Null
+        Write-Host '== Scripted run: whole loop without the art (-noart)'
+        if ((Invoke-Player @('-smoke', "`"$noart`"", '-noart', '-logFile', "`"$noart\player.log`"")) -ne 0) { $failed += 'no-art run' }
+        Show-Result (Join-Path $noart 'smoke_result.json')
+        $shotsArt = @(Get-ChildItem $smoke -Filter '*.png').Count
+        $shotsNoArt = @(Get-ChildItem $noart -Filter '*.png').Count
+        if ($shotsNoArt -lt $shotsArt) { $failed += 'no-art screenshots missing'; Write-Host "   only $shotsNoArt of $shotsArt screenshots without the art" }
+    }
 
     Write-Host '== Scripted run: play, save and quit'
     if ((Invoke-Player @('-smoke-save', "`"$save`"", '-logFile', "`"$save\player_save.log`"")) -ne 0) { $failed += 'save run' }

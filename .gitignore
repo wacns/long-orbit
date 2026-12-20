@@ -18,3 +18,6 @@ LongOrbit/Logs/
 
 # Gradle logs Unity writes into the project during Android builds
 LongOrbit/Client.Unity/build/
+
+# Downloaded third-party art sources (re-fetch with LongOrbit/tools/fetch_art.py)
+LongOrbit/Client.Unity/Assets/LongOrbit/Art/Source~/

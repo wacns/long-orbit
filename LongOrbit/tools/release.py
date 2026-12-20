@@ -54,6 +54,11 @@ REPO = "wacns/long-orbit"
 APP = "LongOrbit"
 DONT_SHIP = "LongOrbit_BackUpThisFolder_ButDontShipItWithYourGame"
 MIN_FREE_GB = {"windows": 2.0, "android": 8.0, "ios": 4.0}
+# Package size limits in MB (v0.27.0 art budget): above the first a warning, above the second the release fails.
+SIZE_LIMITS_MB = {"apk": (45.0, 50.0), "ipa": (55.0, 60.0)}
+# The Windows zip may grow by at most this much over v0.26.0's (LongOrbit-0.26.0-win-x64.zip, 40,274,166 bytes).
+WIN_ZIP_BASELINE_BYTES = 40_274_166
+WIN_ZIP_GROWTH_MB = 30.0
 
 
 class ReleaseError(Exception):
@@ -91,6 +96,24 @@ def need_disk(stage: str) -> None:
     log(f"disk: {free:.1f} GB free ({stage} needs {wanted:.0f})")
     if free < wanted:
         raise ReleaseError(f"only {free:.1f} GB free on the drive; the {stage} build needs about {wanted:.0f} GB")
+
+
+def check_size(kind: str, path: Path) -> None:
+    """Fails the release if a package is over its hard size limit; warns above the target."""
+    mb = path.stat().st_size / 2**20
+    if kind == "zip":
+        limit = WIN_ZIP_BASELINE_BYTES / 2**20 + WIN_ZIP_GROWTH_MB
+        if mb > limit:
+            raise ReleaseError(f"{path.name} is {mb:.1f} MB, over the limit of {limit:.1f} MB (v0.26.0 + {WIN_ZIP_GROWTH_MB:.0f} MB)")
+        log(f"size: {path.name} {mb:.1f} MB (limit {limit:.1f} MB)")
+        return
+    target, limit = SIZE_LIMITS_MB[kind]
+    if mb > limit:
+        raise ReleaseError(f"{path.name} is {mb:.1f} MB, over the limit of {limit:.0f} MB")
+    if mb > target:
+        log(f"size: WARNING {path.name} is {mb:.1f} MB, over the {target:.0f} MB target (limit {limit:.0f} MB)")
+    else:
+        log(f"size: {path.name} {mb:.1f} MB (target {target:.0f} MB, limit {limit:.0f} MB)")
 
 
 # --------------------------------------------------------------------------- private-name scrubbing
@@ -213,6 +236,7 @@ def build_windows(version: str, name: str) -> Path:
                 z.writestr(f"{APP}/" + path.relative_to(source).as_posix(), data)
                 files += 1
     log(f"windows: zipped {files} files, scrubbed {scrubbed} account-name occurrences, {archive.stat().st_size / 2**20:.1f} MB")
+    check_size("zip", archive)
 
     # Run the packaged copy exactly as someone who downloads it would get it.
     test = LOGS / "pkgtest"
@@ -254,6 +278,7 @@ def build_android(version: str) -> Path:
     if "Verifies" not in verify.stdout:
         raise ReleaseError("APK signature does not verify:\n" + (verify.stdout + verify.stderr)[-600:])
     log(f"android: {apk.name} {apk.stat().st_size / 2**20:.1f} MB, version {version} ({code}), signature verifies")
+    check_size("apk", apk)
 
     # The native build cache is several GB and fully regenerable.
     shutil.rmtree(PROJECT / "Library" / "Bee" / "Android", ignore_errors=True)
@@ -322,6 +347,7 @@ def build_ios(version: str, name: str, sha: str) -> Path:
         raise ReleaseError(f"IPA version is {info.get('CFBundleShortVersionString')}, expected {version}")
     log(f"ios: {ipa.name} {ipa.stat().st_size / 2**20:.1f} MB, version {version}, minimum iOS {info.get('MinimumOSVersion')}, "
         f"{'signed' if signed else 'unsigned'}")
+    check_size("ipa", ipa)
 
     shutil.rmtree(export, ignore_errors=True)
     bundle.unlink(missing_ok=True)

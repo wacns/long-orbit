@@ -8,3 +8,6 @@
 *.meta text eol=lf
 *.png binary
 *.yml text eol=lf
+*.ttf binary
+# Third-party licence texts ship byte for byte as downloaded (their SHA-256 is in Art/manifest.json)
+LongOrbit/Client.Unity/Assets/LongOrbit/Art/Resources/LongOrbitArt/Licences/*.txt -text

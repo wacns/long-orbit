@@ -64,8 +64,22 @@ namespace LongOrbit.Client
             yield return Frames(3);
             Check(hud.CreditsOpen && hud.Has("credits") && hud.ModalPicking == PickingMode.Position, "the Credits screen is showing");
             CheckNoMissingKeys("on the Credits screen");
+            // 9 detail textures and 4 fonts ship (credits.json); each has a line.
+            Check(hud.CreditsEntriesShown() >= 13, "the Credits screen lists every shipped texture and font (" + hud.CreditsEntriesShown() + ")");
             yield return Shot("32_credits");
             yield return HiShot("credits");
+
+            string licenceButton = null;
+            for (int i = 0; i < 64 && licenceButton == null; i++) if (hud.Has("credits-licence-" + i)) licenceButton = "credits-licence-" + i;
+            Check(licenceButton != null && hud.Click(licenceButton), "a font's Licence button is on the Credits screen");
+            yield return Frames(3);
+            Check(hud.Has("credits-licence-text") && hud.OverlayText().IndexOf("SIL OPEN FONT LICENSE", StringComparison.OrdinalIgnoreCase) >= 0,
+                  "the font licence text is shown in full");
+            CheckNoMissingKeys("on the licence page");
+            yield return Shot("32b_credits_licence");
+            Check(hud.Click("credits-back"), "Back returns from the licence to the credits list");
+            yield return Frames(2);
+            Check(hud.CreditsOpen && hud.CreditsEntriesShown() >= 13, "the credits list is showing again");
             Check(hud.Click("credits-close"), "Close leaves the Credits screen");
             yield return Frames(2);
             Check(!hud.OverlayOpen && hud.ModalPicking == PickingMode.Ignore, "the overlay slot lets taps through again after the Credits screen");

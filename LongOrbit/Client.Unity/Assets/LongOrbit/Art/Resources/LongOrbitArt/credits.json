@@ -1,0 +1,135 @@
+{
+  "comment": "Written by LongOrbit/tools/pack_art.py from Art/manifest.json. Shown on the Credits screen.",
+  "entries": [
+    {
+      "file": "Terrain/terrain_0_rock_nhc.png",
+      "kind": "texture",
+      "name": "Aerial Ground Rock",
+      "author": "Rob Tuytel",
+      "source": "Poly Haven",
+      "licence": "CC0",
+      "url": "https://polyhaven.com/a/aerial_ground_rock",
+      "licenceText": ""
+    },
+    {
+      "file": "Terrain/terrain_1_cracked_nhc.png",
+      "kind": "texture",
+      "name": "Mud Cracked Dry Riverbed 002",
+      "author": "Dario Barresi, Dimitrios Savva",
+      "source": "Poly Haven",
+      "licence": "CC0",
+      "url": "https://polyhaven.com/a/mud_cracked_dry_riverbed_002",
+      "licenceText": ""
+    },
+    {
+      "file": "Terrain/terrain_2_dunes_nhc.png",
+      "kind": "texture",
+      "name": "Aerial Beach 01",
+      "author": "Rob Tuytel",
+      "source": "Poly Haven",
+      "licence": "CC0",
+      "url": "https://polyhaven.com/a/aerial_beach_01",
+      "licenceText": ""
+    },
+    {
+      "file": "Terrain/terrain_3_snow_nhc.png",
+      "kind": "texture",
+      "name": "Snow Field Aerial",
+      "author": "Rob Tuytel",
+      "source": "Poly Haven",
+      "licence": "CC0",
+      "url": "https://polyhaven.com/a/snow_field_aerial",
+      "licenceText": ""
+    },
+    {
+      "file": "Terrain/terrain_4_regolith_nhc.png",
+      "kind": "texture",
+      "name": "Moon Meteor 01",
+      "author": "Greg Zaal, Jenelle van Heerden, Rico Cilliers",
+      "source": "Poly Haven",
+      "licence": "CC0",
+      "url": "https://polyhaven.com/a/moon_meteor_01",
+      "licenceText": ""
+    },
+    {
+      "file": "Terrain/terrain_5_basalt_nhc.png",
+      "kind": "texture",
+      "name": "Dark Rock 02",
+      "author": "Amal Kumar",
+      "source": "Poly Haven",
+      "licence": "CC0",
+      "url": "https://polyhaven.com/a/dark_rock_02",
+      "licenceText": ""
+    },
+    {
+      "file": "Hull/hull_0_panels_nhc.png",
+      "kind": "texture",
+      "name": "Blue Metal Plate",
+      "author": "Rob Tuytel",
+      "source": "Poly Haven",
+      "licence": "CC0",
+      "url": "https://polyhaven.com/a/blue_metal_plate",
+      "licenceText": ""
+    },
+    {
+      "file": "Hull/hull_1_plating_nhc.png",
+      "kind": "texture",
+      "name": "Metal Plates 001",
+      "author": "ambientCG.com",
+      "source": "ambientCG",
+      "licence": "CC0",
+      "url": "https://ambientcg.com/a/MetalPlates001",
+      "licenceText": ""
+    },
+    {
+      "file": "Hull/hull_2_solar_nhc.png",
+      "kind": "texture",
+      "name": "Solar Panel 003",
+      "author": "ambientCG.com",
+      "source": "ambientCG",
+      "licence": "CC0",
+      "url": "https://ambientcg.com/a/SolarPanel003",
+      "licenceText": ""
+    },
+    {
+      "file": "Fonts/ChakraPetch-SemiBold.ttf",
+      "kind": "font",
+      "name": "Chakra Petch SemiBold",
+      "author": "Cadson Demak",
+      "source": "Google Fonts",
+      "licence": "OFL-1.1",
+      "url": "https://fonts.google.com/specimen/Chakra+Petch",
+      "licenceText": "LongOrbitArt/Licences/OFL-ChakraPetch"
+    },
+    {
+      "file": "Fonts/ChakraPetch-Bold.ttf",
+      "kind": "font",
+      "name": "Chakra Petch Bold",
+      "author": "Cadson Demak",
+      "source": "Google Fonts",
+      "licence": "OFL-1.1",
+      "url": "https://fonts.google.com/specimen/Chakra+Petch",
+      "licenceText": "LongOrbitArt/Licences/OFL-ChakraPetch"
+    },
+    {
+      "file": "Fonts/NotoSans-Regular.ttf",
+      "kind": "font",
+      "name": "Noto Sans Regular",
+      "author": "The Noto Project Authors",
+      "source": "Noto Fonts",
+      "licence": "OFL-1.1",
+      "url": "https://notofonts.github.io/",
+      "licenceText": "LongOrbitArt/Licences/OFL-NotoSans"
+    },
+    {
+      "file": "Fonts/NotoSans-SemiBold.ttf",
+      "kind": "font",
+      "name": "Noto Sans SemiBold",
+      "author": "The Noto Project Authors",
+      "source": "Noto Fonts",
+      "licence": "OFL-1.1",
+      "url": "https://notofonts.github.io/",
+      "licenceText": "LongOrbitArt/Licences/OFL-NotoSans"
+    }
+  ]
+}
