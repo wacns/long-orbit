@@ -135,23 +135,26 @@ Shader "LongOrbit/Corona"
                 edge *= edge;
                 float flicker = 1.0 + _Flicker * (0.6 * sin(t * 2.3) + 0.4 * sin(t * 3.7 + 1.3));
 
-                // Polar shell: two octaves drifting outward. The streamers fall off with an
-                // e-folding length of at most 1.45 _RayLength, so beyond 7 of them nothing shows and
-                // the outer quad (the halo only) skips the noise.
+                // Polar shell: two octaves drifting outward, faded out between 1.7 and 3.6 ray
+                // lengths above the limb (where the old 5.6-unit quad's edge used to end it), so the
+                // outer quad (the halo only) skips the noise.
                 half3 col = _BaseColor.rgb;
                 float glow = 0.0;
                 float broad = 0.5, fine = 0.5;
-                [branch] if (h < _RayLength * 7.0)
+                float rayLength = max(_RayLength, 1e-3);
+                [branch] if (h < rayLength * 3.6)
                 {
+                    float reachFade = saturate((rayLength * 3.56 - h) / (rayLength * 1.875));
+                    reachFade *= reachFade;
                     broad = CoronaNoise(float3(rd * 3.2, hR * 3.7 - t * 0.11 + _Seed));
                     fine = CoronaNoise(float3(rd * 9.5, hR * 9.0 - t * 0.23 + _Seed + 7.3));
                     float streak = broad * 0.7 + fine * 0.3;
                     float reach = _RayLength * (0.55 + 0.9 * streak);
                     float body = exp(-h / reach);
-                    float shell = exp(-h / max(_RayLength * 0.3, 1e-3));
+                    float shell = exp(-h / (rayLength * 0.3));
                     float limb = exp(-abs(r - _Inner) / (inner * 0.135));
                     col = lerp(_BaseColor.rgb, _HotColor.rgb, (half)saturate(limb + shell * 0.5));
-                    glow = (body * (0.35 + 0.65 * streak) * 0.85 + shell * 0.3 + limb * 0.45) * edge * flicker;
+                    glow = (body * (0.35 + 0.65 * streak) * 0.85 + shell * 0.3 + limb * 0.45) * reachFade * flicker;
                 }
 
                 // Prominences: thin arches standing on the limb. x runs along the limb (arc length
