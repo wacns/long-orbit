@@ -1,4 +1,4 @@
-# Project Frontier — the game
+# Long Orbit — the game
 
 The game described in
 [SPACE_EXPLORATION_IDLE_GAME_MASTER_SPEC.md](../SPACE_EXPLORATION_IDLE_GAME_MASTER_SPEC.md):
@@ -85,7 +85,7 @@ code can later run on a server (spec M5).
 Play the built game (portrait window):
 
 ```powershell
-& "Build\Windows\ProjectFrontier.exe"
+& "Build\Windows\LongOrbit.exe"
 ```
 
 Run the rules tests:
@@ -124,8 +124,8 @@ New-Item -ItemType Directory -Force Logs\tmp | Out-Null; $env:TEMP = "$PWD\Logs\
 The first command points Java's temp folder away from `AppData`. The build that produced the APK
 was run that way; without it Gradle failed here (see "Mobile status" below).
 
-Output: `Build/Android/ProjectFrontier.apk` (IL2CPP, ARM64, portrait, debug-signed). Install it with
-`adb install -r Build\Android\ProjectFrontier.apk` or by copying it to a phone.
+Output: `Build/Android/LongOrbit.apk` (IL2CPP, ARM64, portrait, debug-signed). Install it with
+`adb install -r Build\Android\LongOrbit.apk` or by copying it to a phone.
 
 ### iOS (no Mac needed)
 

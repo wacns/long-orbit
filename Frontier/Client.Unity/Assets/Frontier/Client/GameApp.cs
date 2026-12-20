@@ -222,12 +222,61 @@ namespace Frontier.Client
         // ------------------------------------------------------------------ save / load
 
         /// <summary>
+        /// Before v0.22.0 the game was "Project Frontier" by "Frontier Prototype". On desktop the save
+        /// folder is named after both (…/Frontier Prototype/Project Frontier), so the rename to Long
+        /// Orbit moved it. Returns that old folder next to the current one, or null on platforms
+        /// where it cannot exist (on phones the app id changed too, so the old app keeps its data).
+        /// </summary>
+        public static string LegacySaveDir(string currentDir)
+        {
+            try
+            {
+                var company = Directory.GetParent(currentDir);
+                var root = company != null ? company.Parent : null;
+                return root != null ? Path.Combine(root.FullName, "Frontier Prototype", "Project Frontier") : null;
+            }
+            catch (Exception) { return null; }
+        }
+
+        /// <summary>
+        /// Copies the save and its backup from the old folder when the new one has neither. Copies,
+        /// never moves: the old files stay as they were, so nothing can be lost if this goes wrong.
+        /// Returns true when a save was copied.
+        /// </summary>
+        public static bool MigrateLegacySave(string legacyDir, string newDir)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(legacyDir) || !Directory.Exists(legacyDir)) return false;
+                string target = Path.Combine(newDir, SaveFile);
+                if (File.Exists(target) || File.Exists(target + ".bak")) return false;
+                bool copied = false;
+                Directory.CreateDirectory(newDir);
+                foreach (string suffix in new[] { "", ".bak" })
+                {
+                    string source = Path.Combine(legacyDir, SaveFile + suffix);
+                    if (!File.Exists(source)) continue;
+                    File.Copy(source, target + suffix, false);
+                    copied = true;
+                }
+                if (copied) Debug.Log("[Frontier] Copied the save from " + legacyDir + " (the game was renamed to Long Orbit in v0.22.0)");
+                return copied;
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("[Frontier] Could not copy the save from the old folder: " + e.Message);
+                return false;
+            }
+        }
+
+        /// <summary>
         /// Loads the save, falling back to the previous save if the newest one cannot be read.
         /// A save that cannot be read is never overwritten: it is renamed and kept, so a player's
         /// progress is not silently replaced by a new game.
         /// </summary>
         private void LoadOrCreate()
         {
+            if (_saveDir == null && !SmokeMode) MigrateLegacySave(LegacySaveDir(Application.persistentDataPath), Application.persistentDataPath);
             string main = SavePath, backup = SavePath + ".bak", pending = SavePath + ".tmp";
             Game loaded = TryLoad(main);
 

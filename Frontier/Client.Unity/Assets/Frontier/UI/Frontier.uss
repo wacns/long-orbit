@@ -1,4 +1,4 @@
-/* Project Frontier HUD. Sizes are for a 1080-wide portrait reference; the panel scales with screen width.
+/* Long Orbit HUD. Sizes are for a 1080-wide portrait reference; the panel scales with screen width.
    Palette follows the spec: deep indigo space, cyan/teal for science, amber for industry, gold for rewards. */
 
 .root {

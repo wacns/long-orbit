@@ -372,7 +372,7 @@ namespace Frontier.Core
              .Add("hud.command.systems", "Star systems")
              .Add("hud.command.view_system", "View {0}")
              .Add("hud.about.title", "About")
-             .Add("hud.about.text", "Project Frontier {0}. Progress is saved on this device only and is not backed up online.")
+             .Add("hud.about.text", "Long Orbit {0}. Progress is saved on this device only and is not backed up online.")
              .Add("hud.about.reset_confirm", "Confirm: erase all progress")
              .Add("hud.about.keep", "Keep my progress")
              .Add("hud.about.reset", "Start over");

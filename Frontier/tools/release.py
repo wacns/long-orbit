@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build, check and publish one Project Frontier release.
+"""Build, check and publish one Long Orbit release.
 
     python Frontier/tools/release.py              full release of the version in Frontier/VERSION
     python Frontier/tools/release.py --dry-run    build and check everything, publish nothing
@@ -48,8 +48,8 @@ OUT = BUILD / "release"
 UNITY = Path(r"C:\Program Files\Unity\Hub\Editor\6000.7.0f1\Editor\Unity.exe")
 ANDROID_TOOLS = UNITY.parent / "Data" / "PlaybackEngines" / "AndroidPlayer"
 REPO = "wacns/project-frontier"
-APP = "ProjectFrontier"
-DONT_SHIP = "ProjectFrontier_BackUpThisFolder_ButDontShipItWithYourGame"
+APP = "LongOrbit"
+DONT_SHIP = "LongOrbit_BackUpThisFolder_ButDontShipItWithYourGame"
 MIN_FREE_GB = {"windows": 2.0, "android": 8.0, "ios": 4.0}
 
 
@@ -308,9 +308,9 @@ def build_ios(version: str, name: str, sha: str) -> Path:
 
     download = BUILD / "iOS" / "ipa"
     shutil.rmtree(download, ignore_errors=True)
-    gh("run", "download", str(run_id), "--repo", REPO, "--name", "ProjectFrontier-unsigned-ipa", "--dir", str(download))
+    gh("run", "download", str(run_id), "--repo", REPO, "--name", "LongOrbit-unsigned-ipa", "--dir", str(download))
     ipa = OUT / f"{APP}-{version}-ios-unsigned.ipa"
-    shutil.copyfile(download / "ProjectFrontier-unsigned.ipa", ipa)
+    shutil.copyfile(download / "LongOrbit-unsigned.ipa", ipa)
     with zipfile.ZipFile(ipa) as z:
         info_name = next(n for n in z.namelist() if n.endswith(".app/Info.plist") and n.count("/") == 2)
         info = plistlib.loads(z.read(info_name))
@@ -374,7 +374,7 @@ def publish(tag: str, sha: str, notes: str, assets: list[Path]) -> None:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Build, check and publish a Project Frontier release.")
+    parser = argparse.ArgumentParser(description="Build, check and publish a Long Orbit release.")
     parser.add_argument("--dry-run", action="store_true", help="build and check, but publish nothing")
     parser.add_argument("--skip-ios", action="store_true", help="leave out the iOS build")
     parser.add_argument("--skip-android", action="store_true", help="leave out the Android build")

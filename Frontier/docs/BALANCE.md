@@ -1,6 +1,6 @@
 # Balance
 
-What the pacing simulator found when it played 30 days of Project Frontier, what was changed,
+What the pacing simulator found when it played 30 days of Long Orbit, what was changed,
 and what is still open. All numbers are prototype tuning (spec section 2).
 
 - **v0.21.0 (rules version 12): terraforming.** A long project per colony world, four

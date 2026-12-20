@@ -1,6 +1,6 @@
-<img src="docs/media/icon.png" width="96" align="right" alt="Project Frontier app icon">
+<img src="docs/media/icon.png" width="96" align="right" alt="Long Orbit app icon">
 
-# Project Frontier
+# Long Orbit
 
 An idle space-exploration and colony game for phones, in stylized low-poly 3D. Scout unknown
 worlds, settle colonies, run hauler routes back to your station, research new technology and
@@ -23,12 +23,13 @@ checksums. Each release has:
 
 | Platform | File | Notes |
 |---|---|---|
-| Windows (x64) | `ProjectFrontier-<version>-win-x64.zip` | Unzip and run `ProjectFrontier.exe`. Checked by an automated play-through before every release. |
-| Android (ARM64) | `ProjectFrontier-<version>-android-debug.apk` | Debug-signed; install with "unknown sources" allowed. Not yet tried on a real phone. |
-| iOS | `ProjectFrontier-<version>-ios-unsigned.ipa` | Unsigned; it has to be signed by the tool you install it with. Not yet tried on a real iPhone. |
+| Windows (x64) | `LongOrbit-<version>-win-x64.zip` | Unzip and run `LongOrbit.exe`. Checked by an automated play-through before every release. |
+| Android (ARM64) | `LongOrbit-<version>-android-debug.apk` | Debug-signed; install with "unknown sources" allowed. Not yet tried on a real phone. |
+| iOS | `LongOrbit-<version>-ios-unsigned.ipa` | Unsigned; it has to be signed by the tool you install it with. Not yet tried on a real iPhone. |
 
 Releases are pre-releases while the game is in active development. Saves carry over between
-versions.
+versions. The game was called Project Frontier (a working title) until v0.22.0; releases before
+that carry the old name.
 
 ## What is in the game
 

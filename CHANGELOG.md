@@ -3,6 +3,17 @@
 Every release is listed here, newest first. The text under a version heading becomes that
 release's notes on GitHub.
 
+## v0.22.0 - 2026-12-20
+
+Project Frontier is now Long Orbit.
+
+### What's Changed
+
+- The game has its name: Long Orbit. It shows under the app icon, in the window title and in Settings. "Project Frontier" was a working title.
+- On Windows, your progress comes with you: the first launch copies your save from the old folder, and leaves the old one where it was.
+- On Android and iOS the app has a new identity (com.longorbit.game), so it installs as a new app next to any earlier build rather than replacing it. Earlier builds were never published in a store.
+- Download files are now named LongOrbit-<version>.
+
 ## v0.21.0 - 2026-12-20
 
 Make your worlds your own.

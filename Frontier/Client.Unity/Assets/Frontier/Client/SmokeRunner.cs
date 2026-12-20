@@ -1001,10 +1001,14 @@ namespace Frontier.Client
             Check(missing.Count == 0, "no missing string keys in the anomaly drawer" + (missing.Count > 0 ? " (" + string.Join(", ", missing) + ")" : ""));
             yield return FrameOn(_app.World.AnomalyPosition(id), 12f, 0.12f, 1.2f);
             yield return Shot("27_anomaly");
+            // Settle first: the labs keep producing while the shot is taken, and the click settles
+            // that output before it pays. A hundredth of the price allows for the few milliseconds
+            // between this settle and the click's.
+            G.Settle(_app.NowMs, true);
             long data0 = G.State.ResearchData;
             Check(hud.Click("anomaly-analyse-" + id), "the Analyse button sends the research vessel");
             var state = G.FindAnomalyState(id);
-            Check(state != null && state.Status == AnomalyStatus.Analysing && G.State.ResearchData <= data0 - cost * Units.Data,
+            Check(state != null && state.Status == AnomalyStatus.Analysing && G.State.ResearchData <= data0 - cost * Units.Data * 99 / 100,
                   "the analysis is under way and cost " + cost + " data");
             if (state == null) yield break;
             yield return Frames(2);
@@ -1627,6 +1631,34 @@ namespace Frontier.Client
         /// Launched after the newest save has been deliberately corrupted. The game must fall back
         /// to the previous save and keep the unreadable file instead of overwriting it.
         /// </summary>
+        /// <summary>
+        /// v0.22.0 renamed the game, which moves the desktop save folder: the save from the old
+        /// "Frontier Prototype/Project Frontier" folder is copied once, never over an existing save.
+        /// Checked on throwaway folders, never the player's.
+        /// </summary>
+        private void CheckLegacySaveCopy()
+        {
+            string root = Path.Combine(Path.GetTempPath(), "frontier-rename-check-" + System.Guid.NewGuid().ToString("N"));
+            try
+            {
+                string current = Path.Combine(root, "Long Orbit", "Long Orbit");
+                string legacy = GameApp.LegacySaveDir(current);
+                Check(legacy == Path.Combine(root, "Frontier Prototype", "Project Frontier"), "the old save folder is found next to the new one");
+                Directory.CreateDirectory(legacy);
+                File.WriteAllText(Path.Combine(legacy, "frontier_save_v1.json"), "old");
+                File.WriteAllText(Path.Combine(legacy, "frontier_save_v1.json.bak"), "old backup");
+                Check(GameApp.MigrateLegacySave(legacy, current), "a save in the old folder is copied to the new one");
+                Check(File.ReadAllText(Path.Combine(current, "frontier_save_v1.json")) == "old" && File.ReadAllText(Path.Combine(current, "frontier_save_v1.json.bak")) == "old backup",
+                      "the save and its backup arrive unchanged");
+                Check(File.Exists(Path.Combine(legacy, "frontier_save_v1.json")), "the old save is left in place");
+                File.WriteAllText(Path.Combine(current, "frontier_save_v1.json"), "new");
+                Check(!GameApp.MigrateLegacySave(legacy, current) && File.ReadAllText(Path.Combine(current, "frontier_save_v1.json")) == "new",
+                      "an existing save in the new folder is never overwritten");
+            }
+            catch (System.Exception e) { Check(false, "the old-folder save copy could be checked (" + e.Message + ")"); }
+            finally { try { Directory.Delete(root, true); } catch (System.Exception) { } }
+        }
+
         private IEnumerator RunRecover()
         {
             var hud = _app.Hud;
@@ -1637,6 +1669,7 @@ namespace Frontier.Client
             Check(G.State.UniverseSeed == 12345, "the recovered game is the player's game");
             Check(G.State.Colonies.Count == 1, "the outpost is still there");
             Check(_app.UnreadableSaveCopy != null && File.Exists(_app.UnreadableSaveCopy), "the unreadable save was kept, not overwritten");
+            CheckLegacySaveCopy();
             yield return Shot("recover");
             // The welcome-back overlay dims the resource bar; close it before measuring the text.
             if (_app.OfflineReport != null) Check(hud.Click("offline-ok"), "return summary dismissed");

@@ -65,8 +65,8 @@ jobs:
           test -n "$APP"
           mkdir Payload
           cp -R "$APP" Payload/
-          zip -qry ProjectFrontier-unsigned.ipa Payload
-          ls -lh ProjectFrontier-unsigned.ipa
+          zip -qry LongOrbit-unsigned.ipa Payload
+          ls -lh LongOrbit-unsigned.ipa
           /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Info.plist"
           /usr/libexec/PlistBuddy -c "Print :MinimumOSVersion" "$APP/Info.plist"
           lipo -info "$APP/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Info.plist")"
@@ -74,8 +74,8 @@ jobs:
       - name: Upload the .ipa
         uses: actions/upload-artifact@v4
         with:
-          name: ProjectFrontier-unsigned-ipa
-          path: ProjectFrontier-unsigned.ipa
+          name: LongOrbit-unsigned-ipa
+          path: LongOrbit-unsigned.ipa
           if-no-files-found: error
 
       - name: Upload the build log on failure

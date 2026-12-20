@@ -166,8 +166,8 @@ namespace Frontier.EditorTools
             }
             QualitySettings.SetQualityLevel(currentLevel, false);
 
-            PlayerSettings.companyName = "Frontier Prototype";
-            PlayerSettings.productName = "Project Frontier";
+            PlayerSettings.companyName = "Long Orbit";
+            PlayerSettings.productName = "Long Orbit";
             PlayerSettings.defaultScreenWidth = 540;
             PlayerSettings.defaultScreenHeight = 960;
             PlayerSettings.fullScreenMode = FullScreenMode.Windowed;
@@ -208,7 +208,7 @@ namespace Frontier.EditorTools
         public static void BuildWindows()
         {
             ApplyVersion();
-            string output = Path.GetFullPath(Path.Combine(Application.dataPath, "../../Build/Windows/ProjectFrontier.exe"));
+            string output = Path.GetFullPath(Path.Combine(Application.dataPath, "../../Build/Windows/LongOrbit.exe"));
             Directory.CreateDirectory(Path.GetDirectoryName(output));
             var options = new BuildPlayerOptions
             {
@@ -225,7 +225,7 @@ namespace Frontier.EditorTools
 
         // ------------------------------------------------------------------ Android
 
-        private const string AndroidId = "com.frontierprototype.projectfrontier";
+        private const string AndroidId = "com.longorbit.game";
 
         /// <summary>
         /// Builds an APK. Needs Unity's Android Build Support module. The SDK and JDK come from the
@@ -272,7 +272,7 @@ namespace Frontier.EditorTools
                 Debug.Log("[Frontier] Android build: backend=" + (haveNdk ? "IL2CPP arm64" : "Mono armv7 (no NDK found)")
                           + ", sdk=" + ReadExternalTool("sdkRootPath") + ", jdk=" + ReadExternalTool("jdkRootPath"));
 
-                string output = Path.GetFullPath(Path.Combine(Application.dataPath, "../../Build/Android/ProjectFrontier.apk"));
+                string output = Path.GetFullPath(Path.Combine(Application.dataPath, "../../Build/Android/LongOrbit.apk"));
                 Directory.CreateDirectory(Path.GetDirectoryName(output));
                 var options = new BuildPlayerOptions
                 {

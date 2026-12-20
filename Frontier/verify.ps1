@@ -1,4 +1,4 @@
-# Runs every automated check for Project Frontier and prints one summary.
+# Runs every automated check for Long Orbit and prints one summary.
 # Works with the screen off or the PC locked: the game's scripted runs fall back to drawing the
 # HUD through a texture when Windows reports no display.
 #
@@ -15,7 +15,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $unity = 'C:\Program Files\Unity\Hub\Editor\6000.7.0f1\Editor\Unity.exe'
-$exe = Join-Path $root 'Build\Windows\ProjectFrontier.exe'
+$exe = Join-Path $root 'Build\Windows\LongOrbit.exe'
 $logs = Join-Path $root 'Logs'
 $failed = @()
 New-Item -ItemType Directory -Force $logs | Out-Null
