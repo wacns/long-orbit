@@ -192,17 +192,17 @@ Shader "LongOrbit/Toon"
             // before any per-slot branch.
             //
             // Cost (limit: 6 fetches, about 120 ALU). Counted on the fxc ps_5_0 listing of the
-            // whole fragment with this path forced on and the slot fixed:
-            // - Fetches: 2 from _LO_HullArr (detail, plus a low-frequency tone sample of the same
-            //   layer) and 1 sky-cube fetch only when _LO_SkyCubeReady. 3 at most.
-            // - Painted, metal, composite or solar pixel: 165 instructions = 141 ALU + 2 fetches
-            //   + 12 moves + 10 for the build cut that both paths share. With the sky cube: 176
-            //   (about 149 ALU, 3 fetches).
-            // - Window band: about +37 ALU, only on its own triangles (coherent branch).
-            // - Grille: 140 instructions, no fetch. Lights: 24 instructions, no fetch.
-            // - The fallback path is 108 instructions (82 before the hull work; the rest is the
-            //   build cut, blink, occlusion and slot decode).
-            half3 LongOrbitHull(Varyings i, float slot, float3 dpx, float3 dpy)
+            // whole fragment with this path forced on and the slot fixed; fxc instructions stand
+            // in for mobile ALU:
+            // - Fetches: 1 from _LO_HullArr, plus 1 sky-cube fetch only when _LO_SkyCubeReady.
+            //   2 at most.
+            // - Painted or composite pixel: 166 instructions = 143 ALU + 1 fetch + 12 moves
+            //   + 10 for the build cut that both paths share. With the sky cube: 176.
+            // - Metal 162, solar 156, grille 145 (no fetch), lights 24 (no fetch).
+            // - Window band 196, only on its own triangles (coherent branch).
+            // - The fallback path is 106 (82 before the hull work; the rest is the build cut,
+            //   blink, occlusion and slot decode).
+            half3 LongOrbitHull(Varyings i, float slot, float3 dpx, float3 dpy, half3 vertexEmission)
             {
                 float hash = i.data.y;
                 half occ = (half)saturate(i.data.z);
@@ -234,11 +234,9 @@ Shader "LongOrbit/Toon"
                 float layer = metalSlot ? 1.0 : (solar ? 2.0 : 0.0);
 
                 half4 texel = (half4)SAMPLE_TEXTURE2D_ARRAY_GRAD(_LO_HullArr, sampler_linear_repeat, uv, layer, dx, dy);
-                // Low-frequency tone at 0.23x scale against tiling; the unscaled gradients pick a
-                // blurrier mip, which suits a broad tone.
-                half macro = (half)SAMPLE_TEXTURE2D_ARRAY_GRAD(_LO_HullArr, sampler_linear_repeat, uv * 0.23 + 0.5, layer, dx, dy).b;
-                // The packer centres tone at 0.5; turn it into a multiplier around 1.
-                half tone = (1.0 + (texel.b - 0.5) * 1.2) * (1.0 + (macro - 0.5) * 0.5);
+                // The packer centres tone at 0.5 (2nd/98th percentiles 0.15/0.85); turn it into a
+                // multiplier around 1, so the paint or vertex colour stays the mean albedo.
+                half tone = 1.0 + (texel.b - 0.5) * 1.2;
 
                 // ---- normal: whiteout blend of the detail normal with the face normal, no tangents
                 half detailNormal = (slot < 2.5 || solar) ? (half)1.0 : (half)0.0;   // slots 0, 1, 2 and 4
@@ -254,7 +252,9 @@ Shader "LongOrbit/Toon"
                 half metal = metalSlot ? (half)1.0 : (solar ? (half)0.6 : (half)0.0);
                 half rough = solar ? (half)0.15 : texel.a;
                 if (slot < 0.5) albedo = lerp(_PaintA.rgb, _PaintB.rgb, (half)step(0.75, hash)) * tone;
-                half3 emission = 0;   // slots 0-5 carry no vertex emission (alpha 0); solar never glows
+                // Slots 0-2 and 5 carry no vertex emission by contract (alpha 0); kept so a part
+                // without a slot still glows as before. Solar never glows; windows are set below.
+                half3 emission = solar ? (half3)0 : vertexEmission;
 
                 [branch] if (window)
                 {
@@ -341,15 +341,6 @@ Shader "LongOrbit/Toon"
 
             half4 frag(Varyings i) : SV_Target
             {
-                // Build reveal: everything above the edge is cut away, a glow band sits just below it.
-                half3 cutGlow = 0;
-                if (_BuildCut >= -0.5)
-                {
-                    float below = _BuildCut - i.data.w;
-                    clip(below);
-                    cutGlow = _BuildCutColor.rgb * (half)saturate(1.0 - below / max(_BuildCutWidth, 1e-4));
-                }
-
                 float slot = floor(i.data.x + 0.5);
                 half blink = LongOrbitBlink(slot, i.data.y);
 
@@ -358,35 +349,48 @@ Shader "LongOrbit/Toon"
                 albedo = lerp(albedo, half3(grey, grey, grey), _Desaturate);
                 half3 emission = albedo * i.color.a * _Emission * blink;
 
-                if (_HullDetail * _LO_ArtReady * _LO_Quality > 0.5)
+                half3 result;
+                [branch] if (_HullDetail * _LO_ArtReady * _LO_Quality > 0.5)
                 {
-                    // Derivatives first, while every pixel of the quad is still running.
                     float3 dpx = ddx(i.positionOS);
                     float3 dpy = ddy(i.positionOS);
                     // Lights and nozzles (slots 6-8) are emissive only, HDR. The slot is constant per
-                    // triangle, so this branch is coherent.
+                    // triangle (so per 2x2 quad), so this branch is coherent.
                     [branch] if (slot > 5.5)
-                        return half4(emission * 3.0 + cutGlow, 1.0);
-                    return half4(LongOrbitHull(i, slot, dpx, dpy) + cutGlow, 1.0);
+                        result = emission * 3.0;
+                    else
+                        result = LongOrbitHull(i, slot, dpx, dpy, emission);
+                }
+                else
+                {
+                    half3 n = normalize(i.normalWS);
+                    half3 toSun = normalize(_LongOrbitSunPos.xyz - i.positionWS);
+                    half3 toEye = normalize(_WorldSpaceCameraPos.xyz - i.positionWS);
+
+                    // Detail only touches the lit surface: emissive parts keep their exact colour.
+                    half detail = lerp(LongOrbitSurfaceDetail(i.positionOS, i.seamMask), 1.0, saturate(i.color.a));
+                    half occlusion = 1.0 - 0.6 * (half)saturate(i.data.z);
+
+                    // Wrapped diffuse keeps the terminator soft and the night side readable.
+                    half wrapped = saturate(dot(n, toSun) * 0.6 + 0.4);
+                    half lit = lerp(wrapped * wrapped, 1.0, _Unlit);
+                    half3 light = _Ambient + (1.0 - _Ambient) * lit * _LongOrbitSunColor.rgb;
+
+                    half fresnel = pow(1.0 - saturate(dot(n, toEye)), _RimPower) * _RimStrength;
+                    half3 rim = _RimColor.rgb * fresnel * (0.25 + 0.75 * lit);
+
+                    result = albedo * detail * occlusion * light + rim + emission;
                 }
 
-                half3 n = normalize(i.normalWS);
-                half3 toSun = normalize(_LongOrbitSunPos.xyz - i.positionWS);
-                half3 toEye = normalize(_WorldSpaceCameraPos.xyz - i.positionWS);
-
-                // Detail only touches the lit surface: emissive parts keep their exact colour.
-                half detail = lerp(LongOrbitSurfaceDetail(i.positionOS, i.seamMask), 1.0, saturate(i.color.a));
-                half occlusion = 1.0 - 0.6 * (half)saturate(i.data.z);
-
-                // Wrapped diffuse keeps the terminator soft and the night side readable.
-                half wrapped = saturate(dot(n, toSun) * 0.6 + 0.4);
-                half lit = lerp(wrapped * wrapped, 1.0, _Unlit);
-                half3 light = _Ambient + (1.0 - _Ambient) * lit * _LongOrbitSunColor.rgb;
-
-                half fresnel = pow(1.0 - saturate(dot(n, toEye)), _RimPower) * _RimStrength;
-                half3 rim = _RimColor.rgb * fresnel * (0.25 + 0.75 * lit);
-
-                return half4(albedo * detail * occlusion * light + rim + emission + cutGlow, 1.0);
+                // Build reveal: everything above the edge is cut away, a glow band sits just below
+                // it. Clipped last, after every derivative, so the quad's helper pixels stay valid.
+                if (_BuildCut >= -0.5)
+                {
+                    float below = _BuildCut - i.data.w;
+                    clip(below);
+                    result += _BuildCutColor.rgb * (half)saturate(1.0 - below / max(_BuildCutWidth, 1e-4));
+                }
+                return half4(result, 1.0);
             }
             ENDHLSL
         }
