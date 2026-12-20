@@ -999,5 +999,320 @@ namespace Frontier.Client
                 return mb;
             });
         }
+
+        // ------------------------------------------------------------------ megaprojects (v0.16.0)
+
+        /// <summary>
+        /// Radius of the Orbital Ring round the home star, in system units: between the lattice shell
+        /// (1.5) and the station, which orbits at 2.5 and reaches about 0.61 towards the star with
+        /// its Trade Concourse (the ring's docks reach out to about 1.83).
+        /// </summary>
+        public const float MegaRingRadius = 1.7f;
+        /// <summary>Radius of the Dyson Lattice shell round the home star, in system units.</summary>
+        public const float MegaLatticeRadius = 1.5f;
+        /// <summary>Length of the Stellar Foundry's draw beam ahead of its intake (local units, before the landmark's scale).</summary>
+        public const float FoundryBeamLength = 1.2f;
+        /// <summary>Height of one Hyperlane Beacon spire section (local units).</summary>
+        public const float BeaconSection = 0.55f;
+        /// <summary>Lattice panels added per finished Dyson Lattice stage (of the 80 faces of the shell).</summary>
+        private const int LatticePanelsPerStage = 12;
+
+        /// <summary>True for the megaprojects that have a landmark in the home system.</summary>
+        public static bool HasMegaLandmark(int id) { return id >= MegaprojectCatalog.OrbitalRing && id <= MegaprojectCatalog.HyperlaneBeacon; }
+
+        /// <summary>
+        /// The landmark of a megaproject with <paramref name="stages"/> stages finished (1 to 5), or
+        /// null for an id without one. Each stage keeps the parts of the one before and adds more,
+        /// so the landmark visibly grows. Frames: Orbital Ring and Dyson Lattice are centred on the
+        /// star; the Trade Concourse is in the station's own frame; the Deep-Space Array, Stellar
+        /// Foundry and Hyperlane Beacon stand on their own origin (see WorldView.Mega).
+        /// </summary>
+        public static Mesh Megaproject(int id, int stages)
+        {
+            if (!HasMegaLandmark(id)) return null;
+            stages = Mathf.Clamp(stages, 1, 5);
+            return Cached("mega:" + id + ":" + stages, mb =>
+            {
+                switch (id)
+                {
+                    case MegaprojectCatalog.OrbitalRing: BuildOrbitalRing(mb, stages); break;
+                    case MegaprojectCatalog.DysonLattice: BuildDysonLattice(mb, stages); break;
+                    case MegaprojectCatalog.DeepSpaceArray: BuildDeepSpaceArray(mb, stages); break;
+                    case MegaprojectCatalog.TradeConcourse: BuildTradeConcourse(mb, stages); break;
+                    case MegaprojectCatalog.StellarFoundry: BuildStellarFoundry(mb, stages); break;
+                    default: BuildHyperlaneBeacon(mb, stages); break;
+                }
+                return mb;
+            });
+        }
+
+        /// <summary>A point on a circle in the XZ plane at height <paramref name="y"/>.</summary>
+        private static Vector3 OnCircle(float radius, float y, float angle)
+        {
+            return new Vector3(Mathf.Cos(angle) * radius, y, Mathf.Sin(angle) * radius);
+        }
+
+        /// <summary>A tube along an arc of a circle in the XZ plane, in straight sections.</summary>
+        private static void TubeArc(MeshBuilder mb, float radius, float y, float a0, float a1, int sections, float tube, int sides, Color col)
+        {
+            for (int i = 0; i < sections; i++)
+            {
+                float t0 = Mathf.Lerp(a0, a1, (float)i / sections), t1 = Mathf.Lerp(a0, a1, (float)(i + 1) / sections);
+                mb.Frustum(OnCircle(radius, y, t0), OnCircle(radius, y, t1), tube, tube, sides, col);
+            }
+        }
+
+        /// <summary>Box rotation for a part on a circle at <paramref name="angle"/>: local X points out from the centre, local Z along the circle.</summary>
+        private static Quaternion OnCircleRotation(float angle) { return Quaternion.Euler(0, -angle * Mathf.Rad2Deg, 0); }
+
+        /// <summary>
+        /// Orbital Ring: a ring of docks and silos round the star in the XZ plane, one fifth per
+        /// stage (a main tube and an inner rail, a dock module with lit windows, two silos and running
+        /// lights per fifth). The gaps between the fifths close when the ring is complete. About 370
+        /// triangles per stage.
+        /// </summary>
+        private static void BuildOrbitalRing(MeshBuilder mb, int stages)
+        {
+            const float r = MegaRingRadius, rail = MegaRingRadius - 0.17f;
+            float span = Mathf.PI * 2f / 5f, gap = stages >= 5 ? 0f : 0.045f;
+            Color windows = Glow(CyanGlow, 0.85f), lights = Glow(AmberGlow, 1f);
+            for (int k = 0; k < stages; k++)
+            {
+                float a0 = k * span + gap, a1 = (k + 1) * span - gap, mid = (a0 + a1) * 0.5f;
+                TubeArc(mb, r, 0f, a0, a1, 6, 0.065f, 6, Hull);
+                TubeArc(mb, rail, 0f, a0, a1, 6, 0.025f, 4, HullDark);
+                foreach (float t in new[] { 0.2f, 0.8f })
+                {
+                    float a = Mathf.Lerp(a0, a1, t);
+                    Beam(mb, OnCircle(rail, 0f, a), OnCircle(r, 0f, a), 0.02f, Steel);
+                }
+                // Dock module with a lit window band on its outer face.
+                mb.Box(OnCircle(r, 0f, mid), new Vector3(0.24f, 0.2f, 0.38f), OnCircleRotation(mid), Steel);
+                mb.Box(OnCircle(r + 0.124f, 0.02f, mid), new Vector3(0.012f, 0.05f, 0.3f), OnCircleRotation(mid), windows);
+                // Silos near the ends of the section, and running lights on top.
+                foreach (float t in new[] { 0.12f, 0.88f })
+                {
+                    float a = Mathf.Lerp(a0, a1, t);
+                    Vector3 p = OnCircle(r, 0f, a);
+                    mb.Frustum(p + Vector3.down * 0.15f, p + Vector3.up * 0.15f, 0.075f, 0.075f, 6, Amber);
+                }
+                foreach (float t in new[] { 0.32f, 0.68f })
+                    mb.Box(OnCircle(r, 0.075f, Mathf.Lerp(a0, a1, t)), new Vector3(0.045f, 0.03f, 0.045f), lights);
+            }
+        }
+
+        /// <summary>
+        /// Dyson Lattice: collector panels on a shell round the star, twelve more per stage, in a
+        /// belt that starts at the star's equator and widens towards the poles (60 of the shell's 80
+        /// faces when complete, so the poles stay open). Each panel is an inset triangular slab: a
+        /// glowing collector face outwards (the camera side, which the star does not light) and a
+        /// pale hull face inwards. 8 triangles per panel, about 100 per stage.
+        /// </summary>
+        private static void BuildDysonLattice(MeshBuilder mb, int stages)
+        {
+            List<Vector3> verts;
+            List<int> tris;
+            Icosphere(1, out verts, out tris);
+            int faces = tris.Count / 3;
+            var centroids = new Vector3[faces];
+            var order = new List<int>(faces);
+            for (int f = 0; f < faces; f++)
+            {
+                centroids[f] = (verts[tris[f * 3]] + verts[tris[f * 3 + 1]] + verts[tris[f * 3 + 2]]) / 3f;
+                order.Add(f);
+            }
+            order.Sort((a, b) =>
+            {
+                int byBelt = Mathf.Abs(centroids[a].y).CompareTo(Mathf.Abs(centroids[b].y));
+                return byBelt != 0 ? byBelt : a.CompareTo(b);
+            });
+
+            const float r = MegaLatticeRadius, inset = 0.74f, depth = 0.05f;
+            Color collector = Glow(PanelGlow, 0.6f), frame = Glow(Amber, 0.35f);
+            int shown = Mathf.Min(faces, stages * LatticePanelsPerStage);
+            for (int i = 0; i < shown; i++)
+            {
+                int f = order[i];
+                Vector3 c = centroids[f], n = c.normalized;
+                var outer = new Vector3[3];
+                var inner = new Vector3[3];
+                for (int k = 0; k < 3; k++)
+                {
+                    Vector3 v = verts[tris[f * 3 + k]];
+                    outer[k] = (c + (v - c) * inset) * r;
+                    inner[k] = outer[k] - n * depth;
+                }
+                mb.Tri(outer[0], outer[1], outer[2], collector, n);
+                mb.Tri(inner[0], inner[1], inner[2], Hull, -n);
+                Vector3 centre = c * r;
+                for (int k = 0; k < 3; k++)
+                {
+                    int j = (k + 1) % 3;
+                    Vector3 side = (outer[k] + outer[j]) * 0.5f - centre;
+                    mb.Quad(outer[k], outer[j], inner[j], inner[k], k == 0 ? frame : Steel, side);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Deep-Space Array: a truss with a control module and one great dish per stage, filled from
+        /// the middle outwards. The truss runs along X; the dishes stand up and lean towards +Z
+        /// (outwards, away from the star), each with a feed and a glowing receiver. About 85
+        /// triangles per dish, 570 when complete.
+        /// </summary>
+        private static void BuildDeepSpaceArray(MeshBuilder mb, int stages)
+        {
+            const float spacing = 0.62f, half = 2f * spacing + 0.36f, rail = 0.13f;
+            Color windows = Glow(CyanGlow, 0.8f);
+            Beam(mb, new Vector3(-half, 0f, -rail), new Vector3(half, 0f, -rail), 0.04f, Steel);
+            Beam(mb, new Vector3(-half, 0f, rail), new Vector3(half, 0f, rail), 0.04f, Steel);
+            for (int i = -2; i <= 2; i++)
+                Beam(mb, new Vector3(i * spacing, 0f, -rail), new Vector3(i * spacing, 0f, rail), 0.03f, HullDark);
+            // Control module at one end, with lit windows and a solar wing.
+            mb.Box(new Vector3(-half - 0.2f, 0f, 0f), new Vector3(0.4f, 0.28f, 0.44f), Hull);
+            mb.Box(new Vector3(-half - 0.2f, 0.03f, 0.222f), new Vector3(0.3f, 0.05f, 0.012f), windows);
+            mb.Box(new Vector3(-half - 0.2f, 0.18f, -0.1f), new Vector3(0.7f, 0.02f, 0.3f), Quaternion.Euler(-20f, 0f, 0f), Glow(PanelGlow, 0.35f));
+
+            Vector3 aim = new Vector3(0f, 0.82f, 0.57f).normalized;
+            int[] slots = { 0, -1, 1, -2, 2 };
+            for (int k = 0; k < stages; k++)
+            {
+                Vector3 foot = new Vector3(slots[k] * spacing, 0.04f, 0f);
+                Vector3 top = foot + Vector3.up * 0.34f;
+                Beam(mb, foot, top, 0.03f, HullDark);
+                mb.Frustum(top, top + aim * 0.1f, 0.05f, 0.28f, 10, Hull);
+                Beam(mb, top + aim * 0.1f, top + aim * 0.34f, 0.012f, HullDark);
+                mb.Frustum(top + aim * 0.34f, top + aim * 0.4f, 0.035f, 0f, 6, k == 4 ? CyanBright : CyanGlow);
+            }
+        }
+
+        /// <summary>
+        /// Trade Concourse: a trading ring round the command station, in the station's frame (spine
+        /// along Y, habitat ring at radius 0.8). One fifth of the ring per stage, each with a market
+        /// pod and lit windows, a spoke to the spine, cargo and lights; it stays inside the space the
+        /// station keeps clear for haulers (about 2.4 station units). About 210 triangles per stage.
+        /// </summary>
+        private static void BuildTradeConcourse(MeshBuilder mb, int stages)
+        {
+            // Just above the habitat ring's plane, so the market pods clear the tips of the solar wings.
+            const float r = 1.3f, y = 0.12f;
+            float span = Mathf.PI * 2f / 5f, gap = stages >= 5 ? 0f : 0.05f;
+            Color windows = Glow(AmberGlow, 0.85f), lights = Glow(CyanGlow, 1f);
+            for (int k = 0; k < stages; k++)
+            {
+                float a0 = k * span + gap, a1 = (k + 1) * span - gap, mid = (a0 + a1) * 0.5f;
+                TubeArc(mb, r, y, a0, a1, 5, 0.085f, 6, Hull);
+                mb.Box(OnCircle(r, y, mid), new Vector3(0.3f, 0.26f, 0.46f), OnCircleRotation(mid), Amber);
+                mb.Box(OnCircle(r + 0.151f, y + 0.03f, mid), new Vector3(0.012f, 0.06f, 0.38f), OnCircleRotation(mid), windows);
+                Beam(mb, OnCircle(0.24f, y, mid), OnCircle(r - 0.15f, y, mid), 0.03f, HullDark);
+                float c0 = Mathf.Lerp(a0, a1, 0.22f), c1 = Mathf.Lerp(a0, a1, 0.78f);
+                mb.Box(OnCircle(r, y + 0.14f, c0), new Vector3(0.14f, 0.12f, 0.2f), OnCircleRotation(c0), Hull);
+                mb.Box(OnCircle(r, y + 0.14f, c1), new Vector3(0.14f, 0.12f, 0.2f), OnCircleRotation(c1), Amber);
+                mb.Box(OnCircle(r, y + 0.1f, a0 + 0.03f), new Vector3(0.05f, 0.05f, 0.05f), lights);
+                mb.Box(OnCircle(r, y + 0.1f, a1 - 0.03f), new Vector3(0.05f, 0.05f, 0.05f), lights);
+            }
+        }
+
+        /// <summary>
+        /// Stellar Foundry: a forge whose intake faces +Z (WorldView turns it towards the star) with
+        /// a glowing draw beam of FoundryBeamLength ahead of the intake. Stage 1 is the core and
+        /// intake; then smelter tanks, radiator fins, a second tank pair with an output spine, and
+        /// finally a bright halo round the intake. About 650 triangles when complete.
+        /// </summary>
+        private static void BuildStellarFoundry(MeshBuilder mb, int stages)
+        {
+            Color strip = Glow(AmberGlow, 0.9f);
+            // Stage 1: core hub along Z, the intake funnel, its glowing throat and the draw beam.
+            mb.Frustum(new Vector3(0, 0, -0.45f), new Vector3(0, 0, 0.15f), 0.26f, 0.26f, 8, Steel);
+            mb.Frustum(new Vector3(0, 0, 0.15f), new Vector3(0, 0, 0.55f), 0.2f, 0.46f, 10, Amber);
+            mb.Frustum(new Vector3(0, 0, 0.53f), new Vector3(0, 0, 0.56f), 0.42f, 0.42f, 10, AmberBright);
+            mb.Frustum(new Vector3(0, 0, 0.6f), new Vector3(0, 0, 0.6f + FoundryBeamLength), 0.05f, 0.02f, 6, Glow(AmberGlow, 1f));
+            mb.Frustum(new Vector3(0, 0, -0.2f), new Vector3(0, 0, -0.16f), 0.265f, 0.265f, 8, strip);
+            if (stages < 2) return;
+
+            // Stage 2: a pair of smelter tanks beside the hub, with lit bands.
+            for (int s = -1; s <= 1; s += 2)
+            {
+                mb.Frustum(new Vector3(s * 0.44f, -0.3f, -0.2f), new Vector3(s * 0.44f, 0.32f, -0.2f), 0.15f, 0.15f, 8, Hull);
+                mb.Frustum(new Vector3(s * 0.44f, 0.12f, -0.2f), new Vector3(s * 0.44f, 0.15f, -0.2f), 0.156f, 0.156f, 8, strip);
+                Beam(mb, new Vector3(s * 0.26f, 0f, -0.2f), new Vector3(s * 0.3f, 0f, -0.2f), 0.04f, HullDark);
+            }
+            if (stages < 3) return;
+
+            // Stage 3: radiator fins above and below the hub, glowing with waste heat.
+            for (int s = -1; s <= 1; s += 2)
+            {
+                mb.Box(new Vector3(0, s * 0.48f, -0.3f), new Vector3(0.05f, 0.42f, 0.8f), Glow(Amber, 0.55f));
+                Beam(mb, new Vector3(0, s * 0.24f, -0.3f), new Vector3(0, s * 0.28f, -0.3f), 0.04f, HullDark);
+            }
+            if (stages < 4) return;
+
+            // Stage 4: a second tank pair further back and an output spine with a loading module.
+            for (int s = -1; s <= 1; s += 2)
+            {
+                mb.Frustum(new Vector3(s * 0.44f, -0.26f, -0.62f), new Vector3(s * 0.44f, 0.26f, -0.62f), 0.13f, 0.13f, 8, Hull);
+                Beam(mb, new Vector3(s * 0.3f, 0f, -0.62f), new Vector3(0f, 0f, -0.62f), 0.035f, HullDark);
+            }
+            Beam(mb, new Vector3(0, 0, -0.45f), new Vector3(0, 0, -1.0f), 0.06f, HullDark);
+            mb.Box(new Vector3(0, 0, -1.08f), new Vector3(0.42f, 0.3f, 0.2f), Hull);
+            mb.Box(new Vector3(0, 0.1f, -1.181f), new Vector3(0.3f, 0.04f, 0.012f), strip);
+            if (stages < 5) return;
+
+            // Stage 5: a bright halo round the intake on four struts, and beacons on the fins.
+            const int sections = 12;
+            const float halo = 0.66f, z = 0.5f;
+            for (int i = 0; i < sections; i++)
+            {
+                float a0 = Mathf.PI * 2f * i / sections, a1 = Mathf.PI * 2f * (i + 1) / sections;
+                mb.Frustum(new Vector3(Mathf.Cos(a0) * halo, Mathf.Sin(a0) * halo, z), new Vector3(Mathf.Cos(a1) * halo, Mathf.Sin(a1) * halo, z), 0.035f, 0.035f, 4, AmberBright);
+            }
+            for (int i = 0; i < 4; i++)
+            {
+                float a = Mathf.PI * 0.5f * i + Mathf.PI * 0.25f;
+                Beam(mb, new Vector3(Mathf.Cos(a) * 0.36f, Mathf.Sin(a) * 0.36f, 0.45f), new Vector3(Mathf.Cos(a) * halo, Mathf.Sin(a) * halo, z), 0.015f, HullDark);
+            }
+            for (int s = -1; s <= 1; s += 2)
+                mb.Box(new Vector3(0, s * 0.71f, -0.3f), new Vector3(0.06f, 0.05f, 0.06f), AmberBright);
+        }
+
+        /// <summary>
+        /// Hyperlane Beacon: a spire standing on +Y from a base hub. Each stage adds a section of the
+        /// spire (BeaconSection tall, tapering) and a glowing ring round it on three struts; the tip
+        /// carries the beacon light, brighter when complete. About 260 triangles per stage.
+        /// </summary>
+        private static void BuildHyperlaneBeacon(MeshBuilder mb, int stages)
+        {
+            mb.Frustum(new Vector3(0, 0, 0), new Vector3(0, 0.3f, 0), 0.34f, 0.22f, 8, Steel);
+            for (int i = 0; i < 4; i++)
+            {
+                float a = Mathf.PI * 0.5f * i;
+                mb.Box(OnCircle(0.3f, 0.1f, a), new Vector3(0.24f, 0.2f, 0.05f), OnCircleRotation(a), HullDark);
+            }
+            mb.Frustum(new Vector3(0, 0.2f, 0), new Vector3(0, 0.23f, 0), 0.275f, 0.27f, 8, Glow(CyanGlow, 0.8f));
+
+            Color ring = Glow(CyanGlow, stages >= 5 ? 1f : 0.85f);
+            float top = 0.3f;
+            for (int k = 0; k < stages; k++)
+            {
+                float y0 = 0.3f + k * BeaconSection, y1 = y0 + BeaconSection;
+                float r0 = 0.16f - k * 0.022f, r1 = 0.16f - (k + 1) * 0.022f;
+                mb.Frustum(new Vector3(0, y0, 0), new Vector3(0, y1, 0), r0, r1, 6, Hull);
+                float ringY = y1 - 0.12f, ringR = 0.52f - k * 0.06f;
+                const int sections = 12;
+                for (int i = 0; i < sections; i++)
+                {
+                    float a0 = Mathf.PI * 2f * i / sections, a1 = Mathf.PI * 2f * (i + 1) / sections;
+                    mb.Frustum(OnCircle(ringR, ringY, a0), OnCircle(ringR, ringY, a1), 0.028f, 0.028f, 4, ring);
+                }
+                for (int i = 0; i < 3; i++)
+                {
+                    float a = Mathf.PI * 2f * i / 3f + k * 0.5f;
+                    Beam(mb, OnCircle(r1 + 0.01f, ringY, a), OnCircle(ringR, ringY, a), 0.012f, HullDark);
+                }
+                top = y1;
+            }
+            mb.Frustum(new Vector3(0, top, 0), new Vector3(0, top + 0.3f, 0), 0.06f, 0f, 6, stages >= 5 ? CyanBright : CyanGlow);
+            if (stages >= 5) mb.Box(new Vector3(0, top + 0.02f, 0), new Vector3(0.12f, 0.04f, 0.12f), AmberBright);
+        }
     }
 }

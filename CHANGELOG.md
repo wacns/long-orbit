@@ -3,6 +3,19 @@
 Every release is listed here, newest first. The text under a version heading becomes that
 release's notes on GitHub.
 
+## v0.16.0 - 2026-12-20
+
+Megaprojects: great works for the late game.
+
+### What's Changed
+
+- Six megaprojects to build at your home star: the Orbital Ring, Dyson Lattice, Deep-Space Array, Trade Concourse, Stellar Foundry and Hyperlane Beacon. Each has five stages, built one at a time from the new Megaprojects card on the Command tab, and every finished stage is a permanent bonus for your whole empire.
+- Each finished stage appears in your home system: rings, panels, dishes and spires grow around the star and the station.
+- Megaprojects open at command station level 6 and cost millions of credits, alloy from the station and research data, so late-game credits and data have something to build towards. Each project you complete makes the next one dearer.
+- Auto-sell now keeps a reserve: choose how much ore or alloy the station keeps (from none up to filling the station), and deliveries beyond that are sold on arrival. Saving alloy no longer stalls your haulers at a full station.
+- Autonomous Operations, which keeps colonies producing for 24 hours while you are away, is now a mid-game project after the Colonial Charter and the Sector Gate. Long Watch follows it.
+- Saves from earlier versions load as before: auto-sell on means sell everything, off means keep everything.
+
 ## v0.15.0 - 2026-12-20
 
 A balance pass for the long game.

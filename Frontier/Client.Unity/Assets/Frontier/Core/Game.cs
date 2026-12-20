@@ -68,6 +68,7 @@ namespace Frontier.Core
             var game = new Game(config, state);
             game.EnsureCommissionBase();
             game.LoadMilestones();
+            game.LoadMegaprojects();
             return game;
         }
 
@@ -360,12 +361,16 @@ namespace Frontier.Core
             return r == Res.Ore ? cp.OreCap : cp.AlloyCap;
         }
 
-        /// <summary>Additive total of one research bonus group, capped at the configured ceiling.</summary>
+        /// <summary>
+        /// Additive total of one bonus group, capped at the configured ceiling: finished research
+        /// plus finished megaproject stages (v0.16.0).
+        /// </summary>
         public int Bonus(EffectKind kind)
         {
             int sum = 0;
             foreach (var def in Config.Research)
                 if (def.Effect == kind && IsResearched(def.Id)) sum += def.Value;
+            sum += MegaBonus(kind);
             return Math.Min(sum, Config.BonusCeilingPermille);
         }
 
@@ -395,8 +400,8 @@ namespace Frontier.Core
         /// <summary>Most scouts that can be owned: the base limit plus research.</summary>
         public int MaxScouts() { return Config.MaxScouts + Bonus(EffectKind.ScoutSlots); }
 
-        /// <summary>Most haulers that can be owned: the base limit plus the command station's hauler bays.</summary>
-        public int MaxHaulers() { return Config.MaxHaulers + StationHaulerSlots(StationLevel()); }
+        /// <summary>Most haulers that can be owned: the base limit plus the command station's hauler bays and megaproject bays.</summary>
+        public int MaxHaulers() { return Config.MaxHaulers + StationHaulerSlots(StationLevel()) + Bonus(EffectKind.HaulerSlots); }
 
         // ------------------------------------------------------------------ command station
 
@@ -763,6 +768,8 @@ namespace Frontier.Core
                         rp.Price = MarketPrice(r.Resource);
                         rp.DstIdx = ore ? EconomyPlan.VStationOre : EconomyPlan.VStationAlloy;
                         rp.DstCap = ore ? plan.StationOreCap : plan.StationAlloyCap;
+                        // Sold above a reserve: kept up to the reserve, never above the station's storage.
+                        if (rp.Sold) rp.Reserve = Math.Min(Math.Max(0, ore ? State.OreReserve : State.AlloyReserve) * Units.Scale(r.Resource), rp.DstCap);
                     }
                     else
                     {
@@ -906,6 +913,8 @@ namespace Frontier.Core
             foreach (var m in State.Missions)
                 if (m.State == MissionState.Traveling && m.EndMs < next) next = m.EndMs;
             if (State.StationUpgradeEndMs > 0 && State.StationUpgradeEndMs < next) next = State.StationUpgradeEndMs;
+            long mega = NextMegaEndMs();
+            if (mega < next) next = mega;
             return next;
         }
 
@@ -955,6 +964,7 @@ namespace Frontier.Core
                 changed = true;
                 report.Completed.Add(Strings.F("job.station_upgraded", State.StationLevel));
             }
+            if (ApplyDueMegaprojects(timeMs, report)) changed = true;
             return changed;
         }
 
@@ -1470,6 +1480,7 @@ namespace Frontier.Core
             return Done();
         }
 
+        /// <summary>Turns selling on arrival on or off, keeping the reserve as it is.</summary>
         public Err SetAutoSell(Res resource, bool on, long nowMs)
         {
             Begin(nowMs);
@@ -1477,6 +1488,54 @@ namespace Frontier.Core
             else if (resource == Res.Alloy) State.AutoSellAlloy = on;
             else return Err.InvalidArgument;
             return Done();
+        }
+
+        /// <summary>Largest reserve SetSellReserve accepts, in whole units (far above any station's storage).</summary>
+        public const long MaxSellReserve = 1_000_000_000;
+
+        /// <summary>
+        /// How much ore or alloy (whole units) the station keeps before deliveries are sold: 0 sells
+        /// everything, -1 keeps everything (auto-sell off). Older saves read as 0 or -1, exactly as
+        /// their auto-sell switch worked.
+        /// </summary>
+        public long SellReserve(Res resource)
+        {
+            if (resource == Res.Ore) return State.AutoSellOre ? Math.Max(0, State.OreReserve) : -1;
+            if (resource == Res.Alloy) return State.AutoSellAlloy ? Math.Max(0, State.AlloyReserve) : -1;
+            return -1;
+        }
+
+        /// <summary>
+        /// Sets the reserve for ore or alloy deliveries: a negative amount keeps everything (auto-sell
+        /// off), 0 sells everything, anything else keeps that many whole units at the station and
+        /// sells the rest. A reserve above the station's storage behaves as the storage.
+        /// </summary>
+        public Err SetSellReserve(Res resource, long units, long nowMs)
+        {
+            Begin(nowMs);
+            if (resource != Res.Ore && resource != Res.Alloy) return Err.InvalidArgument;
+            if (units > MaxSellReserve) return Err.InvalidArgument;
+            bool on = units >= 0;
+            long reserve = Math.Max(0, units);
+            if (resource == Res.Ore) { State.AutoSellOre = on; if (on) State.OreReserve = reserve; }
+            else { State.AutoSellAlloy = on; if (on) State.AlloyReserve = reserve; }
+            return Done();
+        }
+
+        /// <summary>The reserve options the HUD cycles through, in whole units (Config.OreReserveSteps or AlloyReserveSteps).</summary>
+        public long[] SellReserveSteps(Res resource) { return resource == Res.Ore ? Config.OreReserveSteps : Config.AlloyReserveSteps; }
+
+        /// <summary>
+        /// The option after the current one: each step in turn, then keep everything (-1), then sell
+        /// everything (0) again. A reserve between steps moves to the next larger step.
+        /// </summary>
+        public long NextSellReserve(Res resource)
+        {
+            long current = SellReserve(resource);
+            long[] steps = SellReserveSteps(resource);
+            if (current < 0) return steps.Length > 0 ? steps[0] : 0;
+            foreach (long s in steps) if (s > current) return s;
+            return -1;
         }
 
         public bool ContractReady()

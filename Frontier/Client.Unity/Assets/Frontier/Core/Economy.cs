@@ -48,6 +48,11 @@ namespace Frontier.Core
         public int SrcIdx;
         public int DstIdx;
         public bool Sold;
+        /// <summary>
+        /// For a sold route: deliveries are kept at the destination until it holds this much
+        /// (internal units, at most DstCap) and sold beyond it. 0 sells everything.
+        /// </summary>
+        public long Reserve;
         public long Price;
         public long Rate;
         public long DstCap;
@@ -186,6 +191,8 @@ namespace Frontier.Core
     /// The economy step. One tick is one second. Processing order inside a tick is fixed:
     ///   0. station relief: top credits up towards the relief floor, never above it;
     ///   1. routes, in plan order (ascending route id): move min(rate, source stock, destination space);
+    ///      a sold route moves min(rate, source stock), keeps min(moved, reserve - stock) at the
+    ///      station and sells the rest;
     ///   2. each colony, in ascending id: extract, then refine, then research, then harvest gas.
     /// Resources are only moved or converted by the recipe; nothing is created by a route, so a
     /// circular route cannot produce goods.
@@ -216,7 +223,20 @@ namespace Frontier.Core
                     if (r.Sold)
                     {
                         moved = log.Min(r.Rate, v[r.SrcIdx], long.MaxValue, out chosen);
-                        long income = moved * r.Price;
+                        long sold = moved;
+                        if (r.Reserve > 0)
+                        {
+                            // Sell above a reserve: keep what fits below it, sell the rest. Both
+                            // amounts are recorded clamps of affine terms, so the tick stays piecewise
+                            // affine and the fast-forward exact. Its own out variable: the route's
+                            // limit below must still come from the haul clamp.
+                            int keptBy;
+                            long room = log.Max0(r.Reserve - v[r.DstIdx]);
+                            long kept = log.Min(moved, room, long.MaxValue, out keptBy);
+                            v[r.DstIdx] += kept;
+                            sold = moved - kept;
+                        }
+                        long income = sold * r.Price;
                         v[EconomyPlan.VCredits] += income;
                         v[EconomyPlan.VStatCreditsIncome] += income;
                     }
