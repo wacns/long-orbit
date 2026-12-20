@@ -428,6 +428,9 @@ def resumable_ios_run(ccache: bool) -> dict | None:
     if state is None:
         log(f"resume: iOS cloud build {run_id} no longer exists; starting a new one")
         return None
+    if not ccache and not (state["status"] == "completed" and state["conclusion"] != "success"):
+        log(f"resume: --no-ccache does not apply to cloud build {run_id}, which was already started; "
+            f"cancel it (gh run cancel {run_id} --repo {REPO}) and resume to build without the cache")
     if state["status"] != "completed":
         log(f"resume: iOS cloud build {run_id} is {state['status']}; using it instead of exporting again")
         return found
