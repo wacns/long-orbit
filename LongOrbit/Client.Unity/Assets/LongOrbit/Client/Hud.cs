@@ -165,7 +165,7 @@ namespace LongOrbit.Client
         /// <summary>Sheen ramps (HudSkin GradientSurface): surface colours at full strength, top of the ramp.</summary>
         private static readonly Color PanelSheen = new Color32(22, 29, 74, 240);
         private static readonly Color SheetSheen = new Color32(16, 21, 56, 245);
-        private static readonly Color ModalSheen = new Color32(24, 30, 80, 245);
+        private static readonly Color ModalSheen = new Color32(16, 21, 56, 245);   // below the .inner cards it holds
 
         /// <summary>
         /// Icon accents. On a teal body: a deep teal-blue that still parts from the teal (3:1) and
@@ -479,7 +479,15 @@ namespace LongOrbit.Client
 
         private void Live(Label label, Func<string> text) { _live.Add(() => { string t = text(); if (label.text != t) label.text = t; }); }
 
-        private void EnableWhen(Button b, Func<bool> condition) { _live.Add(() => { bool on = condition(); if (b.enabledSelf != on) { b.SetEnabled(on); b.MarkDirtyRepaint(); } }); }
+        private void EnableWhen(Button b, Func<bool> condition) { _live.Add(() => SetEnabledLive(b, condition())); }
+
+        /// <summary>Enables or disables a button only when that changes, and redraws it (its padlock, DrawLock).</summary>
+        private static void SetEnabledLive(Button b, bool on)
+        {
+            if (b.enabledSelf == on) return;
+            b.SetEnabled(on);
+            b.MarkDirtyRepaint();
+        }
 
         private static void StatRow(VisualElement parent, string name, string value, string valueClass = null)
         {
@@ -1102,7 +1110,7 @@ namespace LongOrbit.Client
                 Err why;
                 bool allowed = G.CanJumpTo(index, out why);
                 bool ok = allowed && CanPay(credits, alloy, 0);
-                if (jump.enabledSelf != ok) jump.SetEnabled(ok);
+                SetEnabledLive(jump, ok);
                 string text = !allowed ? (why == Err.Busy ? Strings.T("hud.common.scouts_busy") : Format.ErrorText(why))
                     : !CanPay(credits, alloy, 0) ? Strings.T("hud.star.cannot_pay") : "";
                 if (reason.text != text) reason.text = text;
@@ -1774,13 +1782,13 @@ namespace LongOrbit.Client
             var stock = Add(sheet, "inner");
             StockLine(stock, Strings.T("res.ore"), Res.Ore, "bar-amber");
             var sellOre = Btn(stock, "sell-ore", "", "btn-small btn-amber", () => _app.Run(G.Sell(Res.Ore, -1, Now)));
-            _live.Add(() => { sellOre.text = Strings.F("hud.command.sell_ore", Format.Compact(G.State.Station.Ore * G.MarketPrice(Res.Ore), Units.Credits)); sellOre.SetEnabled(G.State.Station.Ore > 0); });
+            _live.Add(() => { sellOre.text = Strings.F("hud.command.sell_ore", Format.Compact(G.State.Station.Ore * G.MarketPrice(Res.Ore), Units.Credits)); SetEnabledLive(sellOre, G.State.Station.Ore > 0); });
             ReserveButton(stock, "auto-ore-reserve", Res.Ore);
 
             var alloy = Add(sheet, "inner");
             StockLine(alloy, Strings.T("res.alloy"), Res.Alloy, "bar-steel");
             var sellAlloy = Btn(alloy, "sell-alloy", "", "btn-small btn-amber", () => _app.Run(G.Sell(Res.Alloy, -1, Now)));
-            _live.Add(() => { sellAlloy.text = Strings.F("hud.command.sell_alloy", Format.Compact(G.State.Station.Alloy * G.MarketPrice(Res.Alloy), Units.Credits)); sellAlloy.SetEnabled(G.State.Station.Alloy > 0); });
+            _live.Add(() => { sellAlloy.text = Strings.F("hud.command.sell_alloy", Format.Compact(G.State.Station.Alloy * G.MarketPrice(Res.Alloy), Units.Credits)); SetEnabledLive(sellAlloy, G.State.Station.Alloy > 0); });
             ReserveButton(alloy, "auto-alloy-reserve", Res.Alloy);
             Text(alloy, Strings.T("hud.command.reserve_note"), "sub");
 
