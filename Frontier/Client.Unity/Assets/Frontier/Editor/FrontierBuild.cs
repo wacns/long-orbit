@@ -175,6 +175,7 @@ namespace Frontier.EditorTools
             PlayerSettings.runInBackground = true;
             PlayerSettings.defaultInterfaceOrientation = UIOrientation.Portrait;
             PlayerSettings.SplashScreen.showUnityLogo = true;
+            IconRenderer.ApplyIcons();   // renders the icons only if a PNG is missing or -regenerate-icons is passed
 
             AssetDatabase.SaveAssets();
             Debug.Log("[Frontier] Setup complete: " + ScenePath);
@@ -401,6 +402,7 @@ namespace Frontier.EditorTools
         {
             try
             {
+                IconRenderer.AssignIcons();   // never renders; a no-op once ProjectSettings has the icons
                 build();
                 EditorApplication.Exit(0);
             }
