@@ -219,7 +219,10 @@ namespace LongOrbit.Client
             if (_peek == null || _peek.panel == null || _peek.resolvedStyle.display == DisplayStyle.None) return false;
             Rect strip = _peek.worldBound, tabs = _tabbar.worldBound;
             if (float.IsNaN(strip.height) || strip.height < 40f || strip.yMax > tabs.yMin + 2f) return false;
-            if (!Inside(_sheetToggle, strip) || !Inside(_peekIncome, strip)) return false;
+            if (!Inside(_sheetToggle, strip)) return false;
+            // The income readout is hidden (display None) while income is 0 (Hud.Next): nothing to fit then.
+            bool incomeShown = _peekIncome.style.display != DisplayStyle.None && _peekIncome.resolvedStyle.display != DisplayStyle.None;
+            if (incomeShown && !Inside(_peekIncome, strip)) return false;
             for (int i = 0; i < _nextHost.childCount; i++)
             {
                 var slot = _nextHost[i];
