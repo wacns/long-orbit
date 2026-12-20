@@ -12,7 +12,7 @@ namespace Frontier.Core
 
     public enum Focus { None = 0, Mining = 1, Industry = 2, Science = 3 }
 
-    /// <summary>Stored in saves by value: append new roles, never reorder. Research was added in v0.18.0.</summary>
+    /// <summary>Stored in saves by value: append new roles, never reorder. Research was added in v0.19.0.</summary>
     public enum ShipRole { Scout = 1, Hauler = 2, Research = 3 }
 
     public enum MissionState { Traveling = 1, Arrived = 2 }
@@ -73,7 +73,7 @@ namespace Frontier.Core
         /// <summary>Raises the hauler limit by Value ships.</summary>
         HaulerSlots = 20,
 
-        // Added in rules version 10 (v0.18.0).
+        // Added in rules version 10 (v0.19.0).
 
         /// <summary>Lets research vessels be bought to analyse anomalies (Anomalies.cs).</summary>
         ResearchVessels = 21,
@@ -198,7 +198,7 @@ namespace Frontier.Core
         // 7: milestones (v0.13.0).
         // 8: balance pass (v0.14.0): facility levels 6-10, station levels 7-10 and commissions (docs/BALANCE.md).
         // 9: megaprojects, auto-sell above a reserve, Autonomous Operations deeper in the tree (v0.16.0).
-        // 10: anomalies and research vessels (v0.18.0).
+        // 10: anomalies and research vessels (v0.19.0).
         public int RulesVersion = 10;
         public int GenVersion = 1;
 
@@ -363,7 +363,7 @@ namespace Frontier.Core
         public int MegaBaseSeconds = 2 * 3600;
         public int MegaTimeGrowthPermille = 1500;
 
-        // Anomalies (v0.18.0, Anomalies.cs): 0-2 per star system beyond home, found by scout surveys
+        // Anomalies (v0.19.0, Anomalies.cs): 0-2 per star system beyond home, found by scout surveys
         // and analysed by research vessels for research data. The data cost grows by
         // AnomalyGrowthPermille for every sector out from home, the lump rewards by the gentler
         // AnomalyRewardGrowthPermille (income levels off while the sectors go on), both for
@@ -401,7 +401,7 @@ namespace Frontier.Core
         public readonly List<ContractDef> Contracts = new List<ContractDef>();
         /// <summary>The megaprojects, in display order. Ids are stored in saves.</summary>
         public readonly List<MegaprojectDef> Megaprojects = new List<MegaprojectDef>();
-        /// <summary>The kinds of anomaly and the results each offers (v0.18.0). Kinds and results are stored in saves.</summary>
+        /// <summary>The kinds of anomaly and the results each offers (v0.19.0). Kinds and results are stored in saves.</summary>
         public readonly List<AnomalyDef> Anomalies = new List<AnomalyDef>();
 
         public const int ResearchJumpDrive = 6;
@@ -491,7 +491,7 @@ namespace Frontier.Core
             c.Research.Add(new ResearchDef { Id = 20, Branch = D, Name = "Colonial Charter", Blurb = "Lets you run a seventh colony.", CostData = 500, CostAlloy = 180, Seconds = 3600, Prereqs = new[] { 8, 18 }, Effect = EffectKind.ColonySlots, Value = 1 });
             // Added in v0.12.0: gas giants become settleable.
             c.Research.Add(new ResearchDef { Id = ResearchOrbitalPlatforms, Branch = D, Name = "Orbital Platforms", Blurb = "Lets you settle gas giants with platforms in orbit. Gas Harvesters there sell atmospheric gases for credits, and generators run 50% stronger.", CostData = 300, CostAlloy = 120, Seconds = 1800, Prereqs = new[] { 5, 14 }, Effect = EffectKind.OrbitalPlatforms, Value = 0 });
-            // Added in v0.18.0: research vessels study the anomalies scouts find beyond the home system.
+            // Added in v0.19.0: research vessels study the anomalies scouts find beyond the home system.
             c.Research.Add(new ResearchDef { Id = ResearchAnomalyScience, Branch = D, Name = "Anomaly Science", Blurb = "Lets you commission research vessels to analyse the anomalies your scouts find in other star systems.", CostData = 150, CostAlloy = 40, Seconds = 900, Prereqs = new[] { ResearchJumpDrive, 8 }, Effect = EffectKind.ResearchVessels, Value = 0 });
 
             int i = 0;

@@ -1316,7 +1316,7 @@ namespace Frontier.Client
             if (stages >= 5) mb.Box(new Vector3(0, top + 0.02f, 0), new Vector3(0.12f, 0.04f, 0.12f), AmberBright);
         }
 
-        // ------------------------------------------------------------------ research vessel and anomalies (v0.18.0)
+        // ------------------------------------------------------------------ research vessel and anomalies (v0.19.0)
 
         /// <summary>
         /// The research vessel: a long white science hull pointing along +Z, a sensor dish on a mast,

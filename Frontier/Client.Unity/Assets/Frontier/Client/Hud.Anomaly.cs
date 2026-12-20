@@ -6,7 +6,7 @@ using UnityEngine.UIElements;
 namespace Frontier.Client
 {
     /// <summary>
-    /// Anomalies in the HUD (v0.18.0):
+    /// Anomalies in the HUD (v0.19.0):
     ///   - the anomaly drawer on the Map tab (tap a marker): what it is, the results on offer with
     ///     their numbers, what an analysis costs and takes, and the Analyse button
     ///     ("anomaly-analyse-ID"); while a vessel works, its progress; once done, one button per

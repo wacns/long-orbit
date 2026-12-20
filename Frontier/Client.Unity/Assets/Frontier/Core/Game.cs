@@ -698,7 +698,7 @@ namespace Frontier.Core
                     };
 
                     long extract = 0, refine = 0, lab = 0, harvest = 0, depotLevels = 0;
-                    // Anomaly results (v0.18.0) improve one world for good; with none these are the plain traits.
+                    // Anomaly results (v0.19.0) improve one world for good; with none these are the plain traits.
                     int generator = GeneratorPermille(body) * (1000 + WorldBonusPermille(c.BodyId, AnomalyOutcome.PowerBonus)) / 1000;
                     long oreRichness = (long)body.OreRichness * (1000 + WorldBonusPermille(c.BodyId, AnomalyOutcome.OreBonus)) / 1000;
                     long labBonusHere = (long)body.LabBonus * (1000 + WorldBonusPermille(c.BodyId, AnomalyOutcome.LabBonus)) / 1000;
@@ -1147,7 +1147,7 @@ namespace Frontier.Core
 
         /// <summary>
         /// Credits for the next jump to this system: as JumpCostCredits(), times GateCostMultiplier
-        /// through a sector gate, less saved coordinates from an anomaly in that sector (v0.18.0).
+        /// through a sector gate, less saved coordinates from an anomaly in that sector (v0.19.0).
         /// </summary>
         public long JumpCostCredits(int systemIndex)
         {

@@ -3,7 +3,7 @@ using System.Globalization;
 namespace Frontier.Core
 {
     /// <summary>
-    /// Anomaly and research vessel text (v0.18.0). Kind names, descriptions and result names come
+    /// Anomaly and research vessel text (v0.19.0). Kind names, descriptions and result names come
     /// from the English fields of the definitions in AnomalyCatalog.
     /// </summary>
     public static partial class Strings

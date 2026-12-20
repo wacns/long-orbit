@@ -5,7 +5,7 @@ using UnityEngine;
 namespace Frontier.Client
 {
     /// <summary>
-    /// Anomalies in the system view (v0.18.0): every anomaly a scout survey has found in the shown
+    /// Anomalies in the system view (v0.19.0): every anomaly a scout survey has found in the shown
     /// system gets a small marker (MeshFactory.Anomaly) with a soft halo in its kind's colour. A
     /// marker sits just outside the orbit of the world it is near and above the plane of the
     /// orbits, so no world ever passes through it. Markers turn slowly (a derelict tumbles, a lens

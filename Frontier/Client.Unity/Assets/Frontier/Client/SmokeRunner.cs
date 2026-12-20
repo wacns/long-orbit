@@ -899,7 +899,7 @@ namespace Frontier.Client
             yield return Shot("26b_megaproject_system");
         }
 
-        // ------------------------------------------------------------------ anomalies (v0.18.0)
+        // ------------------------------------------------------------------ anomalies (v0.19.0)
 
         /// <summary>Points the system camera at a spot for a moment (closer than the usual view), so a tap or a shot finds it.</summary>
         private IEnumerator FrameOn(Vector3 at, float distance, float lift, float seconds)
@@ -914,7 +914,7 @@ namespace Frontier.Client
         }
 
         /// <summary>
-        /// v0.18.0: an anomaly found by a scout survey is shown as a marker in its system; tapping
+        /// v0.19.0: an anomaly found by a scout survey is shown as a marker in its system; tapping
         /// it opens its drawer, the research vessel is bought on the Fleet tab and the Discoveries
         /// card leads back to it, the Analyse button sends the vessel, and after the clock is
         /// advanced the first result is chosen from the drawer and its effect checked. Test grants

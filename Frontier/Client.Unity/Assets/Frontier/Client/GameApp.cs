@@ -55,7 +55,7 @@ namespace Frontier.Client
         public bool StationSelected;
         public int FocusedBody = -1;
         public int SelectedSlot = -1;
-        /// <summary>The anomaly whose drawer is open in the system view (v0.18.0), or -1.</summary>
+        /// <summary>The anomaly whose drawer is open in the system view (v0.19.0), or -1.</summary>
         public int SelectedAnomaly = -1;
         /// <summary>True while the galaxy map is shown instead of a star system.</summary>
         public bool GalaxyOpen;

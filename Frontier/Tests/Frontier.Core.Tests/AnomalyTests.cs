@@ -7,7 +7,7 @@ using Xunit;
 namespace Frontier.Core.Tests
 {
     /// <summary>
-    /// Anomalies and research vessels (v0.18.0): placed from the seed, revealed by scout surveys,
+    /// Anomalies and research vessels (v0.19.0): placed from the seed, revealed by scout surveys,
     /// analysed by research vessels for research data through the settlement job loop, and resolved
     /// by choosing one of the results shown, each with its numbers known in advance.
     /// </summary>
@@ -499,7 +499,7 @@ namespace Frontier.Core.Tests
             Assert.Equal(AnomalyStatus.Ready, copy.AnomalyStatusOf(a.Id));
             Assert.Equal(Err.Ok, copy.ChooseAnomalyOutcome(a.Id, 1, now));
 
-            // A save from before v0.18.0: no anomaly list, no counters, but surveys that found some.
+            // A save from before v0.19.0: no anomaly list, no counters, but surveys that found some.
             g.State.Anomalies = null;
             g.State.Stats.AnomaliesFound = 0;
             g.State.Stats.AnomaliesAnalysed = 0;

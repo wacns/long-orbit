@@ -5,7 +5,7 @@ namespace Frontier.Core.Tests.Pacing
 {
     /// <summary>
     /// Locks in the pacing of the v0.14.0 balance pass, the v0.16.0 late game (megaprojects,
-    /// auto-sell above a reserve, a later Autonomous Operations) and the v0.18.0 anomalies
+    /// auto-sell above a reserve, a later Autonomous Operations) and the v0.19.0 anomalies
     /// (docs/BALANCE.md). The simulated player
     /// (PacingSim) plays 30 days of game time; these tests check broad bands, not exact numbers,
     /// so ordinary tuning passes but a change that makes a ladder race or stall again fails.
@@ -156,9 +156,9 @@ namespace Frontier.Core.Tests.Pacing
             }
             // Casual players build most of them (4-6 projects); daily players one stage a visit.
             Assert.True(Casual.Value.DayStats[Days - 1].MegaComplete >= 3, Why(Casual.Value));
-            // 250M since v0.18.0 (was 150M). Casual megaprojects wait on alloy, and where the alloy
+            // 250M since v0.19.0 (was 150M). Casual megaprojects wait on alloy, and where the alloy
             // runs short is chaotic: across five seeds casual players banked 37-218M on day 29 in
-            // v0.16.0 and 59-247M in v0.18.0, and seed 7 alone moved from 58M to 159M with the
+            // v0.16.0 and 59-247M in v0.19.0, and seed 7 alone moved from 58M to 159M with the
             // anomaly actions switched off (only the extra research project). docs/BALANCE.md.
             Assert.True(Casual.Value.DayStats[Days - 1].Credits <= 250L * 1_000_000 * Units.Credits, Why(Casual.Value));
             Assert.True(Daily.Value.DayStats[Days - 1].MegaComplete >= 1, Why(Daily.Value));
@@ -184,7 +184,7 @@ namespace Frontier.Core.Tests.Pacing
             Assert.True(capped >= 6 && capped <= 120, "daily player's capped hours: " + capped.ToString("0.0") + " (" + seen + ")");
         }
 
-        // ------------------------------------------------------------------ anomalies (v0.18.0)
+        // ------------------------------------------------------------------ anomalies (v0.19.0)
 
         [Fact]
         public void AnomaliesGiveExplorationSomethingToDoAndUseUpData()

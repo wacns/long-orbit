@@ -26,9 +26,9 @@ namespace Frontier.Core
         /// <summary>Every project of one research branch done (Target 0: the number comes from the config).</summary>
         ResearchBranch = 14,
         ResearchProjects = 15,
-        /// <summary>Anomalies found by scout surveys (v0.18.0).</summary>
+        /// <summary>Anomalies found by scout surveys (v0.19.0).</summary>
         AnomaliesFound = 16,
-        /// <summary>Anomaly analyses finished (v0.18.0).</summary>
+        /// <summary>Anomaly analyses finished (v0.19.0).</summary>
         AnomaliesAnalysed = 17,
     }
 
@@ -114,7 +114,7 @@ namespace Frontier.Core
             Add(list, 31, 2, MilestoneKind.ResearchBranch, 0, "Navigator", 4000, 100, ResearchBranch.Propulsion);
             Add(list, 32, 2, MilestoneKind.ResearchBranch, 0, "Industrialist", 4000, 100, ResearchBranch.Industry);
             Add(list, 33, 2, MilestoneKind.ResearchBranch, 0, "Visionary", 4000, 100, ResearchBranch.Development);
-            // Anomalies (v0.18.0)
+            // Anomalies (v0.19.0)
             Add(list, 34, 1, MilestoneKind.AnomaliesAnalysed, 1, "Field Scientist", 1500, 50);
             Add(list, 35, 2, MilestoneKind.AnomaliesFound, 25, "Strange Skies", 6000, 150);
             Add(list, 36, 3, MilestoneKind.AnomaliesAnalysed, 25, "Xenologist", 30000, 400);
