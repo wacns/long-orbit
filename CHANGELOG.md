@@ -3,6 +3,17 @@
 Every release is listed here, newest first. The text under a version heading becomes that
 release's notes on GitHub.
 
+## v0.8.0 - 2026-12-20
+
+Upgrade your command station.
+
+### What's Changed
+
+- The command station now has ten levels, upgraded from a new Station card at the top of the Command tab.
+- Each level adds 50% more ore and alloy storage at the station, speeds up every hauler trip that docks there, and raises the price your goods sell for. Levels 3, 6 and 9 add a hauler bay.
+- The station visibly grows: a second habitat ring, extra solar wings and docking arms, then antennas and brighter lights, wrapped in scaffolding while an upgrade is under way.
+- Known limit: alloy prices rise only in whole credits, so the alloy price steps up at station level 6 rather than gradually. Ore prices rise every level.
+
 ## v0.7.0 - 2026-12-20
 
 An endless universe.

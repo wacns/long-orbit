@@ -102,6 +102,10 @@ namespace Frontier.Client
 
         private GameApp _app;
         private Transform _root, _stars, _station, _sunGlow, _selection;
+        // The station model follows the station level in three looks, with a scaffold while it upgrades.
+        private MeshFilter _stationFilter;
+        private GameObject _stationScaffold;
+        private int _stationTier;
         private readonly List<BodyView> _bodies = new List<BodyView>();
         private readonly Dictionary<int, ShipView> _ships = new Dictionary<int, ShipView>();
         private int _builtSystem = -1;
@@ -209,6 +213,9 @@ namespace Frontier.Client
             _bodies.Clear();
             _ships.Clear();
             _station = null;
+            _stationFilter = null;
+            _stationScaffold = null;
+            _stationTier = 0;
             // Pulse objects live under the globes and go with the old root; their materials do not.
             foreach (var p in _pulses) Destroy(p.Mat);
             _pulses.Clear();
@@ -279,8 +286,13 @@ namespace Frontier.Client
             if (_builtSystem == 0)
             {
                 var stationMat = new Material(_shipMat);
-                _station = NewObject("Station", _root, MeshFactory.Station(), stationMat).transform;
+                _stationTier = MeshFactory.StationTier(game.StationLevel());
+                var stationObject = NewObject("Station", _root, MeshFactory.Station(_stationTier), stationMat);
+                _station = stationObject.transform;
+                _stationFilter = stationObject.GetComponent<MeshFilter>();
                 _station.localScale = Vector3.one * 0.42f;
+                _stationScaffold = NewObject("Scaffold", _station, MeshFactory.StationScaffold(), stationMat);
+                _stationScaffold.SetActive(game.StationUpgrading());
                 var stationOrbit = NewLine("Orbit Station", _root, 0.03f, new Color(0.35f, 0.95f, 0.9f, 0.14f), true);
                 stationOrbit.positionCount = 64;
                 for (int i = 0; i < 64; i++)
@@ -437,6 +449,7 @@ namespace Frontier.Client
 
             if (_station != null)
             {
+                UpdateStationLook(game);
                 _station.position = StationPosition(seconds);
                 _station.rotation = Quaternion.Euler(12f, (float)(seconds * 9.0 % 360.0), 6f);
                 if (_app.FocusedBody < 0)
@@ -447,6 +460,25 @@ namespace Frontier.Client
             UpdateSelection(cam);
             UpdateGuideRing(cam);
             UpdateCamera(seconds);
+        }
+
+        /// <summary>Swaps the station model when its level reaches a new look, and shows the scaffold while it upgrades.</summary>
+        private void UpdateStationLook(Game game)
+        {
+            int tier = MeshFactory.StationTier(game.StationLevel());
+            if (tier != _stationTier && _stationFilter != null)
+            {
+                _stationTier = tier;
+                _stationFilter.sharedMesh = MeshFactory.Station(tier);
+            }
+            bool upgrading = game.StationUpgrading();
+            if (_stationScaffold != null && _stationScaffold.activeSelf != upgrading) _stationScaffold.SetActive(upgrading);
+        }
+
+        /// <summary>World position of the command station, or zero when the home system is not shown.</summary>
+        public Vector3 StationWorld()
+        {
+            return _station != null ? _station.position : Vector3.zero;
         }
 
         private void UpdateSites(BodyView bv, Game game)

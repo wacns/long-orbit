@@ -39,6 +39,7 @@ namespace Frontier.Core
                 CreatedMs = nowMs,
                 LastSettledMs = nowMs,
                 Credits = config.StartCredits * Units.Credits,
+                StationLevel = 1,
             };
             s.Ships.Add(new Ship { Id = s.NextId++, Role = ShipRole.Scout });
             s.Ships.Add(new Ship { Id = s.NextId++, Role = ShipRole.Hauler });
@@ -309,10 +310,17 @@ namespace Frontier.Core
         /// The group is additive and capped like any bonus, and in addition by ReductionCeilingPermille.
         /// A positive amount never drops below <paramref name="floor"/>; zero stays zero.
         /// </summary>
-        public long Reduce(long amount, EffectKind kind, long floor)
+        public long Reduce(long amount, EffectKind kind, long floor) { return Reduce(amount, kind, floor, 0); }
+
+        /// <summary>
+        /// As Reduce(amount, kind, floor), with <paramref name="extraPermille"/> (from the command
+        /// station) added to the research group before the bonus and reduction ceilings apply.
+        /// </summary>
+        public long Reduce(long amount, EffectKind kind, long floor, int extraPermille)
         {
             if (amount <= 0) return amount;
-            int cut = Math.Min(Bonus(kind), Config.ReductionCeilingPermille);
+            int group = Math.Min(Bonus(kind) + Math.Max(0, extraPermille), Config.BonusCeilingPermille);
+            int cut = Math.Min(group, Config.ReductionCeilingPermille);
             long reduced = checked(amount * (1000 - cut)) / 1000;
             return Math.Max(reduced, Math.Min(floor, amount));
         }
@@ -323,19 +331,97 @@ namespace Frontier.Core
         /// <summary>Most scouts that can be owned: the base limit plus research.</summary>
         public int MaxScouts() { return Config.MaxScouts + Bonus(EffectKind.ScoutSlots); }
 
-        public int MaxHaulers() { return Config.MaxHaulers; }
+        /// <summary>Most haulers that can be owned: the base limit plus the command station's hauler bays.</summary>
+        public int MaxHaulers() { return Config.MaxHaulers + StationHaulerSlots(StationLevel()); }
+
+        // ------------------------------------------------------------------ command station
+
+        /// <summary>The command station's level, 1 to StationMaxLevel. Saves from before v0.8.0 store 0, which is level 1.</summary>
+        public int StationLevel() { return Math.Max(1, State.StationLevel); }
+
+        public bool StationUpgrading() { return State.StationUpgradeEndMs > 0; }
+
+        /// <summary>Upgrade time to <paramref name="targetLevel"/> in milliseconds, after research (Modular Construction).</summary>
+        public long StationUpgradeMs(int targetLevel)
+        {
+            return Reduce(Config.StationUpgradeMs(targetLevel), EffectKind.BuildTimePermille, Config.MinJobSeconds * 1000L);
+        }
+
+        /// <summary>Station storage at a level, before research, as a permille of the level 1 storage.</summary>
+        public int StationStoragePermille(int level) { return 1000 + Config.StationStoragePermillePerLevel * (Math.Max(1, level) - 1); }
+
+        /// <summary>Station storage for ore or alloy at a level, in internal units, after research.</summary>
+        public long StationCap(Res resource, int level)
+        {
+            int storage = 1000 + Bonus(EffectKind.StoragePermille);
+            long baseCap = resource == Res.Ore ? Config.StationOreCap : Config.StationAlloyCap;
+            long scale = resource == Res.Ore ? Units.Ore : Units.Alloy;
+            // The station's own expansion applies first, then the research storage bonus.
+            return checked(baseCap * StationStoragePermille(level) / 1000 * storage / 1000 * scale);
+        }
+
+        /// <summary>Extra haulers the station's bays allow at a level: one each at levels 3, 6 and 9.</summary>
+        public int StationHaulerSlots(int level)
+        {
+            int every = Math.Max(1, Config.StationHaulerEveryLevels);
+            return Math.Max(1, level) / every;
+        }
+
+        /// <summary>How much shorter round trips to or from the station are at a level, in permille (before the ceiling).</summary>
+        public int StationRouteCutPermille(int level) { return Config.StationRouteTimePermillePerLevel * (Math.Max(1, level) - 1); }
+
+        /// <summary>How much more the station market pays at a level, in permille (before the ceiling).</summary>
+        public int StationMarketPermille(int level) { return Config.StationMarketPermillePerLevel * (Math.Max(1, level) - 1); }
+
+        /// <summary>
+        /// The market bonus group: research (Trade Exchange) plus the station, additive and capped
+        /// by the bonus ceiling, at the given station level.
+        /// </summary>
+        public int MarketBonusPermille(int stationLevel)
+        {
+            return Math.Min(Bonus(EffectKind.MarketPermille) + StationMarketPermille(stationLevel), Config.BonusCeilingPermille);
+        }
+
+        /// <summary>Market price per internal unit at a station level, after research (see MarketPrice).</summary>
+        public long MarketPriceAt(Res resource, int stationLevel)
+        {
+            long basePrice = resource == Res.Ore ? Config.OrePrice : Config.AlloyPrice;
+            return checked(basePrice * (1000 + MarketBonusPermille(stationLevel))) / 1000;
+        }
+
+        /// <summary>
+        /// Upgrades the command station by one level. Like a facility upgrade it is paid at once and
+        /// finishes after a while, through the settlement job loop; only one runs at a time.
+        /// </summary>
+        public Err UpgradeStation(long nowMs)
+        {
+            Begin(nowMs);
+            if (StationUpgrading()) return Err.Busy;
+            int level = StationLevel();
+            if (level >= Config.StationMaxLevel) return Err.MaxLevel;
+
+            int target = level + 1;
+            long credits = Config.StationUpgradeCredits(target);
+            long alloy = Config.StationUpgradeAlloy(target);
+            var funds = CheckFunds(credits, alloy, 0);
+            if (funds != Err.Ok) return funds;
+
+            Spend(credits, alloy, 0);
+            State.StationUpgradeEndMs = nowMs + StationUpgradeMs(target);
+            return Done();
+        }
 
         /// <summary>Price of the next scout, or 0 when none can be bought.</summary>
         public long ScoutBuyCredits() { int n = CountScouts(); return n < MaxScouts() ? Config.ScoutBuyCredits(n) : 0; }
 
         public long ScoutBuyAlloy() { int n = CountScouts(); return n < MaxScouts() ? Config.ScoutBuyAlloy(n) : 0; }
 
-        /// <summary>Market price in internal credits per internal unit of ore or alloy, after research.</summary>
-        public long MarketPrice(Res resource)
-        {
-            long basePrice = resource == Res.Ore ? Config.OrePrice : Config.AlloyPrice;
-            return checked(basePrice * (1000 + Bonus(EffectKind.MarketPermille))) / 1000;
-        }
+        /// <summary>
+        /// Market price in internal credits per internal unit of ore or alloy, after research and the
+        /// command station. Whole internal units only: alloy's base price is 10 per internal unit,
+        /// so its price moves in steps of 10% of the base.
+        /// </summary>
+        public long MarketPrice(Res resource) { return MarketPriceAt(resource, StationLevel()); }
 
         /// <summary>Credits to build (level 1) or upgrade a facility to <paramref name="targetLevel"/>, after research.</summary>
         public long FacilityCostCredits(FacilityDef def, int targetLevel)
@@ -357,10 +443,17 @@ namespace Frontier.Core
             return hours * 3600L * 1000L / Units.TickMs;
         }
 
-        /// <summary>Hauler round trip between two locations in seconds, after research. Never below 1.</summary>
-        public int TravelSeconds(int fromLoc, int toLoc)
+        /// <summary>
+        /// Hauler round trip between two locations in seconds, after research and, for a trip to or
+        /// from the station, the station's docking speed (added to the research group). Never below 1.
+        /// </summary>
+        public int TravelSeconds(int fromLoc, int toLoc) { return TravelSecondsAt(fromLoc, toLoc, StationLevel()); }
+
+        /// <summary>As TravelSeconds, at a given station level.</summary>
+        public int TravelSecondsAt(int fromLoc, int toLoc, int stationLevel)
         {
-            return (int)Reduce(BaseTravelSeconds(fromLoc, toLoc), EffectKind.RouteTimePermille, Math.Max(1, Config.MinJobSeconds));
+            int docking = fromLoc == 0 || toLoc == 0 ? StationRouteCutPermille(stationLevel) : 0;
+            return (int)Reduce(BaseTravelSeconds(fromLoc, toLoc), EffectKind.RouteTimePermille, Math.Max(1, Config.MinJobSeconds), docking);
         }
 
         private int BaseTravelSeconds(int fromLoc, int toLoc)
@@ -509,8 +602,8 @@ namespace Frontier.Core
             };
 
             int storage = 1000 + Bonus(EffectKind.StoragePermille);
-            plan.StationOreCap = Config.StationOreCap * storage / 1000 * Units.Ore;
-            plan.StationAlloyCap = Config.StationAlloyCap * storage / 1000 * Units.Alloy;
+            plan.StationOreCap = StationCap(Res.Ore, StationLevel());
+            plan.StationAlloyCap = StationCap(Res.Alloy, StationLevel());
 
             var colonies = new List<Colony>(State.Colonies);
             colonies.Sort((a, b) => a.Id.CompareTo(b.Id));
@@ -744,6 +837,7 @@ namespace Frontier.Core
                 if (r.Status == ResearchStatus.InProgress && r.EndMs < next) next = r.EndMs;
             foreach (var m in State.Missions)
                 if (m.State == MissionState.Traveling && m.EndMs < next) next = m.EndMs;
+            if (State.StationUpgradeEndMs > 0 && State.StationUpgradeEndMs < next) next = State.StationUpgradeEndMs;
             return next;
         }
 
@@ -783,6 +877,14 @@ namespace Frontier.Core
                     if (m.Kind == MissionKind.Jump) report.Completed.Add("Scout arrived at " + SystemName(m.TargetSystem));
                     else report.Completed.Add("Scout reached " + BodyName(m.TargetBodyId));
                 }
+            }
+            if (State.StationUpgradeEndMs > 0 && State.StationUpgradeEndMs <= timeMs)
+            {
+                // Through the accessor: an old save stores 0 for level 1, and must land on level 2.
+                State.StationLevel = StationLevel() + 1;
+                State.StationUpgradeEndMs = 0;
+                changed = true;
+                report.Completed.Add("Command station upgraded to level " + State.StationLevel);
             }
             return changed;
         }

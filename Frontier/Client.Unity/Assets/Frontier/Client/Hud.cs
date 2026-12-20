@@ -1068,6 +1068,8 @@ namespace Frontier.Client
             Text(sheet, "Command station", "h1");
             Text(sheet, "Everything your haulers deliver arrives here. Alloy kept in stock pays for upgrades and research.", "sub");
 
+            BuildStationCard(sheet);
+
             var stock = Add(sheet, "inner");
             StockLine(stock, "Ore", Res.Ore, "bar-amber");
             var sellOre = Btn(stock, "sell-ore", "", "btn-small btn-amber", () => _app.Run(G.Sell(Res.Ore, -1, Now)));
@@ -1116,6 +1118,80 @@ namespace Frontier.Client
                 Btn(debug, "debug-1h", "Pretend I was away for 1 hour", "btn-ghost btn-small", () => _app.DebugSkipAway(3600_000));
                 Btn(debug, "debug-8h", "Pretend I was away for 8 hours", "btn-ghost btn-small", () => _app.DebugSkipAway(8 * 3600_000L));
             }
+        }
+
+        /// <summary>
+        /// Station upgrade card at the top of the Command tab: the level, what it gives now, what the
+        /// next level adds (from the rules accessors), its price and time, and progress while upgrading.
+        /// </summary>
+        private void BuildStationCard(VisualElement sheet)
+        {
+            int level = G.StationLevel(), max = G.Config.StationMaxLevel;
+            var card = Add(sheet, "inner");
+            card.name = "station-card";
+            var head = Add(card, "row");
+            var title = Add(head, "row-left grow");
+            Text(title, "Station", "h2");
+            Text(title, "Level " + level + " of " + max, "chip");
+            Text(card, "Now: " + StationSummary(level) + ".", "sub");
+
+            if (level >= max)
+            {
+                Text(card, "Fully upgraded.", "sub good");
+                return;
+            }
+
+            int target = level + 1;
+            if (G.StationUpgrading())
+            {
+                long total = G.StationUpgradeMs(target);
+                var status = Text(card, "", "sub warn");
+                Live(status, () => "Upgrading to level " + target + ". Ready in " + Format.Duration(G.State.StationUpgradeEndMs - Now));
+                Bar(card, "bar-amber", () => 1f - Mathf.Clamp01((float)(G.State.StationUpgradeEndMs - Now) / Mathf.Max(1, total)));
+            }
+
+            Text(card, (G.StationUpgrading() ? "Level " + target + " will give:" : "Level " + target + " gives:"), "body");
+            foreach (string line in StationGains(level, target)) Text(card, line, "sub good");
+
+            long credits = G.Config.StationUpgradeCredits(target), alloy = G.Config.StationUpgradeAlloy(target);
+            string label = G.StationUpgrading() ? "Upgrade under way"
+                : "Upgrade to level " + target + "  -  " + Cost(credits, alloy, 0) + "  -  " + Format.Duration(G.StationUpgradeMs(target));
+            var up = Btn(card, "act-station-upgrade", label, "btn-amber", () => _app.Run(G.UpgradeStation(Now)));
+            EnableWhen(up, () => !G.StationUpgrading() && CanPay(credits, alloy, 0));
+        }
+
+        /// <summary>One line on what the station does at a level.</summary>
+        private string StationSummary(int level)
+        {
+            string text = "stores " + Format.Amount(G.StationCap(Res.Ore, level), Res.Ore) + " ore and " + Format.Amount(G.StationCap(Res.Alloy, level), Res.Alloy) + " alloy";
+            text += ", room for " + G.MaxHaulers() + " haulers";
+            if (level > 1)
+                text += ", station round trips " + Format.Percent(G.StationRouteCutPermille(level)) + " shorter, ore sells for +" + Format.Percent(G.StationMarketPermille(level));
+            return text;
+        }
+
+        /// <summary>What going from one station level to the next adds, in plain words with numbers.</summary>
+        private List<string> StationGains(int level, int target)
+        {
+            var lines = new List<string>();
+            lines.Add("Storage: " + Format.Amount(G.StationCap(Res.Ore, target), Res.Ore) + " ore (now " + Format.Amount(G.StationCap(Res.Ore, level), Res.Ore) + ") and "
+                      + Format.Amount(G.StationCap(Res.Alloy, target), Res.Alloy) + " alloy (now " + Format.Amount(G.StationCap(Res.Alloy, level), Res.Alloy) + ").");
+            lines.Add("Docking: hauler round trips to and from the station " + Format.Percent(G.StationRouteCutPermille(target)) + " shorter (now "
+                      + Format.Percent(G.StationRouteCutPermille(level)) + "), so those routes carry more.");
+            string market = "Market: ore sells for +" + Format.Percent(G.MarketBonusPermille(target)) + " (now +" + Format.Percent(G.MarketBonusPermille(level)) + ")";
+            // Alloy is priced in whole internal units, so its price only moves every few levels.
+            long alloyNow = G.MarketPriceAt(Res.Alloy, level) * Units.Alloy, alloyNext = G.MarketPriceAt(Res.Alloy, target) * Units.Alloy;
+            if (alloyNext != alloyNow) market += ", alloy for " + Format.Compact(alloyNext, Units.Credits) + " cr (now " + Format.Compact(alloyNow, Units.Credits) + " cr)";
+            lines.Add(market + ".");
+            int bays = G.StationHaulerSlots(target) - G.StationHaulerSlots(level);
+            if (bays > 0) lines.Add("Hauler bay: room for " + (G.MaxHaulers() + bays) + " haulers (now " + G.MaxHaulers() + ").");
+            else
+            {
+                int nextBay = level + 1;
+                while (nextBay <= G.Config.StationMaxLevel && G.StationHaulerSlots(nextBay) == G.StationHaulerSlots(level)) nextBay++;
+                if (nextBay <= G.Config.StationMaxLevel) lines.Add("Next hauler bay at level " + nextBay + ".");
+            }
+            return lines;
         }
 
         /// <summary>

@@ -730,21 +730,42 @@ namespace Frontier.Client
             });
         }
 
-        public static Mesh Station()
+        /// <summary>Visual tier of the command station: 1 for levels 1-3, 2 for levels 4-6, 3 for levels 7-10.</summary>
+        public static int StationTier(int level)
         {
-            return Cached("station", mb =>
+            return level >= 7 ? 3 : level >= 4 ? 2 : 1;
+        }
+
+        /// <summary>Tier 1 station; kept for callers that do not know the level.</summary>
+        public static Mesh Station() { return Station(1); }
+
+        /// <summary>
+        /// The command station, centred on the origin with its spine along Y. Each tier keeps the
+        /// model of the one before and adds to it: tier 2 a second habitat ring, a second pair of
+        /// solar wings and two docking arms; tier 3 two more docking arms, an antenna array, a lit
+        /// band round the spine and brighter windows and beacons. Everything stays within about
+        /// 1.2 units of the spine so haulers holding near the station stay clear of it.
+        /// </summary>
+        public static Mesh Station(int tier)
+        {
+            tier = Mathf.Clamp(tier, 1, 3);
+            return Cached("station:" + tier, mb =>
             {
+                Color window = Glow(CyanGlow, tier == 1 ? 0.5f : tier == 2 ? 0.65f : 0.85f);
+                Color panel = Glow(PanelGlow, tier == 1 ? 0.25f : tier == 2 ? 0.32f : 0.4f);
+
+                // Tier 1: spine, end caps, mast, a habitat ring of 12 segments on four spokes, and
+                // two solar wings.
                 mb.Frustum(new Vector3(0, -0.45f, 0), new Vector3(0, 0.45f, 0), 0.22f, 0.22f, 8, Hull);
                 mb.Frustum(new Vector3(0, 0.45f, 0), new Vector3(0, 0.75f, 0), 0.22f, 0.06f, 8, HullDark);
                 mb.Frustum(new Vector3(0, -0.45f, 0), new Vector3(0, -0.7f, 0), 0.22f, 0.10f, 8, HullDark);
-                mb.Frustum(new Vector3(0, 0.75f, 0), new Vector3(0, 1.05f, 0), 0.02f, 0.02f, 4, CyanGlow);
-                // Habitat ring made of 12 box segments plus four spokes.
+                mb.Frustum(new Vector3(0, 0.75f, 0), new Vector3(0, 1.05f, 0), 0.02f, 0.02f, 4, tier == 3 ? CyanBright : CyanGlow);
                 for (int i = 0; i < 12; i++)
                 {
                     float a = Mathf.PI * 2f * i / 12f;
                     var pos = new Vector3(Mathf.Cos(a) * 0.8f, 0, Mathf.Sin(a) * 0.8f);
                     var rot = Quaternion.Euler(0, -a * Mathf.Rad2Deg, 0);
-                    mb.Box(pos, new Vector3(0.16f, 0.16f, 0.44f), rot, i % 3 == 0 ? CyanGlow * new Color(1, 1, 1, 0.5f) : Hull);
+                    mb.Box(pos, new Vector3(0.16f, 0.16f, 0.44f), rot, i % 3 == 0 ? window : Hull);
                 }
                 for (int i = 0; i < 4; i++)
                 {
@@ -752,8 +773,98 @@ namespace Frontier.Client
                     var dir = new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a));
                     mb.Frustum(dir * 0.2f, dir * 0.74f, 0.035f, 0.035f, 4, HullDark);
                 }
-                mb.Box(new Vector3(0, -0.15f, 0.72f), new Vector3(0.5f, 0.02f, 0.9f), Quaternion.Euler(0, 0, 18f), PanelGlow);
-                mb.Box(new Vector3(0, -0.15f, -0.72f), new Vector3(0.5f, 0.02f, 0.9f), Quaternion.Euler(0, 0, -18f), PanelGlow);
+                mb.Box(new Vector3(0, -0.15f, 0.72f), new Vector3(0.5f, 0.02f, 0.9f), Quaternion.Euler(0, 0, 18f), panel);
+                mb.Box(new Vector3(0, -0.15f, -0.72f), new Vector3(0.5f, 0.02f, 0.9f), Quaternion.Euler(0, 0, -18f), panel);
+                if (tier < 2) return mb;
+
+                // Tier 2: a smaller second habitat ring above the first, on spokes set between the
+                // lower ones; a second pair of solar wings on struts along X, below the rings; and
+                // two docking arms angled down from the lower cap, each ending in a lit collar.
+                const float ring2Y = 0.34f, ring2R = 0.58f;
+                for (int i = 0; i < 10; i++)
+                {
+                    float a = Mathf.PI * 2f * (i + 0.5f) / 10f;
+                    var pos = new Vector3(Mathf.Cos(a) * ring2R, ring2Y, Mathf.Sin(a) * ring2R);
+                    var rot = Quaternion.Euler(0, -a * Mathf.Rad2Deg, 0);
+                    mb.Box(pos, new Vector3(0.13f, 0.13f, 0.36f), rot, i % 2 == 0 ? window : Hull);
+                }
+                for (int i = 0; i < 4; i++)
+                {
+                    float a = Mathf.PI * 0.5f * i + Mathf.PI * 0.25f;
+                    var dir = new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a));
+                    mb.Frustum(dir * 0.2f + Vector3.up * ring2Y, dir * (ring2R - 0.06f) + Vector3.up * ring2Y, 0.03f, 0.03f, 4, HullDark);
+                }
+                for (int s = -1; s <= 1; s += 2)
+                {
+                    Beam(mb, new Vector3(s * 0.2f, -0.34f, 0), new Vector3(s * 0.32f, -0.34f, 0), 0.025f, HullDark);
+                    mb.Box(new Vector3(s * 0.74f, -0.34f, 0), new Vector3(0.86f, 0.02f, 0.44f), Quaternion.Euler(s * 14f, 0, 0), panel);
+                    mb.Box(new Vector3(s * 0.74f, -0.355f, 0), new Vector3(0.88f, 0.015f, 0.46f), Quaternion.Euler(s * 14f, 0, 0), HullDark);
+                }
+                // Two opposite arms at tier 2 (45 and 225 degrees); tier 3 adds the other two.
+                for (int i = 0; i < (tier == 2 ? 2 : 4); i++)
+                    DockingArm(mb, Mathf.PI * (tier == 2 ? i : 0.5f * i) + Mathf.PI * 0.25f, tier);
+                if (tier < 3) return mb;
+
+                // Tier 3: an antenna array above the mast (a dish and two whips with bright tips),
+                // a lit band round the spine, and beacons on the outer ring.
+                mb.Frustum(new Vector3(0, 1.05f, 0), new Vector3(0, 1.12f, 0), 0.06f, 0.06f, 6, Steel);
+                var dishPos = new Vector3(0, 1.12f, 0);
+                Vector3 aim = new Vector3(0.5f, 0.8f, 0.2f).normalized;
+                mb.Frustum(dishPos, dishPos + aim * 0.07f, 0.03f, 0.17f, 8, Hull);
+                Beam(mb, dishPos + aim * 0.07f, dishPos + aim * 0.2f, 0.01f, HullDark);
+                mb.Frustum(dishPos + aim * 0.2f, dishPos + aim * 0.25f, 0.025f, 0f, 4, CyanBright);
+                for (int s = -1; s <= 1; s += 2)
+                {
+                    Beam(mb, new Vector3(s * 0.12f, 0.6f, 0), new Vector3(s * 0.12f, 1.32f, 0), 0.012f, HullDark);
+                    mb.Box(new Vector3(s * 0.12f, 1.34f, 0), new Vector3(0.04f, 0.04f, 0.04f), AmberBright);
+                }
+                mb.Frustum(new Vector3(0, 0.12f, 0), new Vector3(0, 0.18f, 0), 0.228f, 0.228f, 8, Glow(CyanBright, 0.9f));
+                mb.Frustum(new Vector3(0, -0.28f, 0), new Vector3(0, -0.24f, 0), 0.228f, 0.228f, 8, Glow(CyanBright, 0.9f));
+                for (int i = 0; i < 4; i++)
+                {
+                    float a = Mathf.PI * 0.5f * i + Mathf.PI / 12f;
+                    mb.Box(new Vector3(Mathf.Cos(a) * 0.8f, 0.1f, Mathf.Sin(a) * 0.8f), new Vector3(0.05f, 0.05f, 0.05f), AmberBright);
+                }
+                return mb;
+            });
+        }
+
+        /// <summary>A docking arm from the station's lower cap, out and down along an azimuth, with a lit collar.</summary>
+        private static void DockingArm(MeshBuilder mb, float azimuth, int tier)
+        {
+            var dir = new Vector3(Mathf.Cos(azimuth), 0, Mathf.Sin(azimuth));
+            Vector3 root = new Vector3(0, -0.55f, 0) + dir * 0.14f;
+            Vector3 elbow = root + dir * 0.42f + Vector3.down * 0.12f;
+            Vector3 tip = elbow + dir * 0.2f;
+            Beam(mb, root, elbow, 0.035f, Steel);
+            mb.Frustum(elbow, tip, 0.05f, 0.05f, 6, Hull);
+            mb.Frustum(tip, tip + dir * 0.06f, 0.075f, 0.075f, 6, HullDark);
+            mb.Frustum(tip + dir * 0.06f, tip + dir * 0.08f, 0.06f, 0.06f, 6, tier == 3 ? AmberBright : AmberGlow);
+        }
+
+        /// <summary>
+        /// Light scaffold drawn round the station while it is upgrading: a cage of thin amber posts
+        /// and rails around the spine, inside the habitat ring, with warning lights. Same frame as Station().
+        /// </summary>
+        public static Mesh StationScaffold()
+        {
+            return Cached("station-scaffold", mb =>
+            {
+                Color frame = Glow(Amber, 0.3f);
+                const float r = 0.36f, bottom = -0.62f, top = 0.86f;
+                var corners = new Vector3[8];
+                for (int i = 0; i < 8; i++)
+                {
+                    float a = Mathf.PI * 2f * (i + 0.5f) / 8f;
+                    corners[i] = new Vector3(Mathf.Cos(a) * r, 0, Mathf.Sin(a) * r);
+                }
+                for (int i = 0; i < 8; i += 2) Beam(mb, corners[i] + Vector3.up * bottom, corners[i] + Vector3.up * top, 0.016f, frame);
+                foreach (float y in new[] { -0.5f, 0.55f, top })
+                    for (int i = 0; i < 8; i++)
+                        Beam(mb, corners[i] + Vector3.up * y, corners[(i + 1) % 8] + Vector3.up * y, 0.012f, frame);
+                mb.Box(corners[0] + Vector3.up * (top + 0.04f), new Vector3(0.06f, 0.06f, 0.06f), AmberBright);
+                mb.Box(corners[4] + Vector3.up * (top + 0.04f), new Vector3(0.06f, 0.06f, 0.06f), AmberBright);
+                mb.Box(corners[2] + Vector3.up * (bottom - 0.03f), new Vector3(0.05f, 0.05f, 0.05f), AmberGlow);
                 return mb;
             });
         }
