@@ -13,6 +13,10 @@ namespace LongOrbit.Client
     /// a lane from an open system) are visible by name, and the rest are faint and nameless.
     /// Star states differ by size and label text as well as colour; lanes to charted stars are dashed.
     /// Like the system view, this is presentation only; the rules live in LongOrbit.Core.
+    ///
+    /// The look comes from <see cref="GalaxyArt"/> when its shaders are there: star sprites with
+    /// spikes, one lane mesh and a baked spiral disc under each sector. Without them the map keeps
+    /// its plain look: a small sphere and a glow per star and a line renderer per lane.
     /// </summary>
     public sealed partial class WorldView
     {
@@ -20,6 +24,7 @@ namespace LongOrbit.Client
         {
             public StarNode Node;
             public Transform Root;
+            /// <summary>The star's body: a sphere in the plain look, an empty scaled to the core radius with sprites.</summary>
             public Transform Body;
             public Transform Glow;
             public Material BodyMat;
@@ -32,6 +37,7 @@ namespace LongOrbit.Client
             public int A, B;
             /// <summary>A sector gate lane: drawn thicker and violet.</summary>
             public bool Gate;
+            /// <summary>The plain look's line; null when the lanes are drawn by GalaxyArt.</summary>
             public LineRenderer Line;
             public int Shown = -1;
             /// <summary>Short segments drawn instead of Line while the lane leads to a charted star; made on first use.</summary>
@@ -55,6 +61,14 @@ namespace LongOrbit.Client
         /// <summary>Distance from the map origin to the farthest star, in map units.</summary>
         private float _galaxyExtent = 22f;
         private StarState[] _starStates = new StarState[0];
+        /// <summary>The drawn look of the built map; null for the plain look (spheres and line renderers).</summary>
+        private GalaxyArt _galaxyArt;
+        /// <summary>High contrast as the lanes were last styled for (GalaxyArt look).</summary>
+        private bool _galaxyLaneContrast;
+
+        // Star body radius by state (Uncharted, Charted, Open), in map units. Both looks use it, and the
+        // selection and guidance rings are sized from it.
+        private static readonly float[] GalaxyBodyRadius = { 0.42f, 0.72f, 0.95f };
 
         /// <summary>Number of star kinds with a name in the string table (star.kind.0 to star.kind.3).</summary>
         private const int StarKindCount = 4;
@@ -84,6 +98,8 @@ namespace LongOrbit.Client
 
         private void BuildGalaxy()
         {
+            if (_galaxyArt != null) _galaxyArt.Release();   // now, not at the end of the frame
+            _galaxyArt = null;
             if (_galaxyRoot != null) Destroy(_galaxyRoot.gameObject);
             _starViews.Clear();
             _laneViews.Clear();
@@ -96,15 +112,21 @@ namespace LongOrbit.Client
             _galaxySectors = map.SectorCount;
             _galaxyRoot = new GameObject("Galaxy").transform;
             _galaxyRoot.SetParent(transform, false);
+            _galaxyArt = GalaxyArt.Create(_galaxyRoot);
+            if (_galaxyArt != null) _galaxyArt.Build(map, _galaxySeed, GalaxyScale);
+            _galaxyLaneContrast = Settings.HighContrast;
 
             foreach (var lane in map.Lanes)
             {
                 bool gate = map.IsGateLane(lane[0], lane[1]);
                 var lv = new LaneView { A = lane[0], B = lane[1], Gate = gate };
-                lv.Line = NewLine((gate ? "Gate " : "Lane ") + lane[0] + "-" + lane[1], _galaxyRoot, 0.09f, Color.white, false);
-                lv.Line.positionCount = 2;
-                lv.Line.SetPosition(0, StarPosition(lane[0]));
-                lv.Line.SetPosition(1, StarPosition(lane[1]));
+                if (_galaxyArt == null)
+                {
+                    lv.Line = NewLine((gate ? "Gate " : "Lane ") + lane[0] + "-" + lane[1], _galaxyRoot, 0.09f, Color.white, false);
+                    lv.Line.positionCount = 2;
+                    lv.Line.SetPosition(0, StarPosition(lane[0]));
+                    lv.Line.SetPosition(1, StarPosition(lane[1]));
+                }
                 _laneViews.Add(lv);
             }
 
@@ -119,10 +141,18 @@ namespace LongOrbit.Client
                 sv.Root = new GameObject("Star " + node.Name).transform;
                 sv.Root.SetParent(_galaxyRoot, false);
                 sv.Root.localPosition = StarPosition(node.Index);
-                sv.BodyMat = new Material(_app.PlanetMaterial);
-                sv.Body = NewObject("Body", sv.Root, MeshFactory.SmoothSphere(3), sv.BodyMat).transform;
-                sv.GlowMat = Additive(Color.white, 0.6f, 2.4f);
-                sv.Glow = NewObject("Glow", sv.Root, MeshFactory.GlowQuad(), sv.GlowMat).transform;
+                if (_galaxyArt != null)
+                {
+                    // Drawn by the sprite mesh; the empty body only carries the core radius.
+                    sv.Body = NewObject("Body", sv.Root, null, null).transform;
+                }
+                else
+                {
+                    sv.BodyMat = new Material(_app.PlanetMaterial);
+                    sv.Body = NewObject("Body", sv.Root, MeshFactory.SmoothSphere(3), sv.BodyMat).transform;
+                    sv.GlowMat = Additive(Color.white, 0.6f, 2.4f);
+                    sv.Glow = NewObject("Glow", sv.Root, MeshFactory.GlowQuad(), sv.GlowMat).transform;
+                }
                 _starViews.Add(sv);
             }
 
@@ -175,28 +205,47 @@ namespace LongOrbit.Client
                 if (state != sv.Shown)
                 {
                     sv.Shown = state;
-                    Color color = StarColors[Mathf.Clamp(sv.Node.StarKind, 0, StarColors.Length - 1)];
-                    Color shown = state == StarState.Uncharted ? Color.Lerp(color, new Color(0.45f, 0.48f, 0.62f), 0.65f) : color;
-                    PlanetLook.ApplyStar(sv.BodyMat, shown);
-                    sv.BodyMat.SetFloat("_SelfLit", state == StarState.Open ? 1.7f : state == StarState.Charted ? 1.25f : 0.7f);
-                    float size = state == StarState.Open ? 0.95f : state == StarState.Charted ? 0.72f : 0.42f;
+                    float size = GalaxyBodyRadius[Mathf.Clamp((int)state, 0, GalaxyBodyRadius.Length - 1)];
                     sv.Body.localScale = Vector3.one * size;
-                    sv.GlowMat.SetColor("_BaseColor", shown);
-                    sv.GlowMat.SetFloat("_Intensity", state == StarState.Open ? 0.75f : state == StarState.Charted ? 0.45f : 0.16f);
-                    sv.Glow.localScale = Vector3.one * (state == StarState.Open ? 6.5f : state == StarState.Charted ? 4.2f : 2.4f);
+                    if (_galaxyArt != null) _galaxyArt.SetStar(index, state);
+                    else
+                    {
+                        Color color = StarColors[Mathf.Clamp(sv.Node.StarKind, 0, StarColors.Length - 1)];
+                        Color shown = state == StarState.Uncharted ? Color.Lerp(color, new Color(0.45f, 0.48f, 0.62f), 0.65f) : color;
+                        PlanetLook.ApplyStar(sv.BodyMat, shown);
+                        sv.BodyMat.SetFloat("_SelfLit", state == StarState.Open ? 1.7f : state == StarState.Charted ? 1.25f : 0.7f);
+                        sv.GlowMat.SetColor("_BaseColor", shown);
+                        sv.GlowMat.SetFloat("_Intensity", state == StarState.Open ? 0.75f : state == StarState.Charted ? 0.45f : 0.16f);
+                        sv.Glow.localScale = Vector3.one * (state == StarState.Open ? 6.5f : state == StarState.Charted ? 4.2f : 2.4f);
+                    }
                 }
-                sv.Glow.rotation = cam.transform.rotation;
-                sv.Body.localRotation = Quaternion.Euler(0f, Time.time * 6f % 360f, 0f);
+                if (sv.Glow != null)
+                {
+                    sv.Glow.rotation = cam.transform.rotation;
+                    sv.Body.localRotation = Quaternion.Euler(0f, Time.time * 6f % 360f, 0f);
+                }
                 AddStarLabel(game, sv, state);
             }
 
-            foreach (var lv in _laneViews)
+            if (_galaxyArt != null && _galaxyLaneContrast != Settings.HighContrast)
             {
+                // Restyle every lane for the new contrast setting.
+                _galaxyLaneContrast = Settings.HighContrast;
+                foreach (var lv in _laneViews) lv.Shown = -1;
+            }
+            for (int li = 0; li < _laneViews.Count; li++)
+            {
+                var lv = _laneViews[li];
                 StarState a = states[lv.A], b = states[lv.B];
                 int kind = a == StarState.Open && b == StarState.Open ? 2
                     : (a == StarState.Open || b == StarState.Open) ? 1 : 0;
                 if (kind == lv.Shown) continue;
                 lv.Shown = kind;
+                if (_galaxyArt != null)
+                {
+                    _galaxyArt.SetLane(li, kind, lv.Gate, _galaxyLaneContrast);
+                    continue;
+                }
                 Color c;
                 if (lv.Gate)
                 {
@@ -218,6 +267,7 @@ namespace LongOrbit.Client
                 ShowLaneDashes(lv, kind == 1, c);
             }
 
+            if (_galaxyArt != null) _galaxyArt.Tick(game);
             AddSectorLabels(game);
             UpdateJumpShips(game);
             UpdateGalaxySelection(cam);
@@ -230,6 +280,7 @@ namespace LongOrbit.Client
         /// </summary>
         private void ShowLaneDashes(LaneView lv, bool dashed, Color color)
         {
+            if (lv.Line == null) return;
             lv.Line.enabled = !dashed;
             if (dashed && lv.Dashes == null)
             {
