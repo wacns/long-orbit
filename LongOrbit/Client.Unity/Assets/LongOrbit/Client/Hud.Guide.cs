@@ -6,7 +6,7 @@ namespace LongOrbit.Client
 {
     /// <summary>
     /// First-session guidance in the HUD (spec AC-15). Guide.Next decides the next tap; this part
-    /// draws it: a pulsing gold ring inside the target button, a hint line under the contract card,
+    /// draws it: a pulsing gold ring over the target button, a hint line under the contract card,
     /// the hint under the target's world label, and the world ring (through WorldView.GuideFocus).
     /// The target is worked out again only when the HUD is rebuilt, the contract changes or
     /// becomes claimable, or the Guidance setting changes. Only the pulse runs every frame.
@@ -22,6 +22,7 @@ namespace LongOrbit.Client
         private bool _guideReady, _guideOn, _guideEnabled;
         private float _guidePulseAt;
         private bool _guideDim;
+        private Rect _guideRingRect;
 
         /// <summary>The current guidance target (GuideTarget.Nothing when there is none or guidance is off).</summary>
         public GuideTarget GuideNow { get { return _guide; } }
@@ -33,11 +34,15 @@ namespace LongOrbit.Client
                    || GuideHintShown() || (_app.World != null && _app.World.GuideShown);
         }
 
-        /// <summary>True when the HUD element with this name carries the guidance highlight.</summary>
+        /// <summary>
+        /// True when the HUD element with this name carries the guidance highlight: it is the target
+        /// and its ring is in the HUD beside it (the ring is the button's sibling, see RefreshGuide).
+        /// </summary>
         public bool GuideHighlights(string name)
         {
             var e = _root.Q(name);
-            return e != null && e.ClassListContains("guide-target") && e.Q(className: "guide-ring") != null;
+            return e != null && e == _guideButton && e.ClassListContains("guide-target")
+                   && _guideRing != null && _guideRing.panel != null && _guideRing.parent == e.parent && _guideRing.ClassListContains("guide-ring");
         }
 
         public bool GuideHintShown()
@@ -111,20 +116,30 @@ namespace LongOrbit.Client
 
             // The button highlight: kept as it is when the same element is still the target.
             VisualElement element = next.Kind == GuideKind.Button ? _root.Q(next.Button) : null;
-            if (element != _guideButton || (_guideRing != null && _guideRing.parent != element))
+            if (element != null && element.parent == null) element = null;
+            if (element != _guideButton || (element != null && (_guideRing == null || _guideRing.parent != element.parent)))
             {
                 ClearGuideHighlight();
                 if (element != null)
                 {
                     element.AddToClassList("guide-target");
+                    // The ring is the button's sibling, laid on the button's rectangle (PlaceGuideRing),
+                    // not its child: a child would stop a text button sizing to its text, and the
+                    // "Claim reward" button collapsed to a sliver with the ring inside it.
                     var ring = new VisualElement { name = "guide-ring" };
                     ring.AddToClassList("guide-ring");
+                    if (element.ClassListContains("btn-gold")) ring.AddToClassList("guide-ring-light");
                     ring.pickingMode = PickingMode.Ignore;
-                    element.Add(ring);
+                    ring.style.right = StyleKeyword.Auto;
+                    ring.style.bottom = StyleKeyword.Auto;
+                    ring.style.display = DisplayStyle.None;   // until the button has a layout
+                    element.parent.Add(ring);
                     _guideButton = element;
                     _guideRing = ring;
+                    _guideRingRect = new Rect(float.NaN, float.NaN, 0f, 0f);
                     _guideDim = false;
                     _guidePulseAt = Time.unscaledTime + GuidePulseSeconds;
+                    PlaceGuideRing();
                     ScrollIntoView(element);
                 }
                 _guideEnabled = _guideButton != null && _guideButton.enabledSelf;
@@ -163,6 +178,7 @@ namespace LongOrbit.Client
         private void PulseGuide()
         {
             if (_guideRing == null) return;
+            PlaceGuideRing();
             if (Settings.ReducedMotion)
             {
                 if (_guideDim) { _guideDim = false; _guideRing.RemoveFromClassList("guide-ring-dim"); }
@@ -172,6 +188,40 @@ namespace LongOrbit.Client
             _guidePulseAt = Time.unscaledTime + GuidePulseSeconds;
             _guideDim = !_guideDim;
             _guideRing.EnableInClassList("guide-ring-dim", _guideDim);
+        }
+
+        /// <summary>
+        /// Lays the ring on the target button's rectangle, in the parent's padding box (where an
+        /// absolute child's left and top are measured from), and hides it while the button is hidden
+        /// or has no layout yet. Every frame, so it follows the button through scrolling, a sheet
+        /// relayout or a text size change; styles are written only when something moved.
+        /// </summary>
+        private void PlaceGuideRing()
+        {
+            var target = _guideButton;
+            var ring = _guideRing;
+            if (target == null || ring == null) return;
+            var parent = ring.parent;
+            Rect r = target.layout;
+            bool shown = parent != null && target.parent == parent
+                         && target.resolvedStyle.display != DisplayStyle.None && target.resolvedStyle.visibility == Visibility.Visible
+                         && !float.IsNaN(r.width) && !float.IsNaN(r.height) && r.width >= 1f && r.height >= 1f;
+            if (shown)
+            {
+                float bx = parent.resolvedStyle.borderLeftWidth, by = parent.resolvedStyle.borderTopWidth;
+                r.x -= float.IsNaN(bx) ? 0f : bx;
+                r.y -= float.IsNaN(by) ? 0f : by;
+                if (r != _guideRingRect)
+                {
+                    _guideRingRect = r;
+                    ring.style.left = r.x;
+                    ring.style.top = r.y;
+                    ring.style.width = r.width;
+                    ring.style.height = r.height;
+                }
+            }
+            var display = shown ? DisplayStyle.Flex : DisplayStyle.None;
+            if (ring.style.display != display) ring.style.display = display;
         }
 
         /// <summary>The guide's world target gets its hint as the label's sub-line, in the action tone.</summary>

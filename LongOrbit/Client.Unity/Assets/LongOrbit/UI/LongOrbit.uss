@@ -51,15 +51,16 @@
     flex-shrink: 0;
 }
 
-/* ---------- resource bar: icon, then the value in pure white over its caption, right-aligned
-   in a box a quarter of the bar wide (a changing number never moves the others) */
+/* ---------- resource bar: each balance is its icon with the value in pure white over its caption,
+   left-aligned beside the icon. Every balance has a box a quarter of the bar wide and the icon
+   holds the left of that box, so a changing (rolling) number never moves its icon or the others. */
 
 .resbar {
     flex-direction: row;
     justify-content: space-between;
     background-color: rgba(8, 11, 32, 0.94);
     border-radius: 14px;
-    padding: 14px 22px;
+    padding: 14px 18px;
     border-width: 2px;
     border-color: rgba(120, 150, 255, 0.35);
 }
@@ -67,8 +68,10 @@
 .res {
     flex-direction: row;
     align-items: center;
+    justify-content: flex-start;
     flex-grow: 1;
     flex-basis: 0;
+    padding-left: 10px;
 }
 
 .res-dot {
@@ -79,31 +82,32 @@
 }
 
 .res-icon {
-    margin-right: 8px;
+    margin-right: 10px;
 }
 
 .res-col {
     flex-direction: column;
-    flex-grow: 1;
+    flex-grow: 0;
     flex-shrink: 1;
-    align-items: flex-end;
-    margin-right: 12px;
+    align-items: flex-start;
+    margin: 0;
 }
 
 .res-val {
     font-size: 32px;
     -unity-font-style: bold;
     color: rgb(255, 255, 255);
-    -unity-text-align: middle-right;
+    -unity-text-align: middle-left;
     white-space: nowrap;
     margin: 0; padding: 0;
 }
 
 .res-cap {
-    font-size: 20px;
-    color: rgb(154, 163, 214);
-    -unity-text-align: middle-right;
+    font-size: 22px;
+    color: rgb(170, 178, 226);
+    -unity-text-align: middle-left;
     letter-spacing: 1px;
+    white-space: nowrap;
     margin: 0; padding: 0;
 }
 
@@ -164,7 +168,7 @@
 .h2 { font-size: 32px; -unity-font-style: bold; color: rgb(244, 246, 255); margin: 0; padding: 0; }
 .body { font-size: 28px; white-space: normal; margin: 0; padding: 0; }
 .sub { font-size: 24px; color: rgb(160, 170, 222); white-space: normal; margin: 0; padding: 0; }
-.eyebrow { font-size: 20px; color: rgb(150, 176, 255); -unity-font-style: bold; letter-spacing: 4px; margin: 0; padding: 0; }
+.eyebrow { font-size: 21px; color: rgb(160, 184, 255); -unity-font-style: bold; letter-spacing: 3px; margin: 0; padding: 0; }
 .good { color: rgb(95, 240, 230); }
 .warn { color: rgb(255, 182, 64); }
 .gold { color: rgb(255, 214, 107); }
@@ -273,6 +277,10 @@
 .chip-reward > .chip-val { color: rgb(255, 226, 150); }
 .chip-time > .chip-val { color: rgb(206, 212, 244); }
 
+/* "Reward:" or "Paid:" then chips on one line: a gap after the words, and the chips on their baseline. */
+.row-left > .chips { margin: 0 0 0 10px; }
+.row-left > .chips > .chip-cost { margin-top: 0; }
+
 /* ---------- buttons */
 
 .root .btn {
@@ -338,9 +346,9 @@
 .opt-title { font-size: 29px; -unity-font-style: bold; margin: 0; padding: 0; }
 .opt-sub { font-size: 24px; color: rgb(190, 198, 240); white-space: normal; margin: 2px 0 0 0; padding: 0; -unity-font-style: normal; }
 /* On the filled buttons the pale detail line would vanish: use the button's own dark text colour, a little softer. */
-.root .btn-primary .opt-sub { color: rgba(4, 32, 31, 0.82); }
+.root .btn-primary .opt-sub { color: rgb(6, 46, 44); }
 .root .btn-amber .opt-sub { color: rgb(170, 220, 224); }
-.root .btn-gold .opt-sub { color: rgba(46, 32, 0, 0.82); }
+.root .btn-gold .opt-sub { color: rgb(70, 50, 4); }
 
 /* The longer descriptions behind the Details button. */
 .details { display: none; }
@@ -353,6 +361,8 @@
 /* Drawn as set here, not dimmed again by the default theme's disabled look. */
 .root .btn:disabled .unity-label, .root .btn:disabled .icon { opacity: 1; }
 .root .btn:disabled .opt-sub { color: rgb(150, 156, 190); }
+/* A greyed-out option's own icon is dimmed too: a bright teal icon on a locked row read as "go". */
+.root .btn:disabled .opt-icon { opacity: 0.45; }
 /* The small square buttons in a row (volume - and +) keep their size and show no lock: the value beside them says why. */
 .root .btn-inline:disabled { padding-right: 20px; }
 /* The selected choice (a focus already chosen) is disabled too, but it is not locked. */
@@ -384,6 +394,39 @@
     flex-grow: 1;
     flex-shrink: 1;
 }
+
+/* The eyebrow line: "CONTRACT 2 OF 16" and the live count ("0 / 1", "150 / 150") beside it. */
+.quest-top {
+    flex-direction: row;
+    align-items: center;
+}
+
+.quest-top > .eyebrow {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    flex-shrink: 1;
+}
+
+.quest-count {
+    font-size: 21px;
+    color: rgb(233, 236, 255);
+    white-space: nowrap;
+    flex-shrink: 0;
+    margin: 0 0 0 14px;
+    padding: 0;
+}
+
+.quest-ready .quest-count { color: rgb(95, 240, 230); }
+
+/* The reward chips stay on one line beside the title, also while the Claim button shows. */
+.quest-pill .chips {
+    flex-wrap: nowrap;
+    flex-shrink: 0;
+    margin: 0 0 0 10px;
+}
+
+.quest-pill .chip-cost { margin: 0 0 0 8px; }
 
 .quest-title {
     font-size: 28px;
@@ -518,7 +561,7 @@
 .wl-plate {
     flex-direction: row;
     align-items: center;
-    background-color: rgba(10, 14, 40, 0.70);
+    background-color: rgba(10, 14, 40, 0.88);
     border-radius: 18px;
     border-width: 1px;
     border-color: rgba(120, 150, 255, 0.30);
@@ -545,7 +588,7 @@
 }
 
 .wl-sub {
-    font-size: 20px;
+    font-size: 22px;
     color: rgb(190, 198, 240);
     -unity-text-outline-width: 1px;
     -unity-text-outline-color: rgba(0, 0, 0, 0.85);
@@ -555,7 +598,7 @@
 
 .wl-action { color: rgb(255, 214, 107); }
 .wl-good { color: rgb(95, 240, 230); }
-.wl-muted { color: rgb(150, 158, 205); }
+.wl-muted { color: rgb(176, 184, 228); }
 
 /* ---------- toasts and modal */
 
@@ -685,15 +728,18 @@
     -unity-text-align: middle-center;
 }
 
-/* A ring drawn inside the target button, so the layout never shifts and scroll views never clip it.
-   It breathes by fading between full and dim; with reduced motion the class is never toggled. */
+/* A ring laid over the target button (Hud.Guide puts it beside the button, on the button's own
+   rectangle), so the layout never shifts, a text button keeps sizing to its text and scroll views
+   never clip it. No fill: any tint over a button turns its colour muddy in linear blending, and
+   the button then looks greyed out. It breathes by fading between full and dim; with reduced
+   motion the class is never toggled. */
 .root .guide-ring {
     position: absolute;
     left: 0; top: 0; right: 0; bottom: 0;
     border-width: 4px;
     border-color: rgb(255, 214, 107);
     border-radius: 14px;
-    background-color: rgba(255, 214, 107, 0.08);
+    background-color: rgba(0, 0, 0, 0);
     opacity: 1;
     transition-property: opacity;
     transition-duration: 0.5s;
@@ -703,7 +749,7 @@
 .root .guide-ring-dim { opacity: 0.25; }
 
 /* Gold on a gold button would vanish: the claim button gets a white ring. */
-.root .btn-gold > .guide-ring { border-color: rgb(255, 255, 255); background-color: rgba(255, 255, 255, 0.12); }
+.root .guide-ring-light { border-color: rgb(255, 255, 255); }
 
 /* ---------- reduced motion (Settings.ReducedMotion puts "reduced-motion" on the root): no USS transitions. */
 
@@ -767,6 +813,8 @@
 
 .root.hc .res-icon, .root.hc .opt-icon, .root.hc .chip-icon, .root.hc .row-icon, .root.hc .wl-icon, .root.hc .quest-icon, .root.hc .colony-icon, .root.hc .colony-chevron { opacity: 1; }
 .root.hc .chips { margin-top: 6px; }
+.root.hc .quest-pill .chips { margin-top: 0; }
+.root.hc .row-left > .chips { margin-top: 0; }
 .root.hc .chip-cost { background-color: rgb(6, 8, 26); border-width: 3px; border-color: rgb(214, 220, 255); }
 .root.hc .chip-val { color: rgb(255, 255, 255); }
 .root.hc .chip-short { border-color: rgb(255, 120, 110); }
@@ -777,6 +825,8 @@
 .root.hc .quest-bar { background-color: rgb(40, 44, 70); border-width: 0; }
 .root.hc .quest-head, .root.hc .quest-main, .root.hc .quest-words, .root.hc .quest-more { color: rgb(255, 255, 255); }
 .root.hc .quest-title { color: rgb(255, 255, 255); }
+.root.hc .quest-count { color: rgb(255, 255, 255); }
+.root.hc .btn:disabled .opt-icon { opacity: 1; }
 .root.hc .colony-card { background-color: rgb(22, 27, 62); border-width: 3px; border-color: rgba(214, 220, 255, 0.85); color: rgb(255, 255, 255); }
 .root.hc .colony-col { color: rgb(255, 255, 255); }
 .root.hc .away-val { color: rgb(255, 255, 255); }
