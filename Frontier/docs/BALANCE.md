@@ -1,0 +1,459 @@
+# Balance pass, v0.14.0
+
+What the pacing simulator found when it played 30 days of Project Frontier, what was changed
+(rules version 8), and what is still open. All numbers are prototype tuning (spec section 2).
+
+## Summary
+
+- **The first hour plays the same.** The 16 contracts still take about an hour. No cost at
+  level 5 or below changed, and neither did any contract.
+- **After that, the economy outran every price.** A built-up empire earns about 1M credits an
+  hour by day 1-3 and then levels off. Before this pass, the finite ladders priced in credits
+  ran out almost at once for a player who checks in every few hours:
+  - command station 10: 10 hours to 2 days;
+  - every facility at level 10: day 5-6.
+- **The one endless goal broke later.** Commissions kept growing 35% a round against that flat
+  income, so by day 30 each one took 50-75 hours.
+- **Three numbers changed**, plus one milestone target:
+  - facility levels 6-10 cost 3x more per level;
+  - station levels cost 3.3x more per level (was 1.8x);
+  - commission targets stop growing after round 18;
+  - the Architect milestone needs 24 facilities (was 30, more than seven colonies can hold).
+- **Effect for an engaged player:**
+  - station 10: day 3-8;
+  - every facility maxed: day 10-14;
+  - each late commission: 9-12 hours.
+  - Casual and once-a-day players get the same ladders over two to four weeks.
+
+## Method
+
+### The simulator
+
+`Tests/Frontier.Core.Tests/Pacing/PacingSim.cs` plays a new game through the public commands
+only: `Settle`, `StartSurvey`, `ClaimMission`, `Build`, `Upgrade`, `AssignRoute`, `BuyHauler`,
+`StartResearch`, `StartJump`, `UpgradeStation`, `ClaimContract`, `ClaimMilestone` and the rest.
+It is deterministic for a seed: the seed picks the universe and the jitter on check-in times.
+A 30-day run takes 0.1-2.5 seconds. The economy's fast-forward makes long absences cheap, so
+the cost is the bot's decisions.
+
+**When the player looks** (game starts 09:00 on day 0):
+
+- **First session (2 hours):** a check-in every 15 seconds for 20 minutes (a new player tapping
+  through the opening), then every 10 minutes.
+- **After that, one of three profiles:**
+
+| Profile | Check-ins a day | Times (±20 min) | Each check-in |
+|---|---|---|---|
+| Engaged | 7 | 07:30, 10:00, 12:30, 15:00, 17:30, 20:00, 22:30 | 2-5 min, acting every 2 min |
+| Casual | 2 | 08:00, 22:00 (a 14-hour day gap) | same |
+| Daily | 1 | 20:00 (24 hours apart) | same |
+
+Between check-ins the game is closed: production runs only on the accrual budget.
+
+**What the player does at each check-in**, repeated until nothing more can be done:
+
+1. **Claims:** arrived scouts, the contract or commission, and milestones.
+2. **Research:** starts the next project in a fixed sensible order (onboarding projects, cheap
+   bonuses, then the long ones).
+3. **Alloy:**
+   - keeps enough station alloy for the next research, station level and jump, and sells the
+     rest;
+   - leaves auto-sell on when leaving unless it is saving for a large alloy purchase (see
+     Remaining concerns).
+4. **Colonies:**
+   - founds one on the best surveyed world: ore-rich worlds become industry colonies, the first
+     desert, frozen or ocean world a science colony, and gas giants harvest once Orbital
+     Platforms is done;
+   - builds each colony's template (generator, extractor, refineries / labs / harvesters) and
+     buys colony tiers.
+5. **Haulers:** keeps a hauler on every industry colony's alloy route (plus ore routes when ore
+   piles up), buying haulers as needed.
+6. **Exploration:**
+   - buys scouts;
+   - jumps along the shortest lane path to the current sector's exit star, then through its gate;
+   - surveys every unsurveyed world.
+7. **Station:** upgrades it. A station level that is at most a day of income away is saved for
+   before further jumps.
+8. **Upgrades:** fixes each colony's bottleneck: power first, then extraction or refining, then
+   hauler capacity. It also does any upgrade costing under 5% of spare credits. Credits for a
+   jump or station level within three hours of income are kept back.
+
+**What it records:**
+
+- an event log (contracts, commissions, milestones, research, station levels, systems, sectors,
+  colonies, ships, colony tiers, the highest facility level);
+- a snapshot at the end of every day (credits, income, ladder positions, commissions, capped
+  offline hours, empty check-ins, what the player is saving for);
+- bottleneck dumps (each colony's and route's limit) at 2 h, 6 h and days 1, 3 and 10.
+
+**Caveat:** the bot is a tireless optimiser. The Engaged profile is an upper bound on speed.
+A typical person is slower, so read Engaged as "how fast it can go" and Casual or Daily as
+"what most players see".
+
+### Running it
+
+- **Tests:** `dotnet test Tests\Frontier.Core.Tests` runs the pacing tests (`PacingTests.cs`,
+  about 5 s) with everything else.
+- **Full report** (five seeds × three profiles × 30 days, before and after this pass, about 30 s):
+
+  ```powershell
+  $env:FRONTIER_PACING_REPORT = "$PWD\pacing.txt"
+  dotnet test Tests\Frontier.Core.Tests --filter PacingReport.WriteFullReport
+  ```
+
+  "Before" is the old balance rebuilt from config (`PacingReport.BaselineConfig`). The one
+  exception is the Architect milestone target: milestones are static, and the target does not
+  affect pacing.
+- **Comparing variants:** `PacingReport.Sweep` (set `FRONTIER_PACING_SWEEP`) runs balance
+  variants side by side. It is how the numbers below were chosen.
+
+## Before: what the simulator found
+
+Each entry is the range over five seeds (2026, 7, 12345, 99, 31337). "d3.2" means 3.2 days
+after the game started; "h" and "m" are hours and minutes.
+
+| Ladder | Engaged | Casual | Daily |
+|---|---|---|---|
+| All 16 contracts | 50m-1.3h | 50m-1.3h | 50m-1.3h |
+| All 22 research projects | 24h-d1.0 | d3.0 | d5.5 |
+| Station level 5 | 44m-1.1h | 44m-1.1h | 44m-1.1h |
+| **Station level 10** | **9.8h-d2.4** | d1.6-d10.6 | d3.5-d20.5 |
+| First facility at level 10 | 6.1h-13.7h | 23h-d3.0 | 11h-d4.5 |
+| **Every facility maxed** | **d5-d6** | d16-d22 (one seed: never) | never |
+| 7 colonies | 22-24h | d3.0-d3.6 | d5.5-d6.5 |
+| Sector 2 / sector 3 | d1.1-d1.3 / d2.0-d3.6 | d3.9-d4.0 / d7.5-d10 | d7.4-d7.5 / d13.5-d15.5 |
+| Commissions by day 7 / day 30 | 68-73 / 105-110 | 27-35 / 71-80 | 18-24 / 46-50 |
+| **Longest of the last 8 commissions** | **53-74 h** | 14-24 h | 24 h |
+| All 33 milestones | d4.2-d5.6 | d14.6-d18.6 | never (no 50 commissions) |
+| Income, day 1 / 3 / 7 / 29 (per hour) | 0.6-1.0M / 0.8-1.1M / 1.0-1.2M / 0.8-1.1M | 0.3-0.6M / 0.5-0.9M / 0.6-1.1M / 0.9-1.2M | 0.4-0.6M / 0.5-0.8M / 0.6-1.0M / 0.9-1.2M |
+
+### 1. The economy reaches its ceiling on day 1-3
+
+Income climbs from 25-75K an hour in the first half hour to 100-250K in the second hour and
+0.6-1M by day 1. It then levels off at about 1M an hour: seven colonies, every facility
+maxed, every research bonus.
+
+The climb is fast because upgrades at levels 1-5 pay for themselves in seconds to minutes. One
+extractor level is about 0.35 ore a second before bonuses, worth roughly 27K credits an hour
+once refined and sold, and costs 140-520 credits.
+
+The top levels add surprisingly little. Levels 6-10 are only about 40% of a colony's final
+output; most of the ceiling comes from the number of colonies, research bonuses and levels 1-5.
+Making levels 6-10 51 times dearer barely moved the income curve in the sweeps. So the ceiling
+cannot be lowered without touching the onboarding. Instead, the long-term prices have to be set
+against it.
+
+### 2. The finite ladders were gone in a day or two
+
+Against 1M an hour, almost every long-term price was small:
+
+- **Station:** level 10 cost 165K, under ten minutes of income.
+- **Facilities:** a level-10 refinery cost 19K.
+- **Credits pile up:** an engaged player ended day 0 with 6M unspent and day 7 with 150M, with
+  nothing left to buy but jumps.
+
+The station is meant to be the long-term goal: the existing test is called "upgrade costs
+rise to a long-term goal".
+
+### 3. Commissions outgrew income
+
+Each kind's target grows 35% a round, every four commissions, without limit. Income stops
+growing, so each round takes 35% longer than the last.
+
+- **Early:** the first rounds finish within the same check-in (0-0.2 h), and an engaged player
+  claims 15-18 commissions on day 0.
+- **Late:** by day 25-30 an ore commission takes 50-75 hours.
+
+Measured rates at a full economy (day 14): about 45K alloy delivered, 100K ore extracted,
+10-13K data and 1M credits an hour. The ore commission is the slowest kind, about seven times
+an alloy one.
+
+### 4. Offline caps never bind
+
+Autonomous Operations (24-hour accrual) is the eleventh project in the bot's order. It
+finishes about 45 minutes into the first session.
+
+- **Effect:** no run lost more than 25 minutes of production to the cap in any day.
+  That includes the once-a-day player, whose 24-hour gaps match the 24-hour cap.
+- **Coming back:** every return is fully rewarded. For an engaged player that is 2.5 hours of
+  production, about 2.5M credits at the ceiling.
+- **The 12-hour base cap** only matters in the first hour.
+- **Long Watch (36 h)** only helps a player who skips a day.
+
+This is generous rather than broken. See Remaining concerns.
+
+### 5. One milestone could not be reached normally
+
+Architect asked for 30 facilities built. Seven colonies of four sites hold 28 (29 with an ocean
+world). The bot reached 32 of 33 milestones in every run. Before the fix, Architect needed an
+ocean world or demolishing and rebuilding.
+
+### 6. What was fine
+
+- **Opening:**
+  - first discovery at about 30 seconds;
+  - contracts 1-8 within 5 minutes;
+  - second colony at 3 minutes;
+  - all 16 contracts in 40-80 minutes;
+  - first commission in the first session.
+- **Sectors** slow down quadratically: about 18-20 sectors in 30 days for Engaged, 6 for
+  Casual, 4 for Daily. Jump and gate prices keep the endless map paced, and the late pace is
+  set as much by scout flight time and alloy as by credits.
+- **Gas Harvester income** (3 credits a second at level 1, about 21 at level 10 with bonuses) is
+  in line with an industry colony at the same level, without needing a hauler.
+
+## The changes
+
+All are in `GameConfig` (`Definitions.cs`) except the milestone target (`Milestones.cs`).
+`RulesVersion` is 8. Saves need nothing new: no state changed, and an old save simply sees the
+new prices for its next purchase.
+
+### 1. Facility levels 6-10 cost 3x more per level (new `UpgradeSteepFromLevel = 5`, `UpgradeSteepGrowthPermille = 3000`)
+
+`GameConfig.CostCredits` now grows a facility's price by its own factor per level as before,
+and from level 6 also by 3x a level: ×3, ×9, ×27, ×81 and ×243 at levels 6-10.
+
+| Facility | L5 (unchanged) | L6 | L7 | L8 | L9 | L10 |
+|---|---|---|---|---|---|---|
+| Generator | 305 | 458 → 1,374 | 687 → 6,183 | 1,031 → 27,837 | 1,547 → 125,307 | 2,321 → 564,003 |
+| Extractor | 523 | 811 → 2,433 | 1,258 → 11,322 | 1,950 → 52,650 | 3,023 → 244,863 | 4,686 → 1,138,698 |
+| Refinery | 1,837 | 2,940 → 8,820 | 4,704 → 42,336 | 7,527 → 203,229 | 12,044 → 975,564 | 19,271 → 4,682,853 |
+| Laboratory | 1,445 | 2,312 → 6,936 | 3,700 → 33,300 | 5,920 → 159,840 | 9,472 → 767,232 | 15,156 → 3,682,908 |
+| Depot | 608 | 912 → 2,736 | 1,368 → 12,312 | 2,052 → 55,404 | 3,078 → 249,318 | 4,617 → 1,121,931 |
+| Gas Harvester | 2,951 | 4,722 → 14,166 | 7,556 → 68,004 | 12,090 → 326,430 | 19,344 → 1,566,864 | 30,951 → 7,521,093 |
+
+**Why:** output grows linearly (+35-50% of level 1 per level) while costs grew only 1.5-1.6x.
+Level 10 repaid itself in under an hour, so every facility was maxed by day 5-6 and the
+Pinnacle and Overhaul milestones came on day 0.
+
+- **Payback now:** level 6 still repays within hours, level 10 in about a day at full income.
+- **The ladder:** fully maxing the empire takes the second week for an engaged player and three
+  weeks or more for casual and daily players.
+- **Onboarding:** nothing at level 5 or below changed, so it is untouched. Alloy costs and build
+  times are also unchanged.
+
+**Values swept:** 1.8, 2.2, 2.5, 2.7, 2.8, 3.0 and 3.2, from levels 4 and 5.
+
+- 2.2 and below changed nothing visible.
+- 2.8-3.2 all gave a one-to-two-week ladder.
+- 3.0 is the round choice.
+
+### 2. Station levels cost 3.3x more per level (`StationCreditGrowthPermille` 1800 → 3300)
+
+| Level | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
+|---|---|---|---|---|---|---|---|---|---|
+| Before | 1,500 | 2,700 | 4,860 | 8,748 | 15,747 | 28,345 | 51,021 | 91,838 | 165,309 |
+| After | 1,500 | 4,950 | 16,335 | 53,906 | 177,890 | 587,037 | 1,937,223 | 6,392,836 | 21,096,359 |
+
+**Why:** the station is the game's stated long-term goal, but level 10 cost under ten minutes
+of a built-up economy and was reached on the first evening (Engaged) or the second day
+(Casual). Now:
+
+- **Level 2** is still a first-session purchase at about a jump's price.
+- **Level 5 (Harbourmaster)** comes at 1.4-3.5 hours for an engaged player.
+- **Level 10 (Citadel)** costs about 21 hours of full income.
+
+Alloy prices, upgrade times and every station bonus are unchanged; alloy still fits the storage
+of the level before.
+
+**Values swept:** 2.4, 3.0, 3.3 and 3.5.
+
+- 3.0 left level 10 at day 2-3 for Engaged.
+- 3.5 (34M) delayed it to day 16-18 or past day 30, because the player kept choosing jumps
+  instead.
+- 3.3 puts it in the first or second week.
+
+### 3. Commission targets stop growing after round 18 (`CommissionMaxSteps` 60 → 18)
+
+The cap already existed as an overflow guard at 60 rounds, which nobody reaches. At 18 rounds
+(about 70 commissions, around day 7 for an engaged player), targets settle at about 220 times
+the first one:
+
+| Kind | Target at the cap |
+|---|---|
+| Alloy | 33K |
+| Ore | 555K |
+| Credits | 1.3M |
+| Data | 33K |
+
+At a full economy that is roughly 1, 6, 1.5 and 3 hours of production. Claims only happen at
+check-ins, so an engaged player sees 2-14 hours per commission. Rewards grow until the same
+round and then stay fixed: 135K credits for an alloy commission.
+
+**Why:** income stops growing on day 1-3, so any target that grows exponentially for ever
+eventually takes days. Capping the growth turns commissions into a steady stream: about one
+per check-in for Casual and Daily players and four to six a day for Engaged, through the whole
+month.
+
+**Alternatives considered:**
+
+- *Slower growth* (1.2-1.25) only postpones the problem.
+- *Sizing each commission from the player's current rates* is the principled fix, but needs new
+  saved state.
+
+**Not changed:** growth per round (1.35) and the round-0 targets, so the first commissions play
+as before.
+
+### 4. Architect needs 24 facilities (was 30)
+
+Six colonies of four sites: reachable with the base colony limit and tier 2, without
+demolishing anything.
+
+### Tests edited
+
+**`StationTests.UpgradeCostsAndTimesRiseToALongTermGoal`:** the expected credit price table is
+the new one above.
+
+- **Unchanged in that test:** its alloy and time rows and its other assertions (level 10 takes
+  about two hours; each level's alloy fits the storage before it).
+- **Why the edit:** this test exists to pin the station prices, which change 2 deliberately.
+
+**Not edited:**
+
+- golden generator tests;
+- save-compatibility tests;
+- `ScriptedPlayerCompletesTheWholeLoop`.
+
+The scripted player now finishes its 16 contracts in 41 minutes instead of 65. Contracts 1-9
+land at the same times. Afterwards it no longer spends its credits on generator levels 6+,
+which it bought whenever it could, so the jumps for Charted Space come sooner.
+
+## After
+
+Same five seeds, same bot:
+
+| Ladder | Engaged | Casual | Daily |
+|---|---|---|---|
+| All 16 contracts | 40m-1.2h | 40m-1.2h | 40m-1.2h |
+| All 22 research projects | 24h-d1.0 | d3.0 | d5.5 |
+| Station level 5 | 1.4h-3.5h | 1.4h-12.9h | 1.4h-11.1h |
+| **Station level 10** | **d3.2-d8.3** | d7.6-d13.6 | d14.5-d24.5 |
+| First facility at level 10 | d1.2-d3.9 | d6.0-d10.0 | d7.5-d17.4 |
+| **Every facility maxed** | **d10-d14** | d17-d25 | not within 30 days |
+| 7 colonies | 22-23h | d3.0 | d5.5 |
+| Sector 2 / sector 3 | d1.1-d1.3 / d2.0-d2.5 | d3.9-d4.5 / d6.9-d8.6 | d7.5-d9.5 / d13.5-d17.4 |
+| Commissions by day 7 / day 30 | 67-72 / **155-180** | 27-30 / 72-77 | 18-21 / 44-49 |
+| **Longest of the last 8 commissions** | **9-12 h** | 14 h | 24 h |
+| All 33 milestones | d5.1-d8.3 | d16-d18.5 | never (no 50 commissions) |
+| Income, day 1 / 3 / 7 / 29 (per hour) | 0.5-0.9M / 0.8-1.2M / 1.0-1.2M / 0.9-1.2M | 0.2-0.5M / 0.4-0.7M / 0.5-1.1M / 1.0-1.2M | 0.2-0.5M / 0.3-0.6M / 0.3-0.9M / 0.9-1.2M |
+
+The Casual and Daily commission counts barely move. Those players claim at most one per visit,
+and their commissions were already shorter than the time between visits.
+
+### One engaged player, day by day (seed 2026)
+
+| Day | Station before / after | Facility levels to max, after | Commissions before / after | Credits banked before / after | Production income/h before / after |
+|---|---|---|---|---|---|
+| 0 | 9 / 8 | 94 | 17 / 14 | 6.2M / 1.2M | 290K / 180K |
+| 1 | 9 / 8 | 66 | 26 / 23 | 25M / 13M | 840K / 640K |
+| 3 | 10 / 9 | 19 | 43 / 41 | 68M / 6.6M | 1.03M / 1.03M |
+| 7 | 10 / 9 | 9 | 69 / 68 | 153M / 21M | 1.07M / 1.07M |
+| 10 | 10 / 10 | 6 | 82 / 81 | 205M / 39M | 1.06M / 1.10M |
+| 14 | 10 / 10 | 0 | 92 / 99 | 269M / 55M | 1.06M / 1.05M |
+| 21 | 10 / 10 | 0 | 101 / 129 | 336M / 111M | 1.01M / 1.06M |
+| 29 | 10 / 10 | 0 | 108 / 164 | 365M / 93M | 1.10M / 0.89M |
+
+Commission durations for this seed, last round before → after:
+
+- before: alloy 9.6 h, ore 70 h, credits 19 h, data 28.5 h;
+- after: alloy 2.7-11 h, ore 7-14 h, credits 2-3 h, data 3-11 h.
+
+## Pacing tests
+
+`Tests/Frontier.Core.Tests/Pacing/PacingTests.cs` runs four 30-day games once and shares them:
+
+- Engaged, seeds 2026 and 99;
+- Casual, seed 7;
+- Daily, seed 2026.
+
+The suite takes about 5 seconds. Bands come from all five seeds, with margin:
+
+| Test | Band |
+|---|---|
+| First discovery and contract | First Light within 1 minute, Foothold within 2, a second colony within 15 minutes, at least 5 contracts in the first 15 minutes |
+| All 16 contracts | within 3 hours; first commission on day 0 |
+| Station | level ≤ 9 at the end of day 1, ≥ 5 by day 14, 10 by day 30. Engaged reaches level 10 between day 2 and day 21, Casual not before day 4, Daily not before day 7 |
+| Facilities | Engaged has ≥ 10 levels left to buy after day 2, everything maxed by day 21, and no level 10 before hour 18. Casual has ≥ 10 levels left after day 6 |
+| Research and colonies | all 22 projects within a week; 5 colonies within 3 hours |
+| Commissions | Engaged: ≥ 30 by day 7, ≥ 40 more in the second half of the month, each of the last 8 at most 18 hours. Casual ≥ 15 by day 7; Daily ≥ 30 by day 30 |
+| Sectors | Engaged: sector 2 by day 4, sector 3 by day 10, ≥ 6 sectors by day 30. Casual: sector 2 by day 10. Daily: sector 2 by day 14 |
+| No dead air | Engaged and Casual: no 24-hour window after day 1 without a meaningful event (anything but a plain facility upgrade). Engaged: at most a quarter of check-ins find nothing to do |
+| Milestones | Engaged reaches all 33, but not within 3 days |
+| Determinism | a 3-day rerun logs the same events at the same times |
+
+Run against the old balance, three of these tests fail, one for each change:
+
+- `TheStationIsALongTermGoal`;
+- `FacilityLevelsLastDaysNotHours`;
+- `CommissionsKeepComingWithoutOutgrowingIncome`.
+
+## Remaining concerns
+
+### Credits pile up late
+
+An engaged player banks 50-100M from week 2. Once the station and facilities are done, jumps
+are the only credit sink, and their pace is set by scout flight time and alloy as much as by
+credits. A late-game sink is needed if credits should keep meaning something:
+
+- an eighth or ninth colony;
+- colony tier 4;
+- a credit price on research;
+- more station levels.
+
+### Auto-sell is all-or-nothing
+
+With alloy auto-sell on, nothing reaches station storage. With it off, the station fills in
+minutes at mid-game rates and every alloy route stalls.
+
+Saving alloy therefore costs whole absences of production. A once-a-day player loses about a
+day of alloy income whenever they save for a big purchase: station 9-10 (1,084 and 1,735 alloy),
+or a late jump (20 alloy per open system, 3x through a gate: 3,000 alloy at 150 systems). The
+bot accepts that stall only for large needs; real players will notice it.
+
+**Suggestion:** auto-sell above a reserve the player sets. This is a Core and HUD change, so it
+was not made here.
+
+### Offline caps are generous
+
+Autonomous Operations (24 h) is cheap and early, so the 12-hour base cap is felt only in the
+first hour, and a player returning once a day loses nothing.
+
+That matches the spec ("no hard pressure to log in every few hours"). If the caps are meant to
+be felt, the option is to move Autonomous Operations deeper in the Development branch.
+
+### Research is a first-days ladder
+
+All 22 projects are done on day 1 (Engaged), day 3 (Casual) or day 5 (Daily). Their durations
+are pinned at 90 minutes or less by a design test, and the spec does not ask research to last
+weeks, so they were left alone. Sector Gate is what holds sector 2 back to day 1.
+
+### Early commissions are trivial
+
+Rounds 0-6 finish within the check-in that starts them, because the round-0 targets (150 alloy,
+2,500 ore) were set for a much smaller economy. An engaged player claims about 15 on day 0.
+
+This is harmless: it is a burst of rewards right after the contracts. It could be tidied by
+raising the round-0 targets, which a SpecialisationTests check pins.
+
+### The kinds are uneven
+
+At the cap an ore commission takes 4-6 times as long as an alloy one, and a data commission
+depends on how far the science colony was upgraded. Lowering the ore base, or measuring
+delivered ore rather than extracted ore, would even them out.
+
+### Milestone rewards stop mattering
+
+Late milestone rewards are fixed: Tycoon pays 200K for earning 100M. Against 1M an hour they
+are symbolic. That is harmless, but they could scale with the tier if they should matter.
+
+### The bot is one player
+
+It never demolishes, never re-focuses a colony and settles greedily. It also values jumps and
+the station by fixed rules.
+
+Real players will be slower in the first days. They may also prefer the station over jumps,
+or the reverse. The Casual and Daily profiles bracket this, but a playtest should confirm two
+things:
+
+- the first-evening experience (station 5 and facility levels 6-7 within the first session);
+- that saving almost a day of income for station 10 feels like a goal rather than a wall.

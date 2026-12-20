@@ -51,6 +51,10 @@ namespace Frontier.Core.Tests.Pacing
         public int MilestonesClaimed;
         public long HighestFacilityLevel;
         public long FacilityLevels;
+        /// <summary>Levels still to buy before every standing facility is at its maximum.</summary>
+        public long LevelsToMax;
+        /// <summary>Whole units produced during the day: alloy delivered, ore extracted, research data.</summary>
+        public long AlloyDelivered, OreExtracted, DataProduced;
         public int Haulers;
         public int Scouts;
         /// <summary>Hours of absence during the day in which nothing was produced because the accrual cap ran out.</summary>
@@ -72,7 +76,23 @@ namespace Frontier.Core.Tests.Pacing
         /// <summary>Hours each commission took from the claim before it to its own claim.</summary>
         public readonly List<double> CommissionHours = new List<double>();
         public Game Game;
-        /// <summary>Bottleneck dumps (days 1, 3 and 10) when requested; null otherwise.</summary>
+        /// <summary>{game time in ms, lifetime credits from production} at every check-in.</summary>
+        public readonly List<long[]> Production = new List<long[]>();
+
+        /// <summary>Average production income per hour between two times (hours), in whole credits.</summary>
+        public long IncomeBetween(double fromHours, double toHours)
+        {
+            long[] a = null, b = null;
+            foreach (var p in Production)
+            {
+                if (a == null && p[0] >= fromHours * 3600_000) a = p;
+                if (p[0] <= toHours * 3600_000) b = p;
+            }
+            if (a == null || b == null || b[0] <= a[0]) return 0;
+            return (long)((decimal)(b[1] - a[1]) / Units.Credits * 3600_000 / (b[0] - a[0]));
+        }
+
+        /// <summary>Bottleneck dumps (2 h, 6 h, days 1, 3 and 10) when requested; null otherwise.</summary>
         public StringBuilder Diagnostics;
 
         /// <summary>Events in time order (research and station events are logged when they finish, which can be before the check-in that notices them).</summary>
@@ -136,12 +156,12 @@ namespace Frontier.Core.Tests.Pacing
                     sb.AppendLine(string.Format(ci, "  {0,8}  {1,-10} {2}", Stamp(e.AtMs), e.Kind, e.Label));
                 }
             }
-            sb.AppendLine(" day  credits   earned/h  prod/h   stn sys sec col res  con  com  ms  maxLv lvls  hl sc  capped  empty  waiting for");
+            sb.AppendLine(" day  credits   earned/h  prod/h   stn sys sec col res  con  com  ms  maxLv lvls tomax hl sc  capped  empty  waiting for");
             foreach (var d in DayStats)
             {
-                sb.AppendLine(string.Format(ci, " {0,3} {1,9} {2,9} {3,8} {4,4} {5,3} {6,3} {7,3} {8,3} {9,4} {10,4} {11,3} {12,5} {13,5} {14,3} {15,2} {16,6:0.0}h {17,3}/{18,-2} {19}",
+                sb.AppendLine(string.Format(ci, " {0,3} {1,9} {2,9} {3,8} {4,4} {5,3} {6,3} {7,3} {8,3} {9,4} {10,4} {11,3} {12,5} {13,5} {14,5} {15,2} {16,2} {17,6:0.0}h {18,3}/{19,-2} {20}",
                     d.Day, Short(d.Credits), Short(d.Earned / 24), Short(d.Produced / 24), d.StationLevel, d.Systems, d.Sector, d.Colonies,
-                    d.ResearchDone, d.ContractIndex, d.Commissions, d.MilestonesClaimed, d.HighestFacilityLevel, d.FacilityLevels,
+                    d.ResearchDone, d.ContractIndex, d.Commissions, d.MilestonesClaimed, d.HighestFacilityLevel, d.FacilityLevels, d.LevelsToMax,
                     d.Haulers, d.Scouts, d.CappedHours, d.EmptyCheckIns, d.CheckIns, d.Waiting));
             }
             if (CommissionHours.Count > 0)
@@ -168,8 +188,13 @@ namespace Frontier.Core.Tests.Pacing
             var g = Game;
             int milestones = 0;
             foreach (var m in Milestones.All) milestones++;
+            string maxed = "never";
+            foreach (var d in DayStats) if (d.LevelsToMax == 0 && d.Colonies >= g.MaxColonies()) { maxed = "day " + d.Day; break; }
             return "research " + When("research", g.Config.Research.Count, true)
+                + ", station 5 " + When("station", 5, false)
                 + ", station 10 " + When("station", g.Config.StationMaxLevel, false)
+                + ", all facilities maxed " + maxed
+                + ", 50 commissions " + When("commission", 50, true)
                 + ", 16 contracts " + When("contract", g.Config.Contracts.Count, false)
                 + ", " + g.MaxColonies() + " colonies " + When("colonies", g.MaxColonies(), false)
                 + ", level 10 " + When("facility", 10, false)
@@ -287,8 +312,8 @@ namespace Frontier.Core.Tests.Pacing
         {
             var dayStats = new PacingDay { Day = 0 };
             long firstSessionEnd = 2 * Hour;
-            for (long t = 0; t < 20 * Minute; t += 15 * Second) CheckIn(t, dayStats);
-            for (long t = 20 * Minute; t <= firstSessionEnd; t += 10 * Minute) CheckIn(t, dayStats);
+            for (long t = 0; t < 20 * Minute; t += 15 * Second) CheckIn(t, dayStats, 15 * Second);
+            for (long t = 20 * Minute; t <= firstSessionEnd; t += 10 * Minute) CheckIn(t, dayStats, 10 * Minute);
 
             for (int day = 0; day < days; day++)
             {
@@ -299,8 +324,8 @@ namespace Frontier.Core.Tests.Pacing
                     if (at <= firstSessionEnd + 30 * Minute) continue;   // day 0 morning is the first session
                     long length = _rng.Range(2, 6) * Minute;
                     bool did = false;
-                    for (long t = at; t < at + length; t += 2 * Minute) did |= CheckIn(t, dayStats);
-                    did |= CheckIn(at + length, dayStats);
+                    for (long t = at; t < at + length; t += 2 * Minute) did |= CheckIn(t, dayStats, 2 * Minute);
+                    did |= CheckIn(at + length, dayStats, DayMs / Slots(profile).Length);
                     dayStats.CheckIns++;
                     if (!did) dayStats.EmptyCheckIns++;
                 }
@@ -317,7 +342,8 @@ namespace Frontier.Core.Tests.Pacing
         }
 
         /// <summary>Opens the game at <paramref name="t"/> and plays. Returns true if the player bought or started anything.</summary>
-        private bool CheckIn(long t, PacingDay day)
+        /// <param name="away">Roughly how long until the player looks again (decides auto-sell on leaving).</param>
+        private bool CheckIn(long t, PacingDay day, long away)
         {
             if (t <= _now && _now > 0) return false;
             _now = t;
@@ -326,6 +352,7 @@ namespace Frontier.Core.Tests.Pacing
             day.CappedHours += report.IdleTicks / 3600.0;
             NoteJobs();
             _earnings.Add(new[] { t, _g.CreditsEarnedTotal() });
+            _r.Production.Add(new[] { t, _g.State.Stats.CreditsIncome });
 
             _didSomething = false;
             for (int pass = 0; pass < 12; pass++)
@@ -333,19 +360,20 @@ namespace Frontier.Core.Tests.Pacing
                 bool any = Step(abs);
                 if (!any) break;
             }
+            Leave(abs, away);
             Observe();
-            if (_r.Diagnostics != null && _diagnosed < DiagnoseDays.Length && t >= DiagnoseDays[_diagnosed] * DayMs) Diagnose(DiagnoseDays[_diagnosed++]);
+            if (_r.Diagnostics != null && _diagnosed < DiagnoseHours.Length && t >= DiagnoseHours[_diagnosed] * Hour) { _diagnosed++; Diagnose(PacingResult.Stamp(t)); }
             return _didSomething;
         }
 
-        private static readonly int[] DiagnoseDays = { 1, 3, 10 };
+        private static readonly int[] DiagnoseHours = { 2, 6, 24, 72, 240 };
         private int _diagnosed;
 
         /// <summary>What limits each colony and route right now, for the report.</summary>
-        private void Diagnose(int day)
+        private void Diagnose(string when)
         {
             var sb = _r.Diagnostics;
-            sb.AppendLine("  day " + day + " bottlenecks (credits " + PacingResult.Short(_g.State.Credits) + ", income/h " + PacingResult.Short(IncomePerHour()) + ", haulers " + _g.CountHaulers() + "/" + _g.MaxHaulers() + "):");
+            sb.AppendLine("  " + when + " bottlenecks (credits " + PacingResult.Short(_g.State.Credits) + ", income/h " + PacingResult.Short(IncomePerHour()) + ", haulers " + _g.CountHaulers() + "/" + _g.MaxHaulers() + "):");
             foreach (var c in _g.State.Colonies)
             {
                 var cp = _g.Plan.FindColony(c.Id);
@@ -371,6 +399,10 @@ namespace Frontier.Core.Tests.Pacing
             var st = _g.State;
             long earned = _g.CreditsEarnedTotal();
             long produced = st.Stats.CreditsIncome;
+            d.AlloyDelivered = (st.Stats.AlloyDelivered - _dayStats[0]) / Units.Alloy;
+            d.OreExtracted = (st.Stats.OreExtracted - _dayStats[1]) / Units.Ore;
+            d.DataProduced = (st.Stats.DataProduced - _dayStats[2]) / Units.Data;
+            _dayStats = new[] { st.Stats.AlloyDelivered, st.Stats.OreExtracted, st.Stats.DataProduced };
             d.Earned = earned - _dayEarnedStart;
             d.Produced = produced - _dayProducedStart;
             _dayEarnedStart = earned;
@@ -388,6 +420,9 @@ namespace Frontier.Core.Tests.Pacing
             long levels = 0;
             foreach (var c in st.Colonies) foreach (var f in c.Facilities) levels += f.Level;
             d.FacilityLevels = levels;
+            long toMax = 0;
+            foreach (var c in st.Colonies) foreach (var f in c.Facilities) toMax += _g.Config.Facilities[f.Type].MaxLevel - f.Level;
+            d.LevelsToMax = toMax;
             d.Haulers = _g.CountHaulers();
             d.Scouts = _g.CountScouts();
             d.Waiting = _waiting;
@@ -395,6 +430,7 @@ namespace Frontier.Core.Tests.Pacing
         }
 
         private long _dayEarnedStart, _dayProducedStart;
+        private long[] _dayStats = new long[3];
 
         // ------------------------------------------------------------------ one pass of decisions
 
@@ -497,10 +533,33 @@ namespace Frontier.Core.Tests.Pacing
                 if (target >= 0) want += _g.JumpCostAlloy(target);
             }
             want = Math.Min(want, cap * 9 / 10);
+            _alloyWant = want;
             long have = _g.State.Station.Alloy / Units.Alloy;
             bool sell = have >= want;
             if (sell != _g.State.AutoSellAlloy) _g.SetAutoSell(Res.Alloy, sell, now);
             if (have > want && _g.HasJumpDrive()) _g.Sell(Res.Alloy, have - want, now);
+        }
+
+        private long _alloyWant;
+
+        /// <summary>
+        /// Before closing the game. While saving alloy, auto-sell is off; but if the haulers would
+        /// fill the station long before the next visit the routes would stall there (the HUD says
+        /// "station full"), so the player turns auto-sell back on, unless the alloy still missing
+        /// is more than a few minutes of deliveries: then they accept one stalled absence to get it.
+        /// </summary>
+        private void Leave(long now, long away)
+        {
+            if (_g.State.AutoSellAlloy) return;
+            long inflow = 0;   // internal alloy per tick
+            foreach (var rp in _g.Plan.Routes)
+                if (rp.Resource == Res.Alloy && !rp.Sold && _g.FindRouteByShip(rp.ShipId).ToLoc == 0) inflow += rp.Rate;
+            if (inflow <= 0) return;
+            long space = _g.Plan.StationAlloyCap - _g.State.Station.Alloy;
+            long missing = _alloyWant * Units.Alloy - _g.State.Station.Alloy;
+            bool wouldStall = inflow * (away / Units.TickMs) > 2 * space;
+            bool bigNeed = missing > inflow * 240;
+            if (wouldStall && !bigNeed) _g.SetAutoSell(Res.Alloy, true, now);
         }
 
         // ------------------------------------------------------------------ colonies
@@ -686,7 +745,11 @@ namespace Frontier.Core.Tests.Pacing
                 {
                     long credits = _g.JumpCostCredits(target);
                     bool comfortable = credits * Units.Credits <= _g.State.Credits / 3;
-                    if ((progress || comfortable) && Did(_g.StartJump(target, now))) any = true;
+                    // A station level being saved for (or a cheaper one) comes first.
+                    long station = StationGoal();
+                    if (station == 0 && StationCost() > 0 && StationCost() < credits * Units.Credits) station = StationCost();
+                    bool waitForStation = station > 0 && _g.State.Credits < station + credits * Units.Credits;
+                    if ((progress && !waitForStation || comfortable) && Did(_g.StartJump(target, now))) any = true;
                 }
             }
 
@@ -780,6 +843,34 @@ namespace Frontier.Core.Tests.Pacing
             return Did(_g.UpgradeStation(now));
         }
 
+        /// <summary>Credits (internal) for the next jump towards the gate, or 0 when there is none.</summary>
+        private long ProgressJumpCost()
+        {
+            if (!_g.HasJumpDrive()) return 0;
+            bool progress;
+            int target = JumpTarget(out progress);
+            return target >= 0 && progress ? _g.JumpCostCredits(target) * Units.Credits : 0;
+        }
+
+        /// <summary>
+        /// The next station level when the player is saving for it: it takes at most a day of
+        /// income. Jumps wait for it, so an expensive level is not starved by an endless run of
+        /// cheaper jumps. 0 when the station is not the goal.
+        /// </summary>
+        private long StationGoal()
+        {
+            long cost = StationCost();
+            if (cost <= 0) return 0;
+            return cost <= _g.State.Credits + 24 * IncomePerHour() ? cost : 0;
+        }
+
+        /// <summary>Credits (internal) for the next station level, or 0 when it cannot be bought now.</summary>
+        private long StationCost()
+        {
+            if (_g.StationUpgrading() || _g.StationLevel() >= _g.Config.StationMaxLevel) return 0;
+            return _g.Config.StationUpgradeCredits(_g.StationLevel() + 1) * Units.Credits;
+        }
+
         // ------------------------------------------------------------------ upgrades
 
         private long IncomePerHour()
@@ -810,11 +901,9 @@ namespace Frontier.Core.Tests.Pacing
                 if (target >= 0 && progress) { goal = _g.JumpCostCredits(target) * Units.Credits; what = "jump"; }
                 else if (!_g.HasSectorGates() && _g.IsSystemUnlocked(GalaxyGenerator.ExitStarOf(_g.FurthestSector() - 1))) what = "gate research";
             }
-            if (!_g.StationUpgrading() && _g.StationLevel() < _g.Config.StationMaxLevel)
-            {
-                long s = _g.Config.StationUpgradeCredits(_g.StationLevel() + 1) * Units.Credits;
-                if (s < goal) { goal = s; what = "station " + (_g.StationLevel() + 1); }
-            }
+            long station = StationGoal();
+            if (station > 0) { goal = station; what = "station " + (_g.StationLevel() + 1); }
+            else if (StationCost() > 0 && StationCost() < goal) { goal = StationCost(); what = "station " + (_g.StationLevel() + 1); }
             long income = IncomePerHour();
             _waiting = goal == long.MaxValue ? what : what + " " + PacingResult.Short(goal) + (income > 0 ? string.Format(CultureInfo.InvariantCulture, " ({0:0.0}h)", Math.Max(0, goal - _g.State.Credits) / (double)income) : "");
             if (goal == long.MaxValue) return 0;

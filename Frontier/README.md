@@ -147,6 +147,22 @@ if a build's version is wrong, or if the local Windows account name appears insi
 - Time only moves forward on a fixed one-second grid, so settling once over a long absence
   gives exactly the same state as settling many times over its pieces.
 
+## Balance and pacing
+
+A pacing simulator (`Tests/Frontier.Core.Tests/Pacing/PacingSim.cs`) plays 30 days of the game
+through the public commands, as an engaged, a casual or a once-a-day player, and logs when each
+contract, milestone, research project, station level and sector arrives. `PacingTests.cs` keeps
+the pacing within broad bands as part of the normal test run.
+
+[docs/BALANCE.md](docs/BALANCE.md) covers the v0.14.0 balance pass: the method, the timeline
+before and after, every number changed and why, and the concerns still open. To regenerate the
+full before/after report (about 30 seconds):
+
+```powershell
+$env:FRONTIER_PACING_REPORT = "$PWD\pacing.txt"
+dotnet test Tests\Frontier.Core.Tests --filter PacingReport.WriteFullReport
+```
+
 ## What has actually been run (2026-12-19)
 
 `.\verify.ps1` runs all of this in one go and prints a summary.

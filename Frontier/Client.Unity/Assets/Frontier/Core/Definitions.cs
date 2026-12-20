@@ -184,7 +184,9 @@ namespace Frontier.Core
         // 4: sector gates lead to further sectors (v0.7.0).
         // 5: the command station can be upgraded (v0.8.0).
         // 6: orbital platforms on gas giants and the Gas Harvester (v0.12.0).
-        public int RulesVersion = 7;
+        // 7: milestones (v0.13.0).
+        // 8: balance pass (v0.14.0): facility levels 6-10, station levels and commissions (docs/BALANCE.md).
+        public int RulesVersion = 8;
         public int GenVersion = 1;
 
         public long StartCredits = 400;
@@ -247,10 +249,14 @@ namespace Frontier.Core
         public int FocusPenaltyPermille = 150;
 
         // Commissions: endless goals after the authored contracts. Each kind's target and reward
-        // grow by these factors every time that kind comes round again.
+        // grow by these factors every time that kind comes round again, for CommissionMaxSteps
+        // rounds; after that they stay the same. Income levels off once the colonies are built up,
+        // so targets that kept growing (60 rounds, as before v0.14.0) made each commission take
+        // 35% longer than the last: two to three days each a month in. Capped at round 18 (about
+        // 220 times the first target) they settle at roughly 1-6 hours at a full economy.
         public int CommissionGrowthPermille = 1350;
         public int CommissionRewardGrowthPermille = 1300;
-        public int CommissionMaxSteps = 60;
+        public int CommissionMaxSteps = 18;
 
         public long HaulerBaseCapacity = 60;
         public int HaulerCapacityGrowthPermille = 300;
@@ -278,9 +284,12 @@ namespace Frontier.Core
         // Command station upgrades (v0.8.0). The cost of reaching level L (2..StationMaxLevel) grows
         // from the level 2 price by the growth factor for every level after 2; so does the time,
         // from 60 seconds at level 2 to about two hours at level 10 (before research).
+        // Credits grow 3.3x a level since v0.14.0 (1.8x before, when level 10 cost 165K, under
+        // an hour of a built-up economy): level 5 about 54K, level 10 about 21M, a goal for the
+        // second week rather than the first evening.
         public int StationMaxLevel = 10;
         public long StationBaseCredits = 1500;
-        public int StationCreditGrowthPermille = 1800;
+        public int StationCreditGrowthPermille = 3300;
         public long StationBaseAlloy = 40;
         public int StationAlloyGrowthPermille = 1600;
         public int StationBaseSeconds = 60;
@@ -293,6 +302,12 @@ namespace Frontier.Core
         public int StationRouteTimePermillePerLevel = 30;
         /// <summary>Ore and alloy sell for this much more per level above 1 (adds to the Trade Exchange group).</summary>
         public int StationMarketPermillePerLevel = 20;
+
+        // Facility upgrades past this level cost this much more again per level, on top of the
+        // facility's own growth (v0.14.0 balance pass). Output grows linearly, so without it the
+        // top levels repaid themselves in an hour or two and every colony was maxed on day one.
+        public int UpgradeSteepFromLevel = 5;
+        public int UpgradeSteepGrowthPermille = 3000;
 
         public int MaxScouts = 3;
         /// <summary>Price of the next scout, indexed by the number already owned.</summary>
@@ -513,7 +528,17 @@ namespace Frontier.Core
             return c;
         }
 
-        public long CostCredits(FacilityDef d, int targetLevel) { return GrowCeil(d.BaseCostCredits, d.CostGrowthPermille, targetLevel - 1); }
+        /// <summary>
+        /// Credits to build (level 1) or upgrade a facility to <paramref name="targetLevel"/>, before
+        /// research: the base cost grown by the facility's own factor per level, and from
+        /// UpgradeSteepFromLevel on by UpgradeSteepGrowthPermille as well.
+        /// </summary>
+        public long CostCredits(FacilityDef d, int targetLevel)
+        {
+            long cost = GrowCeil(d.BaseCostCredits, d.CostGrowthPermille, targetLevel - 1);
+            if (targetLevel > UpgradeSteepFromLevel) cost = GrowCeil(cost, UpgradeSteepGrowthPermille, targetLevel - UpgradeSteepFromLevel);
+            return cost;
+        }
 
         public long CostAlloy(FacilityDef d, int targetLevel)
         {

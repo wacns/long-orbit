@@ -1,0 +1,171 @@
+using System;
+using Xunit;
+
+namespace Frontier.Core.Tests.Pacing
+{
+    /// <summary>
+    /// Locks in the pacing of the v0.14.0 balance pass (docs/BALANCE.md). The simulated player
+    /// (PacingSim) plays 30 days of game time; these tests check broad bands, not exact numbers,
+    /// so ordinary tuning passes but a change that makes a ladder race or stall again fails.
+    /// Bands come from five seeds per profile, with margin; each run happens once and is shared.
+    /// </summary>
+    public class PacingTests
+    {
+        private const int Days = 30;
+
+        private static readonly Lazy<PacingResult> Engaged = new Lazy<PacingResult>(() => PacingSim.Run(2026, Days, PlayerProfile.Engaged));
+        private static readonly Lazy<PacingResult> EngagedOther = new Lazy<PacingResult>(() => PacingSim.Run(99, Days, PlayerProfile.Engaged));
+        private static readonly Lazy<PacingResult> Casual = new Lazy<PacingResult>(() => PacingSim.Run(7, Days, PlayerProfile.Casual));
+        private static readonly Lazy<PacingResult> Daily = new Lazy<PacingResult>(() => PacingSim.Run(2026, Days, PlayerProfile.Daily));
+
+        private static PacingResult[] EngagedRuns() { return new[] { Engaged.Value, EngagedOther.Value }; }
+
+        private static PacingResult[] AllRuns() { return new[] { Engaged.Value, EngagedOther.Value, Casual.Value, Daily.Value }; }
+
+        private static string Why(PacingResult r) { return "seed " + r.Seed + " " + r.Profile + ": " + r.Ladders(); }
+
+        // ------------------------------------------------------------------ the first session
+
+        [Fact]
+        public void TheFirstDiscoveryAndContractComeInTheFirstMinutes()
+        {
+            foreach (var r in AllRuns())
+            {
+                double firstLight = r.FirstHours("contract", 1);
+                Assert.InRange(firstLight, 0, 1 / 60.0);   // the first world is surveyed within a minute
+                Assert.InRange(r.FirstHours("contract", 2), 0, 2 / 60.0);
+                // The first session (10-15 minutes) finishes contracts and opens a second colony.
+                Assert.InRange(r.FirstHours("colonies", 2), 0, 15 / 60.0);
+                Assert.True(r.Count("contract", 15 / 60.0) >= 5, Why(r));
+            }
+        }
+
+        [Fact]
+        public void EveryAuthoredContractIsDoneOnTheFirstDay()
+        {
+            foreach (var r in AllRuns())
+            {
+                double all = r.FirstHours("contract", r.Game.Config.Contracts.Count);
+                Assert.InRange(all, 0, 3);   // about an hour, as the onboarding was designed
+                Assert.True(r.FirstHours("commission") >= 0 && r.FirstHours("commission") < 24, Why(r));
+            }
+        }
+
+        // ------------------------------------------------------------------ the finite ladders
+
+        [Fact]
+        public void TheStationIsALongTermGoal()
+        {
+            foreach (var r in AllRuns())
+            {
+                // Level 5 within two weeks, level 10 not on the first evening (it was before v0.14.0).
+                Assert.True(r.DayStats[13].StationLevel >= 5, Why(r));
+                Assert.True(r.DayStats[1].StationLevel <= 9, Why(r));
+                Assert.True(r.DayStats[Days - 1].StationLevel == r.Game.Config.StationMaxLevel, Why(r));
+            }
+            foreach (var r in EngagedRuns()) Assert.InRange(r.FirstHours("station", 10), 48, 21 * 24);
+            Assert.True(Casual.Value.FirstHours("station", 10) >= 4 * 24, Why(Casual.Value));
+            Assert.True(Daily.Value.FirstHours("station", 10) >= 7 * 24, Why(Daily.Value));
+        }
+
+        [Fact]
+        public void FacilityLevelsLastDaysNotHours()
+        {
+            foreach (var r in EngagedRuns())
+            {
+                // Plenty still to build after three days; everything maxed by the end of week three.
+                Assert.True(r.DayStats[2].LevelsToMax >= 10, Why(r) + ", levels to max on day 3: " + r.DayStats[2].LevelsToMax);
+                Assert.Equal(0, r.DayStats[20].LevelsToMax);
+                Assert.True(r.FirstHours("facility", 10) >= 18, Why(r));
+            }
+            Assert.True(Casual.Value.DayStats[6].LevelsToMax >= 10, Why(Casual.Value));
+        }
+
+        [Fact]
+        public void ResearchAndColoniesFinishWithinTheFirstWeek()
+        {
+            foreach (var r in AllRuns())
+            {
+                Assert.InRange(r.FirstHours("research", 22), 0, 7 * 24);
+                Assert.Equal(22, r.Count("research", Days * 24));
+                Assert.InRange(r.FirstHours("colonies", 5), 0, 3);
+            }
+        }
+
+        // ------------------------------------------------------------------ the endless tracks
+
+        [Fact]
+        public void CommissionsKeepComingWithoutOutgrowingIncome()
+        {
+            foreach (var r in EngagedRuns())
+            {
+                Assert.True(r.DayStats[6].Commissions >= 30, Why(r) + ", commissions by day 7: " + r.DayStats[6].Commissions);
+                Assert.True(r.DayStats[Days - 1].Commissions >= r.DayStats[14].Commissions + 40, "seed " + r.Seed + ": commissions stall in the second half");
+                // Targets level off with income: the last ones take hours, not days (they took 50-75 hours before v0.14.0).
+                for (int i = r.CommissionHours.Count - 8; i < r.CommissionHours.Count; i++)
+                    Assert.True(r.CommissionHours[i] <= 18, "seed " + r.Seed + ": commission " + i + " took " + r.CommissionHours[i] + " h");
+            }
+            Assert.True(Casual.Value.DayStats[6].Commissions >= 15, Why(Casual.Value));
+            Assert.True(Daily.Value.DayStats[Days - 1].Commissions >= 30, Why(Daily.Value));
+        }
+
+        [Fact]
+        public void SectorsOpenOverTheMonth()
+        {
+            foreach (var r in EngagedRuns())
+            {
+                Assert.InRange(r.FirstHours("sector", 2), 0, 4 * 24);
+                Assert.InRange(r.FirstHours("sector", 3), 0, 10 * 24);
+                Assert.True(r.DayStats[Days - 1].Sector >= 6, Why(r));
+            }
+            Assert.InRange(Casual.Value.FirstHours("sector", 2), 0, 10 * 24);
+            Assert.InRange(Daily.Value.FirstHours("sector", 2), 0, 14 * 24);
+        }
+
+        // ------------------------------------------------------------------ no dead air
+
+        [Fact]
+        public void NoDayAfterTheFirstPassesWithoutProgress()
+        {
+            foreach (var r in new[] { Engaged.Value, EngagedOther.Value, Casual.Value })
+            {
+                double from;
+                double quiet = r.LongestQuietHours(24, out from);
+                Assert.True(quiet < 24, "seed " + r.Seed + " " + r.Profile + ": " + quiet.ToString("0.0") + " h with nothing new from hour " + from.ToString("0"));
+            }
+            foreach (var r in EngagedRuns())
+            {
+                int empty = 0, checkIns = 0;
+                for (int d = 1; d < r.DayStats.Count; d++) { empty += r.DayStats[d].EmptyCheckIns; checkIns += r.DayStats[d].CheckIns; }
+                Assert.True(empty * 4 <= checkIns, "seed " + r.Seed + ": " + empty + " of " + checkIns + " check-ins had nothing to do");
+            }
+        }
+
+        [Fact]
+        public void EveryMilestoneIsReachableByAnEngagedPlayer()
+        {
+            foreach (var r in EngagedRuns())
+            {
+                Assert.Equal(Milestones.All.Count, r.Count("milestone", Days * 24));
+                // ... but not all in the first few days.
+                Assert.True(r.Count("milestone", 3 * 24) < Milestones.All.Count, Why(r));
+            }
+        }
+
+        [Fact]
+        public void TheSimulationIsDeterministic()
+        {
+            var again = PacingSim.Run(2026, 3, PlayerProfile.Engaged);
+            var first = Engaged.Value;
+            int n = 0;
+            foreach (var e in again.Events)
+            {
+                if (e.AtMs >= 3 * 24 * 3600_000L) break;
+                Assert.Equal(first.Events[n].AtMs, e.AtMs);
+                Assert.Equal(first.Events[n].Label, e.Label);
+                n++;
+            }
+            Assert.True(n > 50);
+        }
+    }
+}

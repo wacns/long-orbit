@@ -86,7 +86,9 @@ namespace Frontier.Core
             Add(list, 11, 2, MilestoneKind.Colonies, 5, "Governor", 4000, 100);
             Add(list, 12, 3, MilestoneKind.Colonies, 7, "Colonial Power", 15000, 300);
             Add(list, 13, 1, MilestoneKind.FacilitiesBuilt, 10, "Builder", 500, 20);
-            Add(list, 14, 2, MilestoneKind.FacilitiesBuilt, 30, "Architect", 3000, 80);
+            // 24 since v0.14.0: six colonies of four sites. It was 30, more than seven colonies of
+            // four sites can hold, so it needed an ocean world or demolishing and rebuilding.
+            Add(list, 14, 2, MilestoneKind.FacilitiesBuilt, 24, "Architect", 3000, 80);
             Add(list, 15, 1, MilestoneKind.FacilityLevel, 5, "Engineer", 600, 25);
             Add(list, 16, 3, MilestoneKind.FacilityLevel, 10, "Pinnacle", 10000, 250);
             Add(list, 17, 2, MilestoneKind.Upgrades, 50, "Overhaul", 3000, 80);
