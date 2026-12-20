@@ -157,12 +157,13 @@ namespace Frontier.Core.Tests
             {
                 "hud.empire.title", "hud.empire.systems", "hud.empire.colonies", "hud.empire.colonies_value", "hud.empire.surveyed",
                 "hud.empire.sector", "hud.empire.credits", "hud.empire.age", "hud.empire.milestones", "hud.empire.count",
-                "hud.empire.reward", "hud.empire.claim", "hud.empire.progress", "hud.empire.next", "hud.empire.all_done",
+                "hud.empire.claim_detail", "hud.empire.claim", "hud.empire.progress", "hud.empire.next", "hud.empire.all_done",
                 "job.milestone_reached",
             };
             foreach (string key in hud) Assert.True(Strings.English.Has(key), key + " is missing");
             Assert.Equal("12 / 25", Strings.F("hud.empire.progress", 12, 25));
             Assert.Equal("4 of 33 reached", Strings.F("hud.empire.count", 4, 33));
+            Assert.Equal("Survey 5 worlds  -  reward 300 cr + 15 data", Strings.F("hud.empire.claim_detail", Strings.MilestoneGoal(Milestones.Find(1)), "300 cr + 15 data"));
         }
 
         // ------------------------------------------------------------------ conditions

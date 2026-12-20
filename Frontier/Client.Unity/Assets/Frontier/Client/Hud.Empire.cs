@@ -15,10 +15,18 @@ namespace Frontier.Client
         /// <summary>How many milestones still ahead are listed under "Next up".</summary>
         private const int MilestonesAheadShown = 3;
 
+        /// <summary>Set by a successful claim: the rebuilt sheet scrolls back to the Empire card instead of the top.</summary>
+        private bool _empireBackInView;
+
         private void BuildEmpireCard(VisualElement sheet)
         {
             var card = Add(sheet, "inner");
             card.name = "empire-card";
+            if (_empireBackInView)
+            {
+                _empireBackInView = false;
+                ScrollIntoView(card);
+            }
             Text(card, Strings.T("hud.empire.title"), "h2");
 
             LiveStatRow(card, Strings.T("hud.empire.systems"), () => Format.Compact(G.State.Systems.Count, 1));
@@ -62,9 +70,11 @@ namespace Frontier.Client
             var left = Add(head, "row-left grow");
             Text(left, Strings.MilestoneName(id), "body");
             Text(left, Strings.T("hud.empire.tier." + def.Tier), "chip");
-            Btn(head, "milestone-claim-" + id, Strings.T("hud.empire.claim"), "btn-gold btn-small btn-inline", () => _app.Run(G.ClaimMilestone(id, Now), Sfx.Reward));
-            Text(item, Strings.MilestoneGoal(def), "sub");
-            Text(item, Strings.F("hud.empire.reward", Cost(def.RewardCredits, 0, def.RewardData)), "sub gold");
+            Btn(head, "milestone-claim-" + id, Strings.T("hud.empire.claim"), "btn-gold btn-small btn-inline", () =>
+            {
+                if (_app.Run(G.ClaimMilestone(id, Now), Sfx.Reward)) _empireBackInView = true;
+            });
+            Text(item, Strings.F("hud.empire.claim_detail", Strings.MilestoneGoal(def), Cost(def.RewardCredits, 0, def.RewardData)), "sub gold");
         }
 
         /// <summary>A milestone still ahead: name, goal, "12 / 25" and a bar, kept current every frame.</summary>

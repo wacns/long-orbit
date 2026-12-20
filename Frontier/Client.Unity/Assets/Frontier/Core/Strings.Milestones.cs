@@ -77,7 +77,7 @@ namespace Frontier.Core
              .Add("hud.empire.age", "Time since founding")
              .Add("hud.empire.milestones", "MILESTONES")
              .Add("hud.empire.count", "{0} of {1} reached")
-             .Add("hud.empire.reward", "Reward {0}")
+             .Add("hud.empire.claim_detail", "{0}  -  reward {1}")
              .Add("hud.empire.claim", "Claim")
              .Add("hud.empire.progress", "{0} / {1}")
              .Add("hud.empire.next", "Next up")
