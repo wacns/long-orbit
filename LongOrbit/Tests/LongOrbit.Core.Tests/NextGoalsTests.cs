@@ -43,20 +43,32 @@ namespace LongOrbit.Core.Tests
             var g = Game.NewGame(GameConfig.CreateDefault(), 12345, T0);
             var set = NextGoals.Pick(g);
             AllFilled(set);
-            // Now: the first contract, which the guide also works on.
+            // Now: the first contract, which the guide also works on, named by the action that moves
+            // it on: the free survey the scout can fly at once (v0.28.0 review: not the contract's name).
             Assert.Equal(NextGoalKind.Contract, set.Now.Kind);
             Assert.Equal(0, set.Now.Level);
             Assert.False(set.Now.Ready);
-            // Soon: the free survey the scout can fly at once.
-            Assert.Equal(NextGoalKind.Survey, set.Soon.Kind);
-            Assert.True(set.Soon.Ready);
-            Assert.Equal(0, set.Soon.EtaSeconds);
-            Assert.False(g.FindBody(set.Soon.BodyId).Surveyed);
-            // Horizon: the Jump Drive, with its own data price.
+            var survey = NextGoals.All(g, IncomeView.Measure(g), null).Find(x => x.Kind == NextGoalKind.Survey);
+            Assert.NotNull(survey);
+            Assert.True(survey.Ready);
+            Assert.False(g.FindBody(survey.BodyId).Surveyed);
+            Assert.Equal(survey.Title, set.Now.Title);
+            Assert.Equal(Strings.ContractTitle(g.CurrentContract()), set.Now.Name);
+            // Soon: the survey is not offered twice, and nothing else can be done yet.
+            Assert.NotEqual(NextGoalKind.Survey, set.Soon.Kind);
+            Assert.Equal(NextGoalKind.None, set.Soon.Kind);
+            // Horizon: the Jump Drive, priced for the whole way there (its prerequisites included).
             Assert.Equal(NextGoalKind.JumpDrive, set.Horizon.Kind);
             Assert.Equal(GameConfig.ResearchJumpDrive, set.Horizon.ResearchId);
-            Assert.Equal(g.Config.FindResearch(GameConfig.ResearchJumpDrive).CostData, set.Horizon.Data);
+            long data = 0;
+            foreach (var def in g.Config.Research)
+                if (def.Id == GameConfig.ResearchJumpDrive || IsPrereqOfJumpDrive(g, def.Id)) data += def.CostData;
+            Assert.Equal(data, set.Horizon.Data);
+            Assert.True(set.Horizon.Data > g.Config.FindResearch(GameConfig.ResearchJumpDrive).CostData);
             Assert.Equal(NextGoals.TabResearch, set.Horizon.Tab);
+            // No data comes in: the ETA says what is missing, not "waiting on income".
+            Assert.Equal(-1, set.Horizon.EtaSeconds);
+            Assert.Equal(Res.Data, set.Horizon.Short);
         }
 
         [Fact]
@@ -89,6 +101,63 @@ namespace LongOrbit.Core.Tests
                     now += 60_000; g.Settle(now, true);
                 }
             }
+        }
+
+        private static bool IsPrereqOfJumpDrive(Game g, int id)
+        {
+            var seen = new HashSet<int>();
+            var todo = new Stack<int>();
+            todo.Push(GameConfig.ResearchJumpDrive);
+            while (todo.Count > 0)
+            {
+                var def = g.Config.FindResearch(todo.Pop());
+                if (def == null || def.Prereqs == null) continue;
+                foreach (int p in def.Prereqs)
+                {
+                    if (p == id) return true;
+                    if (seen.Add(p)) todo.Push(p);
+                }
+            }
+            return false;
+        }
+
+        [Fact]
+        public void TheGuidedNowNamesTheActionAndTheClaim()
+        {
+            var g = Game.NewGame(GameConfig.CreateDefault(), 12345, T0);
+            int rocky = IncomeViewTests.BodyOfType(g, BodyType.Rocky);
+            // A survey on its way: nothing to tap, so Now keeps the contract's own name.
+            Assert.Equal(Err.Ok, g.StartSurvey(rocky, T0));
+            var flying = NextGoals.Pick(g);
+            Assert.Equal(NextGoalKind.Contract, flying.Now.Kind);
+            Assert.Equal(Strings.ContractTitle(g.CurrentContract()), flying.Now.Title);
+            // Review: no second scout is suggested during the first flight (no colony earns yet).
+            Assert.DoesNotContain(NextGoals.All(g, IncomeView.Measure(g), null), x => x.Kind == NextGoalKind.Scout);
+            // In: the contract is ready, and Now says to claim it, by name.
+            long now = T0 + g.SurveySeconds(rocky) * 1000L + 1000;
+            g.Settle(now, true);
+            Assert.Equal(Err.Ok, g.ClaimMission(g.FindMissionForBody(rocky).Id, now));
+            var ready = NextGoals.Pick(g);
+            Assert.True(ready.Now.Ready);
+            Assert.Equal(Strings.F("next.goal.claim", Strings.ContractTitle(g.CurrentContract())), ready.Now.Title);
+            Assert.Equal(g.CurrentContract().RewardCredits, ready.Now.RewardCredits);
+            Assert.Equal(Err.Ok, g.ClaimContract(now));
+            Assert.True(NextGoals.IsDone(g, ready.Now));
+
+            // Foothold: settle the surveyed world.
+            var foothold = NextGoals.Pick(g);
+            Assert.Equal(Strings.F("next.goal.outpost", g.BodyName(rocky)), foothold.Now.Title);
+            Assert.NotEqual(NextGoalKind.Outpost, foothold.Soon.Kind);
+            Assert.Equal(Err.Ok, g.EstablishOutpost(rocky, now));
+            Assert.Equal(Err.Ok, g.ClaimContract(now));
+
+            // Power Up: the Generator first, as the guide asks, with the world on the ETA line.
+            var power = NextGoals.Pick(g);
+            Assert.Equal(Strings.F("next.goal.build", Strings.FacilityWithArticle(FacilityType.Generator)), power.Now.Title);
+            Assert.Equal(g.BodyName(rocky), power.Now.Place);
+            Assert.Equal(2, g.State.ContractIndex);
+            Assert.False(power.Soon.Kind == NextGoalKind.Build && power.Soon.Facility == FacilityType.Generator);
+            Assert.Equal(2, power.Now.Goal);
         }
 
         [Fact]
@@ -255,10 +324,12 @@ namespace LongOrbit.Core.Tests
             AllFilled(set);
             foreach (var goal in new[] { set.Now, set.Soon, set.Horizon }) Assert.NotEqual(NextGoals.TabResearch, goal.Tab);
             foreach (var goal in NextGoals.All(g, IncomeView.Measure(g), NoResearchTab)) Assert.NotEqual(NextGoals.TabResearch, goal.Tab);
-            // With the Jump Drive hidden, the next station level is the long goal.
+            // With the Jump Drive hidden, the next station level is the long goal; nothing earns yet,
+            // so credits are what is short.
             Assert.Equal(NextGoalKind.Station, set.Horizon.Kind);
             Assert.Equal(2, set.Horizon.Level);
             Assert.Equal(NextGoals.TabCommand, set.Horizon.Tab);
+            Assert.Equal(Res.Credits, set.Horizon.Short);
 
             // Nothing at all shown: the open horizon, never an empty slot.
             var none = NextGoals.Pick(g, id => false);
@@ -291,8 +362,8 @@ namespace LongOrbit.Core.Tests
         public void ReachedGoalsAreDoneAndReplacedOnesAreNot()
         {
             var g = Game.NewGame(GameConfig.CreateDefault(), 12345, T0);
-            var survey = NextGoals.Pick(g).Soon;
-            Assert.Equal(NextGoalKind.Survey, survey.Kind);
+            var survey = NextGoals.All(g, IncomeView.Measure(g), null).Find(x => x.Kind == NextGoalKind.Survey);
+            Assert.NotNull(survey);
             Assert.False(NextGoals.IsDone(g, survey));
             Assert.Equal(Err.Ok, g.StartSurvey(survey.BodyId, T0));
             Assert.True(NextGoals.IsDone(g, survey));
@@ -306,6 +377,43 @@ namespace LongOrbit.Core.Tests
 
             // A goal of nothing is never done, so an empty slot never celebrates.
             Assert.False(NextGoals.IsDone(g, NextGoals.Pick(g, id => false).Horizon));
+        }
+
+        [Fact]
+        public void TheResearchTabWaitsForDataEnoughForAProject()
+        {
+            // Review of v0.28.0: the first survey's data bought no project, yet opened the tab.
+            var g = Game.NewGame(GameConfig.CreateDefault(), 12345, T0);
+            Assert.False(NextGoals.ResearchShown(g));
+            long cheapest = long.MaxValue;
+            foreach (var def in g.Config.Research)
+                if (g.ResearchAvailable(def) && def.CostData < cheapest) cheapest = def.CostData;
+            int rocky = IncomeViewTests.BodyOfType(g, BodyType.Rocky);
+            long now = IncomeViewTests.Survey(g, rocky, T0);
+            Assert.True(g.State.ResearchData > 0);
+            Assert.True(g.State.ResearchData < cheapest * Units.Data, "the first survey brings less data than any project costs");
+            Assert.False(NextGoals.ResearchShown(g));
+            g.State.ResearchData = cheapest * Units.Data;
+            Assert.True(NextGoals.ResearchShown(g));
+            // Shown once a laboratory is ordered, whatever the data.
+            g.State.ResearchData = 0;
+            Assert.False(NextGoals.ResearchShown(g));
+            g.State.Colonies.Add(new Colony { Id = g.State.NextId++, BodyId = rocky });
+            g.State.Colonies[0].Facilities.Add(new Facility { Slot = 0, Type = FacilityType.Laboratory, Level = 0 });
+            Assert.True(NextGoals.ResearchShown(g));
+        }
+
+        [Fact]
+        public void AHorizonShortOfAlloySaysSo()
+        {
+            long now; Colony colony;
+            var g = IncomeViewTests.WithFirstRoute(out now, out colony);
+            g.State.Station.Alloy = 0;
+            g.State.Credits = 0;
+            var set = NextGoals.Pick(g, IncomeView.Measure(g), NoResearchTab);
+            Assert.Equal(NextGoalKind.Station, set.Horizon.Kind);
+            Assert.Equal(-1, set.Horizon.EtaSeconds);
+            Assert.Equal(Res.Alloy, set.Horizon.Short);
         }
 
         [Fact]

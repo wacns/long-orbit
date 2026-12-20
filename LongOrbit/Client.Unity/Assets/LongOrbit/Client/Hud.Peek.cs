@@ -21,7 +21,8 @@ namespace LongOrbit.Client
     ///   - Full: the text size cap, less the strip, so the sheet and the strip together never take
     ///     more of the screen than the sheet alone did before.
     /// The toggle cycles Peek, Half, Full; a vertical swipe on the strip moves one state up or down.
-    /// A guide target inside a sheet in Peek opens it to Half. Reduced motion snaps between states;
+    /// A guide target inside a sheet in Peek opens it to Half, unless the player put the sheet down
+    /// by hand while the guide pointed at that same target. Reduced motion snaps between states;
     /// otherwise the sheet slides in briefly (HudMotion.SlideIn).
     /// </summary>
     public sealed partial class Hud
@@ -40,6 +41,8 @@ namespace LongOrbit.Client
         private SheetState _toggleCaptionFor = (SheetState)(-1);
         private string _peekGuideSeen;
         private int _peekGuideVersion = -1;
+        /// <summary>The player put the sheet down to Peek by hand while the guide pointed at <see cref="_peekGuideSeen"/>: the guide does not open it again until its target changes.</summary>
+        private bool _peekHeldDown;
         private Vector2 _swipeFrom;
         private int _swipePointer = -1;
 
@@ -71,8 +74,10 @@ namespace LongOrbit.Client
             var icon = HudIcons.Make(HudIcons.ForRes(Res.Credits), 32f, a, b);
             icon.AddToClassList("peek-icon");
             income.Add(icon);
-            _peekIncome = Text(income, "", "peek-income");
+            // Hidden (keeping its place) until there is income; Hud.Next fills and shows it.
+            _peekIncome = Text(income, Strings.F("income.rate", "0"), "peek-income");
             _peekIncome.name = "peek-income";
+            _peekIncome.style.visibility = Visibility.Hidden;
 
             // The Next part fills this; the HUD never adds or removes its children.
             _nextHost = Add(_peek, "next-strip");
@@ -109,7 +114,7 @@ namespace LongOrbit.Client
             if (next != (int)_sheetState)
             {
                 AudioDirector.Fx(Sfx.Tap);
-                SetSheetState((SheetState)next);
+                SetSheetStateByHand((SheetState)next);
             }
         }
 
@@ -120,7 +125,15 @@ namespace LongOrbit.Client
         private void CycleSheet()
         {
             if (!HasSheet()) return;
-            SetSheetState(_sheetState == SheetState.Peek ? SheetState.Half : _sheetState == SheetState.Half ? SheetState.Full : SheetState.Peek);
+            SetSheetStateByHand(_sheetState == SheetState.Peek ? SheetState.Half : _sheetState == SheetState.Half ? SheetState.Full : SheetState.Peek);
+        }
+
+        /// <summary>The player's own choice (toggle or swipe): lowered to Peek, it stays there for the guide's current target.</summary>
+        private void SetSheetStateByHand(SheetState state)
+        {
+            _peekHeldDown = state == SheetState.Peek;
+            if (_peekHeldDown) _peekGuideSeen = GuideButtonNow;
+            SetSheetState(state);
         }
 
         /// <summary>Puts the sheet in a state. Also used by the scripted smoke run.</summary>
@@ -200,12 +213,15 @@ namespace LongOrbit.Client
             SizeSheet();
             UpdateToggle();
 
-            // A guided button inside a sheet left in Peek opens it to Half, once per target and build.
+            // A guided button inside a sheet left in Peek opens it to Half. Looked at again after every
+            // build (the button may only arrive with one), but never against the player: a sheet they
+            // put down themselves stays down until the guide moves to another target.
             string target = GuideButtonNow;
             if (target == _peekGuideSeen && _peekGuideVersion == _builtVersion) return;
+            if (target != _peekGuideSeen) _peekHeldDown = false;
             _peekGuideSeen = target;
             _peekGuideVersion = _builtVersion;
-            if (_sheetState != SheetState.Peek || target == null || !HasSheet()) return;
+            if (_peekHeldDown || _sheetState != SheetState.Peek || target == null || !HasSheet()) return;
             if (_sheet.Q(target) != null) SetSheetState(SheetState.Half);
         }
 
@@ -220,8 +236,9 @@ namespace LongOrbit.Client
             Rect strip = _peek.worldBound, tabs = _tabbar.worldBound;
             if (float.IsNaN(strip.height) || strip.height < 40f || strip.yMax > tabs.yMin + 2f) return false;
             if (!Inside(_sheetToggle, strip)) return false;
-            // The income readout is hidden (display None) while income is 0 (Hud.Next): nothing to fit then.
-            bool incomeShown = _peekIncome.style.display != DisplayStyle.None && _peekIncome.resolvedStyle.display != DisplayStyle.None;
+            // The income readout is hidden (visibility, keeping its place) while income is 0 (Hud.Next): nothing to fit then.
+            bool incomeShown = _peekIncome.style.visibility != Visibility.Hidden && _peekIncome.resolvedStyle.visibility != Visibility.Hidden
+                               && _peekIncome.resolvedStyle.display != DisplayStyle.None;
             if (incomeShown && !Inside(_peekIncome, strip)) return false;
             for (int i = 0; i < _nextHost.childCount; i++)
             {

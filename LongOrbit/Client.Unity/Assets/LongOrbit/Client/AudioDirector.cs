@@ -8,8 +8,10 @@ namespace LongOrbit.Client
     /// pauses the ambience while the app is paused or in the background. Added by GameApp.
     ///
     /// The docking chime (v0.28.0, <see cref="Dock"/>) climbs a pentatonic ladder: each docking within
-    /// <see cref="DockLadderSeconds"/> of the one before plays one step higher (up to the top of
-    /// SoundBank.DockSteps), and a longer gap starts again from the bottom. Calm mode keeps it at
+    /// <see cref="DockLadderSeconds"/> of the one before plays one step higher, and after the top of
+    /// SoundBank.DockSteps it starts the climb again from the bottom; a longer gap also starts again
+    /// from the bottom. The window is a little longer than the home route's round trip, so the steady
+    /// dockings of a session with a few haulers climb, and a pause resets it. Calm mode keeps it at
     /// the base pitch. The steps are separate clips, so a ringing chime never changes pitch. The
     /// docking and reveal sounds stay silent while the app is paused or in the background.
     /// </summary>
@@ -30,8 +32,12 @@ namespace LongOrbit.Client
             0.30f,   // Dock: light, it plays on every docking
             0.60f,   // Reveal
         };
-        /// <summary>A docking this soon after the previous one climbs the ladder; a longer gap starts again at the bottom.</summary>
-        public const float DockLadderSeconds = 8f;
+        /// <summary>
+        /// A docking this soon after the previous one climbs the ladder; a longer gap starts again at
+        /// the bottom. Just above the home route's round trip (75 s at the start), so one to three
+        /// haulers docking 25 to 75 s apart still climb.
+        /// </summary>
+        public const float DockLadderSeconds = 90f;
         /// <summary>Dockings closer together than this share one chime, so a convoy is one note, not a flam.</summary>
         private const float DockMinGapSeconds = 0.15f;
         private const float AmbienceMax = 0.22f;      // at 100% ambience volume
@@ -127,7 +133,8 @@ namespace LongOrbit.Client
             _lastFrame[i] = Time.frameCount;
             // The ladder moves whether or not the chime is heard, so it is the same with sound off.
             bool climb = _dockStep >= 0 && now - _lastDockAt <= DockLadderSeconds;
-            _dockStep = Settings.CalmMode ? 0 : climb ? Mathf.Min(_dockStep + 1, SoundBank.DockSteps - 1) : 0;
+            // Past the top step the climb starts again from the bottom, so it keeps moving.
+            _dockStep = Settings.CalmMode ? 0 : climb ? (_dockStep + 1) % SoundBank.DockSteps : 0;
             _lastDockAt = now;
             if (_background || !Settings.Sound || Settings.EffectsVolume <= 0) return;
             var clip = SoundBank.DockStep(_dockStep);

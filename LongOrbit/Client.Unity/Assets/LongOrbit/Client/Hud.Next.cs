@@ -11,27 +11,37 @@ namespace LongOrbit.Client
     ///
     /// The strip shows three goals from NextGoals: Now (under two minutes), Soon (5 to 30 minutes,
     /// the commission once the authored contracts are done) and Horizon (hours to days), each
-    /// with its ETA. Tapping a slot takes the player to where the goal is done; a reached goal
-    /// celebrates for about 1.2 s and the slot refills. The readouts show credits per second
-    /// (IncomeView) in the top bar and in the peek bar, rolling to each new value.
+    /// with its ETA line (also the place, or a contract's progress). Tapping a slot takes the
+    /// player to where the goal is done; tapping a contract or commission that is ready claims it
+    /// (the commission has no other Claim: the quest pill steps aside in the commissions). A
+    /// reached goal celebrates for about 1.2 s and the slot refills. The readouts show credits per
+    /// second (IncomeView) in the top bar and in the peek bar, and alloy per minute under the
+    /// alloy balance, rolling to each new value; a readout at 0 is hidden but keeps its place, so
+    /// nothing around it moves when income starts or stops.
     ///
-    /// The host elements belong to the HUD layout (Hud.cs, Hud.Peek.cs): Label "income-rate",
-    /// Label "peek-income" and VisualElement "next-host". They are found by name, cached, and
+    /// The host elements belong to the HUD layout (Hud.cs, Hud.Peek.cs): Labels "income-rate",
+    /// "alloy-rate" and "peek-income", and VisualElement "next-host". They are found by name, cached, and
     /// found again whenever a cached one is detached; the slots inside next-host are built here
     /// whenever the host is new or empty. With no host on screen this does nothing.
     /// Called every frame from UpdateGuide.
     /// </summary>
     public sealed partial class Hud
     {
-        /// <summary>Goals and rates are worked out again at most this often (and at once on a rebuild or a new contract).</summary>
-        private const float StripRefreshSeconds = 0.5f;
+        /// <summary>Goals are picked again at most this often (and at once on a rebuild or a new contract).</summary>
+        private const float StripRefreshSeconds = 1f;
+        /// <summary>
+        /// The rates (IncomeView.Measure, a side run of the economy that allocates a plan copy) are
+        /// measured again at most this often, or at once on a rebuild or a new contract: between
+        /// commands the flows do not change, only the balances the ETAs are worked out from.
+        /// </summary>
+        private const float StripRatesSeconds = 5f;
         /// <summary>How long a reached goal shows "Done" before its slot refills.</summary>
         private const float StripCelebrateSeconds = 1.2f;
         /// <summary>Time constant of the income smoothing: a jump settles in a few seconds.</summary>
         private const double StripIncomeSmoothSeconds = 1.2;
         /// <summary>A missing host is looked for again at most this often.</summary>
         private const float StripLookupSeconds = 0.5f;
-        /// <summary>A completion within this long after a claim from the strip plays no second sound.</summary>
+        /// <summary>A goal reached within this long after a command played its own sound (GameApp.Run) plays no second sound.</summary>
         private const float StripClaimQuietSeconds = 1.5f;
 
         private static readonly string[] StripSlotIds = { "now", "soon", "horizon" };
@@ -42,7 +52,6 @@ namespace LongOrbit.Client
             public string Id;
             public Button Root;
             public Label Cap, Title, Eta;
-            public Button Claim;
             /// <summary>The goal on show (during a celebration: the goal that was reached).</summary>
             public NextGoal Goal;
             /// <summary>The goal to show once the celebration ends.</summary>
@@ -51,13 +60,15 @@ namespace LongOrbit.Client
             public float CelebrateUntil;
         }
 
-        private Label _stripIncomeRate, _stripPeekIncome;
+        private Label _stripIncomeRate, _stripPeekIncome, _stripAlloyRate;
         private VisualElement _stripHost;
         private readonly StripSlot[] _stripSlots = new StripSlot[3];
-        private Action _stripIncomeRateRoll, _stripPeekIncomeRoll;
-        private float _stripLookupAt, _stripRefreshAt, _stripClaimAt = -100f;
-        private int _stripVersion = int.MinValue, _stripContract = -1, _stripClaimFrame = -1;
+        private Action _stripIncomeRateRoll, _stripPeekIncomeRoll, _stripAlloyRateRoll;
+        private float _stripLookupAt, _stripRefreshAt, _stripRatesAt, _actionSoundAt = -100f;
+        private int _stripVersion = int.MinValue, _stripContract = -1;
         private NextGoalSet _stripGoals;
+        private IncomeRates _stripRates;
+        private long _stripAlloyShown;
 
         // Income: the measured target, the smoothed value and what the rollers show.
         private long _stripIncomeTarget = -1;
@@ -72,28 +83,46 @@ namespace LongOrbit.Client
         /// <summary>Internal credits per second the readouts are rolling to, or -1 before the first measurement.</summary>
         public long StripIncomePerSecond { get { return _stripIncomeTarget; } }
 
+        /// <summary>
+        /// Called by GameApp.Run when a command succeeded and played its own sound: a goal the strip
+        /// then sees reached is celebrated without a second sound.
+        /// </summary>
+        public void NoteActionSound() { _actionSoundAt = Time.unscaledTime; }
+
         /// <summary>Per frame, from UpdateGuide.</summary>
         private void UpdateNextStrip()
         {
             if (_app == null || _root == null || G == null) return;
             float t = Time.unscaledTime;
             FindStripHosts(t);
-            if (_stripIncomeRate == null && _stripPeekIncome == null && _stripHost == null) return;
+            if (_stripIncomeRate == null && _stripPeekIncome == null && _stripAlloyRate == null && _stripHost == null) return;
 
             int contract = G.State.ContractIndex;
             // The scripted checks read the strip a few frames after a change: no throttle there.
-            if (_stripGoals == null || Still || t >= _stripRefreshAt || _stripVersion != _builtVersion || _stripContract != contract)
+            bool changed = _stripGoals == null || Still || _stripVersion != _builtVersion || _stripContract != contract;
+            if (changed || t >= _stripRefreshAt)
             {
                 _stripRefreshAt = t + StripRefreshSeconds;
                 _stripVersion = _builtVersion;
                 _stripContract = contract;
-                var rates = IncomeView.Measure(G);
-                _stripIncomeTarget = rates.CreditsPerSecond;
-                _stripGoals = NextGoals.Pick(G, rates, GuideTabShown);
+                if (changed || _stripRates == null || t >= _stripRatesAt)
+                {
+                    _stripRatesAt = t + StripRatesSeconds;
+                    _stripRates = IncomeView.Measure(G);
+                    _stripIncomeTarget = _stripRates.CreditsPerSecond;
+                }
+                _stripGoals = NextGoals.Pick(G, _stripRates, GuideTabShown);
                 if (_stripHost != null) FillStrip(_stripGoals, t);
             }
 
             UpdateStripIncome(t);
+            // At Large and Larger text only Now and Soon are shown, so their titles keep room to be read.
+            var horizon = _stripSlots[2];
+            if (horizon != null && horizon.Root != null)
+            {
+                var display = TextSizeApplied == TextSize.Normal ? DisplayStyle.Flex : DisplayStyle.None;
+                if (horizon.Root.style.display != display) horizon.Root.style.display = display;
+            }
             for (int i = 0; i < _stripSlots.Length; i++)
             {
                 var slot = _stripSlots[i];
@@ -113,8 +142,8 @@ namespace LongOrbit.Client
         /// <summary>Finds the three hosts by name; again at once when a cached one is detached, else at most every StripLookupSeconds while one is missing.</summary>
         private void FindStripHosts(float t)
         {
-            bool detached = StripDetached(_stripIncomeRate) || StripDetached(_stripPeekIncome) || StripDetached(_stripHost);
-            bool missing = _stripIncomeRate == null || _stripPeekIncome == null || _stripHost == null;
+            bool detached = StripDetached(_stripIncomeRate) || StripDetached(_stripPeekIncome) || StripDetached(_stripAlloyRate) || StripDetached(_stripHost);
+            bool missing = _stripIncomeRate == null || _stripPeekIncome == null || _stripAlloyRate == null || _stripHost == null;
             bool emptyHost = _stripHost != null && _stripHost.childCount == 0;
             if (!detached && !emptyHost && (!missing || t < _stripLookupAt)) return;
             _stripLookupAt = t + StripLookupSeconds;
@@ -124,6 +153,12 @@ namespace LongOrbit.Client
             {
                 _stripIncomeRate = rate;
                 _stripIncomeRateRoll = rate != null ? HudMotion.Roll(rate, () => _stripIncomeShown, StripIncomeText) : null;
+            }
+            var alloy = _root.Q<Label>("alloy-rate");
+            if (alloy != _stripAlloyRate)
+            {
+                _stripAlloyRate = alloy;
+                _stripAlloyRateRoll = alloy != null ? HudMotion.Roll(alloy, () => _stripAlloyShown, StripAlloyText) : null;
             }
             var peek = _root.Q<Label>("peek-income");
             if (peek != _stripPeekIncome)
@@ -142,6 +177,13 @@ namespace LongOrbit.Client
         private static string StripIncomeText(long perSecondInternal)
         {
             return Strings.F("income.rate", Format.Compact(perSecondInternal, Units.Credits));
+        }
+
+        /// <summary>Internal alloy per second, shown per minute ("+12/min"): alloy comes in slowly.</summary>
+        private static string StripAlloyText(long perSecondInternal)
+        {
+            long perMinute = perSecondInternal > long.MaxValue / 60 ? long.MaxValue : perSecondInternal * 60;
+            return Strings.F("income.rate_min", Format.Compact(perMinute, Units.Alloy));
         }
 
         /// <summary>The three slot buttons inside next-host, each with its caption, title and ETA lines.</summary>
@@ -198,61 +240,97 @@ namespace LongOrbit.Client
             }
         }
 
-        /// <summary>A reached goal: "Done: ..." with the done style, a flare and the completion chime, then the slot refills.</summary>
+        /// <summary>
+        /// A reached goal: "Done: ..." (a contract by its bare title, "Done: First Light") with the done
+        /// style and a flare, then the slot refills. The completion chime plays only for a goal reached
+        /// without a tap just before (a contract finishing by itself): a command that reached it already
+        /// played its own sound (GameApp.Run, NoteActionSound).
+        /// </summary>
         private void CelebrateStripGoal(StripSlot slot, NextGoal reached, NextGoal next, float t)
         {
             slot.Goal = reached;
             slot.Pending = next;
             slot.CelebrateUntil = t + StripCelebrateSeconds;
-            RemoveStripClaim(slot);
-            StripSetLabel(slot.Title, Strings.F("next.celebrate", reached.Title));
+            StripSetLabel(slot.Title, Strings.F("next.celebrate", reached.Name ?? reached.Title));
             StripSetLabel(slot.Eta, "");
+            slot.Root.RemoveFromClassList("next-slot-claim");
             slot.Root.AddToClassList("next-slot-done");
             if (!Settings.ReducedMotion) HudMotion.Flare(slot.Root, HudSkin.Gold);
-            // A claim from the strip already played the reward sound.
-            if (t - _stripClaimAt > StripClaimQuietSeconds) AudioDirector.Fx(Sfx.Complete);
+            if (t - _actionSoundAt > StripClaimQuietSeconds) AudioDirector.Fx(Sfx.Complete);
         }
 
         private void ShowStripGoal(StripSlot slot, NextGoal goal)
         {
             if (slot == null || slot.Root == null) return;
             slot.Goal = goal;
-            if (goal == null) { StripSetLabel(slot.Title, ""); StripSetLabel(slot.Eta, ""); RemoveStripClaim(slot); return; }
+            bool claim = goal != null && StripClaimable(goal);
+            // A claimable contract or commission: the whole slot is its Claim, marked gold and in words.
+            slot.Root.EnableInClassList("next-slot-claim", claim);
+            if (goal == null) { StripSetLabel(slot.Title, ""); StripSetLabel(slot.Eta, ""); return; }
             StripSetLabel(slot.Title, goal.Title ?? "");
             StripSetLabel(slot.Eta, StripEtaText(goal));
-
-            // The commission's Claim lives in the Soon slot (the quest pill is hidden in the commissions).
-            bool claim = slot.Index == 1 && goal.Kind == NextGoalKind.Commission && goal.Ready;
-            if (claim && slot.Claim == null)
-            {
-                slot.Claim = Btn(slot.Root, "next-claim", Strings.T("next.claim"), "btn-gold btn-small", () =>
-                {
-                    _stripClaimFrame = Time.frameCount;
-                    _stripClaimAt = Time.unscaledTime;
-                    if (_app.Run(G.ClaimContract(Now), Sfx.Reward) && !Still) HudMotion.Flare(_resbar, HudSkin.Gold);
-                });
-            }
-            else if (!claim) RemoveStripClaim(slot);
         }
 
-        private static void RemoveStripClaim(StripSlot slot)
+        /// <summary>A contract or commission that can be claimed now, by a tap on its slot.</summary>
+        private static bool StripClaimable(NextGoal goal)
         {
-            if (slot.Claim == null) return;
-            slot.Claim.RemoveFromHierarchy();
-            slot.Claim = null;
+            return goal.Ready && (goal.Kind == NextGoalKind.Commission || goal.Kind == NextGoalKind.Contract);
         }
 
         /// <summary>
-        /// The ETA line: "Ready", "in 4m 10s", "Waiting on income" for a price nothing is earning
-        /// towards, or nothing for a goal with no estimate. "Ready" is written out, so the state
-        /// never rests on colour alone.
+        /// The ETA line, with the state always in words (never colour alone):
+        ///   - a contract or commission: its progress ("12.5K of 30K, in 4m 10s"), or once it is ready
+        ///     what a tap claims ("Ready: tap for +500 credits");
+        ///   - any other goal: "Ready", "in 4m 10s", or for a price nothing is earning towards what is
+        ///     missing ("Waiting on income", "Needs a working Laboratory", "Needs alloy deliveries");
+        /// after the place the goal is about, when it has one ("Ellun, Ready").
         /// </summary>
         private static string StripEtaText(NextGoal goal)
         {
-            if (goal.Ready) return Strings.T("next.eta.ready");
-            if (goal.EtaSeconds > 0) return Strings.F("next.eta", Format.Duration(goal.EtaSeconds * 1000L));
-            if (goal.EtaSeconds < 0 && (goal.HasCost || goal.Kind == NextGoalKind.Commission)) return Strings.T("next.eta.waiting");
-            return "";
+            string eta;
+            if (goal.Kind == NextGoalKind.Contract || goal.Kind == NextGoalKind.Commission)
+            {
+                if (goal.Ready) eta = StripRewardText(goal);
+                else
+                {
+                    string done = Format.Compact(goal.Done, 1), of = Format.Compact(goal.Goal, 1);
+                    if (goal.Goal <= 0) eta = "";
+                    else if (goal.EtaSeconds > 0) eta = Strings.F("next.eta.progress_in", done, of, Format.Duration(goal.EtaSeconds * 1000L));
+                    else if (goal.EtaSeconds < 0 && goal.Short != null) eta = Strings.F("next.eta.join", Strings.F("next.eta.progress", done, of), StripShortText(goal.Short));
+                    else eta = Strings.F("next.eta.progress", done, of);
+                }
+            }
+            else if (goal.Ready) eta = Strings.T("next.eta.ready");
+            else if (goal.EtaSeconds > 0) eta = Strings.F("next.eta", Format.Duration(goal.EtaSeconds * 1000L));
+            else if (goal.EtaSeconds < 0 && goal.HasCost) eta = StripShortText(goal.Short);
+            else eta = "";
+            if (string.IsNullOrEmpty(goal.Place)) return eta;
+            return eta.Length == 0 ? goal.Place : Strings.F("next.eta.join", goal.Place, eta);
+        }
+
+        /// <summary>What is missing for a price or a counter nothing is earning towards.</summary>
+        private static string StripShortText(Res? res)
+        {
+            switch (res)
+            {
+                case Res.Data: return Strings.T("next.eta.needs_data");
+                case Res.Alloy: return Strings.T("next.eta.needs_alloy");
+                case Res.Ore: return Strings.T("next.eta.needs_ore");
+                default: return Strings.T("next.eta.waiting");
+            }
+        }
+
+        /// <summary>"Ready: tap for +500 credits, +20 data"; plain "Ready" with no reward.</summary>
+        private static string StripRewardText(NextGoal goal)
+        {
+            string reward = "";
+            if (goal.RewardCredits > 0) reward = Strings.F("hud.collect.credits", Format.Compact(goal.RewardCredits, 1));
+            if (goal.RewardData > 0)
+            {
+                string data = Strings.F("hud.collect.data", Format.Compact(goal.RewardData, 1));
+                reward = reward.Length == 0 ? data : reward + Strings.T("hud.collect.join") + data;
+            }
+            return reward.Length == 0 ? Strings.T("next.eta.ready") : Strings.F("next.eta.claim", reward);
         }
 
         private static void StripSetLabel(Label label, string text)
@@ -268,10 +346,14 @@ namespace LongOrbit.Client
 
         private void OnStripTap(StripSlot slot)
         {
-            // The Claim button inside the Soon slot already handled this tap.
-            if (_stripClaimFrame == Time.frameCount) return;
-            AudioDirector.Fx(Sfx.Tap);
             var goal = slot.CelebrateUntil > 0f ? slot.Pending : slot.Goal;
+            // A contract or commission that is ready: the tap claims it, with the quest pill's sound and flare.
+            if (goal != null && StripClaimable(goal) && G.ContractReady() && G.State.ContractIndex == goal.Level)
+            {
+                if (_app.Run(G.ClaimContract(Now), Sfx.Reward) && !Still) HudMotion.Flare(_resbar, HudSkin.Gold);
+                return;
+            }
+            AudioDirector.Fx(Sfx.Tap);
             StripGoTo(goal);
         }
 
@@ -368,7 +450,11 @@ namespace LongOrbit.Client
 
         // ------------------------------------------------------------------ income
 
-        /// <summary>Smooths the measured income over a few seconds, rolls both readouts to it, and hides them while it is 0.</summary>
+        /// <summary>
+        /// Smooths the measured income over a few seconds and rolls the credits readouts to it; the
+        /// alloy readout shows the alloy kept per second. A readout at 0 is hidden with visibility, so
+        /// it keeps its line and the resource bar never changes height (nothing under it moves).
+        /// </summary>
         private void UpdateStripIncome(float t)
         {
             if (_stripIncomeTarget < 0) return;
@@ -386,16 +472,18 @@ namespace LongOrbit.Client
             _stripIncomeAt = t;
             _stripIncomeShown = (long)Math.Round(_stripIncomeSmooth);
 
-            var display = _stripIncomeTarget > 0 ? DisplayStyle.Flex : DisplayStyle.None;
-            ShowStripIncome(_stripIncomeRate, _stripIncomeRateRoll, display);
-            ShowStripIncome(_stripPeekIncome, _stripPeekIncomeRoll, display);
+            ShowStripIncome(_stripIncomeRate, _stripIncomeRateRoll, _stripIncomeTarget > 0);
+            ShowStripIncome(_stripPeekIncome, _stripPeekIncomeRoll, _stripIncomeTarget > 0);
+            _stripAlloyShown = _stripRates != null ? _stripRates.AlloyPerSecond : 0;
+            ShowStripIncome(_stripAlloyRate, _stripAlloyRateRoll, _stripAlloyShown > 0);
         }
 
-        private static void ShowStripIncome(Label label, Action roll, DisplayStyle display)
+        private static void ShowStripIncome(Label label, Action roll, bool shown)
         {
             if (label == null) return;
-            if (label.style.display != display) label.style.display = display;
-            if (display == DisplayStyle.Flex && roll != null) roll();
+            var visibility = shown ? Visibility.Visible : Visibility.Hidden;
+            if (label.style.visibility != visibility) label.style.visibility = visibility;
+            if (shown && roll != null) roll();
         }
     }
 }

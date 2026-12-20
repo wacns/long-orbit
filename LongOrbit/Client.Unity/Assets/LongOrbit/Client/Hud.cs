@@ -586,12 +586,15 @@ namespace LongOrbit.Client
             item.Add(icon);
             var col = Add(item, "res-col");
             var val = Text(col, "0", "res-val");
-            if (res == Res.Credits)
+            if (res == Res.Credits || res == Res.Alloy)
             {
-                // The per-second income under the credits (v0.28.0). Created empty: the HUD's Next part
-                // fills it every frame and shows or hides it.
-                var rate = Text(col, "", "res-rate");
-                rate.name = "income-rate";
+                // The rate under the credits (per second) and the alloy (per minute), v0.28.0. The HUD's
+                // Next part fills it and shows or hides it with visibility, so the line is always there
+                // and the bar keeps one height whether income runs or not. Starts hidden, with a
+                // placeholder of the real text's height.
+                var rate = Text(col, Strings.F(res == Res.Credits ? "income.rate" : "income.rate_min", "0"), "res-rate");
+                rate.name = res == Res.Credits ? "income-rate" : "alloy-rate";
+                rate.style.visibility = Visibility.Hidden;
             }
             Text(col, caption, "res-cap");
             _always.Add(HudMotion.Roll(val, value, v => Format.Amount(v, res)));
@@ -779,7 +782,8 @@ namespace LongOrbit.Client
         {
             _contractHost.Clear();
             // After the authored contracts the commissions are carried by the Next strip's Soon slot,
-            // with its own Claim (v0.28.0): the pill steps aside and gives the scene its height back.
+            // which claims a ready commission when tapped (v0.28.0): the pill steps aside and gives the
+            // scene its height back.
             if (G.InCommissions) return;
             var contract = G.CurrentContract();
             var pill = Add(_contractHost, "card card-gold quest-pill");
@@ -1588,9 +1592,10 @@ namespace LongOrbit.Client
             if (p == null) return "";
             var parts = new List<string>();
             if (p.PowerPermille < 1000) parts.Add(Strings.F("hud.status.short_power", Format.Percent(p.PowerPermille)));
-            // Full storage is written as what clears it (v0.28.0); the line is amber only for a real stall (ColonyStalled).
-            if (p.ExtractRate > 0) parts.Add(p.ExtractLimit == LimitReason.StorageFull ? Strings.T("hud.fix.status_ore_full") : Strings.F("hud.status.mining", Format.PerMinute(p.LastExtract, Res.Ore)));
-            if (p.RefineOutRate > 0) parts.Add(p.RefineLimit == LimitReason.NoInput ? Strings.T("hud.status.refinery_short") : p.RefineLimit == LimitReason.OutputFull ? Strings.T("hud.fix.status_alloy_full") : Strings.F("hud.status.smelting", Format.PerMinute(p.LastRefineOut, Res.Alloy)));
+            // Full storage is written as what clears it (v0.28.0), with the same choice of fix as the
+            // facility lines (StorageFixFor); the line is amber only for a real stall (ColonyStalled).
+            if (p.ExtractRate > 0) parts.Add(p.ExtractLimit == LimitReason.StorageFull ? StatusFix(colonyId, Res.Ore, p.ExtractRate) : Strings.F("hud.status.mining", Format.PerMinute(p.LastExtract, Res.Ore)));
+            if (p.RefineOutRate > 0) parts.Add(p.RefineLimit == LimitReason.NoInput ? Strings.T("hud.status.refinery_short") : p.RefineLimit == LimitReason.OutputFull ? StatusFix(colonyId, Res.Alloy, p.RefineOutRate) : Strings.F("hud.status.smelting", Format.PerMinute(p.LastRefineOut, Res.Alloy)));
             if (p.LabRate > 0) parts.Add(Strings.F("hud.status.research", Format.PerMinute(p.LabRate, Res.Data)));
             if (p.HarvestRate > 0) parts.Add(Strings.F("hud.status.gas_sales", Format.PerMinute(p.HarvestRate, Res.Credits)));
             return parts.Count == 0 ? Strings.T("hud.status.nothing") : string.Join(Strings.T("hud.status.join"), parts);
@@ -1621,24 +1626,81 @@ namespace LongOrbit.Client
             return sum;
         }
 
+        /// <summary>What clears a colony's full ore or alloy storage.</summary>
+        private enum HaulFix { NoRoute, MoreHaulers, FasterHauler, Pickup, Blocked }
+
         /// <summary>
-        /// A colony's full ore or alloy storage, written as its fix: no route away yet, haulers that
-        /// carry less than the colony makes ("Haulers move 48 of 78/min: another hauler clears this"),
-        /// or storage that fills between pickups.
+        /// The fix for a colony's full ore or alloy storage, shared by the colony line, the facility
+        /// line and the hauler line, so they never disagree: no route away yet; a route whose drop-off
+        /// is full (a stall another hauler would not clear); haulers that carry less than the colony
+        /// makes, with another hauler while a hauler bay is free and a faster hauler once every bay is
+        /// taken; or storage that only fills between pickups. <paramref name="haul"/> is the planned
+        /// rate of the routes away, per tick.
+        /// </summary>
+        private HaulFix StorageFixFor(int colonyId, Res res, long rate, out long haul)
+        {
+            bool any;
+            haul = HaulRateFrom(colonyId, res, out any);
+            if (!any) return HaulFix.NoRoute;
+            foreach (var r in G.State.Routes)
+            {
+                if (r.FromLoc != colonyId || r.Resource != res) continue;
+                var rp = G.Plan.FindRouteByShip(r.ShipId);
+                if (rp != null && rp.Limit == LimitReason.DestinationFull) return HaulFix.Blocked;
+            }
+            if (haul >= rate) return HaulFix.Pickup;
+            if (G.CountHaulers() < G.MaxHaulers()) return HaulFix.MoreHaulers;
+            foreach (var r in G.State.Routes)
+            {
+                if (r.FromLoc != colonyId || r.Resource != res) continue;
+                var ship = G.FindShip(r.ShipId);
+                if (ship != null && ship.Level < G.Config.HaulerMaxLevel) return HaulFix.FasterHauler;
+            }
+            return HaulFix.Pickup;
+        }
+
+        /// <summary>The colony line's short form of the fix ("Ore waiting: buy another hauler").</summary>
+        private string StatusFix(int colonyId, Res res, long rate)
+        {
+            long haul;
+            bool ore = res == Res.Ore;
+            switch (StorageFixFor(colonyId, res, rate, out haul))
+            {
+                case HaulFix.NoRoute: return Strings.T(ore ? "hud.fix.status_ore_no_route" : "hud.fix.status_alloy_no_route");
+                case HaulFix.Blocked: return Strings.T(ore ? "hud.fix.status_ore_blocked" : "hud.fix.status_alloy_blocked");
+                case HaulFix.MoreHaulers: return Strings.T(ore ? "hud.fix.status_ore_full" : "hud.fix.status_alloy_full");
+                case HaulFix.FasterHauler: return Strings.T(ore ? "hud.fix.status_ore_faster" : "hud.fix.status_alloy_faster");
+                default: return Strings.T(ore ? "hud.fix.status_ore_pickup" : "hud.fix.status_alloy_pickup");
+            }
+        }
+
+        /// <summary>
+        /// A colony's full ore or alloy storage, written as its fix (StorageFixFor), for example
+        /// "Haulers carry 48 of 78 ore/min: buy another hauler".
         /// </summary>
         private string StorageFix(int colonyId, Res res, long last, long rate)
         {
-            bool any;
-            long haul = HaulRateFrom(colonyId, res, out any);
+            long haul;
             bool ore = res == Res.Ore;
-            if (!any) return Strings.F(ore ? "hud.fix.mining_no_route" : "hud.fix.smelting_no_route", Format.PerMinute(last, res), Format.PerMinute(rate, res));
-            if (haul < rate) return Strings.F(ore ? "hud.fix.mining_haulers" : "hud.fix.smelting_haulers", Format.PerMinuteNumber(haul, res), Format.PerMinuteNumber(rate, res));
-            return Strings.F(ore ? "hud.fix.mining_full" : "hud.fix.smelting_full", Format.PerMinute(last, res), Format.PerMinute(rate, res));
+            switch (StorageFixFor(colonyId, res, rate, out haul))
+            {
+                case HaulFix.NoRoute:
+                    return Strings.F(ore ? "hud.fix.mining_no_route" : "hud.fix.smelting_no_route", Format.PerMinute(last, res), Format.PerMinute(rate, res));
+                case HaulFix.Blocked:
+                    return Strings.F(ore ? "hud.fix.mining_blocked" : "hud.fix.smelting_blocked", Format.PerMinute(last, res), Format.PerMinute(rate, res));
+                case HaulFix.MoreHaulers:
+                    return Strings.F(ore ? "hud.fix.mining_haulers" : "hud.fix.smelting_haulers", Format.PerMinuteNumber(haul, res), Format.PerMinuteNumber(rate, res));
+                case HaulFix.FasterHauler:
+                    return Strings.F(ore ? "hud.fix.mining_faster" : "hud.fix.smelting_faster", Format.PerMinuteNumber(haul, res), Format.PerMinuteNumber(rate, res));
+                default:
+                    return Strings.F(ore ? "hud.fix.mining_full" : "hud.fix.smelting_full", Format.PerMinute(last, res), Format.PerMinute(rate, res));
+            }
         }
 
         /// <summary>
         /// A hauler's status line. Full loads are good news, so they are neutral: behind a colony
-        /// that makes more than its haulers carry, the line says another hauler clears it. A route
+        /// that makes more than its haulers carry, the line names the fix (another hauler, or a faster
+        /// one once every hauler bay is taken; StorageFixFor). A route
         /// with nothing to carry or nowhere to put it is a real stall and stays amber (RouteStalled).
         /// </summary>
         private string RouteStatus(int shipId, Route route, Res res)
@@ -1650,9 +1712,16 @@ namespace LongOrbit.Client
                 var src = route != null && route.FromLoc != 0 ? G.Plan.FindColony(route.FromLoc) : null;
                 bool full = src != null && (res == Res.Ore ? src.ExtractLimit == LimitReason.StorageFull : src.RefineLimit == LimitReason.OutputFull);
                 long made = src == null ? 0 : res == Res.Ore ? src.ExtractRate : src.RefineOutRate;
-                bool any;
-                long haul = route != null ? HaulRateFrom(route.FromLoc, res, out any) : rp.Rate;
-                if (full && made > haul) return Strings.F("hud.fix.route_behind", Format.PerMinuteNumber(haul, res), Format.PerMinuteNumber(made, res));
+                if (full && route != null)
+                {
+                    long haul;
+                    var fix = StorageFixFor(route.FromLoc, res, made, out haul);
+                    bool ore = res == Res.Ore;
+                    if (fix == HaulFix.MoreHaulers)
+                        return Strings.F(ore ? "hud.fix.route_behind" : "hud.fix.route_behind_alloy", Format.PerMinuteNumber(haul, res), Format.PerMinuteNumber(made, res));
+                    if (fix == HaulFix.FasterHauler)
+                        return Strings.F(ore ? "hud.fix.route_behind_faster" : "hud.fix.route_behind_alloy_faster", Format.PerMinuteNumber(haul, res), Format.PerMinuteNumber(made, res));
+                }
                 return Strings.F("hud.fix.route_full", Format.PerMinute(rp.LastMoved, res));
             }
             return Strings.F("hud.fleet.moving", Format.PerMinute(rp.LastMoved, res), Format.PerMinute(rp.Rate, res), Format.LimitText(rp.Limit));

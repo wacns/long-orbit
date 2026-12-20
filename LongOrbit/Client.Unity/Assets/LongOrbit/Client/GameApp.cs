@@ -609,6 +609,8 @@ namespace LongOrbit.Client
             {
                 StructureVersion++;
                 AudioDirector.Fx(okSound);
+                // The Next strip then celebrates a goal this reached without a second sound.
+                if (Hud != null) Hud.NoteActionSound();
                 return true;
             }
             Hud.Toast(Format.ErrorText(result));

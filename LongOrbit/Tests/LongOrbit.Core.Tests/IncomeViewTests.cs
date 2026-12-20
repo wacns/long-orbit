@@ -203,6 +203,86 @@ namespace LongOrbit.Core.Tests
             Assert.True(IncomeView.SecondsToAfford(g, long.MaxValue, 0, 0) > 0);
         }
 
+        /// <summary>A colony with a Generator, an Extractor and a Refinery (made by hand), the starting hauler carrying its alloy home.</summary>
+        internal static Game WithAlloyRoute(out long now, out Colony colony)
+        {
+            var g = Game.NewGame(GameConfig.CreateDefault(), 12345, T0);
+            int rocky = BodyOfType(g, BodyType.Rocky);
+            now = Survey(g, rocky, T0);
+            colony = new Colony { Id = g.State.NextId++, BodyId = rocky };
+            colony.Facilities.Add(new Facility { Slot = 0, Type = FacilityType.Generator, Level = 5 });
+            colony.Facilities.Add(new Facility { Slot = 1, Type = FacilityType.Extractor, Level = 3 });
+            colony.Facilities.Add(new Facility { Slot = 2, Type = FacilityType.Refinery, Level = 1 });
+            g.State.Colonies.Add(colony);
+            g = Game.FromState(g.Config, g.State);
+            colony = g.FindColony(colony.Id);
+            Assert.Equal(Err.Ok, g.AssignRoute(FirstHauler(g), colony.Id, 0, Res.Alloy, now));
+            now += 5_000; g.Settle(now, true);
+            Assert.True(g.Plan.FindColony(colony.Id).RefineOutRate > 0);
+            return g;
+        }
+
+        [Fact]
+        public void AStationNearItsSellReserveStillFillsAtTheRouteRate()
+        {
+            // Review of v0.28.0: the alloy rate was averaged over ten minutes in which a station near
+            // its reserve fills up, so every alloy ETA came out far too long.
+            long now; Colony colony;
+            var g = WithAlloyRoute(out now, out colony);
+            Assert.Equal(Err.Ok, g.SetSellReserve(Res.Alloy, 50, now));
+            g.State.Station.Alloy = 40 * Units.Alloy;
+            var rates = IncomeView.Measure(g);
+            long fill = rates.AlloyFillPerSecond(1);
+            Assert.True(fill > 0, "the alloy route delivers");
+            // The station keeps what comes in until it holds its 50: the rate is the route's, at once.
+            Assert.Equal(fill, rates.AlloyPerSecond);
+            Assert.Equal(IncomeView.SecondsToReach(40 * Units.Alloy, 45 * Units.Alloy, fill), IncomeView.SecondsToAfford(g, rates, 0, 45, 0));
+            Assert.True(IncomeView.SecondsToAfford(g, rates, 0, 45, 0) < 600, "five alloy short at the route's rate is well under ten minutes");
+            // Above the reserve the station never keeps it: no ETA, and alloy is what is short.
+            Assert.Equal(-1, IncomeView.SecondsToAfford(g, rates, 0, 60, 0));
+            Assert.Equal(Res.Alloy, IncomeView.ShortWithNoIncome(g, rates, 0, 60, 0));
+            // At its reserve the station keeps nothing more: the readout is 0.
+            g.State.Station.Alloy = 50 * Units.Alloy;
+            Assert.Equal(0, IncomeView.Measure(g).AlloyPerSecond);
+            // Kept unsold, it fills the same way up to the station's storage.
+            Assert.Equal(Err.Ok, g.SetSellReserve(Res.Alloy, -1, now));
+            g.State.Station.Alloy = 40 * Units.Alloy;
+            var unsold = IncomeView.Measure(g);
+            Assert.Equal(fill, unsold.AlloyPerSecond);
+            Assert.Equal(IncomeView.SecondsToReach(40 * Units.Alloy, 60 * Units.Alloy, fill), IncomeView.SecondsToAfford(g, unsold, 0, 60, 0));
+        }
+
+        [Fact]
+        public void KeptAlloyIsMeasuredSoTheRefineryReadsAsATrade()
+        {
+            // Review of v0.28.0: a refinery takes ore that used to sell, so credits per second drop;
+            // the alloy it sends home is measured on its own (shown under the alloy balance).
+            long now; Colony colony;
+            var ore = WithFirstRoute(out now, out colony);
+            Assert.Equal(0, IncomeView.Measure(ore).AlloyPerSecond);
+            var alloy = WithAlloyRoute(out now, out colony);
+            var rates = IncomeView.Measure(alloy);
+            Assert.True(rates.AlloyPerSecond > 0, "alloy reaching the station is measured");
+            Assert.Equal(rates.AlloyDeliveredPerSecond, rates.AlloyPerSecond);
+        }
+
+        [Fact]
+        public void ShortWithNoIncomeNamesWhatIsMissing()
+        {
+            long now; Colony colony;
+            var g = WithFirstRoute(out now, out colony);
+            g.State.Credits = 0;
+            g.State.ResearchData = 0;
+            g.State.Station.Alloy = 0;
+            var rates = IncomeView.Measure(g);
+            Assert.True(rates.CreditsPerSecond > 0);
+            Assert.Null(IncomeView.ShortWithNoIncome(g, rates, 100, 0, 0));
+            Assert.Equal(Res.Alloy, IncomeView.ShortWithNoIncome(g, rates, 100, 10, 0));
+            Assert.Equal(Res.Data, IncomeView.ShortWithNoIncome(g, rates, 100, 10, 10));
+            var fresh = Game.NewGame(GameConfig.CreateDefault(), 12345, T0);
+            Assert.Equal(Res.Credits, IncomeView.ShortWithNoIncome(fresh, IncomeView.Measure(fresh), 1000, 10, 10));
+        }
+
         [Fact]
         public void MeasuringChangesNothing()
         {

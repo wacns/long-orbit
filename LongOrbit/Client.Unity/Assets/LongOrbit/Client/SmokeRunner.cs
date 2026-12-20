@@ -413,12 +413,13 @@ namespace LongOrbit.Client
             yield return Shot("03_scout_en_route");
             Advance(13000);
             yield return Frames(3);
-            // v0.28.0: the first survey brings research data, which opens the Research tab with its reveal card.
-            hud.RevealsInSmoke = true;
             Check(hud.Click("act-claim-survey"), "Collect survey button works");
             Check(G.FindBody(rocky).Surveyed, "world is surveyed");
-            yield return CheckResearchReveal();
-            yield return Frames(2);
+            yield return Frames(3);
+            // v0.28.0 review: the first survey's data is less than any project costs, so the Research
+            // tab waits (it opens, with its reveal card, once Supply Line's data makes a project possible).
+            Check(G.State.ResearchData > 0 && !hud.Shown("tab-research") && !hud.Has("reveal-card"),
+                  "the first survey's " + Format.Compact(G.State.ResearchData, Units.Data) + " data keeps the Research tab held back: no project costs that little");
             var claimGuide = hud.GuideNow;
             Check(claimGuide.Kind == GuideKind.Button && claimGuide.Button == "contract-claim" && hud.GuideHighlights("contract-claim"),
                   "guide highlights the claim button once the survey is in (" + claimGuide + ")");
@@ -484,6 +485,7 @@ namespace LongOrbit.Client
             Check(G.State.Stats.OreDelivered > 0, "ore reached the station");
             Check(G.State.Credits > 0, "delivered ore was sold");
             yield return CheckIncomeShown();   // v0.28.0: the income readouts once ore sells
+            yield return CheckResearchReveal();   // v0.28.0: Supply Line's data opens the Research tab, with its card
 
             Check(hud.Click("tab-map"), "Map tab opens");
             yield return new WaitForSecondsRealtime(0.6f);
@@ -575,6 +577,7 @@ namespace LongOrbit.Client
             Check(G.CountColoniesAbroad() >= 1, "a colony outside the home system");
             Check(G.State.Stats.FarSurveys >= 1, "a world in another system was surveyed");
             long loopMs = _app.NowMs - G.State.CreatedMs;
+            yield return CheckCommissionClaim("at Normal text");   // v0.28.0 review: the Soon slot claims a ready commission
 
             // --- the galaxy map with several systems open
             Check(hud.Click("tab-command"), "Command tab opens");
@@ -1759,6 +1762,7 @@ namespace LongOrbit.Client
                   "at Larger text the sheet at Full, the peek strip and the tab bar fit without overlapping (" + hud.LayoutSummary() + ")");
             Check(hud.PeekFits(), "at Larger text the peek strip keeps its income, Next slots and toggle inside it");
             yield return Shot("25c_accessibility_full_sheet");
+            if (G.InCommissions) yield return CheckCommissionClaim("at Larger text");
             hud.SetSheetState(Hud.SheetState.Half);
             yield return Frames(2);
 

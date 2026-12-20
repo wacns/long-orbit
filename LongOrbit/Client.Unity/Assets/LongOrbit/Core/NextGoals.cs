@@ -68,23 +68,39 @@ namespace LongOrbit.Core
         public FacilityType Facility = FacilityType.None;
         /// <summary>Contract or commission progress in display units.</summary>
         public long Done, Goal;
+        /// <summary>A contract's or commission's reward (display units), for the Claim line.</summary>
+        public long RewardCredits, RewardData;
+        /// <summary>The world the goal is about ("Ellun"), shown on the ETA line so the title stays short; null when none.</summary>
+        public string Place;
+        /// <summary>For a contract or commission: its bare title, for "Done: First Light". Null for the other goals (the title is used).</summary>
+        public string Name;
+        /// <summary>
+        /// When <see cref="EtaSeconds"/> is -1 for a price or a commission: the resource that is short with
+        /// nothing coming in (credits, data, alloy or ore), so the HUD can say what is missing. Null otherwise.
+        /// </summary>
+        public Res? Short;
 
         /// <summary>True when the goal has a price.</summary>
         public bool HasCost { get { return Credits > 0 || Alloy > 0 || Data > 0; } }
+
+        private string _key;
 
         /// <summary>
         /// Identity: the kind, every target and the baseline count, without the title, price or ETA. Two goals with the
         /// same key are the same goal, so a changed key with <see cref="NextGoals.IsDone"/> true
         /// means the goal was reached, and a changed key without it means it was replaced.
         /// </summary>
+        /// <remarks>Built on first use and kept: the fields it reads are set when the goal is made and never change after.</remarks>
         public string Key
         {
             get
             {
-                return string.Join(":", new[]
+                if (_key != null) return _key;
+                _key = string.Join(":", new[]
                 {
                     Kind.ToString(), N(BodyId), N(Slot), N(ShipId), N(StarIndex), N(MegaprojectId), N(ResearchId), N(ColonyId), N(Level), Baseline.ToString(CultureInfo.InvariantCulture), Facility.ToString(),
                 });
+                return _key;
             }
         }
 
@@ -104,7 +120,10 @@ namespace LongOrbit.Core
     ///
     /// Now (under about two minutes): during the guided contracts (index below
     /// <see cref="GuidedContracts"/>) the current contract, which is what the first-session guide
-    /// works on, so Now and the guide agree; after them the best quick action: a hauler for an
+    /// works on, so Now and the guide agree. Its title is the action that moves the contract on
+    /// ("Survey Ellun", "Build a Generator"), or "Claim First Light" once it is ready, and its
+    /// progress goes on the ETA line; that action is then not offered again in Soon or Horizon.
+    /// After them Now is the best quick action: a hauler for an
     /// idle route first, then the best return on credits among the income upgrades that are
     /// affordable within two minutes, then a free survey, then any other action within two
     /// minutes. (The later authored contracts stay on the quest pill.)
@@ -147,7 +166,27 @@ namespace LongOrbit.Core
             var actions = Actions(g, rates, tabShown);
 
             // Now.
-            if (!g.InCommissions && g.State.ContractIndex < GuidedContracts) set.Now = ContractGoal(g, rates);
+            if (!g.InCommissions && g.State.ContractIndex < GuidedContracts)
+            {
+                set.Now = ContractGoal(g, rates);
+                if (set.Now.Kind == NextGoalKind.Contract)
+                {
+                    if (set.Now.Ready) set.Now.Title = Strings.F("next.goal.claim", set.Now.Name);
+                    else
+                    {
+                        // The action that moves the contract on gives Now its words; it is not offered twice.
+                        var step = GuidedStep(g, rates, tabShown, actions);
+                        if (step != null)
+                        {
+                            set.Now.Title = step.Title;
+                            set.Now.Place = step.Place;
+                            used.Add(step.Key);
+                            foreach (var a in actions)
+                                if (a.Goal.Kind == step.Kind && a.Goal.Facility == step.Facility) used.Add(a.Goal.Key);
+                        }
+                    }
+                }
+            }
             else set.Now = PickNow(actions, used) ?? Empty();
             used.Add(set.Now.Key);
 
@@ -391,7 +430,7 @@ namespace LongOrbit.Core
 
             // A kind of building nobody has yet; a Generator where power is short.
             foreach (var kind in new[] { FacilityType.Generator, FacilityType.Extractor, FacilityType.Refinery, FacilityType.Laboratory, FacilityType.Harvester })
-                Build(list, tabShown, g, rates, kind);
+                Offer(list, tabShown, MakeBuild(g, rates, kind, true), 0);
 
             // A new outpost on a surveyed world.
             if (s.Colonies.Count < g.MaxColonies())
@@ -415,19 +454,12 @@ namespace LongOrbit.Core
                     if (rs == null || rs.Status != ResearchStatus.NotStarted || !g.ResearchAvailable(def)) continue;
                     if (cheapest == null || def.CostData < cheapest.CostData || (def.CostData == cheapest.CostData && def.CostAlloy < cheapest.CostAlloy)) cheapest = def;
                 }
-                if (cheapest != null)
-                    Offer(list, tabShown, Priced(g, rates, new NextGoal
-                    {
-                        Kind = cheapest.Id == GameConfig.ResearchJumpDrive ? NextGoalKind.JumpDrive : NextGoalKind.Research,
-                        Title = cheapest.Id == GameConfig.ResearchJumpDrive
-                            ? Strings.F("next.goal.jump_drive", cheapest.CostData)
-                            : Strings.F("next.goal.research", Strings.ResearchName(cheapest.Id)),
-                        Tab = TabResearch, ResearchId = cheapest.Id, Alloy = cheapest.CostAlloy, Data = cheapest.CostData,
-                    }), 0);
+                if (cheapest != null) Offer(list, tabShown, ResearchGoal(g, rates, cheapest), 0);
             }
 
-            // Another scout, when the only one is busy and worlds wait.
-            if (scout == null && unsurveyed >= 0 && g.CountScouts() < g.MaxScouts())
+            // Another scout, when the only one is busy and worlds wait, once a colony earns: during the
+            // first survey flight the credits belong to the outpost and its first buildings.
+            if (scout == null && unsurveyed >= 0 && g.CountScouts() < g.MaxScouts() && s.Colonies.Count > 0 && rates.CreditsPerSecond > 0)
                 Offer(list, tabShown, Priced(g, rates, new NextGoal
                 {
                     Kind = NextGoalKind.Scout, Title = Strings.T("next.goal.scout"), Tab = TabFleet,
@@ -452,12 +484,15 @@ namespace LongOrbit.Core
                 {
                     long data = 0, alloy = 0;
                     PathCost(g, GameConfig.ResearchJumpDrive, new HashSet<int>(), ref data, ref alloy);
+                    // The price of the whole way there (prerequisites included), so the title names a
+                    // price that, once in hand, really starts the Jump Drive.
                     var goal = new NextGoal
                     {
-                        Kind = NextGoalKind.JumpDrive, Title = Strings.F("next.goal.jump_drive", def.CostData), Tab = TabResearch,
-                        ResearchId = def.Id, Alloy = def.CostAlloy, Data = def.CostData,
+                        Kind = NextGoalKind.JumpDrive, Title = Strings.F("next.goal.jump_drive", data), Tab = TabResearch,
+                        ResearchId = def.Id, Alloy = alloy, Data = data,
                     };
                     goal.EtaSeconds = IncomeView.SecondsToAfford(g, rates, 0, alloy, data);
+                    if (goal.EtaSeconds < 0) goal.Short = IncomeView.ShortWithNoIncome(g, rates, 0, alloy, data);
                     goal.Ready = g.ResearchAvailable(def) && g.ActiveResearch() == null && goal.EtaSeconds == 0;
                     list.Add(goal);
                 }
@@ -466,23 +501,8 @@ namespace LongOrbit.Core
             // The nearest star system an expedition can reach.
             if (g.HasJumpDrive() && Shown(tabShown, TabMap))
             {
-                int best = -1;
-                long bestCost = long.MaxValue;
-                for (int i = 0; i < g.Galaxy.Stars.Count; i++)
-                {
-                    Err why;
-                    // Busy only means the scout is out: the goal still stands.
-                    if (!g.CanJumpTo(i, out why) && why != Err.Busy) continue;
-                    if (g.IsSystemUnlocked(i) || g.FindMissionForSystem(i) != null || g.JumpSeconds(i) < 0) continue;
-                    long cost = g.JumpCostCredits(i);
-                    if (cost < bestCost) { best = i; bestCost = cost; }
-                }
-                if (best >= 0)
-                    list.Add(Priced(g, rates, new NextGoal
-                    {
-                        Kind = NextGoalKind.Jump, Title = Strings.F("next.goal.jump", g.SystemName(best)), Tab = TabMap, StarIndex = best,
-                        Credits = g.JumpCostCredits(best), Alloy = g.JumpCostAlloy(best),
-                    }));
+                var jump = JumpGoal(g, rates);
+                if (jump != null) list.Add(jump);
             }
 
             // The next station level.
@@ -535,6 +555,25 @@ namespace LongOrbit.Core
             return list;
         }
 
+        /// <summary>
+        /// The HUD's rule for the Research tab (v0.28.0), apart from the guide pointing at it: a
+        /// Laboratory anywhere (any level, or being built), research done or under way, or enough
+        /// data for the cheapest project that can start (data only: a tab once shown never hides
+        /// again because alloy was spent). The first survey's 15 data is less than any project
+        /// costs, so the tab waits until the player can act there.
+        /// </summary>
+        public static bool ResearchShown(Game g)
+        {
+            foreach (var c in g.State.Colonies)
+                foreach (var f in c.Facilities)
+                    if (f.Type == FacilityType.Laboratory) return true;
+            if (g.CountResearchDone() > 0 || g.ActiveResearch() != null) return true;
+            long cheapest = long.MaxValue;
+            foreach (var def in g.Config.Research)
+                if (Startable(g, def) && def.CostData < cheapest) cheapest = def.CostData;
+            return cheapest != long.MaxValue && g.State.ResearchData > 0 && g.State.ResearchData >= cheapest * Units.Data;
+        }
+
         /// <summary>The HUD's rule for the Grow button (v0.28.0): any alloy delivered, or a colony past its first tier.</summary>
         public static bool TierShown(Game g)
         {
@@ -552,15 +591,172 @@ namespace LongOrbit.Core
             var p = c.Progress(g);
             long done = Math.Max(0, Math.Min(p[0], p[1])), goal = Math.Max(0, p[1]);
             bool ready = g.ContractReady();
+            string title = Strings.ContractTitle(c);
             var result = new NextGoal
             {
                 Kind = c.IsCommission ? NextGoalKind.Commission : NextGoalKind.Contract,
-                Title = Strings.F("next.goal.contract", Strings.ContractTitle(c), Format.Compact(done, 1), Format.Compact(goal, 1)),
+                Title = title, Name = title,
                 Level = g.State.ContractIndex, Done = done, Goal = goal, Ready = ready,
+                RewardCredits = c.RewardCredits, RewardData = c.RewardData,
                 EtaSeconds = ready ? 0 : -1,
             };
-            if (!ready && c.IsCommission) result.EtaSeconds = CommissionEta(c, goal - done, rates);
+            if (!ready && c.IsCommission)
+            {
+                result.EtaSeconds = CommissionEta(c, goal - done, rates);
+                if (result.EtaSeconds < 0) result.Short = CommissionResource(c);
+            }
             return result;
+        }
+
+        /// <summary>What a commission's counter counts.</summary>
+        private static Res? CommissionResource(ContractDef c)
+        {
+            switch (c.TextKey)
+            {
+                case "commission.credits": return Res.Credits;
+                case "commission.ore": return Res.Ore;
+                case "commission.alloy": return Res.Alloy;
+                case "commission.data": return Res.Data;
+                default: return null;
+            }
+        }
+
+        // ------------------------------------------------------------------ the guided contracts
+
+        /// <summary>
+        /// The action that moves the current guided contract on, as the first-session guide
+        /// (Client's Guide) works it out, from the goals on offer or made here; null when the
+        /// contract is waiting on something (a scout in flight, a refinery at work) or the action
+        /// is not a Next goal (a colony focus).
+        /// </summary>
+        private static NextGoal GuidedStep(Game g, IncomeRates rates, Predicate<string> tabShown, List<Candidate> actions)
+        {
+            NextGoal step;
+            switch (g.State.ContractIndex)
+            {
+                case 0: step = Find(actions, NextGoalKind.Survey); break;
+                case 1: step = Find(actions, NextGoalKind.Outpost); break;
+                case 2:
+                    step = !HasFacility(g, FacilityType.Generator) ? MakeBuild(g, rates, FacilityType.Generator, false)
+                         : !HasFacility(g, FacilityType.Extractor) ? MakeBuild(g, rates, FacilityType.Extractor, false)
+                         : null;
+                    break;
+                case 3: step = HasRouteHome(g, Res.Ore) ? null : Find(actions, NextGoalKind.HaulerRoute); break;
+                case 4: step = HasFacility(g, FacilityType.Refinery) ? null : MakeBuild(g, rates, FacilityType.Refinery, false); break;
+                case 5:
+                    step = HasRouteHome(g, Res.Alloy) ? null : Find(actions, NextGoalKind.HaulerRoute) ?? BuyHauler(g, rates);
+                    break;
+                case 6: step = g.ActiveResearch() != null ? null : ResearchGoal(g, rates, FirstResearch(g)); break;
+                case 7: step = g.State.Colonies.Count < 2 ? Find(actions, NextGoalKind.Outpost) : null; break;
+                case 8: step = g.ActiveResearch() != null ? null : ResearchGoal(g, rates, NextOnPath(g, GameConfig.ResearchJumpDrive, new HashSet<int>())); break;
+                case 9:
+                    step = g.HasJumpDrive() ? JumpGoal(g, rates)
+                         : g.ActiveResearch() != null ? null
+                         : ResearchGoal(g, rates, NextOnPath(g, GameConfig.ResearchJumpDrive, new HashSet<int>()));
+                    break;
+                default: step = null; break;
+            }
+            return step != null && Shown(tabShown, step.Tab) ? step : null;
+        }
+
+        private static NextGoal Find(List<Candidate> actions, NextGoalKind kind)
+        {
+            foreach (var a in actions) if (a.Goal.Kind == kind) return a.Goal;
+            return null;
+        }
+
+        private static bool HasFacility(Game g, FacilityType kind)
+        {
+            foreach (var c in g.State.Colonies)
+                foreach (var f in c.Facilities)
+                    if (f.Type == kind) return true;
+            return false;
+        }
+
+        private static bool HasRouteHome(Game g, Res cargo)
+        {
+            foreach (var r in g.State.Routes) if (r.Resource == cargo && r.ToLoc == 0 && r.FromLoc != 0) return true;
+            return false;
+        }
+
+        private static NextGoal BuyHauler(Game g, IncomeRates rates)
+        {
+            int haulers = g.CountHaulers();
+            if (haulers >= g.MaxHaulers()) return null;
+            return Priced(g, rates, new NextGoal
+            {
+                Kind = NextGoalKind.Hauler, Title = Strings.T("next.goal.hauler"), Tab = TabFleet,
+                Credits = g.Config.HaulerBuyCredits(haulers), Alloy = g.Config.HaulerBuyAlloy(haulers), Baseline = haulers,
+            });
+        }
+
+        /// <summary>Contract 7's research, as the guide picks it: the first on the way to the Jump Drive when it is paid for now, else the cheapest.</summary>
+        private static ResearchDef FirstResearch(Game g)
+        {
+            var onPath = NextOnPath(g, GameConfig.ResearchJumpDrive, new HashSet<int>());
+            if (onPath != null && g.State.ResearchData >= onPath.CostData * Units.Data && g.State.Station.Alloy >= onPath.CostAlloy * Units.Alloy) return onPath;
+            ResearchDef best = null;
+            foreach (var def in g.Config.Research)
+            {
+                if (!Startable(g, def)) continue;
+                if (best == null || def.CostData < best.CostData || (def.CostData == best.CostData && def.CostAlloy < best.CostAlloy)) best = def;
+            }
+            return best;
+        }
+
+        private static bool Startable(Game g, ResearchDef def)
+        {
+            var rs = g.FindResearch(def.Id);
+            return rs != null && rs.Status == ResearchStatus.NotStarted && g.ResearchAvailable(def);
+        }
+
+        /// <summary>The first project still to start on the way to a research, prerequisites first, in list order.</summary>
+        private static ResearchDef NextOnPath(Game g, int id, HashSet<int> seen)
+        {
+            if (!seen.Add(id) || g.IsResearched(id)) return null;
+            var def = g.Config.FindResearch(id);
+            if (def == null) return null;
+            if (def.Prereqs != null)
+                foreach (int p in def.Prereqs)
+                {
+                    var found = NextOnPath(g, p, seen);
+                    if (found != null) return found;
+                }
+            return Startable(g, def) ? def : null;
+        }
+
+        private static NextGoal ResearchGoal(Game g, IncomeRates rates, ResearchDef def)
+        {
+            if (def == null) return null;
+            bool jump = def.Id == GameConfig.ResearchJumpDrive;
+            return Priced(g, rates, new NextGoal
+            {
+                Kind = jump ? NextGoalKind.JumpDrive : NextGoalKind.Research,
+                Title = jump ? Strings.F("next.goal.jump_drive", def.CostData) : Strings.F("next.goal.research", Strings.ResearchName(def.Id)),
+                Tab = TabResearch, ResearchId = def.Id, Alloy = def.CostAlloy, Data = def.CostData,
+            });
+        }
+
+        /// <summary>The cheapest star system an expedition can reach now, or null.</summary>
+        private static NextGoal JumpGoal(Game g, IncomeRates rates)
+        {
+            int best = -1;
+            long bestCost = long.MaxValue;
+            for (int i = 0; i < g.Galaxy.Stars.Count; i++)
+            {
+                Err why;
+                // Busy only means the scout is out: the goal still stands.
+                if (!g.CanJumpTo(i, out why) && why != Err.Busy) continue;
+                if (g.IsSystemUnlocked(i) || g.FindMissionForSystem(i) != null || g.JumpSeconds(i) < 0) continue;
+                long cost = g.JumpCostCredits(i);
+                if (cost < bestCost) { best = i; bestCost = cost; }
+            }
+            if (best < 0) return null;
+            return Priced(g, rates, new NextGoal
+            {
+                Kind = NextGoalKind.Jump, Title = Strings.F("next.goal.jump", g.SystemName(best)), Tab = TabMap, StarIndex = best,
+                Credits = g.JumpCostCredits(best), Alloy = g.JumpCostAlloy(best),
+            });
         }
 
         /// <summary>Seconds until a commission's counter covers <paramref name="left"/> display units at the current rates, or -1.</summary>
@@ -661,6 +857,7 @@ namespace LongOrbit.Core
         {
             goal.EtaSeconds = IncomeView.SecondsToAfford(g, rates, goal.Credits, goal.Alloy, goal.Data);
             goal.Ready = goal.EtaSeconds == 0;
+            if (goal.EtaSeconds < 0) goal.Short = IncomeView.ShortWithNoIncome(g, rates, goal.Credits, goal.Alloy, goal.Data);
             return goal;
         }
 
@@ -756,24 +953,28 @@ namespace LongOrbit.Core
             Offer(list, tabShown, Priced(g, rates, new NextGoal
             {
                 Kind = NextGoalKind.Upgrade,
-                Title = Strings.F("next.goal.upgrade", Strings.FacilityName(kind), target, g.BodyName(c.BodyId)),
+                Title = Strings.F("next.goal.upgrade", Strings.FacilityName(kind), target), Place = g.BodyName(c.BodyId),
                 Tab = TabMap, BodyId = c.BodyId, ColonyId = c.Id, Slot = pick.Slot, Level = target, Facility = kind,
                 Credits = g.FacilityCostCredits(def, target), Alloy = g.Config.CostAlloy(def, target),
             }), gain);
         }
 
-        /// <summary>A kind of building no colony has yet, on the first colony with a free site that takes it. A Generator only where power is short.</summary>
-        private static void Build(List<Candidate> list, Predicate<string> tabShown, Game g, IncomeRates rates, FacilityType kind)
+        /// <summary>
+        /// A kind of building no colony has yet, on the first colony with a free site that takes it,
+        /// or null. A Generator, which a colony may have several of, only where power is short when
+        /// <paramref name="generatorOnlyWhereShort"/> (the guided Power Up asks for the first one anyway).
+        /// </summary>
+        private static NextGoal MakeBuild(Game g, IncomeRates rates, FacilityType kind, bool generatorOnlyWhereShort)
         {
-            if (!g.IsFacilityUnlocked(kind) || !g.Config.Facilities.ContainsKey(kind)) return;
+            if (!g.IsFacilityUnlocked(kind) || !g.Config.Facilities.ContainsKey(kind)) return null;
             Colony where = null;
             int slot = -1;
             foreach (var c in g.State.Colonies)
             {
                 if (kind != FacilityType.Generator)
-                    foreach (var f in c.Facilities) if (f.Type == kind) return;   // someone has one
+                    foreach (var f in c.Facilities) if (f.Type == kind) return null;   // someone has one
                 if (where != null) continue;
-                if (kind == FacilityType.Generator)
+                if (kind == FacilityType.Generator && generatorOnlyWhereShort)
                 {
                     var cp = g.Plan != null ? g.Plan.FindColony(c.Id) : null;
                     if (cp == null || cp.PowerPermille >= 1000) continue;
@@ -787,15 +988,15 @@ namespace LongOrbit.Core
                 where = c;
                 slot = free;
             }
-            if (where == null) return;
+            if (where == null) return null;
             var def = g.Config.Facilities[kind];
-            Offer(list, tabShown, Priced(g, rates, new NextGoal
+            return Priced(g, rates, new NextGoal
             {
                 Kind = NextGoalKind.Build,
-                Title = Strings.F("next.goal.build", Strings.FacilityWithArticle(kind), g.BodyName(where.BodyId)),
+                Title = Strings.F("next.goal.build", Strings.FacilityWithArticle(kind)), Place = g.BodyName(where.BodyId),
                 Tab = TabMap, BodyId = where.BodyId, ColonyId = where.Id, Slot = slot, Facility = kind,
                 Credits = g.FacilityCostCredits(def, 1), Alloy = g.Config.CostAlloy(def, 1),
-            }), 0);
+            });
         }
 
         private static int FreeSlot(Game g, Colony c)

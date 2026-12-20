@@ -338,7 +338,9 @@ namespace LongOrbit.Client
                 yield return new WaitForSecondsRealtime(0.25f);
                 AudioDirector.Dock();
                 int step2 = AudioDirector.LastDockStep;
-                Check(step1 >= 0 && (step2 == step1 + 1 || step2 == SoundBank.DockSteps - 1), "dockings close together climb the chime's ladder (step " + step1 + " then " + step2 + ")");
+                // v0.28.0 review: the ladder now wraps to the bottom after its top step (and an earlier
+                // docking within AudioDirector.DockLadderSeconds may already have climbed it).
+                Check(step1 >= 0 && step2 == (step1 + 1) % SoundBank.DockSteps, "dockings close together climb the chime's ladder, starting again after the top (step " + step1 + " then " + step2 + ")");
                 _app.SetTab(Tab.Command);
                 yield return Frames(2);
                 hud.ScrollTo("settings-card");

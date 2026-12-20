@@ -838,7 +838,7 @@
 .root .next-slot-horizon { background-color: rgba(14, 18, 50, 0.92); border-color: rgba(120, 150, 255, 0.22); }
 
 .next-slot-cap {
-    font-size: 15px;
+    font-size: 17px;
     -unity-font-style: bold;
     letter-spacing: 2px;
     color: rgb(160, 184, 255);
@@ -858,13 +858,17 @@
 }
 
 .next-slot-eta {
-    font-size: 16px;
+    font-size: 18px;
     color: rgb(95, 240, 230);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
     margin: 0; padding: 0;
 }
+
+/* A contract or commission ready to claim: the whole slot is its Claim (a tap claims), with a gold edge;
+   its ETA line says so in words. */
+.root .next-slot-claim { border-color: rgb(255, 214, 107); border-width: 2px; border-left-width: 4px; }
 
 /* A goal just completed: a gold edge for about a second (no transition with Reduced motion). */
 .root .next-slot-done { border-color: rgb(255, 214, 107); border-width: 3px; background-color: rgba(40, 34, 20, 0.95); }
@@ -1009,6 +1013,7 @@
 .root.hc .next-slot-cap { color: rgb(214, 226, 255); }
 .root.hc .next-slot-title { color: rgb(255, 255, 255); }
 .root.hc .next-slot-eta { color: rgb(130, 255, 246); }
+.root.hc .next-slot-claim { border-color: rgb(255, 224, 140); border-width: 3px; border-left-width: 6px; }
 .root.hc .next-slot-done { border-color: rgb(255, 224, 140); border-width: 4px; background-color: rgb(40, 30, 6); }
 .root.hc .milestone-banner { background-color: rgb(6, 8, 26); border-width: 3px; border-color: rgb(255, 224, 140); }
 .root.hc .banner-eyebrow { color: rgb(255, 224, 140); }

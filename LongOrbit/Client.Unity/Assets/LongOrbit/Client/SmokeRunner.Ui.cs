@@ -227,14 +227,26 @@ namespace LongOrbit.Client
         }
 
         /// <summary>
-        /// The first survey's data opens the Research tab while the game runs: the tab appears and the
-        /// reveal card shows (allowed in this run by RevealsInSmoke), then closes with its one button.
+        /// Supply Line's data reward opens the Research tab while the game runs (v0.28.0 review: the
+        /// first survey's data alone buys no project, so the tab waits until a project can start): the
+        /// contract is claimed from the HUD, the tab appears and the reveal card shows (allowed in this
+        /// run by RevealsInSmoke), then closes with its one button.
         /// </summary>
         private IEnumerator CheckResearchReveal()
         {
             var hud = _app.Hud;
+            Check(!hud.Shown("tab-research"), "the Research tab is still held back before Supply Line is claimed ("
+                  + Format.Compact(G.State.ResearchData, Units.Data) + " data)");
+            // Supply Line (index 3, deliver ore) is the contract to claim: any earlier one still open is
+            // claimed first (they reward no data), then play on until it is ready and claim it from the pill.
+            for (int i = 0; i < 3 && G.State.ContractIndex < 3 && G.ContractReady(); i++) G.ClaimContract(_app.NowMs);
+            for (int i = 0; i < 20 && !G.ContractReady(); i++) Advance(30_000);
+            yield return Frames(2);
+            hud.RevealsInSmoke = true;
+            Check(G.ContractReady() && hud.Click("contract-claim"), "Supply Line is claimed from the HUD");
             for (int i = 0; i < 20 && !hud.Has("reveal-card"); i++) yield return null;
-            Check(G.State.ResearchData > 0 && hud.Shown("tab-research"), "the first survey's data shows the Research tab");
+            Check(NextGoals.ResearchShown(G) && hud.Shown("tab-research"), "Supply Line's data (" + Format.Compact(G.State.ResearchData, Units.Data)
+                  + ") is enough for a first project and shows the Research tab");
             Check(hud.RevealOpen && hud.Has("reveal-ok") && hud.ModalPicking == PickingMode.Position, "the Research tab opens with its reveal card over the HUD");
             CheckNoMissingKeys("on the reveal card");
             yield return Shot("03b_reveal_research");
@@ -242,6 +254,53 @@ namespace LongOrbit.Client
             hud.RevealsInSmoke = false;
             yield return Frames(2);
             Check(!hud.Has("reveal-card") && hud.ModalPicking == PickingMode.Ignore, "nothing covers the HUD after the reveal card");
+        }
+
+        /// <summary>
+        /// v0.28.0 review: during the commissions the quest pill steps aside and the Next strip's Soon
+        /// slot is the only way to claim a commission, so it is pressed here. The current commission is
+        /// made ready by playing on (up to 8 hours of game time; only if that is not enough, a test grant
+        /// of the one counter it counts), then: the slot says in words that a tap claims it, the peek
+        /// strip and the whole HUD still fit, and a tap on the slot claims it.
+        /// </summary>
+        private IEnumerator CheckCommissionClaim(string when)
+        {
+            var hud = _app.Hud;
+            if (!G.InCommissions) { Check(false, "a commission to claim " + when); yield break; }
+            for (int i = 0; i < 48 && !G.ContractReady(); i++)
+            {
+                Advance(10 * 60_000);
+                if (i % 6 == 5) yield return null;
+            }
+            bool granted = false;
+            var c = G.CurrentContract();
+            if (!G.ContractReady() && c != null)
+            {
+                // Test grant (in memory): the counter this commission counts, by what is left.
+                var p = c.Progress(G);
+                long left = System.Math.Max(0, p[1] - p[0]);
+                switch (c.TextKey)
+                {
+                    case "commission.credits": G.State.Stats.CreditsIncome += left * Units.Credits; break;
+                    case "commission.ore": G.State.Stats.OreExtracted += left * Units.Ore; break;
+                    case "commission.alloy": G.State.Stats.AlloyDelivered += left * Units.Alloy; break;
+                    case "commission.data": G.State.Stats.DataProduced += left * Units.Data; break;
+                }
+                granted = true;
+                _app.StructureVersion++;
+            }
+            yield return Frames(3);
+            int index = G.State.ContractIndex;
+            var soon = hud.StripGoals != null ? hud.StripGoals.Soon : null;
+            string eta = hud.TextIn("next-soon", "next-slot-eta"), words = Strings.F("next.eta.claim", "").Trim();
+            Check(G.ContractReady() && soon != null && soon.Kind == NextGoalKind.Commission && soon.Ready && hud.Shown("next-soon") && eta.StartsWith(words),
+                  "a ready commission " + when + " is in the Soon slot, which says a tap claims it (\"" + eta + "\"" + (granted ? ", test grant" : "") + ")");
+            Check(hud.PeekFits() && hud.LayoutFits(), "the peek strip and the HUD fit with a commission ready to claim " + when + " (" + hud.LayoutSummary() + ")");
+            CheckNoMissingKeys("with a commission ready to claim " + when);
+            if (when.Contains("Normal")) yield return Shot("34_commission_ready");
+            Check(hud.Click("next-soon"), "the Soon slot can be tapped " + when);
+            yield return Frames(3);
+            Check(G.State.ContractIndex == index + 1, "a tap on the Soon slot claims the commission " + when + " (commission " + index + " -> " + G.State.ContractIndex + ")");
         }
 
         /// <summary>The Next strip's three slots are in the peek strip, each with a title.</summary>
@@ -263,7 +322,8 @@ namespace LongOrbit.Client
             yield return Frames(3);
             string rate = hud.TextIn("income-rate", null), peek = hud.TextIn("peek-income", null), now = hud.TextIn("next-now", "next-slot-title");
             Check(rate.Trim().Length > 0 && hud.Shown("income-rate"), "the credits balance shows the income per second once ore sells (\"" + rate + "\")");
-            Check(peek.Trim().Length > 0, "the peek strip shows the income per second (\"" + peek + "\")");
+            // The readouts keep their line while income is 0 (hidden with visibility), so being drawn is what counts.
+            Check(peek.Trim().Length > 0 && hud.Shown("peek-income"), "the peek strip shows the income per second (\"" + peek + "\")");
             Check(hud.Has("next-now") && now.Trim().Length > 0, "the Next strip's Now slot names a goal (\"" + now + "\")");
         }
 

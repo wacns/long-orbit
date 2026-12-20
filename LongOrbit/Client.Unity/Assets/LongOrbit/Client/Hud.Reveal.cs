@@ -12,8 +12,10 @@ namespace LongOrbit.Client
     /// Every rule is a pure function of the game state (nothing is saved), so an old save shows
     /// at once everything it already used, and Start over hides it all again:
     ///   - the Research tab: any colony has a Laboratory (built or under construction), or there is
-    ///     research data, a finished project or one under way, or the guide points at the tab;
-    ///   - the Megaprojects card on the Command tab: station level 6, or any stage started or done;
+    ///     data enough for the cheapest project that can start, a finished project or one under way,
+    ///     or the guide points at the tab (the first survey's data alone is not enough for a project);
+    ///   - the Megaprojects card on the Command tab: megaprojects open (Game.MegaprojectsUnlocked,
+    ///     the station level in the config), or any stage started or done;
     ///   - Colony focus: a second colony, a focus already chosen anywhere, or the guide points at it;
     ///   - Grow to Settlement (act-tier): alloy delivered, a colony past Outpost, or the guide points at it.
     /// Map, Colonies, Fleet and Command are always shown. A hidden tab keeps its button and name
@@ -28,8 +30,6 @@ namespace LongOrbit.Client
     public sealed partial class Hud
     {
         private const int RevealResearch = 0, RevealMega = 1;
-        /// <summary>Station level that shows the Megaprojects card (the level that opens megaprojects).</summary>
-        private const int MegaRevealStationLevel = 6;
         /// <summary>A gap between frames longer than this (seconds) is time away: the rules are read again without a card.</summary>
         private const float RevealAwayGap = 1.5f;
         /// <summary>Frames a queued reveal waits, so a survey name plate started by the same claim is up first.</summary>
@@ -57,22 +57,22 @@ namespace LongOrbit.Client
 
         private string GuideButtonNow { get { return _guide != null && _guide.Kind == GuideKind.Button ? _guide.Button : null; } }
 
-        /// <summary>The Research tab is shown: a laboratory anywhere (any level, or being built), data, research done or under way, or the guide's target.</summary>
+        /// <summary>
+        /// The Research tab is shown: a laboratory anywhere (any level, or being built), research done
+        /// or under way, data enough for a first project (NextGoals.ResearchShown), or the guide's target.
+        /// </summary>
         public bool ResearchTabShown()
         {
             var g = G;
             if (g == null) return true;
-            foreach (var c in g.State.Colonies)
-                foreach (var f in c.Facilities)
-                    if (f.Type == FacilityType.Laboratory) return true;
-            return g.State.ResearchData > 0 || g.CountResearchDone() > 0 || g.ActiveResearch() != null || GuideButtonNow == "tab-research";
+            return NextGoals.ResearchShown(g) || GuideButtonNow == "tab-research";
         }
 
-        /// <summary>The Megaprojects card is on the Command tab: station level 6, or any stage started or done.</summary>
+        /// <summary>The Megaprojects card is on the Command tab: megaprojects open (the station level Core asks for), or any stage started or done.</summary>
         public bool MegaCardShown()
         {
             var g = G;
-            return g == null || g.StationLevel() >= MegaRevealStationLevel || g.MegaStagesTotal() > 0 || g.ActiveMegaproject() != null;
+            return g == null || g.MegaprojectsUnlocked() || g.MegaStagesTotal() > 0 || g.ActiveMegaproject() != null;
         }
 
         /// <summary>Colony focus is offered: a second colony, any focus already chosen, or the guide points at a focus button.</summary>
@@ -94,11 +94,16 @@ namespace LongOrbit.Client
             return GuideButtonNow == "act-tier";
         }
 
-        /// <summary>True if the named element is in the HUD and drawn (it and every parent displayed). Used by the scripted smoke run.</summary>
+        /// <summary>
+        /// True if the named element is in the HUD and drawn: it and every parent displayed, and it
+        /// not hidden with visibility (inherited, so its own resolved value covers its parents).
+        /// Used by the scripted smoke run.
+        /// </summary>
         public bool Shown(string name)
         {
             var e = _root.Q(name);
             if (e == null || e.panel == null) return false;
+            if (e.style.visibility == Visibility.Hidden || e.resolvedStyle.visibility == Visibility.Hidden) return false;
             for (var p = e; p != null; p = p.parent)
                 if (p.resolvedStyle.display == DisplayStyle.None || p.style.display == DisplayStyle.None) return false;
             return true;

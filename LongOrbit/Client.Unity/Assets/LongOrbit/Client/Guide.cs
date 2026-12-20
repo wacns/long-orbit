@@ -143,8 +143,9 @@ namespace LongOrbit.Client
 
         /// <summary>
         /// Never a tap on a hidden tab (v0.28.0): instead the step that makes it appear. The
-        /// Research tab appears with the first laboratory or the first research data, so the
-        /// guide sets up a laboratory, or failing that sends the scout for data.
+        /// Research tab appears with the first laboratory or with data enough for a first project
+        /// (NextGoals.ResearchShown), so the guide sets up a laboratory, or failing that sends the
+        /// scout for data.
         /// </summary>
         private static GuideTarget Shown(Game g, GuideUi ui, GuideTarget step)
         {

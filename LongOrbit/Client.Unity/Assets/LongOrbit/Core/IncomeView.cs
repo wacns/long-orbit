@@ -11,7 +11,11 @@ namespace LongOrbit.Core
     {
         /// <summary>Credits per second from sold deliveries to the station and from Gas Harvesters.</summary>
         public long CreditsPerSecond;
-        /// <summary>Alloy per second that stays at the station (delivered and not sold).</summary>
+        /// <summary>
+        /// Alloy per second the station's stock grows by now: what the alloy routes deliver and the
+        /// station keeps at its current level (an unsold route until the station is full, a sold
+        /// route until its sell reserve). 0 once the station holds all it keeps.
+        /// </summary>
         public long AlloyPerSecond;
         /// <summary>Alloy per second delivered to the station, sold or kept (what an alloy commission counts).</summary>
         public long AlloyDeliveredPerSecond;
@@ -21,6 +25,31 @@ namespace LongOrbit.Core
         public long DataPerSecond;
 
         public static readonly IncomeRates Zero = new IncomeRates();
+
+        /// <summary>
+        /// Every alloy route into the station's stock: what it brings per second while the station
+        /// has room for it, and the level up to which the station keeps it. Null when not measured
+        /// (rates built by hand, or the overflow fallback): then <see cref="AlloyPerSecond"/> stands for every level.
+        /// </summary>
+        internal long[] AlloyRoutePerSecond, AlloyRouteKeepsTo;
+
+        /// <summary>
+        /// Alloy per second the station's stock grows by while it is just below <paramref name="level"/>
+        /// (internal units): the routes that keep alloy up to at least that level. Read before the
+        /// station's limits are reached, so a station that will fill up on the way is not averaged down.
+        /// </summary>
+        public long AlloyFillPerSecond(long level)
+        {
+            if (AlloyRoutePerSecond == null || AlloyRouteKeepsTo == null) return AlloyPerSecond;
+            long sum = 0;
+            for (int i = 0; i < AlloyRoutePerSecond.Length && i < AlloyRouteKeepsTo.Length; i++)
+                if (AlloyRouteKeepsTo[i] >= level)
+                {
+                    long add = AlloyRoutePerSecond[i];
+                    sum = add > 0 && sum > long.MaxValue - add ? long.MaxValue : sum + add;
+                }
+            return sum;
+        }
     }
 
     /// <summary>
@@ -35,7 +64,10 @@ namespace LongOrbit.Core
     /// weekly events), from the station's stock and empty colony stores (a stockpile being hauled
     /// away is not income): <see cref="WarmupSeconds"/> to settle the flows, then the average over
     /// <see cref="MeasureSeconds"/>. The station relief grant is left out (it is a safety net, not
-    /// income). Ore per second is the last tick's extraction. Nothing in the game changes.
+    /// income). Alloy kept at the station is read per route once the flows have settled, with the
+    /// level up to which the station keeps each route's alloy, so a station that fills to its
+    /// reserve or its cap during the window does not average the rate down. Ore per second is the
+    /// last tick's extraction. Nothing in the game changes.
     /// </summary>
     public static class IncomeView
     {
@@ -58,6 +90,8 @@ namespace LongOrbit.Core
                 // Balances near the limit of a long: fall back to the plan's last tick, clamped.
                 rates.CreditsPerSecond = LastTickCredits(g);
                 rates.AlloyPerSecond = 0;
+                rates.AlloyRoutePerSecond = null;
+                rates.AlloyRouteKeepsTo = null;
                 rates.AlloyDeliveredPerSecond = 0;
                 rates.OrePerSecond = 0;
             }
@@ -87,9 +121,26 @@ namespace LongOrbit.Core
             if (rates == null) rates = IncomeRates.Zero;
             long worst = 0;
             if (!Accumulate(ref worst, SecondsToReach(g.State.Credits, Mul(credits, Units.Credits), rates.CreditsPerSecond))) return -1;
-            if (!Accumulate(ref worst, SecondsToReach(g.State.Station.Alloy, Mul(alloy, Units.Alloy), rates.AlloyPerSecond))) return -1;
+            long alloyNeed = Mul(alloy, Units.Alloy);
+            if (!Accumulate(ref worst, SecondsToReach(g.State.Station.Alloy, alloyNeed, rates.AlloyFillPerSecond(alloyNeed)))) return -1;
             if (!Accumulate(ref worst, SecondsToReach(g.State.ResearchData, Mul(data, Units.Data), rates.DataPerSecond))) return -1;
             return worst;
+        }
+
+        /// <summary>
+        /// The resource of a price that is short with nothing coming in, so the price is never met at
+        /// the current rates (<see cref="SecondsToAfford(Game,IncomeRates,long,long,long)"/> is -1):
+        /// credits first, then data, then alloy. Null when every short resource has a rate.
+        /// </summary>
+        public static Res? ShortWithNoIncome(Game g, IncomeRates rates, long credits, long alloy, long data)
+        {
+            if (g == null) return Res.Credits;
+            if (rates == null) rates = IncomeRates.Zero;
+            if (SecondsToReach(g.State.Credits, Mul(credits, Units.Credits), rates.CreditsPerSecond) < 0) return Res.Credits;
+            if (SecondsToReach(g.State.ResearchData, Mul(data, Units.Data), rates.DataPerSecond) < 0) return Res.Data;
+            long alloyNeed = Mul(alloy, Units.Alloy);
+            if (SecondsToReach(g.State.Station.Alloy, alloyNeed, rates.AlloyFillPerSecond(alloyNeed)) < 0) return Res.Alloy;
+            return null;
         }
 
         /// <summary>
@@ -183,19 +234,47 @@ namespace LongOrbit.Core
             long ticksPerSecond = Math.Max(1, 1000 / Units.TickMs);
             Economy.Simulate(v, plan, WarmupSeconds * ticksPerSecond);
             long credits = v[EconomyPlan.VStatCreditsIncome];
-            long alloyKept = v[EconomyPlan.VStationAlloy];
             long alloyDelivered = v[EconomyPlan.VStatAlloyDelivered];
+            // The alloy routes into the station, once their flows have settled: what each brings per
+            // tick and up to what level the station keeps it. Read here rather than averaged over the
+            // window, since the station reaching its reserve or its cap inside the window would
+            // average the rate down (and to 0 for a station that is already full).
+            ReadAlloyRoutes(plan, g.State.Station.Alloy, ticksPerSecond, rates);
             Economy.Simulate(v, plan, MeasureSeconds * ticksPerSecond);
             checked
             {
                 rates.CreditsPerSecond = Math.Max(0, (v[EconomyPlan.VStatCreditsIncome] - credits) / MeasureSeconds);
-                rates.AlloyPerSecond = Math.Max(0, (v[EconomyPlan.VStationAlloy] - alloyKept) / MeasureSeconds);
                 rates.AlloyDeliveredPerSecond = Math.Max(0, (v[EconomyPlan.VStatAlloyDelivered] - alloyDelivered) / MeasureSeconds);
             }
             // Extraction as it really runs now (a full store holds it back), from the last tick.
             long extracted = 0;
             foreach (var cp in src.Colonies) extracted = Add(extracted, Math.Max(0, cp.LastExtract));
             rates.OrePerSecond = PerSecond(extracted);
+        }
+
+        /// <summary>
+        /// Every route into the station's alloy stock, from the plan copy after the warm-up: its
+        /// delivery per second (a route the station is full for moves nothing then, and the station
+        /// is at that route's limit) and the level up to which the station keeps it (the station's
+        /// cap for an unsold route, the sell reserve for a sold one; a sold route with no reserve
+        /// keeps nothing). AlloyPerSecond is then the fill rate at the station's current level.
+        /// </summary>
+        private static void ReadAlloyRoutes(EconomyPlan plan, long stationAlloy, long ticksPerSecond, IncomeRates rates)
+        {
+            int n = 0;
+            foreach (var r in plan.Routes) if (r.DstIdx == EconomyPlan.VStationAlloy) n++;
+            rates.AlloyRoutePerSecond = new long[n];
+            rates.AlloyRouteKeepsTo = new long[n];
+            int i = 0;
+            foreach (var r in plan.Routes)
+            {
+                if (r.DstIdx != EconomyPlan.VStationAlloy) continue;
+                rates.AlloyRoutePerSecond[i] = Mul(Math.Max(0, r.LastMoved), ticksPerSecond);
+                rates.AlloyRouteKeepsTo[i] = r.Sold ? Math.Max(0, r.Reserve) : r.DstCap;
+                i++;
+            }
+            // Kept now: the routes that keep alloy above the current level.
+            rates.AlloyPerSecond = rates.AlloyFillPerSecond(stationAlloy + 1);
         }
     }
 }

@@ -9,8 +9,11 @@ namespace LongOrbit.Client
     /// Feedback over the 3D view (v0.28.0 "Feel it"), on a layer of its own ("fx-layer", right above
     /// the world labels, never picked), so it never blocks a tap:
     ///   - Docking pops: "+120" floats up from the station when a hauler delivers (WorldView.Feel
-    ///     notices the docking and works out the amount; the chime is played there too). Shown only
-    ///     in the system overview of the home system with no overlay up. Dockings within
+    ///     notices the docking and works out the amount; the chime is played there too). In the
+    ///     system overview of the home system it rises from the station; in every other view (a
+    ///     colony close-up, another system, the galaxy map) it rises a little at the top of the free
+    ///     band, under the income readout, so the chime always has something to see. None while an
+    ///     overlay is up. Dockings within
     ///     <see cref="FeelPopMergeSeconds"/> of each other add up in one pop, which then swells a
     ///     little (a burst). At most 4 pops on Low quality, 8 on High; the oldest goes first.
     ///     Reduced motion: a pop fades in and out where it is, without rising or swelling. High
@@ -71,11 +74,12 @@ namespace LongOrbit.Client
             if (_app == null || _root == null || _app.World == null || _app.Game == null) return;
             FeelEnsureLayer();
             var world = _app.World;
-            // Pops belong to the overview of the home system, where the station is drawn.
+            // In the overview of the home system pops rise from the station; elsewhere under the income readout.
             bool overview = _app.FocusedBody < 0 && !_app.GalaxyOpen && !OverlayOpen && _app.ViewSystem == 0 && _root.panel != null;
+            bool underIncome = !overview && !OverlayOpen && _root.panel != null && FeelIncomeAnchor() != null;
             WorldView.FeelDock dock;
             while (world.TakeFeelDock(out dock))
-                if (overview) FeelAddPop(dock);
+                if (overview || underIncome) FeelAddPop(dock);
             int body;
             while (world.TakeFeelReveal(out body)) FeelShowPlate(body);
             FeelAnimatePops(overview);
@@ -159,6 +163,15 @@ namespace LongOrbit.Client
             }
         }
 
+        /// <summary>The credits' income readout when it is drawn, as the anchor of pops away from the station's view; else null.</summary>
+        private Label FeelIncomeAnchor()
+        {
+            var rate = _stripIncomeRate;
+            if (rate == null || rate.panel == null || rate.resolvedStyle.visibility == Visibility.Hidden) return null;
+            Rect r = rate.worldBound;
+            return float.IsNaN(r.width) || r.width <= 0f ? null : rate;
+        }
+
         private void FeelAnimatePops(bool overview)
         {
             if (_feelPops.Count == 0) return;
@@ -167,6 +180,21 @@ namespace LongOrbit.Client
             bool anchor = overview && cam != null && _root.panel != null && station != Vector3.zero
                           && cam.WorldToViewportPoint(station).z > 0f;
             Vector2 at = anchor ? RuntimePanelUtils.CameraTransformWorldToPanel(_root.panel, station, cam) : Vector2.zero;
+            // Away from the station's view: under the income readout, at the top of the band the HUD
+            // leaves free (the effects layer is drawn under the panels), rising less.
+            float riseShare = 1f;
+            var income = !overview && !OverlayOpen && _root.panel != null ? FeelIncomeAnchor() : null;
+            if (!anchor && income != null)
+            {
+                float height = _root.worldBound.height;
+                if (!float.IsNaN(height) && height > 1f)
+                {
+                    float bandTop = FreeBandPixels().x * height / Mathf.Max(1f, Screen.height);
+                    at = new Vector2(income.worldBound.center.x, bandTop + 24f + FeelPopRise * 0.4f);
+                    anchor = true;
+                    riseShare = 0.4f;
+                }
+            }
             bool reduced = Settings.ReducedMotion, calm = Settings.CalmMode, contrast = Settings.HighContrast;
             float now = Time.unscaledTime;
             for (int i = _feelPops.Count - 1; i >= 0; i--)
@@ -184,7 +212,7 @@ namespace LongOrbit.Client
                 if (!anchor) continue;
                 float u = age / FeelPopSeconds;
                 // Rise fast, then drift (ease out); none with Reduced motion.
-                float rise = reduced ? 0f : FeelPopRise * (calm ? 0.6f : 1f) * (1f - (1f - u) * (1f - u));
+                float rise = reduced ? 0f : FeelPopRise * riseShare * (calm ? 0.6f : 1f) * (1f - (1f - u) * (1f - u));
                 // In over the first tenth, out over the last third; high contrast stays opaque until then.
                 float alpha = Mathf.Clamp01(u / 0.1f) * Mathf.Clamp01((1f - u) / 0.35f);
                 if (calm && !contrast) alpha *= 0.8f;
