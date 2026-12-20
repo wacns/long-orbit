@@ -8,7 +8,7 @@ namespace LongOrbit.Core.Tests.Pacing
 {
     /// <summary>
     /// Writes the full pacing report behind docs/BALANCE.md: five seeds, three player profiles,
-    /// 30 days, before and after the latest balance change (v0.24.0: the build queue). Off by default (it takes about a
+    /// 30 days, before and after the latest balance change (v0.29.0: the opening). Off by default (it takes about a
     /// minute); run it with LONGORBIT_PACING_REPORT set to an output file:
     ///   $env:LONGORBIT_PACING_REPORT = "$PWD\pacing.txt"; dotnet test Tests\LongOrbit.Core.Tests --filter PacingReport
     /// LONGORBIT_PACING_DAYS shortens the run.
@@ -63,6 +63,30 @@ namespace LongOrbit.Core.Tests.Pacing
         /// <summary>Puts back the definitions' numbers the v0.29.0 tuning changed (docs/BALANCE.md).</summary>
         public static void UndoV029Tuning(GameConfig c)
         {
+            SetFacility(c, FacilityType.Generator, 1500, 3, 500);   // cost growth unchanged
+            SetFacility(c, FacilityType.Extractor, 1550, 3, 350);
+            SetFacility(c, FacilityType.Refinery, 1600, 3, 350);
+            SetFacility(c, FacilityType.Laboratory, 1600, 3, 400);
+            SetFacility(c, FacilityType.Depot, 1500, 3, 0);
+            SetFacility(c, FacilityType.Harvester, 1600, 1, 450);
+            c.UpgradeSteepGrowthPermille = 3000;
+            c.HaulerCapacityGrowthPermille = 300;
+            c.HaulerUpgradeBaseCost = 200;
+            c.GrowthAfterFirstBreakpointPermille = 1000;
+            c.MegaBaseCredits = 4_000_000;
+            c.FindResearch(11).Seconds = 600;    // Lane Plotting
+            c.FindResearch(15).Seconds = 600;    // Standard Parts
+            c.FindResearch(16).Seconds = 900;    // Deep-Core Drills
+            c.FindResearch(18).Seconds = 600;    // Trade Exchange
+            c.FindResearch(GameConfig.ResearchOrbitalPlatforms).Seconds = 1800;
+        }
+
+        private static void SetFacility(GameConfig c, FacilityType type, int costGrowth, int alloyFrom, int outputGrowth)
+        {
+            var d = c.Facilities[type];
+            d.CostGrowthPermille = costGrowth;
+            d.AlloyFromLevel = alloyFrom;
+            d.OutputGrowthPermille = outputGrowth;
         }
 
         /// <summary>
@@ -122,14 +146,14 @@ namespace LongOrbit.Core.Tests.Pacing
             {
                 foreach (bool before in new[] { true, false })
                 {
-                    w.WriteLine(before ? "######## BEFORE (v0.23.0: no build queue)" : "######## AFTER (v0.24.0)");
+                    w.WriteLine(before ? "######## BEFORE (v0.27 rules)" : "######## AFTER (v0.29.0)");
                     var summaries = new System.Text.StringBuilder();
                     foreach (var profile in new[] { PlayerProfile.Engaged, PlayerProfile.Casual, PlayerProfile.Daily })
                         foreach (long seed in new long[] { 2026, 7, 12345, 99, 31337 })
                         {
                             var sw = Stopwatch.StartNew();
                             bool detail = seed == 2026 && profile != PlayerProfile.Daily;
-                            var r = before ? PacingSim.Run(seed, days, profile, V023Config(), detail)
+                            var r = before ? PacingSim.Run(seed, days, profile, V027Config(), detail)
                                            : PacingSim.Run(seed, days, profile, GameConfig.CreateDefault(), detail);
                             w.WriteLine(r.Describe(detail));
                             w.WriteLine("(" + sw.ElapsedMilliseconds + " ms)");
@@ -226,10 +250,7 @@ namespace LongOrbit.Core.Tests.Pacing
             return new System.Collections.Generic.List<Tuple<string, Action<GameConfig>>>
             {
                 Tuple.Create<string, Action<GameConfig>>("current", c => { }),
-                Tuple.Create<string, Action<GameConfig>>("A1", c => { Cheap(c, 1300, 4100, 4, 120); }),
-                Tuple.Create<string, Action<GameConfig>>("A2", c => { Cheap(c, 1300, 4100, 4, 120); Growth(c, 250, 175, 175, 200, 225); }),
-                Tuple.Create<string, Action<GameConfig>>("A3", c => { Cheap(c, 1300, 4100, 4, 120); Growth(c, 100, 50, 50, 50, 50); c.HaulerCapacityGrowthPermille = 100; }),
-                Tuple.Create<string, Action<GameConfig>>("A4", c => { Cheap(c, 1300, 4100, 4, 120); Growth(c, 150, 100, 100, 100, 100); c.HaulerCapacityGrowthPermille = 100; }),
+                Tuple.Create<string, Action<GameConfig>>("v0.29 mechanics, v0.27 numbers", c => UndoV029Tuning(c)),
                 Tuple.Create<string, Action<GameConfig>>("v0.27", c => { var o = V027Config(); c.FirstSurveySeconds = o.FirstSurveySeconds; c.AutopilotDelaySeconds = 0; c.FacilityBreakpoints = new int[0]; c.HaulerBreakpoints = new int[0]; UndoV029Tuning(c); }),
             };
         }

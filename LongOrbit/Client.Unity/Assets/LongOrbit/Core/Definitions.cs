@@ -310,11 +310,21 @@ namespace LongOrbit.Core
         public int[] FacilityBreakpoints = { 5, 10 };
         public int[] HaulerBreakpoints = { 4, 8 };
         public int BreakpointPermille = 2000;
+        /// <summary>
+        /// The share (permille) of a facility's or hauler's growth per level that is kept after its
+        /// first breakpoint: from there on the breakpoints carry the growth, so the last one does not
+        /// multiply a fully grown output. 1000 keeps all of it (the v0.27 shape); with no breakpoints
+        /// it does nothing.
+        /// </summary>
+        public int GrowthAfterFirstBreakpointPermille = 170;
 
+        // v0.29.0: the breakpoints at levels 4 and 8 carry most of the growth (300 -> 250 per level, and
+        // only GrowthAfterFirstBreakpointPermille of it past level 4) and levels cost less (base 200 ->
+        // 120), so Twin Holds comes in the first minutes.
         public long HaulerBaseCapacity = 60;
-        public int HaulerCapacityGrowthPermille = 300;
+        public int HaulerCapacityGrowthPermille = 250;
         public int HaulerMaxLevel = 8;
-        public long HaulerUpgradeBaseCost = 200;
+        public long HaulerUpgradeBaseCost = 120;
         public long HaulerBuyBaseCost = 400;
         public long HaulerBuyAlloyPerExtra = 40;
 
@@ -361,8 +371,10 @@ namespace LongOrbit.Core
         // Facility upgrades past this level cost this much more again per level, on top of the
         // facility's own growth (v0.14.0 balance pass). Output grows linearly, so without it the
         // top levels repaid themselves in an hour or two and every colony was maxed on day one.
+        // v0.29.0: 3000 -> 5000. Levels 2-5 cost less (cost growth 1300), so levels 6-10 cost more
+        // again per level: the last breakpoint (level 10) stays a goal for the first days, not hours.
         public int UpgradeSteepFromLevel = 5;
-        public int UpgradeSteepGrowthPermille = 3000;
+        public int UpgradeSteepGrowthPermille = 5000;
 
         public int MaxScouts = 3;
         /// <summary>Price of the next scout, indexed by the number already owned.</summary>
@@ -386,7 +398,9 @@ namespace LongOrbit.Core
         /// <summary>Command station level needed before the first megaproject stage can start.</summary>
         public int MegaMinStationLevel = 6;
         public int MegaCompletedPermille = 250;
-        public long MegaBaseCredits = 4_000_000;
+        // v0.29.0: 4M -> 8M. The breakpoints roughly double a built-up economy's income (2.7-4.4M an
+        // hour on day 29, against 1.5-1.7M), so the stages cost twice as much and last the month again.
+        public long MegaBaseCredits = 8_000_000;
         public int MegaCreditGrowthPermille = 1600;
         public long MegaBaseAlloy = 1000;
         public int MegaAlloyGrowthPermille = 1600;
@@ -513,34 +527,43 @@ namespace LongOrbit.Core
         {
             var c = new GameConfig();
 
+            // v0.29.0 (rules version 14, docs/BALANCE.md): the breakpoints at levels 5 and 10 carry
+            // most of the growth (output growth per level halved, 350-500 -> 160-250 permille, and
+            // only GrowthAfterFirstBreakpointPermille of it past level 5, so levels 6-9 are steps
+            // towards the last doubling), levels 2-5 cost less (cost growth 1550-1600
+            // -> 1300, no alloy before level 6; the Generator keeps 1500, so a generator level 2
+            // costs what it did and the v0.1.0 save plays exactly as before, OrbitalTests) and
+            // levels 6-10 more (UpgradeSteepGrowthPermille), so
+            // the first breakpoints come in the first minutes and the last ones still take days.
+            // PacingReport.UndoV029Tuning lists the v0.27.1 values.
             c.AddFacility(new FacilityDef
             {
                 Type = FacilityType.Generator, Name = "Generator", Blurb = "Powers every other facility. Stronger under a bright sun.",
-                BaseCostCredits = 60, CostGrowthPermille = 1500, BaseAlloyCost = 6, AlloyFromLevel = 3, BuildSeconds = 5,
-                PowerUse = 0, BaseRate = 10_000, OutputGrowthPermille = 500, MaxLevel = 10,
+                BaseCostCredits = 60, CostGrowthPermille = 1500, BaseAlloyCost = 6, AlloyFromLevel = 6, BuildSeconds = 5,
+                PowerUse = 0, BaseRate = 10_000, OutputGrowthPermille = 250, MaxLevel = 10,
             });
             c.AddFacility(new FacilityDef
             {
                 Type = FacilityType.Extractor, Name = "Extractor", Blurb = "Digs ore out of the crust. Richer worlds yield more.",
-                BaseCostCredits = 90, CostGrowthPermille = 1550, BaseAlloyCost = 8, AlloyFromLevel = 3, BuildSeconds = 8,
-                PowerUse = 4_000, BaseRate = 1_000, OutputGrowthPermille = 350, MaxLevel = 10,
+                BaseCostCredits = 90, CostGrowthPermille = 1300, BaseAlloyCost = 8, AlloyFromLevel = 6, BuildSeconds = 8,
+                PowerUse = 4_000, BaseRate = 1_000, OutputGrowthPermille = 160, MaxLevel = 10,
             });
             c.AddFacility(new FacilityDef
             {
                 Type = FacilityType.Refinery, Name = "Refinery", Blurb = "Smelts 2 ore into 1 alloy.",
-                BaseCostCredits = 280, CostGrowthPermille = 1600, BaseAlloyCost = 10, AlloyFromLevel = 3, BuildSeconds = 15,
-                PowerUse = 6_000, BaseRate = 800, OutputGrowthPermille = 350, MaxLevel = 10,
+                BaseCostCredits = 280, CostGrowthPermille = 1300, BaseAlloyCost = 10, AlloyFromLevel = 6, BuildSeconds = 15,
+                PowerUse = 6_000, BaseRate = 800, OutputGrowthPermille = 160, MaxLevel = 10,
             });
             c.AddFacility(new FacilityDef
             {
                 Type = FacilityType.Laboratory, Name = "Laboratory", Blurb = "Turns power into research data.",
-                BaseCostCredits = 220, CostGrowthPermille = 1600, BaseAlloyCost = 10, AlloyFromLevel = 3, BuildSeconds = 15,
-                PowerUse = 5_000, BaseRate = 100_000, OutputGrowthPermille = 400, MaxLevel = 10,
+                BaseCostCredits = 220, CostGrowthPermille = 1300, BaseAlloyCost = 10, AlloyFromLevel = 6, BuildSeconds = 15,
+                PowerUse = 5_000, BaseRate = 100_000, OutputGrowthPermille = 200, MaxLevel = 10,
             });
             c.AddFacility(new FacilityDef
             {
                 Type = FacilityType.Depot, Name = "Depot", Blurb = "Adds storage so production keeps running between pickups.",
-                BaseCostCredits = 120, CostGrowthPermille = 1500, BaseAlloyCost = 6, AlloyFromLevel = 3, BuildSeconds = 8,
+                BaseCostCredits = 120, CostGrowthPermille = 1300, BaseAlloyCost = 6, AlloyFromLevel = 6, BuildSeconds = 8,
                 PowerUse = 0, BaseRate = 0, OutputGrowthPermille = 0, MaxLevel = 10,
             });
             // Added in v0.12.0. Output is credits per tick (internal units): 3 cr/s at level 1, sold
@@ -548,8 +571,8 @@ namespace LongOrbit.Core
             c.AddFacility(new FacilityDef
             {
                 Type = FacilityType.Harvester, Name = "Gas Harvester", Blurb = "Skims gases from a gas giant's atmosphere and sells them for credits. Gas giants only.",
-                BaseCostCredits = 450, CostGrowthPermille = 1600, BaseAlloyCost = 20, AlloyFromLevel = 1, BuildSeconds = 30,
-                PowerUse = 8_000, BaseRate = 3 * Units.Credits, OutputGrowthPermille = 450, MaxLevel = 10,
+                BaseCostCredits = 450, CostGrowthPermille = 1300, BaseAlloyCost = 20, AlloyFromLevel = 1, BuildSeconds = 30,
+                PowerUse = 8_000, BaseRate = 3 * Units.Credits, OutputGrowthPermille = 225, MaxLevel = 10,
             });
 
             // Research ids are stored in saves: never renumber or remove one, and keep its meaning.
@@ -570,10 +593,14 @@ namespace LongOrbit.Core
             c.Research.Add(new ResearchDef { Id = 7, Branch = D, Name = "Autonomous Operations", Blurb = "Colonies keep producing for 24 hours while you are away (was 12).", CostData = 1200, CostAlloy = 400, Seconds = 5400, Prereqs = new[] { 20, ResearchSectorGate }, Effect = EffectKind.AccrualHours, Value = 24 });
             c.Research.Add(new ResearchDef { Id = 8, Branch = D, Name = "Data Lattice", Blurb = "+40% laboratory output.", CostData = 60, Seconds = 120, Prereqs = new[] { 3 }, Effect = EffectKind.LabPermille, Value = 400 });
 
+            // v0.29.0: Lane Plotting, Standard Parts, Deep-Core Drills and Trade Exchange take half as
+            // long (5-7.5 minutes, was 10-15) and Orbital Platforms 15 minutes (was 30): they finish in
+            // the first hour, where they were the longest stretches without news (docs/BALANCE.md).
+
             // Propulsion: scouts and haulers.
             c.Research.Add(new ResearchDef { Id = 9, Branch = P, Name = "Survey Optics", Blurb = "Scout surveys take 40% less time.", CostData = 35, Seconds = 180, Prereqs = new[] { 2 }, Effect = EffectKind.SurveyTimePermille, Value = 400 });
             c.Research.Add(new ResearchDef { Id = 10, Branch = P, Name = "Ion Thrusters", Blurb = "Hauler round trips take 20% less time, so every route carries 25% more.", CostData = 60, CostAlloy = 15, Seconds = 300, Prereqs = new[] { 2 }, Effect = EffectKind.RouteTimePermille, Value = 200 });
-            c.Research.Add(new ResearchDef { Id = 11, Branch = P, Name = "Lane Plotting", Blurb = "Jump expeditions take 35% less time.", CostData = 140, CostAlloy = 40, Seconds = 600, Prereqs = new[] { ResearchJumpDrive, 9 }, Effect = EffectKind.JumpTimePermille, Value = 350 });
+            c.Research.Add(new ResearchDef { Id = 11, Branch = P, Name = "Lane Plotting", Blurb = "Jump expeditions take 35% less time.", CostData = 140, CostAlloy = 40, Seconds = 300, Prereqs = new[] { ResearchJumpDrive, 9 }, Effect = EffectKind.JumpTimePermille, Value = 350 });
             c.Research.Add(new ResearchDef { Id = 12, Branch = P, Name = "Scout Wing", Blurb = "Lets you commission a fourth scout.", CostData = 260, CostAlloy = 80, Seconds = 1500, Prereqs = new[] { 11 }, Effect = EffectKind.ScoutSlots, Value = 1 });
             c.Research.Add(new ResearchDef { Id = 13, Branch = P, Name = "Folded Space", Blurb = "Jump expeditions cost 30% fewer credits.", CostData = 450, CostAlloy = 150, Seconds = 3600, Prereqs = new[] { 10, 11 }, Effect = EffectKind.JumpCostPermille, Value = 300 });
             // Added in v0.7.0: the way out of the home sector.
@@ -581,18 +608,18 @@ namespace LongOrbit.Core
 
             // Industry: building and producing.
             c.Research.Add(new ResearchDef { Id = 14, Branch = I, Name = "Modular Construction", Blurb = "Facility construction and upgrades take 25% less time.", CostData = 50, Seconds = 240, Prereqs = new[] { 3 }, Effect = EffectKind.BuildTimePermille, Value = 250 });
-            c.Research.Add(new ResearchDef { Id = 15, Branch = I, Name = "Standard Parts", Blurb = "Facilities cost 20% fewer credits to build and upgrade.", CostData = 110, CostAlloy = 25, Seconds = 600, Prereqs = new[] { 14 }, Effect = EffectKind.FacilityCostPermille, Value = 200 });
-            c.Research.Add(new ResearchDef { Id = 16, Branch = I, Name = "Deep-Core Drills", Blurb = "A further +35% ore extraction on every world.", CostData = 160, CostAlloy = 50, Seconds = 900, Prereqs = new[] { 1, 14 }, Effect = EffectKind.ExtractPermille, Value = 350 });
+            c.Research.Add(new ResearchDef { Id = 15, Branch = I, Name = "Standard Parts", Blurb = "Facilities cost 20% fewer credits to build and upgrade.", CostData = 110, CostAlloy = 25, Seconds = 300, Prereqs = new[] { 14 }, Effect = EffectKind.FacilityCostPermille, Value = 200 });
+            c.Research.Add(new ResearchDef { Id = 16, Branch = I, Name = "Deep-Core Drills", Blurb = "A further +35% ore extraction on every world.", CostData = 160, CostAlloy = 50, Seconds = 450, Prereqs = new[] { 1, 14 }, Effect = EffectKind.ExtractPermille, Value = 350 });
             c.Research.Add(new ResearchDef { Id = 17, Branch = I, Name = "Arc Furnaces", Blurb = "A further +40% refinery throughput.", CostData = 400, CostAlloy = 140, Seconds = 3000, Prereqs = new[] { 4, 16 }, Effect = EffectKind.RefinePermille, Value = 400 });
             // Added in v0.21.0: the last project of the tree, after Arc Furnaces and Autonomous Operations.
             c.Research.Add(new ResearchDef { Id = ResearchTerraforming, Branch = I, Name = "Planetary Engineering", Blurb = "Lets you terraform your colony worlds: a long project in four stages that makes a world more productive, changes its look and finally opens one more building site.", CostData = 1800, CostAlloy = 700, Seconds = 5400, Prereqs = new[] { 17, 7 }, Effect = EffectKind.Terraforming, Value = 0 });
 
             // Development: colonies, the station and time away.
-            c.Research.Add(new ResearchDef { Id = 18, Branch = D, Name = "Trade Exchange", Blurb = "Ore and alloy sell for 20% more at the station.", CostData = 120, CostAlloy = 30, Seconds = 600, Prereqs = new[] { 5 }, Effect = EffectKind.MarketPermille, Value = 200 });
+            c.Research.Add(new ResearchDef { Id = 18, Branch = D, Name = "Trade Exchange", Blurb = "Ore and alloy sell for 20% more at the station.", CostData = 120, CostAlloy = 30, Seconds = 300, Prereqs = new[] { 5 }, Effect = EffectKind.MarketPermille, Value = 200 });
             c.Research.Add(new ResearchDef { Id = 19, Branch = D, Name = "Long Watch", Blurb = "Colonies keep producing for 36 hours while you are away.", CostData = 1500, CostAlloy = 600, Seconds = 5400, Prereqs = new[] { 7 }, Effect = EffectKind.AccrualHours, Value = 36 });
             c.Research.Add(new ResearchDef { Id = 20, Branch = D, Name = "Colonial Charter", Blurb = "Lets you run a seventh colony.", CostData = 500, CostAlloy = 180, Seconds = 3600, Prereqs = new[] { 8, 18 }, Effect = EffectKind.ColonySlots, Value = 1 });
             // Added in v0.12.0: gas giants become settleable.
-            c.Research.Add(new ResearchDef { Id = ResearchOrbitalPlatforms, Branch = D, Name = "Orbital Platforms", Blurb = "Lets you settle gas giants with platforms in orbit. Gas Harvesters there sell atmospheric gases for credits, and generators run 50% stronger.", CostData = 300, CostAlloy = 120, Seconds = 1800, Prereqs = new[] { 5, 14 }, Effect = EffectKind.OrbitalPlatforms, Value = 0 });
+            c.Research.Add(new ResearchDef { Id = ResearchOrbitalPlatforms, Branch = D, Name = "Orbital Platforms", Blurb = "Lets you settle gas giants with platforms in orbit. Gas Harvesters there sell atmospheric gases for credits, and generators run 50% stronger.", CostData = 300, CostAlloy = 120, Seconds = 900, Prereqs = new[] { 5, 14 }, Effect = EffectKind.OrbitalPlatforms, Value = 0 });
             // Added in v0.19.0: research vessels study the anomalies scouts find beyond the home system.
             c.Research.Add(new ResearchDef { Id = ResearchAnomalyScience, Branch = D, Name = "Anomaly Science", Blurb = "Lets you commission research vessels to analyse the anomalies your scouts find in other star systems.", CostData = 150, CostAlloy = 40, Seconds = 900, Prereqs = new[] { ResearchJumpDrive, 8 }, Effect = EffectKind.ResearchVessels, Value = 0 });
 
@@ -746,8 +773,30 @@ namespace LongOrbit.Core
         public long Output(FacilityDef d, int level)
         {
             if (level <= 0) return 0;
-            long output = checked(d.BaseRate * (1000 + (long)d.OutputGrowthPermille * (level - 1)) / 1000);
-            return HasBreakpoints(d.Type) ? ApplyBreakpoints(output, FacilityBreakpoints, level) : output;
+            if (!HasBreakpoints(d.Type)) return checked(d.BaseRate * (1000 + (long)d.OutputGrowthPermille * (level - 1)) / 1000);
+            return ApplyBreakpoints(Grown(d.BaseRate, d.OutputGrowthPermille, level, FacilityBreakpoints), FacilityBreakpoints, level);
+        }
+
+        /// <summary>
+        /// base * [1 + growth * (level - 1)], with only GrowthAfterFirstBreakpointPermille of the
+        /// growth for the levels past the first breakpoint. Up to that breakpoint (and with none) it
+        /// is exactly the plain formula.
+        /// </summary>
+        private long Grown(long baseValue, int growthPermille, int level, int[] breakpoints)
+        {
+            int first = FirstBreakpoint(breakpoints);
+            if (first <= 0 || level <= first) return checked(baseValue * (1000 + (long)growthPermille * (level - 1)) / 1000);
+            long micro = checked(1_000_000L + (long)growthPermille * 1000 * (first - 1) + (long)growthPermille * GrowthAfterFirstBreakpointPermille * (level - first));
+            return checked(baseValue * micro / 1_000_000L);
+        }
+
+        /// <summary>The lowest positive breakpoint level, or 0 when there is none.</summary>
+        public static int FirstBreakpoint(int[] breakpoints)
+        {
+            int first = 0;
+            if (breakpoints != null)
+                foreach (int b in breakpoints) if (b > 0 && (first == 0 || b < first)) first = b;
+            return first;
         }
 
         /// <summary>True for the facility types that have breakpoints: every producer, not the Depot.</summary>
@@ -795,8 +844,7 @@ namespace LongOrbit.Core
         /// <summary>Cargo per round trip in whole units, times BreakpointPermille for every hauler breakpoint reached (v0.29.0).</summary>
         public long HaulerCapacity(int level)
         {
-            long capacity = HaulerBaseCapacity * (1000 + (long)HaulerCapacityGrowthPermille * (level - 1)) / 1000;
-            return ApplyBreakpoints(capacity, HaulerBreakpoints, level);
+            return ApplyBreakpoints(Grown(HaulerBaseCapacity, HaulerCapacityGrowthPermille, level, HaulerBreakpoints), HaulerBreakpoints, level);
         }
 
         public long HaulerUpgradeCredits(int targetLevel) { return GrowCeil(HaulerUpgradeBaseCost, 1700, targetLevel - 2); }

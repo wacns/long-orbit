@@ -15,6 +15,14 @@ namespace LongOrbit.Core.Tests
 
         private static long Plain(FacilityDef d, int level) { return d.BaseRate * (1000 + (long)d.OutputGrowthPermille * (level - 1)) / 1000; }
 
+        /// <summary>The grown output before the doublings: full growth up to level 5, GrowthAfterFirstBreakpointPermille of it after.</summary>
+        private static long Grown(GameConfig c, FacilityDef d, int level)
+        {
+            if (level <= 5) return Plain(d, level);
+            long micro = 1_000_000L + (long)d.OutputGrowthPermille * 1000 * 4 + (long)d.OutputGrowthPermille * c.GrowthAfterFirstBreakpointPermille * (level - 5);
+            return d.BaseRate * micro / 1_000_000L;
+        }
+
         private static GameConfig Off()
         {
             var c = GameConfig.CreateDefault();
@@ -33,7 +41,7 @@ namespace LongOrbit.Core.Tests
                 for (int level = 1; level <= d.MaxLevel; level++)
                 {
                     long factor = !producer || level < 5 ? 1 : level < 10 ? 2 : 4;
-                    Assert.Equal(Plain(d, level) * factor, c.Output(d, level));
+                    Assert.Equal((producer ? Grown(c, d, level) : Plain(d, level)) * factor, c.Output(d, level));
                     Assert.Equal(Plain(d, level), Off().Output(d, level));
                 }
                 Assert.Equal(0, c.Output(d, 0));
@@ -64,10 +72,16 @@ namespace LongOrbit.Core.Tests
             for (int level = 1; level <= c.HaulerMaxLevel; level++)
             {
                 long plain = c.HaulerBaseCapacity * (1000 + (long)c.HaulerCapacityGrowthPermille * (level - 1)) / 1000;
+                long grown = level <= 4 ? plain
+                    : c.HaulerBaseCapacity * (1_000_000L + c.HaulerCapacityGrowthPermille * 1000L * 3 + (long)c.HaulerCapacityGrowthPermille * c.GrowthAfterFirstBreakpointPermille * (level - 4)) / 1_000_000L;
                 long factor = level < 4 ? 1 : level < 8 ? 2 : 4;
-                Assert.Equal(plain * factor, c.HaulerCapacity(level));
+                Assert.Equal(grown * factor, c.HaulerCapacity(level));
                 Assert.Equal(plain, Off().HaulerCapacity(level));
             }
+            // With the growth after the first breakpoint kept whole (1000) it is the plain formula times the doublings.
+            var whole = GameConfig.CreateDefault();
+            whole.GrowthAfterFirstBreakpointPermille = 1000;
+            Assert.Equal(whole.HaulerBaseCapacity * (1000 + (long)whole.HaulerCapacityGrowthPermille * 7) / 1000 * 4, whole.HaulerCapacity(8));
             var g = Game.NewGame(c, 1, T0);
             Assert.True(g.IsHaulerBreakpoint(4));
             Assert.True(g.IsHaulerBreakpoint(8));

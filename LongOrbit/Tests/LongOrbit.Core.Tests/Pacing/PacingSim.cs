@@ -1301,7 +1301,10 @@ namespace LongOrbit.Core.Tests.Pacing
         private void ManageAlloy(long now)
         {
             long cap = _g.Plan.StationAlloyCap / Units.Alloy;
-            long want = 150;
+            // A little for facility upgrades. The opening player keeps less in its first hour (v0.29.0):
+            // with 150 the smallest reserve on the button that covers its wants is 500, and alloy worth
+            // more than half its income piled up unsold through minutes 3-10 (BALANCE.md).
+            long want = _opening && _now < Hour ? 50 : 150;
             var next = NextResearch();
             if (next != null) want += next.CostAlloy;
             if (_g.StationLevel() < _g.Config.StationMaxLevel) want += _g.Config.StationUpgradeAlloy(_g.StationLevel() + 1);
@@ -1331,7 +1334,9 @@ namespace LongOrbit.Core.Tests.Pacing
                 foreach (long step in steps) if (step >= want) { reserve = step; break; }
                 if (reserve != _g.SellReserve(Res.Alloy)) _g.SetSellReserve(Res.Alloy, reserve, now);
             }
-            if (have > want && _g.HasJumpDrive()) _g.Sell(Res.Alloy, have - want, now);
+            // The opening player also sells what it does not need in its first hour (v0.29.0), before the
+            // Jump Drive: the reserve rounds up to a step on the button, and a new player short of credits sells.
+            if (have > want && (_g.HasJumpDrive() || _opening && _now < Hour)) _g.Sell(Res.Alloy, have - want, now);
         }
 
         private long _alloyWant;
@@ -1539,7 +1544,9 @@ namespace LongOrbit.Core.Tests.Pacing
                 if (target >= 0)
                 {
                     long credits = _g.JumpCostCredits(target);
-                    bool comfortable = credits * Units.Credits <= _g.State.Credits / 3;
+                    // The opening player explores more freely in its first hour (v0.29.0): a side trip
+                    // when the jump costs at most half its credits (a third otherwise).
+                    bool comfortable = credits * Units.Credits <= _g.State.Credits / (_opening && _now < Hour ? 2 : 3);
                     // A station level being saved for (or a cheaper one) comes first.
                     long station = StationGoal();
                     if (station == 0 && StationCost() > 0 && StationCost() < credits * Units.Credits) station = StationCost();
@@ -1658,7 +1665,10 @@ namespace LongOrbit.Core.Tests.Pacing
         {
             long cost = StationCost();
             if (cost <= 0) return 0;
-            return cost <= _g.State.Credits + 24 * IncomePerHour() ? cost : 0;
+            // The opening player's first hour (v0.29.0): as for its reserve, only a level within five
+            // minutes of income is a goal that jumps wait for.
+            long horizon = _opening && _now < Hour ? IncomePerHour() / 12 : 24 * IncomePerHour();
+            return cost <= _g.State.Credits + horizon ? cost : 0;
         }
 
         /// <summary>Credits (internal) for the next station level, or 0 when it cannot be bought now.</summary>
@@ -1761,6 +1771,30 @@ namespace LongOrbit.Core.Tests.Pacing
                 if (rp.Limit != LimitReason.HaulerCapacity) continue;
                 candidates.Add(new[] { _g.Config.HaulerUpgradeCredits(ship.Level + 1), 1, ship.Id, 0, _g.Config.HaulerUpgradeAlloy(ship.Level + 1) });
             }
+            // The opening player (v0.29.0) reads the facility card: "next: Twin Drills, x2 output and x2
+            // cargo on every route from here" (hud.breakpoint.next). While a route from a colony is held
+            // back by its hauler, the Extractor (ore) or Refinery (alloy) there is worth levelling
+            // towards its next breakpoint, which doubles that route's cargo.
+            if (_multiBuy)
+                foreach (var r in _g.State.Routes)
+                {
+                    var rp = _g.Plan.FindRouteByShip(r.ShipId);
+                    var c = _g.FindColony(r.FromLoc);
+                    if (rp == null || c == null || rp.Limit != LimitReason.HaulerCapacity) continue;
+                    var type = r.Resource == Res.Ore ? FacilityType.Extractor : FacilityType.Refinery;
+                    Facility pick = null;
+                    foreach (var f in c.Facilities)
+                    {
+                        if (f.Type != type || f.Level <= 0 || _g.NextFacilityBreakpoint(type, Paid(f)) == 0) continue;
+                        if (pick == null || Paid(f) > Paid(pick)) pick = f;   // the highest one sets the route's cargo
+                    }
+                    if (pick == null) continue;
+                    bool listed = false;
+                    foreach (var cand in candidates) if (cand[1] == 0 && cand[2] == c.Id && cand[3] == pick.Slot) listed = true;
+                    if (listed) continue;
+                    var def = _g.Config.Facilities[type];
+                    candidates.Add(new[] { _g.FacilityCostCredits(def, Paid(pick) + 1), 0, c.Id, pick.Slot, _g.Config.CostAlloy(def, Paid(pick) + 1) });
+                }
             long reserve = Reserve();
             // Anything costing under 5% of the spare credits is worth doing anyway: a player with
             // money to spare queues upgrades everywhere, not only at the bottleneck.

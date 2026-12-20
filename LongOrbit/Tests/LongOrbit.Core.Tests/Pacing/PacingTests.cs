@@ -199,8 +199,10 @@ namespace LongOrbit.Core.Tests.Pacing
         {
             foreach (var r in EngagedRuns(x))
             {
-                // The first stage in the first week (day 1 in practice), not in the first session.
-                Assert.InRange(r.FirstHours("mega", 1), 12, 7 * 24);
+                // The first stage in the first ten days, not in the first session. v0.29.0: it was the
+                // first week (day 1.0-1.1 in v0.27); with stages at twice the price the engaged player
+                // finishes the station first and starts one on day 5.5-8.1 (docs/BALANCE.md).
+                Assert.InRange(r.FirstHours("mega", 1), 12, 10 * 24);
                 // At least one whole project and ten stages in the month (two to three and 13-19).
                 Assert.True(r.DayStats[Days - 1].MegaComplete >= 1, Why(r));
                 Assert.True(r.DayStats[Days - 1].MegaStages >= 10, Why(r) + ", stages by day 30: " + r.DayStats[Days - 1].MegaStages);
@@ -213,7 +215,9 @@ namespace LongOrbit.Core.Tests.Pacing
             // runs short is chaotic: across five seeds casual players banked 37-218M on day 29 in
             // v0.16.0 and 59-247M in v0.19.0, and seed 7 alone moved from 58M to 159M with the
             // anomaly actions switched off (only the extra research project). docs/BALANCE.md.
-            Assert.True(x.Casual.DayStats[Days - 1].Credits <= 250L * 1_000_000 * Units.Credits, Why(x.Casual));
+            // v0.29.0: unless everything is built (nothing left to spend on), as for the build queue: the
+            // casual player finishes all six projects in the month (25 stages in v0.27, 30 now).
+            Assert.True(x.Casual.DayStats[Days - 1].Credits <= 250L * 1_000_000 * Units.Credits || x.Casual.EverythingBuilt(), Why(x.Casual));
             Assert.True(x.Daily.DayStats[Days - 1].MegaComplete >= 1, Why(x.Daily));
         }
 

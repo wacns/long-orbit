@@ -75,7 +75,8 @@ namespace LongOrbit.Core.Tests
         public void PricesAreALateGameSinkAndEveryStageFitsTheStation()
         {
             var c = GameConfig.CreateDefault();
-            long[] credits = { 4_000_000, 6_400_000, 10_240_000, 16_384_000, 26_214_400 };
+            // Twice the v0.16.0 prices since v0.29.0: the breakpoints double a built-up economy's income.
+            long[] credits = { 8_000_000, 12_800_000, 20_480_000, 32_768_000, 52_428_800 };
             long total = 0;
             for (int s = 1; s <= 5; s++)
             {
@@ -84,8 +85,8 @@ namespace LongOrbit.Core.Tests
                 Assert.InRange(c.MegaStageMs(s), 2 * 3600_000L, 11 * 3600_000L);
                 Assert.InRange(c.MegaStageData(s), 20_000, 140_000);
             }
-            // 63M credits: two to five days of a built-up economy (about 1M an hour).
-            Assert.InRange(total, 48_000_000, 120_000_000);
+            // 126M credits (63M before v0.29.0): two to five days of a built-up economy (2-4M an hour).
+            Assert.InRange(total, 96_000_000, 240_000_000);
 
             // Alloy is paid from the station: every stage fits the level 10 station without research,
             // the station at the level megaprojects open with Deep Storage, and the largest reserve.
@@ -145,7 +146,7 @@ namespace LongOrbit.Core.Tests
             Assert.Empty(g.State.Megaprojects);
 
             Assert.Equal(Err.Ok, g.StartMegaproject(MegaprojectCatalog.OrbitalRing, now));
-            Assert.Equal(credits - 4_000_000L * Units.Credits, g.State.Credits);
+            Assert.Equal(credits - 8_000_000L * Units.Credits, g.State.Credits);
             Assert.Equal(alloy - 1000L * Units.Alloy, g.State.Station.Alloy);
             Assert.Equal(data - 20_000L * Units.Data, g.State.ResearchData);
             var active = g.ActiveMegaproject();
@@ -196,7 +197,7 @@ namespace LongOrbit.Core.Tests
 
             // Later projects cost 25% more for each one complete; alloy and time do not change.
             Assert.Equal(1250, g.MegaPricePermille());
-            Assert.Equal(5_000_000, g.MegaStageCredits(1));
+            Assert.Equal(10_000_000, g.MegaStageCredits(1));
             Assert.Equal(25_000, g.MegaStageData(1));
             Assert.Equal(1000, g.MegaStageAlloy(1));
         }

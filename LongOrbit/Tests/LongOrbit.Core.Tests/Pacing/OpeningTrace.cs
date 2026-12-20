@@ -37,7 +37,8 @@ namespace LongOrbit.Core.Tests.Pacing
                     if (!before && !string.IsNullOrEmpty(variant))
                         foreach (var v in PacingReport.V029Variants()) if (v.Item1 == variant) v.Item2(config);
                     w.WriteLine(before ? "######## BEFORE (v0.27 rules)" : "######## AFTER (v0.29.0)");
-                    var r = PacingSim.RunOpening(2026, Math.Min(days, 1), PlayerProfile.Engaged, config, before);
+                    string traceSeed = Environment.GetEnvironmentVariable("LONGORBIT_OPENING_SEED");
+                    var r = PacingSim.RunOpening(string.IsNullOrEmpty(traceSeed) ? 2026 : long.Parse(traceSeed, Ci), Math.Min(days, 1), PlayerProfile.Engaged, config, before);
                     w.WriteLine(Trace(r));
                     w.WriteLine("seed   R0/s   first sale   x1min  x10min  x60min  day1     day7     gap3-10  gap0-60  longest quiet 1-60");
                     foreach (long seed in new long[] { 2026, 7, 12345, 99, 31337 })
