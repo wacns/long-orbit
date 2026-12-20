@@ -20,6 +20,7 @@ namespace LongOrbit.Client
 
         private void BuildEmpireCard(VisualElement sheet)
         {
+            if (OpeningQuiet() && G.State.MilestonesUnlocked.Count == 0) return;   // Hud.Mega
             var card = Add(sheet, "inner");
             card.name = "empire-card";
             if (_empireBackInView)

@@ -23,7 +23,7 @@ namespace LongOrbit.Client
     /// The runs work with the screen off or the session locked: when Windows reports no display
     /// the HUD is drawn through a texture. See EnableHeadlessHud.
     /// </summary>
-    public sealed class SmokeRunner : MonoBehaviour
+    public sealed partial class SmokeRunner : MonoBehaviour
     {
         public string OutputDir;
 
@@ -614,6 +614,7 @@ namespace LongOrbit.Client
             yield return RunWeeklyEvent();
             yield return RunTerraforming();
             yield return RunBuildQueue();
+            yield return RunStory();   // SmokeRunner.Story: last, so every pinned check above sees the screens it always did
 
             _hudEnd = hud.Diagnostics();
             Check(hud.LayoutLooksValid(), "HUD has a valid layout at the end");

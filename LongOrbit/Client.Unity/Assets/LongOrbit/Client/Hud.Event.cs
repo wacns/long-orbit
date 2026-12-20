@@ -20,6 +20,7 @@ namespace LongOrbit.Client
 
         private void BuildEventCard(VisualElement sheet)
         {
+            if (OpeningQuiet()) return;   // Hud.Mega: kept off the Command tab until the opening is behind the player
             var now = G.CurrentEvent();
             var last = G.LastEvent();
             if (now == null && last == null) return;

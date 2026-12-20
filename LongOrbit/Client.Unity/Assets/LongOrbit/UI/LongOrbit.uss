@@ -292,6 +292,7 @@
 
 .modal {
     width: 86%;
+    max-height: 88%;   /* long cards (story, Handbook) scroll inside instead of running off a short screen */
     background-color: rgb(16, 20, 58);
     border-radius: 34px;
     padding: 36px;
@@ -306,6 +307,42 @@
     border-bottom-width: 1px;
     border-color: rgba(255, 255, 255, 0.08);
 }
+
+/* ---------- introduction, story cards, briefing notes and the Handbook (Hud.Story, Hud.Tips, Hud.Help) */
+
+/* The introduction lies over the live 3D view with no dimming: the view is the picture. Its padding
+   (safe area plus a margin) is set in code. */
+.intro {
+    position: absolute;
+    left: 0; top: 0; right: 0; bottom: 0;
+    flex-direction: column;
+}
+
+.intro-top {
+    flex-direction: row;
+    justify-content: flex-end;
+}
+
+.root .intro-card { width: 100%; padding: 30px 32px; }
+.intro-body { margin-top: 12px; }
+.intro-note { margin-top: 12px; }
+.intro-row { margin-top: 16px; }
+.root .intro-button { min-width: 240px; margin-left: 20px; }
+
+/* While the introduction is open, the top area, the bottom sheet and the tab bar step aside. */
+.root.intro-on .top, .root.intro-on .tabbar, .root.intro-on .sheet-host { display: none; }
+
+.story-body { margin-top: 12px; }
+.story-extra { margin-top: 14px; }
+
+/* A briefing note at the top of the bottom sheet. */
+.card-brief {
+    background-color: rgba(255, 214, 107, 0.1);
+    border-width: 2px;
+    border-color: rgba(255, 214, 107, 0.5);
+}
+
+.tip-text { margin-top: 6px; }
 
 /* ---------- first-session guidance (Hud.Guide). Kept last so it wins over the button rules. */
 
@@ -363,6 +400,8 @@
 .root.hc .inner { background-color: rgb(22, 27, 62); border-width: 2px; border-color: rgba(200, 210, 255, 0.4); }
 .root.hc .tabbar { background-color: rgb(4, 5, 18); border-color: rgba(200, 210, 255, 0.75); }
 .root.hc .modal { background-color: rgb(10, 13, 40); }
+.root.hc .intro-card { background-color: rgb(10, 13, 40); border-width: 3px; border-color: rgb(255, 214, 107); }
+.root.hc .card-brief { background-color: rgb(22, 27, 62); border-width: 3px; border-color: rgb(255, 214, 107); }
 .root.hc .bar { background-color: rgba(255, 255, 255, 0.28); }
 
 .root.hc .btn { border-width: 3px; border-color: rgba(255, 255, 255, 0.6); }

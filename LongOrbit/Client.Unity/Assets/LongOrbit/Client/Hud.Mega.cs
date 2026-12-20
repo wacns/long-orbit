@@ -17,8 +17,16 @@ namespace LongOrbit.Client
         /// <summary>Set by a successful Start or Queue: the rebuilt sheet scrolls back to the Megaprojects card instead of the top.</summary>
         private bool _megaBackInView;
 
+        /// <summary>
+        /// True during the first six contracts (v0.26.0): the weekly event, empire and megaproject
+        /// cards stay off the Command tab, so a new player meets the station and the market first.
+        /// The weekly event keeps running meanwhile, and its rewards are added as always.
+        /// </summary>
+        private bool OpeningQuiet() { return G.State.ContractIndex < 6 && !G.InCommissions; }
+
         private void BuildMegaCard(VisualElement sheet)
         {
+            if (OpeningQuiet()) return;
             var card = Add(sheet, "inner");
             card.name = "mega-card";
             if (_megaBackInView)
