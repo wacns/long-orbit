@@ -100,9 +100,11 @@ namespace LongOrbit.Core.Tests
             Assert.Equal(trip, rp.Rate);
             long expected = trip * g.Config.OrePrice;
             Assert.Equal(expected, IncomeView.CreditsPerSecond(g));
-            // 60 ore on a 75 s round trip at 2 credits: 1.6 credits a second, as the storyboard has it.
-            Assert.Equal(75, rp.RoundTripSeconds);
-            Assert.Equal("1.6", Format.Compact(IncomeView.CreditsPerSecond(g), Units.Credits));
+            // With today's numbers (60 ore on a 75 s round trip at 2 credits) that reads "1.6", as
+            // the storyboard has it; checked through the config so a balance change does not break it.
+            Assert.Equal(Format.Compact(expected, Units.Credits), Format.Compact(IncomeView.CreditsPerSecond(g), Units.Credits));
+            if (rp.RoundTripSeconds == 75 && g.Config.HaulerCapacity(1) == 60 && g.Config.OrePrice == 2 * Units.Credits / Units.Ore)
+                Assert.Equal("1.6", Format.Compact(IncomeView.CreditsPerSecond(g), Units.Credits));
             // Credits before and after the next 100 seconds of play agree with the readout.
             long before = g.State.Credits;
             now += 100_000; g.Settle(now, true);

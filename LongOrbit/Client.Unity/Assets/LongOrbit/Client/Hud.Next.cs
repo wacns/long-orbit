@@ -81,7 +81,8 @@ namespace LongOrbit.Client
             if (_stripIncomeRate == null && _stripPeekIncome == null && _stripHost == null) return;
 
             int contract = G.State.ContractIndex;
-            if (_stripGoals == null || t >= _stripRefreshAt || _stripVersion != _builtVersion || _stripContract != contract)
+            // The scripted checks read the strip a few frames after a change: no throttle there.
+            if (_stripGoals == null || Still || t >= _stripRefreshAt || _stripVersion != _builtVersion || _stripContract != contract)
             {
                 _stripRefreshAt = t + StripRefreshSeconds;
                 _stripVersion = _builtVersion;
@@ -281,8 +282,9 @@ namespace LongOrbit.Client
             switch (goal.Kind)
             {
                 case NextGoalKind.Contract:
-                    // The guided contracts: the same place the guide points at.
-                    if (G.State.ContractIndex < Guide.GuidedContracts) StripGoToGuide(_guide);
+                    // The guided contracts: the same place the guide points at, worked out here so
+                    // the slot still leads somewhere with the Guidance setting off.
+                    if (G.State.ContractIndex < Guide.GuidedContracts) StripGoToGuide(Guide.Next(G, GuideState()));
                     return;
                 case NextGoalKind.Commission:
                 case NextGoalKind.None:
@@ -333,7 +335,8 @@ namespace LongOrbit.Client
             if (focus && G.FindColonyOnBody(bodyId) != null)
             {
                 if (_app.FocusedBody != bodyId) _app.FocusBody(bodyId);
-                if (slot >= 0) _app.SelectSlot(slot);
+                // A site of its own, or the colony panel (closing a site that was open).
+                if (slot >= 0 || _app.SelectedSlot >= 0) _app.SelectSlot(slot);
                 else _app.SetTab(Tab.Map);
                 return;
             }

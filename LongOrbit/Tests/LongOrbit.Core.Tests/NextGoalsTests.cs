@@ -92,6 +92,27 @@ namespace LongOrbit.Core.Tests
         }
 
         [Fact]
+        public void TheGuidedContractCountMatchesTheGuide()
+        {
+            Assert.Equal(Guide.GuidedContracts, NextGoals.GuidedContracts);
+        }
+
+        [Fact]
+        public void AfterTheGuidedContractsNowIsAnAction()
+        {
+            long now; Colony colony;
+            var g = IncomeViewTests.WithFirstRoute(out now, out colony);
+            g.State.Credits = 10_000L * Units.Credits;
+            g.State.ContractIndex = NextGoals.GuidedContracts;
+            Assert.False(g.InCommissions);
+            var set = NextGoals.Pick(g);
+            AllFilled(set);
+            Assert.NotEqual(NextGoalKind.Contract, set.Now.Kind);
+            Assert.NotEqual(NextGoalKind.None, set.Now.Kind);
+            Assert.Equal(NextGoalKind.Hauler, set.Now.Kind);
+        }
+
+        [Fact]
         public void AHaulerCappedRouteProposesAnotherHauler()
         {
             long now; Colony colony;

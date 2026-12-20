@@ -102,11 +102,12 @@ namespace LongOrbit.Core
     /// <summary>
     /// Picks the Next strip's three goals (v0.28.0) from the game state and the economy plan:
     ///
-    /// Now (under about two minutes): the current authored contract while there is one, which is
-    /// also what the first-session guide works on during the guided contracts; in the commissions
-    /// the best quick action: a hauler for an idle route first, then the best return on credits
-    /// among the income upgrades that are affordable within two minutes, then a free survey, then
-    /// any other action within two minutes.
+    /// Now (under about two minutes): during the guided contracts (index below
+    /// <see cref="GuidedContracts"/>) the current contract, which is what the first-session guide
+    /// works on, so Now and the guide agree; after them the best quick action: a hauler for an
+    /// idle route first, then the best return on credits among the income upgrades that are
+    /// affordable within two minutes, then a free survey, then any other action within two
+    /// minutes. (The later authored contracts stay on the quest pill.)
     ///
     /// Soon (about 5 to 30 minutes): the current commission once the authored contracts are done;
     /// before that the best action that is not Now, with its ETA from <see cref="IncomeView"/>.
@@ -122,6 +123,9 @@ namespace LongOrbit.Core
     /// </summary>
     public static class NextGoals
     {
+        /// <summary>Contracts below this index are guided (the same number as Client's Guide.GuidedContracts; a test keeps them equal).</summary>
+        public const int GuidedContracts = 10;
+
         public const long NowSeconds = 120;
         public const long SoonMaxSeconds = 1800;
 
@@ -143,7 +147,7 @@ namespace LongOrbit.Core
             var actions = Actions(g, rates, tabShown);
 
             // Now.
-            if (!g.InCommissions) set.Now = ContractGoal(g, rates);
+            if (!g.InCommissions && g.State.ContractIndex < GuidedContracts) set.Now = ContractGoal(g, rates);
             else set.Now = PickNow(actions, used) ?? Empty();
             used.Add(set.Now.Key);
 
