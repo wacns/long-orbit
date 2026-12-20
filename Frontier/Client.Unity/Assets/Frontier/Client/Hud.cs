@@ -1164,7 +1164,7 @@ namespace Frontier.Client
             string text = "stores " + Format.Amount(G.StationCap(Res.Ore, level), Res.Ore) + " ore and " + Format.Amount(G.StationCap(Res.Alloy, level), Res.Alloy) + " alloy";
             text += ", room for " + G.MaxHaulers() + " haulers";
             if (level > 1)
-                text += ", station round trips " + Format.Percent(G.StationRouteCutPermille(level)) + " shorter, sale prices +" + Format.Percent(G.StationMarketPermille(level));
+                text += ", station round trips " + Format.Percent(G.StationRouteCutPermille(level)) + " shorter, ore sells for +" + Format.Percent(G.StationMarketPermille(level));
             return text;
         }
 

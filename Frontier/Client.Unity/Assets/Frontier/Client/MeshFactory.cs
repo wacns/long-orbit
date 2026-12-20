@@ -800,8 +800,9 @@ namespace Frontier.Client
                     mb.Box(new Vector3(s * 0.74f, -0.34f, 0), new Vector3(0.86f, 0.02f, 0.44f), Quaternion.Euler(s * 14f, 0, 0), panel);
                     mb.Box(new Vector3(s * 0.74f, -0.355f, 0), new Vector3(0.88f, 0.015f, 0.46f), Quaternion.Euler(s * 14f, 0, 0), HullDark);
                 }
+                // Two opposite arms at tier 2 (45 and 225 degrees); tier 3 adds the other two.
                 for (int i = 0; i < (tier == 2 ? 2 : 4); i++)
-                    DockingArm(mb, Mathf.PI * 0.5f * i + Mathf.PI * 0.25f, tier);
+                    DockingArm(mb, Mathf.PI * (tier == 2 ? i : 0.5f * i) + Mathf.PI * 0.25f, tier);
                 if (tier < 3) return mb;
 
                 // Tier 3: an antenna array above the mast (a dish and two whips with bright tips),

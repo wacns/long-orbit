@@ -533,7 +533,9 @@ namespace Frontier.Client
             {
                 Vector3 stationAt = _app.World.StationWorld();
                 _app.Rig.Target = new Vector3(stationAt.x, 0f, stationAt.z);
-                _app.Rig.Distance = _app.Rig.MinDistance;
+                // Closer than the system view's zoom limit (Zoom() clamps, a direct value does not);
+                // OnFocusChanged below puts the usual camera back.
+                _app.Rig.Distance = 5f;
                 _app.Rig.Lift = 0.3f;   // the Command tab's sheet covers the lower half
                 yield return null;
             }

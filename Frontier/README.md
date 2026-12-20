@@ -26,8 +26,9 @@ prototype for testing whether the loop is fun. It is not a release candidate.
   refining in two tiers, faster and cheaper construction. Development: storage, laboratories,
   market prices, longer offline accrual and a seventh colony. One project runs at a time.
 - **Command station:** ten levels, upgraded from the Command tab on a timer. Each level adds 50%
-  station storage, 3% shorter round trips to and from the station and 2% higher sale prices;
-  levels 3, 6 and 9 each add a hauler bay. The station model grows at levels 4 and 7.
+  station storage, 3% shorter round trips to and from the station and a 2% higher market bonus
+  (exact for ore; alloy's price is whole internal units, so it rises in 10% steps); levels 3, 6
+  and 9 each add a hauler bay. The station model grows at levels 4 and 7.
 - **Contracts:** ten goals that walk a new player through the loop without outside instructions.
 - **Idle:** colonies and haulers keep working while the game is closed, up to 12 hours (24, then 36
   after research). Timers always finish. A "welcome back" summary shows what happened.
