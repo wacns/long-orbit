@@ -79,6 +79,7 @@ namespace Frontier.Core
              .Add("hud.empire.count", "{0} of {1} reached")
              .Add("hud.empire.claim_detail", "{0}  -  reward {1}")
              .Add("hud.empire.claim", "Claim")
+             .Add("hud.empire.more_claimable", "+{0} more ready to claim")
              .Add("hud.empire.progress", "{0} / {1}")
              .Add("hud.empire.next", "Next up")
              .Add("hud.empire.all_done", "Every milestone is reached.")
