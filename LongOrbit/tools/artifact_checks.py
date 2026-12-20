@@ -135,7 +135,9 @@ def apk_signers(apk: Path, build_tools: Path, env: dict | None = None) -> tuple[
     """(verifies, certificate SHA-256 digests, apksigner output)."""
     result = _run([_tool(build_tools, "apksigner"), "verify", "--verbose", "--print-certs", apk], env)
     output = result.stdout + result.stderr
-    digests = re.findall(r"Signer #\d+ certificate SHA-256 digest: ([0-9a-fA-F]+)", output)
+    # Older apksigner labels signers "Signer #1"; newer ones may label them by SDK range
+    # ("Signer (minSdkVersion=24, maxSdkVersion=2147483647)"). Accept any label.
+    digests = re.findall(r"^Signer\b[^\n]*?certificate SHA-256 digest: ([0-9a-fA-F]{64})\s*$", output, re.MULTILINE)
     return result.returncode == 0 and "Verifies" in output, [d.lower() for d in digests], output
 
 
@@ -156,8 +158,9 @@ def check_apk(apk: Path, version: str, build_tools: Path, env: dict | None = Non
     if not verifies:
         raise CheckError("APK signature does not verify:\n" + output[-600:])
     if not digests or any(d != ANDROID_SIGNER_SHA256 for d in digests):
+        cert_lines = "\n".join(l for l in output.splitlines() if "certificate" in l.lower())
         raise CheckError(f"APK is signed with certificate {digests or 'unknown'}, not the release key {ANDROID_SIGNER_SHA256}: "
-                         "phones with an earlier release would refuse it as an update")
+                         "phones with an earlier release would refuse it as an update\napksigner reported:\n" + (cert_lines or output[-600:]))
     log(f"android: {apk.name} {apk.stat().st_size / 2**20:.1f} MB, {PACKAGE_ID} {version} ({code}), arm64-v8a, "
         "signature verifies with the release key")
     check_size("apk", apk, log)
