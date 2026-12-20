@@ -148,16 +148,118 @@ In the Unity editor: open `Client.Unity`, run **LongOrbit > Setup Project** once
 
 ## Releasing
 
+Before releasing: bump `VERSION`, add the matching `## vX.Y.Z` entry to `../CHANGELOG.md` (it
+becomes the release notes), commit and push `main`. Then:
+
 ```powershell
 python tools\release.py
 ```
 
-One command builds Windows, Android and iOS from the current commit, runs every check, and
-publishes a GitHub pre-release named after `VERSION`. Before running it: bump `VERSION`, add the
-matching `## vX.Y.Z` entry to `../CHANGELOG.md` (it becomes the release notes) and commit.
-`--dry-run` builds and checks without publishing; `--resume` reuses files already built for the
-same commit after an interrupted run. The script refuses to publish if the working tree is dirty,
-if a build's version is wrong, or if the local Windows account name appears inside any file.
+1. It checks the tree is clean, on `main` and pushed, that the changelog entry exists and that the
+   tag and release are free.
+2. It runs `verify.ps1 -NoSetup` here: rules tests, art check, a Windows build and every scripted
+   run of the game. These need a graphics card, which GitHub's machines do not have.
+3. It tags the commit `vX.Y.Z` and pushes the tag. That starts the **Release** workflow
+   (`../.github/workflows/release.yml`). It builds Windows, Android and the iOS Xcode project at
+   the same time on GitHub's Linux machines with GameCI, then compiles the iOS app on a GitHub Mac.
+   It checks every file and publishes one pre-release with `SHA256SUMS.txt`. Finally it downloads
+   each file anonymously to confirm its checksum, and commits the refreshed iOS source feed to
+   `main`.
+4. It follows the run (`gh run watch`) and prints the release URL. It also pulls the source-feed
+   commit.
+
+Options:
+
+| Option | What it does |
+|---|---|
+| `--dry-run` | Runs a full GitHub build of `main` that publishes nothing. The files stay as workflow artifacts for a week. |
+| `--no-watch` | Stops once the run has started. |
+| `--skip-local-checks` | Leaves out step 2. Only for emergencies. |
+| `--local` | The old way: builds all three platforms on this PC and publishes from here. It needs Unity's Android and iOS modules. With it, `--dry-run`, `--skip-ios`, `--skip-android` and `--resume` work as before. |
+
+In the browser, **Actions > Release > Run workflow** starts a dry run of any branch. Publishing by
+hand needs the `vX.Y.Z` tag as the ref and *dry run* unticked. That is how a release whose run
+failed (say, a Unity licence hiccup) is finished: fix the cause, then use **Re-run failed jobs**
+on that run, or run the workflow on the tag. The tag stays.
+
+The workflow refuses to publish in these cases:
+- the tag does not match `VERSION`;
+- the changelog entry is missing;
+- the tagged commit is not on `main`;
+- the release is already published;
+- any file has the wrong package id, version or build number, or is too big;
+- the APK is signed with any key other than the one earlier releases used;
+- a file contains one of the private strings.
+
+### One-time setup (the repository owner only)
+
+Only the owner enters these: nobody else ever sees the Unity password or the signing key. Use
+*github.com/wacns/long-orbit > Settings > Secrets and variables > Actions > New repository secret*,
+or `gh secret set NAME --repo wacns/long-orbit`, which asks for the value without showing it.
+
+| Secret | Value |
+|---|---|
+| `UNITY_EMAIL` | The Unity ID e-mail the builds sign in with. |
+| `UNITY_PASSWORD` | Its password. See the notes after this table. |
+| `UNITY_SERIAL` | Optional. Only for a paid Unity Plus/Pro seat; leave it out for Unity Personal. |
+| `ANDROID_KEYSTORE_BASE64` | The key every APK so far is signed with, base64-encoded (command below). |
+| `ANDROID_KEYSTORE_PASS` | `android` (the Android debug keystore's standard password) |
+| `ANDROID_KEY_ALIAS` | `androiddebugkey` |
+| `ANDROID_KEY_PASS` | `android` |
+| `PRIVATE_STRINGS` | Text that must never appear inside a published file, one per line, for example the Windows account name (command below). Dry runs only warn when it is missing; real releases refuse to publish without it. |
+
+Notes on the Unity account:
+- It needs a real Unity ID password; a Google, Apple or Facebook sign-in does not work.
+- It must not ask for two-factor or new-device codes, because a build machine cannot answer them.
+  A separate Unity ID just for builds avoids turning that off on the main account.
+- A Unity Personal licence is enough. A `UNITY_LICENSE` (.ulf) secret is not needed: Unity no
+  longer issues those for Personal.
+
+Encode the Android key from PowerShell on the PC that made the earlier releases. Each command
+pipes the value straight into the secret, so it is never shown or saved anywhere:
+
+```powershell
+[Convert]::ToBase64String([IO.File]::ReadAllBytes("$env:USERPROFILE\.android\debug.keystore")) | gh secret set ANDROID_KEYSTORE_BASE64 --repo wacns/long-orbit
+$env:USERNAME | gh secret set PRIVATE_STRINGS --repo wacns/long-orbit
+```
+
+To confirm it is the right key, run
+`keytool -list -v -keystore $env:USERPROFILE\.android\debug.keystore -storepass android`. It must
+show SHA-256 `1F:91:2C:89:BE:EE:A2:53:E2:2B:41:E2:6D:91:EF:7B:CC:3E:23:E2:C3:E9:14:4C:91:73:5B:C2:01:FC:B0:68`.
+The workflow re-signs each APK with this key and checks that digest, which
+`tools/artifact_checks.py` fixes. Keep a backup of the file: without it, no future APK can update
+an installed copy.
+
+Optional repository variables (*Variables* tab):
+
+| Variable | Effect |
+|---|---|
+| `UNITY_SERIAL_BUILDS` = `true` | Runs the three Unity builds one after another instead of together. Use it if runs fail with "no available Personal seats". |
+| `WINDOWS_SMOKE` = `true` | Also runs the packaged Windows build on a GitHub Windows machine (`-smoke-save`). The release notes then say the exact packaged build was run. It is off until a dry run shows the game starts there without a graphics card. |
+
+Unity, GameCI and the editor images are set in one place, the `env:` block at the top of
+`release.yml`.
+
+### When a release run fails
+
+- **"No available Personal seats"** (licence): a cancelled or killed run can keep its seat. Sign
+  in at https://id.unity.com and release the stale activations, then re-run the failed jobs. If
+  it keeps happening, set `UNITY_SERIAL_BUILDS=true`, or untick *parallel* in a manual run.
+- **Credentials rejected or a verification code asked for**: see the Unity account notes above.
+- **APK signed with the wrong key**: `ANDROID_KEYSTORE_BASE64` is not the original
+  `debug.keystore`, or the passwords or alias are wrong.
+- **Source feed job failed**: the release itself is out. Refresh the feed by hand with
+  `python tools\source_feed.py --write`, then commit and push.
+- **Slow first builds**: each Unity build starts from an empty project cache unless a run on
+  `main` saved one. Caches made on a tag cannot be read by the next tag. A dry run on `main`
+  (`python tools\release.py --dry-run`) refreshes them; unused caches expire after a week.
+
+Differences from the PC builds:
+- Windows and Android are built by Unity on Linux, which cannot compile those two targets with
+  Burst. Only URP's internal jobs use Burst (the game code does not); the release notes say so.
+- The iOS export keeps Burst.
+- The Windows zip comes from a fresh build folder, so it no longer carries stale files from
+  earlier local builds.
 
 ## How the economy is computed
 
@@ -187,8 +289,10 @@ dotnet test Tests\LongOrbit.Core.Tests --filter PacingReport.WriteFullReport
 
 ## What is checked before every release
 
-`.\verify.ps1` runs all of this in one go and prints a summary; `tools/release.py` runs it again on
-the packaged build before publishing.
+`.\verify.ps1` runs all of this in one go and prints a summary. `tools/release.py` runs it before
+tagging a release; `--local` also runs the packaged build. The Release workflow repeats the rules
+tests and the art check (`tools/check_art.py`, a copy of verify.ps1's art check for machines
+without Unity).
 
 | Check | Result (v0.20.0) |
 |---|---|

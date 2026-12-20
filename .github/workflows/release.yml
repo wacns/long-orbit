@@ -1,0 +1,589 @@
+# Builds Windows, Android and iOS at the same time on GitHub's machines and publishes one
+# pre-release with all three.
+#
+# A real release starts when a tag v<VERSION> is pushed (python LongOrbit/tools/release.py does
+# that after its local checks). Running the workflow by hand ("Run workflow") is a dry run by
+# default: everything is built and checked, nothing is published, and the files are kept as
+# workflow artifacts for a week. A dry run on main also refreshes the Unity Library caches that
+# tag builds start from. Publishing by hand needs the v<VERSION> tag as the ref and dry_run off.
+#
+# Job graph:
+#   verify ─┬─ windows ── windows-smoke (only with the WINDOWS_SMOKE variable) ─┐
+#           ├─ android ─────────────────────────────────────────────────────────┼─ publish ── source-feed
+#           └─ ios-export ── ios (macOS, ios-unsigned.yml) ─────────────────────┘
+#
+# Secrets and variables: see "Releasing" in LongOrbit/README.md.
+name: Release
+run-name: Long Orbit ${{ github.ref_name }}${{ (github.event_name == 'workflow_dispatch' && inputs.dry_run) && ' (dry run)' || '' }}
+
+on:
+  push:
+    tags: ['v[0-9]*']
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Build and check everything but publish nothing (publishing also needs the v<VERSION> tag as the ref)
+        type: boolean
+        default: true
+      parallel:
+        description: Run the three Unity builds at the same time (untick if the Unity account runs out of licence seats)
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+# One release per ref at a time. Never cancel a running build: a killed Unity job can keep its
+# licence seat until it is released by hand at https://id.unity.com.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # ---- Unity and GameCI: change versions and images here only ----
+  # Must match LongOrbit/Client.Unity/ProjectSettings/ProjectVersion.txt (the verify job checks it).
+  UNITY_VERSION: 6000.7.0f1
+  # game-ci/cli release run by game-ci/unity-builder (v0.1.78 or later picks the right images for 6000.7.0f1).
+  GAMECI_CLI_VERSION: v0.1.83
+  # unityci/editor image generation. 6000.7.0f1 has only generation 4 images
+  # (ubuntu-6000.7.0f1-windows-mono-4, -android-4, -ios-4).
+  UNITY_IMAGE_VERSION: '4'
+  # A full image name overrides the two settings above for one platform, e.g.
+  # unityci/editor:ubuntu-6000.7.0f1-android-4.0.0. Empty: GameCI picks the image.
+  UNITY_IMAGE_WINDOWS: ''
+  UNITY_IMAGE_ANDROID: ''
+  UNITY_IMAGE_IOS: ''
+  UNITY_PROJECT: LongOrbit/Client.Unity
+  # 'true' runs the Unity builds one after another instead of together: set by the "parallel"
+  # input of a manual run, or for every run by the repository variable UNITY_SERIAL_BUILDS=true.
+  SERIAL_BUILDS: ${{ (github.event_name == 'workflow_dispatch' && !inputs.parallel) || vars.UNITY_SERIAL_BUILDS == 'true' }}
+
+jobs:
+  verify:
+    name: Verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      publish: ${{ steps.version.outputs.publish }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # to check that a tagged commit is on main
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '9.0.x'
+      - name: Version, tag and changelog
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$*"; exit 1; }
+          VERSION=$(tr -d '[:space:]' < LongOrbit/VERSION)
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]{1,2}\.[0-9]{1,2}$ ]] || fail "LongOrbit/VERSION must look like 1.2.3, got '$VERSION'"
+          grep -qx "m_EditorVersion: $UNITY_VERSION" "$UNITY_PROJECT/ProjectSettings/ProjectVersion.txt" \
+            || fail "UNITY_VERSION ($UNITY_VERSION) in release.yml does not match ProjectVersion.txt"
+          python3 LongOrbit/tools/release_notes.py --version "$VERSION" --check
+
+          PUBLISH=false
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            [ "$GITHUB_REF_NAME" = "v$VERSION" ] || fail "tag $GITHUB_REF_NAME does not match LongOrbit/VERSION ($VERSION): the tag must be v$VERSION"
+            if [ "$GITHUB_EVENT_NAME" = push ] || [ "$DRY_RUN" = false ]; then PUBLISH=true; fi
+          elif [ "$DRY_RUN" = false ]; then
+            fail "publishing needs the v$VERSION tag as the ref (run the workflow on the tag, or push it with release.py)"
+          fi
+
+          if [ "$PUBLISH" = true ]; then
+            git merge-base --is-ancestor "$GITHUB_SHA" origin/main || fail "v$VERSION points at a commit that is not on main"
+            if DRAFT=$(gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null); then
+              [ "$DRAFT" = true ] || fail "release v$VERSION is already published; bump LongOrbit/VERSION"
+            fi
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "publish=$PUBLISH" >> "$GITHUB_OUTPUT"
+          echo "Long Orbit $VERSION from ${GITHUB_SHA:0:7}: $([ "$PUBLISH" = true ] && echo 'publishing' || echo 'dry run, nothing is published')" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Rules tests
+        run: dotnet test LongOrbit/Tests/LongOrbit.Core.Tests --nologo
+      - name: Art licences and .meta files
+        run: python3 LongOrbit/tools/check_art.py
+
+  windows:
+    name: Windows build
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      actions: read # to wait for another job's licence seat when the builds run one after another
+    env:
+      VERSION: ${{ needs.verify.outputs.version }}
+    steps:
+      - name: Check the Unity sign-in secrets
+        env:
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        run: |
+          [ -n "$UNITY_EMAIL" ] && [ -n "$UNITY_PASSWORD" ] || { echo "::error::Add the UNITY_EMAIL and UNITY_PASSWORD repository secrets (see Releasing in LongOrbit/README.md)"; exit 1; }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Free disk space for the Unity image
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL \
+            /usr/local/share/boost /usr/share/swift /usr/local/share/powershell /usr/local/share/chromium /usr/local/lib/node_modules
+          sudo docker image prune --all --force > /dev/null
+          df -h /
+      - name: Restore the Unity Library
+        id: library
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.UNITY_PROJECT }}/Library
+          key: library-windows-${{ env.UNITY_VERSION }}-${{ hashFiles('LongOrbit/Client.Unity/Assets/**', 'LongOrbit/Client.Unity/Packages/**', 'LongOrbit/Client.Unity/ProjectSettings/**') }}
+          restore-keys: library-windows-${{ env.UNITY_VERSION }}-
+      - name: Take turns for the Unity licence
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AFTER: '' # first in line when the builds run one after another
+          STAGGER_SECONDS: '60'
+        run: &take-turns |
+          set -euo pipefail
+          if [ "$SERIAL_BUILDS" != true ]; then
+            echo "Parallel builds: starting ${STAGGER_SECONDS}s after the first so the licence activations do not collide"
+            sleep "$STAGGER_SECONDS"
+            exit 0
+          fi
+          [ -n "$AFTER" ] || { echo "Builds run one after another; this one goes first"; exit 0; }
+          echo "Builds run one after another: waiting for '$AFTER' to finish"
+          while :; do
+            STATE=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" \
+              --jq ".jobs[] | select(.name == \"$AFTER\") | .status")
+            [ "$STATE" = completed ] && break
+            sleep 30
+          done
+      - name: Build (Unity, StandaloneWindows64, Mono)
+        uses: game-ci/unity-builder@0f5bb589bc44895b88a5ce023182e4271420cf54 # v6.0.1
+        env:
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+        with:
+          cliVersion: ${{ env.GAMECI_CLI_VERSION }}
+          unityVersion: ${{ env.UNITY_VERSION }}
+          customImage: ${{ env.UNITY_IMAGE_WINDOWS }}
+          containerRegistryImageVersion: ${{ env.UNITY_IMAGE_VERSION }}
+          projectPath: ${{ env.UNITY_PROJECT }}
+          targetPlatform: StandaloneWindows64
+          buildMethod: LongOrbit.EditorTools.LongOrbitBuild.ReleaseWindows
+          buildsPath: LongOrbit/Build # where the Release* methods write; GameCI makes it readable
+          versioning: None # LongOrbitBuild.ApplyVersion reads LongOrbit/VERSION
+      - name: Take ownership of the build output
+        if: always()
+        run: sudo chown -R "$(id -u):$(id -g)" LongOrbit/Build "$UNITY_PROJECT" || true
+      - name: Package and check
+        run: |
+          set -euo pipefail
+          ZIP="dist/LongOrbit-$VERSION-win-x64.zip"
+          python3 LongOrbit/tools/artifact_checks.py package-windows LongOrbit/Build/Windows "$ZIP"
+          python3 LongOrbit/tools/artifact_checks.py windows "$ZIP"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows
+          path: dist/*.zip
+          if-no-files-found: error
+          retention-days: ${{ needs.verify.outputs.publish == 'true' && 1 || 7 }}
+      # Caches made on a tag cannot be read by the next tag; only runs on main save the Library.
+      - name: Trim the Library for the cache
+        if: success() && github.ref == 'refs/heads/main' && steps.library.outputs.cache-hit != 'true'
+        run: rm -rf "$UNITY_PROJECT/Library/Bee"
+      - name: Save the Unity Library
+        if: success() && github.ref == 'refs/heads/main' && steps.library.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.UNITY_PROJECT }}/Library
+          key: ${{ steps.library.outputs.cache-primary-key }}
+
+  android:
+    name: Android build
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      actions: read
+    env:
+      VERSION: ${{ needs.verify.outputs.version }}
+    steps:
+      - name: Check the Unity sign-in and Android signing secrets
+        env:
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
+        run: |
+          [ -n "$UNITY_EMAIL" ] && [ -n "$UNITY_PASSWORD" ] || { echo "::error::Add the UNITY_EMAIL and UNITY_PASSWORD repository secrets (see Releasing in LongOrbit/README.md)"; exit 1; }
+          # Without the release key an APK cannot update earlier releases on a phone: refuse to build one.
+          [ -n "$KEYSTORE" ] && [ -n "$KEYSTORE_PASS" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASS" ] || {
+            echo "::error::Add the ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASS, ANDROID_KEY_ALIAS and ANDROID_KEY_PASS repository secrets (see Releasing in LongOrbit/README.md). Without the release key the APK could not update earlier releases."
+            exit 1
+          }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The runner's Android SDK stays: its build-tools sign and check the APK.
+      - name: Free disk space for the Unity image
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL \
+            /usr/local/share/boost /usr/share/swift /usr/local/share/powershell /usr/local/share/chromium /usr/local/lib/node_modules
+          sudo docker image prune --all --force > /dev/null
+          df -h /
+      - name: Restore the Unity Library
+        id: library
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.UNITY_PROJECT }}/Library
+          key: library-android-${{ env.UNITY_VERSION }}-${{ hashFiles('LongOrbit/Client.Unity/Assets/**', 'LongOrbit/Client.Unity/Packages/**', 'LongOrbit/Client.Unity/ProjectSettings/**') }}
+          restore-keys: library-android-${{ env.UNITY_VERSION }}-
+      - name: Take turns for the Unity licence
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AFTER: Windows build
+          STAGGER_SECONDS: '0'
+        run: *take-turns
+      - name: Build (Unity, Android, IL2CPP ARM64 APK)
+        uses: game-ci/unity-builder@0f5bb589bc44895b88a5ce023182e4271420cf54 # v6.0.1
+        env:
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+        with:
+          cliVersion: ${{ env.GAMECI_CLI_VERSION }}
+          unityVersion: ${{ env.UNITY_VERSION }}
+          customImage: ${{ env.UNITY_IMAGE_ANDROID }}
+          containerRegistryImageVersion: ${{ env.UNITY_IMAGE_VERSION }}
+          projectPath: ${{ env.UNITY_PROJECT }}
+          targetPlatform: Android
+          buildMethod: LongOrbit.EditorTools.LongOrbitBuild.ReleaseAndroid
+          buildsPath: LongOrbit/Build
+          versioning: None
+      - name: Take ownership of the build output
+        if: always()
+        run: sudo chown -R "$(id -u):$(id -g)" LongOrbit/Build "$UNITY_PROJECT" || true
+      # Unity signs with a throwaway debug key made inside the container. The APK is signed again
+      # here with the key every earlier release used, so it installs as an update over them.
+      - name: Sign with the release key and check
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
+        run: |
+          set -euo pipefail
+          BUILT=LongOrbit/Build/Android/LongOrbit.apk
+          test -f "$BUILT" || { echo "::error::the Android build produced no APK"; exit 1; }
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+          echo "build-tools: $BT"
+          KS="$RUNNER_TEMP/release.keystore"
+          trap 'rm -f "$KS" "$RUNNER_TEMP/aligned.apk"' EXIT
+          printf '%s' "$KEYSTORE" | base64 --decode > "$KS"
+          # 16 KB alignment of native libraries (needs build-tools 35+ for -P); 4-byte alignment otherwise.
+          if "$BT/zipalign" 2>&1 | grep -q -- '-P'; then ALIGN=(-P 16 4); else ALIGN=(-p 4); fi
+          if "$BT/zipalign" -c "${ALIGN[@]}" "$BUILT" > /dev/null; then
+            cp "$BUILT" "$RUNNER_TEMP/aligned.apk"
+          else
+            echo "aligning the APK"
+            "$BT/zipalign" -f "${ALIGN[@]}" "$BUILT" "$RUNNER_TEMP/aligned.apk"
+          fi
+          mkdir -p dist
+          APK="dist/LongOrbit-$VERSION-android-debug.apk"
+          "$BT/apksigner" sign --ks "$KS" --ks-pass env:KEYSTORE_PASS --ks-key-alias "$KEY_ALIAS" --key-pass env:KEY_PASS \
+            --out "$APK" "$RUNNER_TEMP/aligned.apk"
+          rm -f "$APK.idsig"
+          "$BT/zipalign" -c "${ALIGN[@]}" "$APK" > /dev/null || { echo "::error::the signed APK is not aligned"; exit 1; }
+          # Package id, version, ARM64, signature and the release key's certificate (fixed in artifact_checks.py).
+          python3 LongOrbit/tools/artifact_checks.py apk "$APK" --version "$VERSION" --build-tools "$BT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android
+          path: dist/*.apk
+          if-no-files-found: error
+          retention-days: ${{ needs.verify.outputs.publish == 'true' && 1 || 7 }}
+      - name: Trim the Library for the cache
+        if: success() && github.ref == 'refs/heads/main' && steps.library.outputs.cache-hit != 'true'
+        run: rm -rf "$UNITY_PROJECT/Library/Bee"
+      - name: Save the Unity Library
+        if: success() && github.ref == 'refs/heads/main' && steps.library.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.UNITY_PROJECT }}/Library
+          key: ${{ steps.library.outputs.cache-primary-key }}
+
+  ios-export:
+    name: iOS export
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Check the Unity sign-in secrets
+        env:
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        run: |
+          [ -n "$UNITY_EMAIL" ] && [ -n "$UNITY_PASSWORD" ] || { echo "::error::Add the UNITY_EMAIL and UNITY_PASSWORD repository secrets (see Releasing in LongOrbit/README.md)"; exit 1; }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Free disk space for the Unity image
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL \
+            /usr/local/share/boost /usr/share/swift /usr/local/share/powershell /usr/local/share/chromium /usr/local/lib/node_modules
+          sudo docker image prune --all --force > /dev/null
+          df -h /
+      - name: Restore the Unity Library
+        id: library
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.UNITY_PROJECT }}/Library
+          key: library-ios-${{ env.UNITY_VERSION }}-${{ hashFiles('LongOrbit/Client.Unity/Assets/**', 'LongOrbit/Client.Unity/Packages/**', 'LongOrbit/Client.Unity/ProjectSettings/**') }}
+          restore-keys: library-ios-${{ env.UNITY_VERSION }}-
+      - name: Take turns for the Unity licence
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AFTER: Android build
+          STAGGER_SECONDS: '120'
+        run: *take-turns
+      - name: Export (Unity, iOS Xcode project)
+        uses: game-ci/unity-builder@0f5bb589bc44895b88a5ce023182e4271420cf54 # v6.0.1
+        env:
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+        with:
+          cliVersion: ${{ env.GAMECI_CLI_VERSION }}
+          unityVersion: ${{ env.UNITY_VERSION }}
+          customImage: ${{ env.UNITY_IMAGE_IOS }}
+          containerRegistryImageVersion: ${{ env.UNITY_IMAGE_VERSION }}
+          projectPath: ${{ env.UNITY_PROJECT }}
+          targetPlatform: iOS
+          buildMethod: LongOrbit.EditorTools.LongOrbitBuild.ReleaseIOS
+          buildsPath: LongOrbit/Build
+          versioning: None
+      - name: Take ownership of the build output
+        if: always()
+        run: sudo chown -R "$(id -u):$(id -g)" LongOrbit/Build "$UNITY_PROJECT" || true
+      # One zip keeps the executable bits of the export's scripts and tools (artifacts lose them).
+      - name: Zip the Xcode project
+        run: |
+          set -euo pipefail
+          EXPORT=LongOrbit/Build/iOS/Xcode
+          test -d "$EXPORT/Unity-iPhone.xcodeproj" || { echo "::error::the iOS export produced no Xcode project"; exit 1; }
+          mkdir -p dist
+          (cd "$EXPORT" && zip -qry "$GITHUB_WORKSPACE/dist/LongOrbitXcode.zip" .)
+          ls -lh dist/LongOrbitXcode.zip
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-xcode-export
+          path: dist/LongOrbitXcode.zip
+          if-no-files-found: error
+          compression-level: 0 # already a zip
+          retention-days: 1
+      - name: Trim the Library for the cache
+        if: success() && github.ref == 'refs/heads/main' && steps.library.outputs.cache-hit != 'true'
+        run: rm -rf "$UNITY_PROJECT/Library/Bee"
+      - name: Save the Unity Library
+        if: success() && github.ref == 'refs/heads/main' && steps.library.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.UNITY_PROJECT }}/Library
+          key: ${{ steps.library.outputs.cache-primary-key }}
+
+  ios:
+    name: iOS build
+    needs: [verify, ios-export]
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ios-unsigned.yml
+    with:
+      export_artifact: ios-xcode-export
+
+  # Runs the packaged Windows build as a downloader would (-smoke-save). Off unless the repository
+  # variable WINDOWS_SMOKE is 'true': GitHub's Windows machines have no graphics card, and whether
+  # the game runs on their software renderer is not yet confirmed. Try it in a dry run first.
+  windows-smoke:
+    name: Windows packaged run
+    needs: [verify, windows]
+    if: vars.WINDOWS_SMOKE == 'true'
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows
+          path: dist
+      - name: Scripted run of the packaged build
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = Get-ChildItem dist -Filter '*.zip' | Select-Object -First 1
+          $root = Join-Path $env:RUNNER_TEMP 'pkgtest'
+          Expand-Archive $zip.FullName -DestinationPath (Join-Path $root 'x')
+          $exe = Join-Path $root 'x\LongOrbit\LongOrbit.exe'
+          $run = Join-Path $root 'run'
+          $log = Join-Path $root 'player.log'
+          $playerArgs = @('-smoke-save', "`"$run`"", '-screen-width', '540', '-screen-height', '960', '-screen-fullscreen', '0', '-logFile', "`"$log`"")
+          $process = Start-Process -FilePath $exe -ArgumentList $playerArgs -PassThru
+          if (-not $process.WaitForExit(300000)) { $process.Kill(); throw 'the packaged build did not finish its scripted run within 5 minutes' }
+          $result = Join-Path $run 'result_save.json'
+          if (-not (Test-Path $result) -or -not (Get-Content $result -Raw | ConvertFrom-Json).passed) {
+            if (Test-Path $log) { Get-Content $log -Tail 60 }
+            throw 'the packaged Windows build failed its scripted run'
+          }
+          Write-Host 'the packaged Windows build passes its scripted run'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: windows-smoke-log
+          path: ${{ runner.temp }}/pkgtest/player.log
+          retention-days: 7
+
+  publish:
+    name: Publish
+    needs: [verify, windows, android, ios, windows-smoke]
+    # windows-smoke may be skipped (see above); every other job must have succeeded.
+    if: >-
+      ${{ !cancelled() && needs.verify.result == 'success' && needs.windows.result == 'success'
+      && needs.android.result == 'success' && needs.ios.result == 'success'
+      && (needs.windows-smoke.result == 'success' || needs.windows-smoke.result == 'skipped') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write # create the release
+    env:
+      VERSION: ${{ needs.verify.outputs.version }}
+      PUBLISH: ${{ needs.verify.outputs.publish }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows
+          path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: android
+          path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: LongOrbit-unsigned-ipa
+          path: ios
+      - name: Collect the release files
+        run: |
+          set -euo pipefail
+          mv ios/LongOrbit-unsigned.ipa "dist/LongOrbit-$VERSION-ios-unsigned.ipa"
+          ls -l dist
+          test "$(ls dist | wc -l)" -eq 3
+      - name: Check every file
+        env:
+          # The owner's private strings (the Windows account name and the like), one per line.
+          PRIVATE_STRINGS: ${{ secrets.PRIVATE_STRINGS }}
+        run: |
+          set -euo pipefail
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+          python3 LongOrbit/tools/artifact_checks.py windows "dist/LongOrbit-$VERSION-win-x64.zip"
+          python3 LongOrbit/tools/artifact_checks.py apk "dist/LongOrbit-$VERSION-android-debug.apk" --version "$VERSION" --build-tools "$BT"
+          python3 LongOrbit/tools/artifact_checks.py ipa "dist/LongOrbit-$VERSION-ios-unsigned.ipa" --version "$VERSION"
+          # A real release refuses to go out unchecked; a dry run only warns when the secret is missing.
+          REQUIRE=(); [ "$PUBLISH" = true ] && REQUIRE=(--require-needles)
+          python3 LongOrbit/tools/artifact_checks.py private dist/* --needles-env PRIVATE_STRINGS "${REQUIRE[@]}" \
+            --needle /home/runner --warn /Users/runner
+      - name: Release notes and checksums
+        env:
+          PACKAGED_RUN: ${{ needs.windows-smoke.result == 'success' && '--packaged-run' || '' }}
+        run: |
+          set -euo pipefail
+          FILES=("LongOrbit-$VERSION-win-x64.zip" "LongOrbit-$VERSION-android-debug.apk" "LongOrbit-$VERSION-ios-unsigned.ipa")
+          (cd dist && sha256sum -b "${FILES[@]}" > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          python3 LongOrbit/tools/release_notes.py --version "$VERSION" --sha "$GITHUB_SHA" --linux-builds $PACKAGED_RUN \
+            "${FILES[@]}" > "$RUNNER_TEMP/notes.md"
+          cp "$RUNNER_TEMP/notes.md" dist-notes.md
+          { echo "## Release notes"; echo; cat "$RUNNER_TEMP/notes.md"; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep the notes and checksums (dry run)
+        if: env.PUBLISH != 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-preview
+          path: |
+            dist-notes.md
+            dist/SHA256SUMS.txt
+          retention-days: 7
+      - name: Publish the pre-release
+        if: env.PUBLISH == 'true'
+        run: |
+          set -euo pipefail
+          TAG="v$VERSION"
+          if DRAFT=$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null); then
+            [ "$DRAFT" = true ] || { echo "::error::Refusing to replace the published release $TAG. Bump LongOrbit/VERSION."; exit 1; }
+            echo "reusing the draft $TAG left by an earlier attempt"
+          else
+            gh release create "$TAG" --target "$GITHUB_SHA" --draft --prerelease --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md"
+          fi
+          (cd dist && gh release upload "$TAG" LongOrbit-* SHA256SUMS.txt --clobber)
+          gh release edit "$TAG" --draft=false --prerelease --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md"
+          echo "published https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Check the public downloads
+        if: env.PUBLISH == 'true'
+        run: |
+          set -euo pipefail
+          cd dist
+          while read -r SUM NAME; do
+            NAME="${NAME#\*}"
+            URL="https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION/$NAME"
+            GOT=$(curl -fsSL --retry 6 --retry-delay 10 --retry-all-errors "$URL" | sha256sum | cut -d' ' -f1)
+            [ "$GOT" = "$SUM" ] || { echo "::error::the public download of $NAME does not match what was built"; exit 1; }
+            echo "ok $NAME"
+          done < SHA256SUMS.txt
+          echo "anonymous downloads match the published checksums"
+
+  # Regenerates the iOS source feed from the published releases and commits it to main. Runs after
+  # the release is public; if it fails, refresh it by hand with
+  # python LongOrbit/tools/source_feed.py --write and commit the result. The push does not start
+  # another release: this workflow runs on tags only.
+  source-feed:
+    name: Source feed
+    needs: [verify, publish]
+    if: needs.publish.result == 'success' && needs.verify.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # commit the feed to main
+    env:
+      VERSION: ${{ needs.verify.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+      - name: Regenerate and commit
+        run: |
+          set -euo pipefail
+          FEED=LongOrbit/source/long-orbit.json
+          python3 LongOrbit/tools/source_feed.py --write
+          if git diff --quiet -- "$FEED"; then echo "source feed unchanged"; exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit --quiet -m "Source feed: v$VERSION" -- "$FEED"
+          for attempt in 1 2 3; do
+            if git push origin HEAD:main; then echo "source feed updated"; exit 0; fi
+            git pull --rebase origin main
+          done
+          echo "::error::could not push the source feed to main"
+          exit 1
