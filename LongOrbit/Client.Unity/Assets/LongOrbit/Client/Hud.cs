@@ -811,7 +811,9 @@ namespace LongOrbit.Client
             // The reward stays in view, also beside the Claim button once the contract is ready.
             RewardChips(main, contract.RewardCredits, 0, contract.RewardData);
 
-            var claim = Btn(main, "contract-claim", Strings.T("hud.contract.claim"), "btn-gold btn-small quest-claim", () =>
+            // "Claim" beside the gold reward chips (the short label of every other Claim button): the
+            // long "Claim reward" left the eyebrow and count too little room at Larger text.
+            var claim = Btn(main, "contract-claim", Strings.T("hud.event.claim"), "btn-gold btn-small quest-claim", () =>
             {
                 if (_app.Run(G.ClaimContract(Now), Sfx.Reward) && !Still) HudMotion.Flare(_resbar, HudSkin.Gold);
             });
