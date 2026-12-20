@@ -20,8 +20,9 @@ namespace LongOrbit.Client
     ///    the galaxy map and at the station. With a baseline file (Logs/gpu_baseline.json, the same
     ///    format as smoke_space.json) a median above 1.3x the baseline fails; without one, or when
     ///    the platform reports no GPU times, the numbers are only recorded.
-    ///  - Mean luminance of the system view and the galaxy map against v0.26.0 (hard-coded below):
-    ///    logged against the 10% aim, and a hard check only beyond 25%, so the exposure can be tuned.
+    ///  - Mean luminance of the system view against v0.26.0 (hard-coded below): logged against the
+    ///    10% aim, and a hard check only beyond 25%, so the exposure can be tuned. The galaxy map's is
+    ///    recorded only (its disc and its -0.3 EV change it on purpose).
     ///
     /// The numbers go into the check messages (smoke_result.json) and into smoke_space.json. Every
     /// shot ends on the Map tab of the home system with nothing selected and the usual camera.
@@ -29,9 +30,10 @@ namespace LongOrbit.Client
     public sealed partial class SmokeRunner
     {
         // Mean luma (Rec.709 weights on the 8-bit sRGB values) of the band between the HUD's top cards
-        // and its bottom sheet, 22% to 70% down the screen, in v0.26.0's 13_system_late.png (the home
-        // system late in the run) and 12b_galaxy_late.png (the galaxy map late in the run).
-        private const float SpaceLumaSystemV026 = 0.1658f, SpaceLumaGalaxyV026 = 0.1302f;
+        // and its bottom sheet, 22% to 70% down the screen, in v0.26.0's 26b_megaproject_system.png
+        // (the home system with its megaproject landmarks, as the art section finds it; 13_system_late,
+        // before the landmarks, gives 0.1658) and 12b_galaxy_late.png (the galaxy map late in the run).
+        private const float SpaceLumaSystemV026 = 0.1739f, SpaceLumaGalaxyV026 = 0.1302f;
         private const float SpaceBandTop = 0.22f, SpaceBandBottom = 0.70f;
         private const float SpaceLumaAim = 0.10f, SpaceLumaLimit = 0.25f;
         // Two skies count as different when the band's median colour differs by 4/255 in a channel,
@@ -314,8 +316,11 @@ namespace LongOrbit.Client
             yield return HiShot("galaxy");
             if (band.Ok)
             {
+                // Recorded only: the galaxy disc and the map's -0.3 EV move it away from v0.26.0 by design.
                 _space.lumaGalaxy = band.Luma;
-                SpaceCheckLuma("the galaxy map", band.Luma, SpaceLumaGalaxyV026);
+                float off = band.Luma / SpaceLumaGalaxyV026 - 1f;
+                Check(true, "mean luminance of the galaxy map " + SpaceNum(band.Luma) + " against v0.26.0's " + SpaceNum(SpaceLumaGalaxyV026)
+                      + " (" + SpaceNum(off * 100f, "+0;-0") + "%; the galaxy disc and the map's -0.3 EV change it on purpose), recorded only");
             }
             else Check(false, "the galaxy map's frame could be captured for the luminance check");
             _app.Rig.Zoom(1.6f);

@@ -33,7 +33,7 @@ namespace LongOrbit.Client
         // Mid-depth points: one pixel each, between the system and the sky, for a little parallax.
         public const int MidCount = 420;
         public const float MidDistance = 120f;
-        public const float MidCoreMin = 0.6f, MidCoreMax = 2.2f;
+        public const float MidCoreMin = 0.6f, MidCoreMax = 1.8f;   // below 2: the shader keeps soft blobs for cores of 2 and up (heroes)
 
         private static readonly Vector2[] Corners = { new Vector2(-1f, -1f), new Vector2(1f, -1f), new Vector2(1f, 1f), new Vector2(-1f, 1f) };
 

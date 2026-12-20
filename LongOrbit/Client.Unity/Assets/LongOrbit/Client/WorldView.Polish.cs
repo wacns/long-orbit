@@ -60,19 +60,19 @@ namespace LongOrbit.Client
         private static readonly int OctavesId = Shader.PropertyToID("_Octaves");
         private static readonly int CityLightsId = Shader.PropertyToID("_CityLights");
         private static readonly int CityDirId = Shader.PropertyToID("_CityDir");
-        private static readonly int SkyBandId = Shader.PropertyToID("_Band");
-        private static readonly int SkyBandStrengthId = Shader.PropertyToID("_BandStrength");
-        private static readonly int SkyHueAId = Shader.PropertyToID("_HueA");
-        private static readonly int SkyHueBId = Shader.PropertyToID("_HueB");
-        private static readonly int SkyDustColorId = Shader.PropertyToID("_DustColor");
-        private static readonly int SkyDustKId = Shader.PropertyToID("_DustK");
-        private static readonly int SkyNebulaId = Shader.PropertyToID("_Nebula");
-        private static readonly int SkyCoreBoostId = Shader.PropertyToID("_CoreBoost");
-        private static readonly int SkyCoreAId = Shader.PropertyToID("_CoreA");
-        private static readonly int SkyCoreBId = Shader.PropertyToID("_CoreB");
-        private static readonly int SkyGalaxyCountId = Shader.PropertyToID("_GalaxyCount");
-        private static readonly int SkyGalaxyAId = Shader.PropertyToID("_GalaxyA");
-        private static readonly int SkyGalaxyBId = Shader.PropertyToID("_GalaxyB");
+        private static readonly int SpaceSkyBandId = Shader.PropertyToID("_Band");
+        private static readonly int SpaceSkyBandStrengthId = Shader.PropertyToID("_BandStrength");
+        private static readonly int SpaceSkyHueAId = Shader.PropertyToID("_HueA");
+        private static readonly int SpaceSkyHueBId = Shader.PropertyToID("_HueB");
+        private static readonly int SpaceSkyDustColorId = Shader.PropertyToID("_DustColor");
+        private static readonly int SpaceSkyDustKId = Shader.PropertyToID("_DustK");
+        private static readonly int SpaceSkyNebulaId = Shader.PropertyToID("_Nebula");
+        private static readonly int SpaceSkyCoreBoostId = Shader.PropertyToID("_CoreBoost");
+        private static readonly int SpaceSkyCoreAId = Shader.PropertyToID("_CoreA");
+        private static readonly int SpaceSkyCoreBId = Shader.PropertyToID("_CoreB");
+        private static readonly int SpaceSkyGalaxyCountId = Shader.PropertyToID("_GalaxyCount");
+        private static readonly int SpaceSkyGalaxyAId = Shader.PropertyToID("_GalaxyA");
+        private static readonly int SpaceSkyGalaxyBId = Shader.PropertyToID("_GalaxyB");
         private static readonly int CoronaProminencesId = Shader.PropertyToID("_Prominences");
         private static readonly int CoronaArcHeightId = Shader.PropertyToID("_ArcHeight");
         private static readonly int TrailMainTexId = Shader.PropertyToID("_MainTex");
@@ -135,7 +135,7 @@ namespace LongOrbit.Client
         private bool _skyBakeOff;
         private long _skyLiveSeed, _skyPendingSeed;
         private bool _skyLiveGalaxy, _skyPendingGalaxy;
-        private int _skyLiveSize, _skyPendingSize, _skyPendingFace = -1;
+        private int _skyLiveSize, _skyPendingSize, _skyPendingFace = -1, _skyBakeFrame = -1;
         private SpaceSkyLook _skyPendingLook;
         private int _skyTintRequests, _skyTintAnswers;
         private Action<AsyncGPUReadbackRequest> _skyTintCallback;
@@ -275,8 +275,8 @@ namespace LongOrbit.Client
             Vector3 band = new Vector3(Mathf.Cos(a), Mathf.Lerp(-0.3f, 0.3f, Next(rng)), Mathf.Sin(a)).normalized;
             look.Band = new Vector4(band.x, band.y, band.z, Mathf.Lerp(5f, 9f, Next(rng)));
             look.BandStrength = galaxy ? Mathf.Lerp(0.25f, 0.45f, Next(rng)) : Mathf.Lerp(0.4f, 1f, Next(rng));
-            look.HueA = Hue(SkyHueA[look.Palette]);
-            look.HueB = Hue(SkyHueB[look.Palette]);
+            look.HueA = SpaceHueVector(SkyHueA[look.Palette]);
+            look.HueB = SpaceHueVector(SkyHueB[look.Palette]);
             Vector3 dust = SkyDust[look.Palette];
             look.Dust = new Vector4(dust.x, dust.y, dust.z, 1f);
             look.DustK = Mathf.Lerp(2f, 3.2f, Next(rng));
@@ -293,7 +293,7 @@ namespace LongOrbit.Client
         }
 
         /// <summary>A palette hue with its brightest channel at 1, as a linear vector (alpha 1).</summary>
-        private static Vector4 Hue(Vector3 h)
+        private static Vector4 SpaceHueVector(Vector3 h)
         {
             float m = Mathf.Max(h.x, Mathf.Max(h.y, h.z));
             return m > 0f ? new Vector4(h.x / m, h.y / m, h.z / m, 1f) : new Vector4(1f, 1f, 1f, 1f);
@@ -309,6 +309,10 @@ namespace LongOrbit.Client
         private void TickSkyBake(GraphicsQuality quality)
         {
             if (_skyBakeOff || _spaceRes == null || _spaceRes.SkyBakeMaterial == null) return;
+            // UpdateSky can run twice in a frame (a jump rebuilds the system, which updates it at once,
+            // then LateUpdate does): still only one face a frame.
+            if (Time.frameCount == _skyBakeFrame) return;
+            _skyBakeFrame = Time.frameCount;
             try
             {
                 bool galaxy = _app.GalaxyOpen;
@@ -351,20 +355,20 @@ namespace LongOrbit.Client
         private static void ApplyBakeLook(Material mat, SpaceSkyLook look)
         {
             mat.SetVector(SpaceSeedId, look.Seed);
-            mat.SetVector(SkyBandId, look.Band);
-            mat.SetFloat(SkyBandStrengthId, look.BandStrength);
-            mat.SetVector(SkyHueAId, look.HueA);
-            mat.SetVector(SkyHueBId, look.HueB);
-            mat.SetVector(SkyDustColorId, look.Dust);
-            mat.SetFloat(SkyDustKId, look.DustK);
+            mat.SetVector(SpaceSkyBandId, look.Band);
+            mat.SetFloat(SpaceSkyBandStrengthId, look.BandStrength);
+            mat.SetVector(SpaceSkyHueAId, look.HueA);
+            mat.SetVector(SpaceSkyHueBId, look.HueB);
+            mat.SetVector(SpaceSkyDustColorId, look.Dust);
+            mat.SetFloat(SpaceSkyDustKId, look.DustK);
             mat.SetFloat(OctavesId, look.Octaves);
-            mat.SetFloat(SkyNebulaId, look.Nebula);
-            mat.SetFloat(SkyCoreBoostId, look.CoreBoost);
-            mat.SetVector(SkyCoreAId, look.CoreA);
-            mat.SetVector(SkyCoreBId, look.CoreB);
-            mat.SetFloat(SkyGalaxyCountId, look.GalaxyCount);
-            mat.SetVector(SkyGalaxyAId, look.GalaxyA);
-            mat.SetVector(SkyGalaxyBId, look.GalaxyB);
+            mat.SetFloat(SpaceSkyNebulaId, look.Nebula);
+            mat.SetFloat(SpaceSkyCoreBoostId, look.CoreBoost);
+            mat.SetVector(SpaceSkyCoreAId, look.CoreA);
+            mat.SetVector(SpaceSkyCoreBId, look.CoreB);
+            mat.SetFloat(SpaceSkyGalaxyCountId, look.GalaxyCount);
+            mat.SetVector(SpaceSkyGalaxyAId, look.GalaxyA);
+            mat.SetVector(SpaceSkyGalaxyBId, look.GalaxyB);
         }
 
         /// <summary>Builds the pending cube's mips, puts it on show in place of the live one, and frees the old one.</summary>
@@ -386,7 +390,7 @@ namespace LongOrbit.Client
             if (_skyMat != null)
             {
                 // The sky shader's fine stars line up with the baked band, and differ per system.
-                _skyMat.SetVector(SkyBandId, _skyPendingLook.Band);
+                _skyMat.SetVector(SpaceSkyBandId, _skyPendingLook.Band);
                 _skyMat.SetVector(SpaceSeedId, _skyPendingLook.Seed);
             }
             if (old != null) CubeBake.Release(old);
