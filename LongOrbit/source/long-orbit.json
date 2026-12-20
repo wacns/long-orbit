@@ -29,6 +29,16 @@
       ],
       "versions": [
         {
+          "version": "0.26.0",
+          "buildVersion": "2600",
+          "date": "2026-12-20T12:42:42Z",
+          "localizedDescription": "A proper welcome.\n\n### What's Changed\n\n- A short introduction greets a new game: three cards over the live view of your star, your station and your first world, with the camera moving to each. You set the pace: nothing moves on until you tap, Skip is on the first two cards, and Settings has Replay the introduction. With Reduced motion each card is a still picture.\n- A story to go with it: you command the Long Orbit Expedition, sent out by the Charter Office. A few short story cards mark your firsts (your first outpost, a working supply line, a second sun and more), one at a time, never over the welcome-back summary, the route editor or a confirmation.\n- Briefing notes explain the opening while you wait: what surveys and data are for, why buildings need power, how haulers turn ore into credits, and what alloy and research do. They sit at the top of the bottom panel, never block anything, and go away once you have done what they describe. Guidance off hides them.\n- The hints under the contract card now say why you are waiting, not only that you are.\n- The Handbook, at the top of the Command tab, explains credits, ore, alloy, data and the five tabs, and keeps a log of the expedition's firsts.\n- A loading screen with a real progress bar now replaces the frozen pause after the Unity logo.\n- Fixed three places where a new player could get stuck: the first colony now keeps its last building site for the Refinery the next contract needs, ships can no longer be bought before the first outpost (the credits are needed for it), and the guide keeps pointing somewhere when every site is full or research data runs short.\n- The weekly event, empire and megaproject cards now appear on the Command tab once the first six contracts are done, so the opening shows the station and the market first.\n- Saves from earlier versions load as they are: a game already under way is not shown the introduction or the story cards it has passed, and gets one line about its time away on the next welcome back. Use Replay the introduction in Settings to see it.",
+          "downloadURL": "https://github.com/wacns/long-orbit/releases/download/v0.26.0/LongOrbit-0.26.0-ios-unsigned.ipa",
+          "size": 38535005,
+          "sha256": "21e2da21897caeaa3084d1d2b370dcf56fe3c5fabff14412df93735c91a63918",
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "0.25.0",
           "buildVersion": "2500",
           "date": "2026-12-20T09:55:36Z",
@@ -63,12 +73,12 @@
         "entitlements": [],
         "privacy": {}
       },
-      "version": "0.25.0",
-      "versionDate": "2026-12-20T09:55:36Z",
-      "versionDescription": "Easier to install on iPhone.\n\n### What's Changed\n\n- The iOS download is now ad-hoc signed, like most sideloadable apps; some installers look for a signature before they offer to install. You still install it with your own Apple ID through SideStore, LiveContainer, Sideloadly or a similar tool.\n- Long Orbit has its own source feed for iOS installers: add https://raw.githubusercontent.com/wacns/long-orbit/main/LongOrbit/source/long-orbit.json once in SideStore, AltStore, LiveContainer or Feather, and new versions appear there as they are released.",
-      "downloadURL": "https://github.com/wacns/long-orbit/releases/download/v0.25.0/LongOrbit-0.25.0-ios-unsigned.ipa",
-      "size": 38285868,
-      "sha256": "b1cc49819ccba3573be272b1f330908050e0d78d3d513086ce0b933e534afd72",
+      "version": "0.26.0",
+      "versionDate": "2026-12-20T12:42:42Z",
+      "versionDescription": "A proper welcome.\n\n### What's Changed\n\n- A short introduction greets a new game: three cards over the live view of your star, your station and your first world, with the camera moving to each. You set the pace: nothing moves on until you tap, Skip is on the first two cards, and Settings has Replay the introduction. With Reduced motion each card is a still picture.\n- A story to go with it: you command the Long Orbit Expedition, sent out by the Charter Office. A few short story cards mark your firsts (your first outpost, a working supply line, a second sun and more), one at a time, never over the welcome-back summary, the route editor or a confirmation.\n- Briefing notes explain the opening while you wait: what surveys and data are for, why buildings need power, how haulers turn ore into credits, and what alloy and research do. They sit at the top of the bottom panel, never block anything, and go away once you have done what they describe. Guidance off hides them.\n- The hints under the contract card now say why you are waiting, not only that you are.\n- The Handbook, at the top of the Command tab, explains credits, ore, alloy, data and the five tabs, and keeps a log of the expedition's firsts.\n- A loading screen with a real progress bar now replaces the frozen pause after the Unity logo.\n- Fixed three places where a new player could get stuck: the first colony now keeps its last building site for the Refinery the next contract needs, ships can no longer be bought before the first outpost (the credits are needed for it), and the guide keeps pointing somewhere when every site is full or research data runs short.\n- The weekly event, empire and megaproject cards now appear on the Command tab once the first six contracts are done, so the opening shows the station and the market first.\n- Saves from earlier versions load as they are: a game already under way is not shown the introduction or the story cards it has passed, and gets one line about its time away on the next welcome back. Use Replay the introduction in Settings to see it.",
+      "downloadURL": "https://github.com/wacns/long-orbit/releases/download/v0.26.0/LongOrbit-0.26.0-ios-unsigned.ipa",
+      "size": 38535005,
+      "sha256": "21e2da21897caeaa3084d1d2b370dcf56fe3c5fabff14412df93735c91a63918",
       "minOSVersion": "16.0"
     }
   ],
