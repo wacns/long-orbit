@@ -273,6 +273,7 @@ namespace LongOrbit.Client
                     waited += Time.unscaledDeltaTime;
                     yield return null;
                 }
+                Loading.ShowFull();   // already there, unless the limit above cut the wait short
             }
 
             FinishStartup();

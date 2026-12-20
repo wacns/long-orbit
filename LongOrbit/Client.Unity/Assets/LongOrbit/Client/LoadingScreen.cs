@@ -119,6 +119,7 @@ namespace LongOrbit.Client
 
             _content.Add(BuildEmblem(logo));
 
+            // On a short window only the planet gives way; the texts and the bar keep their size.
             _title = NewLabel(76f, TextColor, true);
             _title.style.letterSpacing = 6f;
             _title.style.marginBottom = 56f;
@@ -129,6 +130,7 @@ namespace LongOrbit.Client
             _track.style.maxWidth = Length.Percent(78f);
             _track.style.height = 18f;
             _track.style.overflow = Overflow.Hidden;
+            _track.style.flexShrink = 0;
             Round(_track, 9f);
             _track.pickingMode = PickingMode.Ignore;
             _content.Add(_track);
@@ -155,6 +157,7 @@ namespace LongOrbit.Client
             _errorBox.style.marginTop = 26f;
             _errorBox.style.maxWidth = Length.Percent(86f);
             _errorBox.style.display = DisplayStyle.None;
+            _errorBox.style.flexShrink = 0;
             _content.Add(_errorBox);
 
             _errorLine = NewLabel(28f, WarnColor, false);
@@ -192,6 +195,7 @@ namespace LongOrbit.Client
             l.style.whiteSpace = WhiteSpace.Normal;
             l.style.marginLeft = 0; l.style.marginRight = 0; l.style.marginTop = 0; l.style.marginBottom = 0;
             l.style.paddingLeft = 0; l.style.paddingRight = 0; l.style.paddingTop = 0; l.style.paddingBottom = 0;
+            l.style.flexShrink = 0;
             l.pickingMode = PickingMode.Ignore;
             return l;
         }
@@ -224,6 +228,8 @@ namespace LongOrbit.Client
             emblem.style.width = 420f;
             emblem.style.height = 420f;
             emblem.style.maxWidth = Length.Percent(60f);
+            emblem.style.flexShrink = 1;
+            emblem.style.minHeight = 0;
             emblem.style.marginBottom = 8f;
             emblem.pickingMode = PickingMode.Ignore;
             if (logo != null)
@@ -396,6 +402,14 @@ namespace LongOrbit.Client
                 _shown = _target;
                 ShowProgress();
             }
+        }
+
+        /// <summary>Puts the bar at 100% now, without the glide. The startup calls it last, so the screen never leaves at less.</summary>
+        public void ShowFull()
+        {
+            _target = 1f;
+            _shown = 1f;
+            ShowProgress();
         }
 
         private void ShowProgress()

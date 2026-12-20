@@ -40,8 +40,11 @@ namespace LongOrbit.EditorTools
         public const string SplashLogoPath = Folder + "/Splash_Logo_512.png";
         public const string RegenerateFlag = "-regenerate-icons";
 
-        /// <summary>The game camera's clear colour (LongOrbitBuild.Setup), so the splash runs straight into the game.</summary>
-        public static readonly Color DeepIndigo = new Color(0.027f, 0.035f, 0.115f, 1f);
+        /// <summary>
+        /// The game camera's clear colour (LongOrbitBuild.Setup), so the splash runs straight into the
+        /// loading screen and the game. One value: the loading screen's background is the same field.
+        /// </summary>
+        public static readonly Color DeepIndigo = LoadingScreen.DeepIndigo;
 
         private const string Materials = "Assets/LongOrbit/Materials/";
         private const float SplashLogoSeconds = 2.5f;
