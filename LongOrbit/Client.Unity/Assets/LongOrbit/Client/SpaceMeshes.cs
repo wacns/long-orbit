@@ -109,11 +109,11 @@ namespace LongOrbit.Client
                 double pick = rng.NextDouble();
                 if (pick < 0.66)
                 {
-                    // Inside the opening view: a disc of ~30 degrees, wider across than up and down
-                    // (the portrait view is taller than wide only after the tilt).
+                    // Inside the opening view: an ellipse about 15 degrees across and 26 up and down,
+                    // the portrait frame of the 50-degree (vertical) camera.
                     float a = (float)(rng.NextDouble() * System.Math.PI * 2.0);
-                    float r = Mathf.Sqrt((float)rng.NextDouble()) * 0.52f;
-                    dir = (viewDir + side * (Mathf.Cos(a) * r * 0.75f) + up * (Mathf.Sin(a) * r)).normalized;
+                    float r = Mathf.Sqrt((float)rng.NextDouble()) * 0.48f;
+                    dir = (viewDir + side * (Mathf.Cos(a) * r * 0.55f) + up * (Mathf.Sin(a) * r)).normalized;
                 }
                 else
                 {

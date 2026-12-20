@@ -250,6 +250,12 @@ namespace LongOrbit.Client
 
         private static int SpaceSkyPaletteOf(long skySeed) { return (int)(SpaceMix((ulong)skySeed ^ 0x632BE59BD9B4E019UL) % (ulong)SkyHueA.Length); }
 
+        /// <summary>For the scripted checks: the _LO_SkySeed value bound once a system's (or the galaxy map's) sky is on show.</summary>
+        public static float SpaceSkySeedValue(long universe, int system, bool galaxy)
+        {
+            return SpaceSeed01(SpaceSkySeedFor(universe, system, galaxy));
+        }
+
         /// <summary>For the scripted checks: the first emission hue of a system's sky (linear, brightest channel 1).</summary>
         public static Vector3 SpaceSkyHue(long universe, int system)
         {
@@ -530,8 +536,11 @@ namespace LongOrbit.Client
             _trailMat.SetFloat("_Intensity", TrailIntensity);
             _trailMat.SetFloat("_Soft", 0f);
             _trailMat.SetFloat("_EdgeSoft", 1f);
-            _trailMat.SetTexture(TrailMainTexId, SpaceMeshes.TrailNoise());
-            _trailMat.SetTextureScale(TrailMainTexId, new Vector2(TrailTile, 1f));
+            if (_trailMat.HasProperty(TrailMainTexId))
+            {
+                _trailMat.SetTexture(TrailMainTexId, SpaceMeshes.TrailNoise());
+                _trailMat.SetTextureScale(TrailMainTexId, new Vector2(TrailTile, 1f));
+            }
             _trailScrollShown = -1f;
             UpdateTrailLook(Settings.Quality);
             _trailTaper = new AnimationCurve(new Keyframe(0f, 1f), new Keyframe(1f, 0f));

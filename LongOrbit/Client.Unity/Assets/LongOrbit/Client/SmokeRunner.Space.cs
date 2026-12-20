@@ -203,13 +203,15 @@ namespace LongOrbit.Client
             bool bake = SpaceBakeShipped();
             _space.skyBake = bake;
             _space.skyCubeSize = Settings.Quality == GraphicsQuality.Low ? 256 : 512;
+            long universe = G.State.UniverseSeed;
+            float seed0 = WorldView.SpaceSkySeedValue(universe, 0, false);
             if (bake)
             {
-                yield return SpaceWaitSky(s => true);
-                Check(_spaceSkyOk, "the home system's sky cube is baked and bound (_LO_SkyCubeReady " + SpaceNum(Shader.GetGlobalFloat(SpaceSkyReadyId), "0") + ")");
+                yield return SpaceWaitSky(s => s == seed0);
+                Check(_spaceSkyOk, "the home system's sky cube is baked and bound (_LO_SkyCubeReady " + SpaceNum(Shader.GetGlobalFloat(SpaceSkyReadyId), "0")
+                      + ", _LO_SkySeed " + SpaceNum(Shader.GetGlobalFloat(SpaceSkySeedId), "0.00000") + ", expected " + SpaceNum(seed0, "0.00000") + ")");
             }
             yield return new WaitForSecondsRealtime(0.6f);
-            float seed0 = Shader.GetGlobalFloat(SpaceSkySeedId);
             _space.skySeedSystem0 = seed0;
             _space.skyTintSystem0 = SpaceRgb((Vector3)Shader.GetGlobalVector(SpaceSkyTintId));
             yield return SpaceMeasureBand();
@@ -234,11 +236,13 @@ namespace LongOrbit.Client
             _app.SwitchSystem(other);
             _app.SetTab(Tab.Map);
             _app.ClearSelection();
+            float seed1 = WorldView.SpaceSkySeedValue(universe, other, false);
             if (bake)
             {
-                yield return SpaceWaitSky(s => s != seed0);
-                Check(_spaceSkyOk, "the sky was baked again for system " + other + " (_LO_SkySeed " + SpaceNum(seed0, "0.00000") + " -> "
-                      + SpaceNum(Shader.GetGlobalFloat(SpaceSkySeedId), "0.00000") + ", ready " + SpaceNum(Shader.GetGlobalFloat(SpaceSkyReadyId), "0") + ")");
+                yield return SpaceWaitSky(s => s == seed1);
+                Check(_spaceSkyOk && seed1 != seed0, "the sky was baked again for system " + other + " (_LO_SkySeed " + SpaceNum(seed0, "0.00000") + " -> "
+                      + SpaceNum(Shader.GetGlobalFloat(SpaceSkySeedId), "0.00000") + ", expected " + SpaceNum(seed1, "0.00000")
+                      + ", ready " + SpaceNum(Shader.GetGlobalFloat(SpaceSkyReadyId), "0") + ")");
             }
             yield return new WaitForSecondsRealtime(1.0f);
             _space.skySeedSystem1 = Shader.GetGlobalFloat(SpaceSkySeedId);
@@ -294,13 +298,15 @@ namespace LongOrbit.Client
         {
             yield return SpaceHome();
             bool bake = SpaceBakeShipped();
-            float seedHome = Shader.GetGlobalFloat(SpaceSkySeedId);
+            long universe = G.State.UniverseSeed;
+            float seedHome = WorldView.SpaceSkySeedValue(universe, 0, false), seedGalaxy = WorldView.SpaceSkySeedValue(universe, 0, true);
             _app.OpenGalaxy();
             yield return new WaitForSecondsRealtime(1.5f);
             if (bake)
             {
-                yield return SpaceWaitSky(s => s != seedHome);
-                Check(_spaceSkyOk, "the galaxy map has a sky of its own (_LO_SkySeed " + SpaceNum(seedHome, "0.00000") + " -> " + SpaceNum(Shader.GetGlobalFloat(SpaceSkySeedId), "0.00000") + ")");
+                yield return SpaceWaitSky(s => s == seedGalaxy);
+                Check(_spaceSkyOk && seedGalaxy != seedHome, "the galaxy map has a sky of its own (_LO_SkySeed " + SpaceNum(Shader.GetGlobalFloat(SpaceSkySeedId), "0.00000")
+                      + ", expected " + SpaceNum(seedGalaxy, "0.00000") + ", home " + SpaceNum(seedHome, "0.00000") + ")");
             }
             _space.skySeedGalaxy = Shader.GetGlobalFloat(SpaceSkySeedId);
             yield return SpaceMeasureBand();
