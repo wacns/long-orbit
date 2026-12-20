@@ -3,6 +3,17 @@
 Every release is listed here, newest first. The text under a version heading becomes that
 release's notes on GitHub.
 
+## v0.9.0 - 2026-12-20
+
+The game now shows you where to tap.
+
+### What's Changed
+
+- Guidance for your first session: from your first survey to your first jump, a gold ring highlights the next button or world to tap, and a short hint under the contract card says what it does.
+- Guidance knows where you are: if you wander to another tab or view, it points you back first. If research needs more data than you have, it suggests building a laboratory.
+- It stops by itself after the First Jump contract, and you can turn it off in Settings (Guidance hints).
+- With Reduced motion on, highlights stay steady instead of pulsing.
+
 ## v0.8.0 - 2026-12-20
 
 Upgrade your command station.
