@@ -607,6 +607,7 @@ namespace Frontier.Client
 
             yield return RunMegaprojects();
             yield return RunAnomalies();
+            yield return RunWeeklyEvent();
 
             _hudEnd = hud.Diagnostics();
             Check(hud.LayoutLooksValid(), "HUD has a valid layout at the end");
@@ -1045,6 +1046,144 @@ namespace Frontier.Client
             _app.SetTab(Tab.Map);
             _app.World.OnFocusChanged();   // back to the usual system camera
             yield return Frames(3);
+        }
+
+        // ------------------------------------------------------------------ weekly events
+
+        /// <summary>
+        /// v0.20.0: the "This week" card is at the top of the Command tab; an action the week's event
+        /// counts moves its progress (a survey, an investment, or time for deliveries and
+        /// laboratories, whichever event this week runs); the first tier is reached (a test grant
+        /// fills the rest of its goal) and claimed through its button, and the reward checked. The
+        /// clock is the real one plus the run's advances, so the week can be any of the four, and
+        /// if an action happens to cross Monday 00:00 UTC it is repeated in the new week.
+        /// </summary>
+        private IEnumerator RunWeeklyEvent()
+        {
+            var hud = _app.Hud;
+            _app.SetTab(Tab.Command);
+            yield return Frames(2);
+            var e = G.CurrentEvent();
+            Check(e != null, "a weekly event is running (week " + WeeklyEvents.WeekOf(G.State.LastSettledMs) + ")");
+            if (e == null) yield break;
+            Check(hud.Has("event-card"), "the This week card is on the Command tab");
+
+            // --- an action the event counts: its progress moves
+            long p0 = 0, p1 = 0;
+            string action = "";
+            for (int attempt = 0; attempt < 2; attempt++)
+            {
+                e = G.CurrentEvent();
+                p0 = G.EventProgress(e);
+                action = EventAction(e.Kind);
+                p1 = G.EventProgress(e);
+                if (G.CurrentEvent() == e) break;   // the week did not end during the action
+            }
+            e = G.CurrentEvent();
+            int week = Game.WeekOfEvent(e);
+            Check(p1 > p0, "progress of " + Strings.EventName(e.Kind) + " moved after an action (" + action + ": " + Strings.EventProgress(e.Kind, p0, Game.EventGoal(e, 3))
+                  + " -> " + Strings.EventProgress(e.Kind, p1, Game.EventGoal(e, 3)) + ")");
+            _app.SetTab(Tab.Command);
+            yield return Frames(2);
+
+            // --- the first tier reached and claimed through its button
+            long goal = Game.EventGoal(e, 1), progress = G.EventProgress(e);
+            if (progress < goal) GrantEventScore(e.Kind, goal - progress);
+            Advance(1000);
+            yield return Frames(3);
+            Check(Game.EventTierClaimable(e, 1), "tier 1 of " + Strings.EventName(e.Kind) + " is reached (" + Strings.EventProgress(e.Kind, G.EventProgress(e), goal) + ")");
+            Check(hud.Has("event-claim-1"), "the reached tier has a Claim button (event-claim-1)");
+            hud.ScrollTo("event-card");
+            var missing = hud.FindMissingKeys();
+            Check(missing.Count == 0, "no missing string keys on the This week card" + (missing.Count > 0 ? " (" + string.Join(", ", missing) + ")" : ""));
+            yield return Shot("28_weekly_event");
+
+            var reward = Game.EventReward(e, 1);
+            long credits0 = G.State.Credits, data0 = G.State.ResearchData;
+            Check(hud.Click("event-claim-1"), "the Claim button claims tier 1 of " + Strings.EventName(e.Kind));
+            Check(Game.EventTierClaimed(e, 1) && G.State.Credits >= credits0 + reward[0] * Units.Credits && G.State.ResearchData >= data0 + reward[2] * Units.Data,
+                  "the tier 1 reward arrived (" + RewardText(reward) + ")");
+            Check(G.ClaimEventReward(week, 1, _app.NowMs) == Err.AlreadyDone, "a tier cannot be claimed twice");
+            yield return Frames(2);
+            Check(!hud.Has("event-claim-1"), "the Claim button is gone after claiming");
+            missing = hud.FindMissingKeys();
+            Check(missing.Count == 0, "no missing string keys after the claim" + (missing.Count > 0 ? " (" + string.Join(", ", missing) + ")" : ""));
+            _app.SetTab(Tab.Map);
+            yield return Frames(2);
+        }
+
+        private static string RewardText(long[] reward)
+        {
+            return reward[0] + " cr, " + reward[1] + " alloy, " + reward[2] + " data";
+        }
+
+        /// <summary>Does something the event of this kind counts, through the rules' commands, and says what.</summary>
+        private string EventAction(WeeklyEventKind kind)
+        {
+            long now = _app.NowMs;
+            switch (kind)
+            {
+                case WeeklyEventKind.FrontierSurvey:
+                {
+                    for (int wait = 0; wait < 20 && G.IdleScout() == null; wait++)
+                    {
+                        Advance(60_000);
+                        foreach (var m in new List<Mission>(G.State.Missions)) if (m.State == MissionState.Arrived) G.ClaimMission(m.Id, _app.NowMs);
+                    }
+                    int body = -1;
+                    foreach (var sys in G.State.Systems)
+                        foreach (var b in sys.Bodies)
+                            if (body < 0 && !b.Surveyed && G.FindMissionForBody(b.Id) == null) body = b.Id;
+                    if (body >= 0 && G.StartSurvey(body, _app.NowMs) == Err.Ok)
+                    {
+                        Advance(G.SurveySeconds(body) * 1000L + 2000);
+                        var mission = G.FindMissionForBody(body);
+                        if (mission != null) G.ClaimMission(mission.Id, _app.NowMs);
+                        return "surveyed " + G.BodyName(body);
+                    }
+                    // Nothing left to survey nearby: open a star system instead.
+                    for (int i = 0; i < G.Galaxy.Stars.Count; i++)
+                    {
+                        Err why;
+                        if (!G.CanJumpTo(i, out why)) continue;
+                        G.State.Credits += G.JumpCostCredits(i) * Units.Credits;
+                        G.State.Station.Alloy = System.Math.Max(G.State.Station.Alloy, G.JumpCostAlloy(i) * Units.Alloy);
+                        if (G.StartJump(i, _app.NowMs) != Err.Ok) continue;
+                        Advance(G.FindMissionForSystem(i).EndMs - _app.NowMs + 2000);
+                        G.ClaimMission(G.FindMissionForSystem(i).Id, _app.NowMs);
+                        return "opened " + G.SystemName(i);
+                    }
+                    return "nothing to explore";
+                }
+                case WeeklyEventKind.ColonyDevelopment:
+                    foreach (var c in G.State.Colonies)
+                        foreach (var f in c.Facilities)
+                        {
+                            var def = G.Config.Facilities[f.Type];
+                            if (f.UpgradeEndMs > 0 || f.Level >= def.MaxLevel) continue;
+                            G.State.Credits += G.FacilityCostCredits(def, f.Level + 1) * Units.Credits;
+                            G.State.Station.Alloy += G.Config.CostAlloy(def, f.Level + 1) * Units.Alloy;
+                            if (G.Upgrade(c.Id, f.Slot, now) == Err.Ok) return "upgraded " + Strings.FacilityName(f.Type) + " on " + G.BodyName(c.BodyId);
+                        }
+                    return "nothing to build";
+                default:
+                    // Industrial Initiative and Scientific Breakthrough: the haulers and laboratories at work.
+                    Advance(10 * 60_000);
+                    return "ten minutes of deliveries and laboratory work";
+            }
+        }
+
+        /// <summary>TEST GRANT: moves the counter an event of this kind scores (the run is in memory).</summary>
+        private void GrantEventScore(WeeklyEventKind kind, long amount)
+        {
+            var st = G.State.Stats;
+            switch (kind)
+            {
+                case WeeklyEventKind.FrontierSurvey: st.Surveys += amount; break;
+                case WeeklyEventKind.IndustrialInitiative: st.AlloyDelivered += amount; break;
+                case WeeklyEventKind.ScientificBreakthrough: st.DataProduced += amount; break;
+                default: st.CreditsInvested += amount; break;
+            }
         }
 
         // ------------------------------------------------------------------ sound and settings

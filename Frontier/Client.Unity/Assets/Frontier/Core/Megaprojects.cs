@@ -200,6 +200,7 @@ namespace Frontier.Core
             if (funds != Err.Ok) return funds;
 
             Spend(credits, alloy, data);
+            NoteInvested(credits);
             var ms = FindMegaproject(id);
             if (ms == null)
             {

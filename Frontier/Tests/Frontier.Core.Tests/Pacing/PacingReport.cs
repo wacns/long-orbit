@@ -45,6 +45,17 @@ namespace Frontier.Core.Tests.Pacing
         }
 
         /// <summary>
+        /// The rules of v0.19.0, before weekly events. The current bot finds nothing to claim there,
+        /// so it plays as the v0.19.0 player did.
+        /// </summary>
+        public static GameConfig V019Config()
+        {
+            var c = GameConfig.CreateDefault();
+            c.EventsEnabled = false;
+            return c;
+        }
+
+        /// <summary>
         /// The rules of v0.16.0, before anomalies: no anomalies are placed and there is no Anomaly
         /// Science project. Play it with PacingBot.V016, the same player without research vessels.
         /// </summary>
@@ -68,14 +79,14 @@ namespace Frontier.Core.Tests.Pacing
             {
                 foreach (bool before in new[] { true, false })
                 {
-                    w.WriteLine(before ? "######## BEFORE (v0.16.0: no anomalies, no research vessels)" : "######## AFTER (v0.19.0)");
+                    w.WriteLine(before ? "######## BEFORE (v0.19.0: no weekly events)" : "######## AFTER (v0.20.0)");
                     var summaries = new System.Text.StringBuilder();
                     foreach (var profile in new[] { PlayerProfile.Engaged, PlayerProfile.Casual, PlayerProfile.Daily })
                         foreach (long seed in new long[] { 2026, 7, 12345, 99, 31337 })
                         {
                             var sw = Stopwatch.StartNew();
                             bool detail = seed == 2026 && profile != PlayerProfile.Daily;
-                            var r = before ? PacingSim.Run(seed, days, profile, V016Config(), detail, PacingBot.V016)
+                            var r = before ? PacingSim.Run(seed, days, profile, V019Config(), detail)
                                            : PacingSim.Run(seed, days, profile, GameConfig.CreateDefault(), detail);
                             w.WriteLine(r.Describe(detail));
                             w.WriteLine("(" + sw.ElapsedMilliseconds + " ms)");
@@ -167,6 +178,7 @@ namespace Frontier.Core.Tests.Pacing
             foreach (int d in new[] { 1, 3, 7, 14, 29 }) sb.Append(" d").Append(d).Append('=').Append(r.DayStats[d].AnomaliesAnalysed).Append('/').Append(r.DayStats[d].AnomaliesFound);
             double first = r.FirstHours("anomaly");
             sb.Append(" | first result ").Append(first < 0 ? "never" : PacingResult.Stamp((long)(first * 3600_000)));
+            if (r.Weeks.Count > 0) sb.AppendLine().Append("    weekly events ").Append(r.DescribeWeeks());
             return sb.ToString();
         }
     }

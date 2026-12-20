@@ -21,6 +21,7 @@ namespace Frontier.Core
             AddAccessibility(t);
             AddMegaprojects(t, config);
             AddAnomalies(t, config);
+            AddEvents(t);
             return t;
         }
 

@@ -182,6 +182,58 @@ namespace Frontier.Core
         public long AnomaliesFound;
         /// <summary>Anomaly analyses that finished.</summary>
         public long AnomaliesAnalysed;
+
+        // Added in v0.20.0 for the weekly events (Events.cs). Older saves start at 0.
+        /// <summary>
+        /// Research data a finished research project or anomaly analysis cost (internal units),
+        /// counted when it finishes. Scientific Breakthrough weeks score it with laboratory output.
+        /// </summary>
+        public long BreakthroughData;
+        /// <summary>
+        /// Credits paid for colonies, facilities, colony tiers, ships, station levels, megaproject
+        /// stages and jumps (internal units). Colony Development weeks score it.
+        /// </summary>
+        public long CreditsInvested;
+        /// <summary>Weekly events in which at least the first tier was reached.</summary>
+        public long EventsEntered;
+        /// <summary>Weekly event tiers reached in total.</summary>
+        public long EventTiers;
+        /// <summary>Commendations: one for each weekly event whose third tier reward was received.</summary>
+        public long Commendations;
+    }
+
+    /// <summary>
+    /// One player's weekly event (v0.20.0, Events.cs). Two of these live in the state: the event
+    /// running now and the one before it while its rewards can still be claimed. Everything the
+    /// event needs is copied in when it starts (kind, goals, rewards), so a later rules change can
+    /// never alter an event in flight. Week 0 means the slot is empty.
+    /// </summary>
+    [Serializable]
+    public class WeeklyEventState
+    {
+        /// <summary>The UTC week (WeeklyEvents.WeekOf) plus one; 0 for an empty slot.</summary>
+        public int WeekPlus1;
+        public WeeklyEventKind Kind;
+        /// <summary>Scoring rules the event was set up with (WeeklyEvents.ScoringVersion).</summary>
+        public int Version;
+        /// <summary>When it started for this player (the week's start, or later when the player joined mid-week).</summary>
+        public long StartMs;
+        /// <summary>When it ends: the next Monday 00:00 UTC.</summary>
+        public long EndMs;
+        /// <summary>The scored counter (WeeklyEvents.Score) when it started.</summary>
+        public long Base;
+        /// <summary>Progress when it ended (internal units of the counter); 0 while it runs.</summary>
+        public long Final;
+        public bool Ended;
+        /// <summary>Goal of tier 1, 2 and 3 in internal units of the counter.</summary>
+        public long Goal1, Goal2, Goal3;
+        /// <summary>Rewards of tier 1, 2 and 3 in whole credits, alloy and research data.</summary>
+        public long Credits1, Credits2, Credits3;
+        public long Alloy1, Alloy2, Alloy3;
+        public long Data1, Data2, Data3;
+        /// <summary>Tiers reached (bit 0 = tier 1) and tiers whose reward was received.</summary>
+        public int Reached;
+        public int Claimed;
     }
 
     [Serializable]
@@ -260,6 +312,14 @@ namespace Frontier.Core
         /// anomalies only found are not stored (they follow from the seed and the surveys).
         /// </summary>
         public List<AnomalyState> Anomalies = new List<AnomalyState>();
+
+        /// <summary>
+        /// The weekly event running now (v0.20.0). Older saves have an empty slot and join the
+        /// event of the week they were last settled in when they load.
+        /// </summary>
+        public WeeklyEventState EventNow = new WeeklyEventState();
+        /// <summary>Last week's event while its rewards wait to be claimed (a 7-day grace); otherwise empty.</summary>
+        public WeeklyEventState EventLast = new WeeklyEventState();
     }
 
     /// <summary>What a settlement produced, for the return summary screen.</summary>

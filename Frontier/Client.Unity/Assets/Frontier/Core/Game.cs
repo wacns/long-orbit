@@ -48,6 +48,8 @@ namespace Frontier.Core
             var game = new Game(config, s);
             game.UnlockSystem(0);
             s.AccrualBudgetTicks = game.AccrualCapTicks();
+            // The weekly event of the week the game starts in, from this moment (v0.20.0).
+            game.StartEvent(nowMs, WeeklyEvents.WeekOf(nowMs));
             return game;
         }
 
@@ -70,6 +72,7 @@ namespace Frontier.Core
             game.LoadAnomalies();
             game.LoadMilestones();
             game.LoadMegaprojects();
+            game.LoadEvents();
             return game;
         }
 
@@ -477,6 +480,7 @@ namespace Frontier.Core
             if (funds != Err.Ok) return funds;
 
             Spend(credits, alloy, 0);
+            NoteInvested(credits);
             State.StationUpgradeEndMs = nowMs + StationUpgradeMs(target);
             return Done();
         }
@@ -863,6 +867,14 @@ namespace Frontier.Core
                 while (ticks > 0)
                 {
                     if (ApplyDueJobs(State.LastSettledMs, report)) RebuildPlan();
+                    if (EventDue(State.LastSettledMs))
+                    {
+                        // A week ended: its event reads the counters and may grant rewards, so the
+                        // state must be current first, and the balances are read back after.
+                        FromVector(v);
+                        EndEvents(State.LastSettledMs);
+                        v = ToVector();
+                    }
 
                     long step = ticks;
                     long nextJob = NextJobEndMs();
@@ -900,8 +912,10 @@ namespace Frontier.Core
             }
 
             if (ApplyDueJobs(State.LastSettledMs, report)) RebuildPlan();
+            EndEvents(State.LastSettledMs);
             if (present) State.AccrualBudgetTicks = AccrualCapTicks();
             EnsureCommissionBase();
+            ReportEvents(report);
             ReportMilestones(report);
             return report;
         }
@@ -921,6 +935,9 @@ namespace Frontier.Core
             if (mega < next) next = mega;
             long anomaly = NextAnomalyEndMs();
             if (anomaly < next) next = anomaly;
+            // A week's end is handled like a job: the settlement stops on its first tick.
+            long week = NextEventEndMs();
+            if (week < next) next = week;
             return next;
         }
 
@@ -949,6 +966,8 @@ namespace Frontier.Core
                     r.Status = ResearchStatus.Done;
                     r.EndMs = 0;
                     State.Stats.ResearchCompleted++;
+                    var def = Config.FindResearch(r.Id);
+                    if (def != null) State.Stats.BreakthroughData = checked(State.Stats.BreakthroughData + def.CostData * Units.Data);
                     changed = true;
                     report.Completed.Add(Strings.F("job.research_complete", Strings.ResearchName(r.Id)));
                 }
@@ -998,6 +1017,7 @@ namespace Frontier.Core
 
         private Err Done()
         {
+            UpdateEventTiers();
             UnlockMilestones(true);
             State.Revision++;
             RebuildPlan();
@@ -1240,6 +1260,7 @@ namespace Frontier.Core
             if (funds != Err.Ok) return funds;
 
             Spend(credits, alloy, 0);
+            NoteInvested(credits);
             // Saved coordinates the price used are spent with it.
             var coordinates = CoordinatesFor(systemIndex);
             if (coordinates != null) coordinates.CoordinatesUsed = true;
@@ -1269,6 +1290,7 @@ namespace Frontier.Core
             if (funds != Err.Ok) return funds;
 
             Spend(credits, alloy, 0);
+            NoteInvested(credits);
             State.Ships.Add(new Ship { Id = State.NextId++, Role = ShipRole.Scout });
             return Done();
         }
@@ -1291,6 +1313,7 @@ namespace Frontier.Core
             if (funds != Err.Ok) return funds;
 
             Spend(credits, alloy, 0);
+            NoteInvested(credits);
             State.Colonies.Add(new Colony { Id = State.NextId++, BodyId = bodyId });
             State.Stats.ColoniesFounded++;
             return Done();
@@ -1322,6 +1345,7 @@ namespace Frontier.Core
             if (funds != Err.Ok) return funds;
 
             Spend(credits, alloy, 0);
+            NoteInvested(credits);
             c.Facilities.Add(new Facility { Slot = slot, Type = type, Level = 0, UpgradeEndMs = nowMs + BuildMs(def, 1) });
             return Done();
         }
@@ -1344,6 +1368,7 @@ namespace Frontier.Core
             if (funds != Err.Ok) return funds;
 
             Spend(credits, alloy, 0);
+            NoteInvested(credits);
             f.UpgradeEndMs = nowMs + BuildMs(def, target);
             return Done();
         }
@@ -1373,6 +1398,7 @@ namespace Frontier.Core
             if (funds != Err.Ok) return funds;
 
             Spend(credits, alloy, 0);
+            NoteInvested(credits);
             c.Tier++;
             return Done();
         }
@@ -1430,6 +1456,7 @@ namespace Frontier.Core
             if (funds != Err.Ok) return funds;
 
             Spend(credits, alloy, 0);
+            NoteInvested(credits);
             State.Ships.Add(new Ship { Id = State.NextId++, Role = ShipRole.Hauler });
             return Done();
         }
@@ -1449,6 +1476,7 @@ namespace Frontier.Core
             if (funds != Err.Ok) return funds;
 
             Spend(credits, alloy, 0);
+            NoteInvested(credits);
             ship.Level = target;
             return Done();
         }

@@ -35,6 +35,8 @@ namespace Frontier.Client
             LiveStatRow(card, Strings.T("hud.empire.surveyed"), () => Format.Compact(G.State.Stats.Surveys, 1));
             LiveStatRow(card, Strings.T("hud.empire.credits"), () => Format.Amount(G.CreditsEarnedTotal(), Res.Credits));
             LiveStatRow(card, Strings.T("hud.empire.age"), () => Format.Duration(Now - G.State.CreatedMs));
+            // One for each weekly event whose third tier was received (v0.20.0). A badge, no bonus.
+            LiveStatRow(card, Strings.T("hud.empire.commendations"), () => Format.Compact(G.State.Stats.Commendations, 1));
 
             var head = Add(card, "row");
             Text(head, Strings.T("hud.empire.milestones"), "eyebrow");

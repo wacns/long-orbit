@@ -3,6 +3,20 @@
 Every release is listed here, newest first. The text under a version heading becomes that
 release's notes on GitHub.
 
+## v0.20.0 - 2026-12-20
+
+Something new every week.
+
+### What's Changed
+
+- Weekly events: every week, Monday to Monday (UTC), brings one of four events in turn: Frontier Survey (survey worlds, open star systems, analyse anomalies), Industrial Initiative (deliver alloy to the station), Scientific Breakthrough (research data, plus every research project and analysis you finish) and Colony Development (invest credits in colonies, facilities, ships, the station, megaprojects and jumps).
+- Each event has three tiers. Their goals are set from your own empire when the week starts, so they fit a new colony and a sprawling one alike, and starting part-way through a week shortens the goals, not the rewards.
+- Rewards are credits, alloy and research data worth a few hours of your empire's output. The third tier also earns a commendation, shown on the Empire card. They are a bonus, not power: nothing in them is only available that week.
+- Everything counts while the game is closed too, and nothing is lost by being away: rewards stay claimable for a week after an event ends, then they are added for you.
+- A This week card at the top of the Command tab shows the event, your progress on each tier, a Claim button once a tier is reached, how many days are left and which event comes next.
+- Two new milestones: Regular and Decorated.
+- Saves from earlier versions join the current week's event when they load.
+
 ## v0.19.0 - 2026-12-20
 
 Anomalies: something to find out there.

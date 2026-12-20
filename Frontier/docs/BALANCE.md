@@ -3,12 +3,138 @@
 What the pacing simulator found when it played 30 days of Project Frontier, what was changed,
 and what is still open. All numbers are prototype tuning (spec section 2).
 
+- **v0.20.0 (rules version 11): weekly events.** One event a week, four kinds in turn,
+  goals and rewards from the player's own economy. See the next section.
 - **v0.19.0 (rules version 10): anomalies.** Exploration finds, research vessels, a use for
-  research data. See the next section.
+  research data. See "Anomalies, v0.19.0" below.
 - **v0.16.0 (rules version 9): the late game.** Megaprojects, auto-sell above a reserve, and
   Autonomous Operations moved deeper. See "The late game, v0.16.0" below.
 - **v0.14.0 (rules version 8): the balance pass.** Long-term ladders priced for a built-up
   economy. See "Balance pass, v0.14.0" below.
+
+# Weekly events, v0.20.0
+
+The spec (section 11, "Configurable event calendar") asks for one repeatable milestone event
+first. The game has no server, so the events are local: the week comes from the clock the rules
+are given, progress from counters the rules keep, and nothing is paid for.
+
+## What changed (`Core/Events.cs`)
+
+- **The calendar.** Weeks are UTC weeks from Monday 00:00 (`WeeklyEvents.WeekOf`). The four
+  kinds take turns in a fixed order (Frontier Survey, Industrial Initiative, Scientific
+  Breakthrough, Colony Development); the universe seed only picks where a world starts in the
+  cycle. The HUD names next week's event.
+- **What each kind counts**, as lifetime counters minus their value when the week started:
+
+| Event | Counter | Goals (tier 1 / 2 / 3) | Floors |
+|---|---|---|---|
+| Frontier Survey | worlds surveyed (1 point), star systems opened (3), anomalies analysed (2) | 15 / 40 / 80 points | 8 / 20 / 40 |
+| Industrial Initiative | alloy delivered to the station, kept or sold | 24 / 60 / 120 hours of deliveries | 1K / 4K / 15K alloy |
+| Scientific Breakthrough | laboratory data, plus the data cost of every research project and analysis that finishes (new `Stats.BreakthroughData`) | 24 / 60 / 120 hours of laboratory output | 2K / 8K / 30K data |
+| Colony Development | credits paid for colonies, facilities, tiers, ships, station levels, megaproject stages and jumps (new `Stats.CreditsInvested`) | 6 / 30 / 90 hours of income | 50K / 200K / 800K credits |
+
+- **Scaling.** When a week starts for a player, `Game.MeasureRates` runs the economy for four
+  hours on a copy of the state and plan, with every station delivery sold (so a full station or
+  a reserve being filled does not hide what the colonies can do) and without the accrual limit.
+  That gives income, alloy deliveries and laboratory data per hour. Goals and rewards are worked
+  out then and stored in the event, so nothing in flight changes. They are rounded up to two
+  significant figures.
+- **Joining mid-week** (a new game, or an older save loading) shortens the goals to the share of
+  the week left, a seventh at least. The floors are not shortened, and neither are the rewards.
+- **Rewards**, a few hours of the economy's own output:
+  - tier 1: 1 hour of income in credits (at least 100);
+  - tier 2: 2 hours of income (at least 200) and an hour of alloy deliveries (at least 10);
+  - tier 3: 3 hours of income (at least 300), 4 hours of laboratory data (at least 20) and a
+    commendation.
+  - A full week of all three tiers is about 6 hours of income, 3-5% of a week's.
+  - Alloy goes to the station; what it cannot store is sold, as with anomalies. Credits count as
+    rewards, not sales. No reward moves a scored counter.
+  - A commendation is a count on the Empire card. It gives no bonus.
+- **Claiming.** `ClaimEventReward(week, tier)` pays a reached tier once. Last week's rewards can
+  be claimed until the end of the following week. Then the settlement grants whatever is left, so
+  nothing is lost by being away.
+- **Time.** A week's end is handled like a finished job: the settlement stops on the first tick
+  at or after Monday 00:00 UTC and, in this order:
+  1. grants last week's unclaimed rewards;
+  2. freezes this week's progress;
+  3. starts the event of the week that tick falls in.
+  - Settling across a week in one piece or in many gives the same state (`EventTests`).
+  - After a long absence every week end is passed in turn. Weeks with the economy idle reuse
+    the last measurement, so 60 weeks settle in milliseconds.
+  - A clock that goes backwards settles nothing, so nothing restarts.
+- **State.** Two slots, `GameState.EventNow` and `EventLast` (an empty slot has week 0), plus five
+  counters in `Stats`. A save from before v0.20.0 joins the event of the week it was last
+  settled in, from that moment; the settlement then carries it to today.
+- **Two milestones:** Regular (reach the first tier of 4 weekly events) and Decorated (earn 3
+  commendations).
+- `GameConfig.EventsEnabled = false` turns events off (the v0.19.0 rules, `PacingReport.V019Config`).
+
+## Why these numbers
+
+- **Production runs all week for everyone.** Since v0.16.0 a once-a-day player has 24 hours of
+  accrual, so deliveries and laboratories run as long for them as for an engaged player. Goals
+  in hours of output therefore separate players only by growth and by idle stretches. 120 hours
+  is five days of a week: missing a day or two still reaches the third tier.
+- **Colony Development and Frontier Survey need decisions.** The daily bot banks 350-600M credits
+  late in the month (one megaproject stage a visit), so its Colony Development weeks reach the
+  first or second tier while engaged and casual players reach the third. Tier 1 at 6 hours of
+  income is what a daily player invests even then.
+- **The floors protect the onboarding.** With floors of minutes (the first trial), a new game's
+  opening event paid its first tier three minutes in. Ten research data that early moved Deep
+  Storage and the Jump Drive forward, and the whole first day with them: casual seed 7 ended day
+  0 with 106 facility levels left to buy instead of 151. Floors of the first hours, and no data
+  in tier 1, leave the first day as it was (151 → 150).
+- **Rewards stay modest.** Six hours of income a week cannot replace anything a player buys;
+  megaproject stages cost 4-142M and the economy earns 1-1.6M an hour.
+
+## The bot (`PacingSim`)
+
+It claims every reached tier, this week's and last week's, at each check-in. It does not play
+for the events: what it does anyway decides how far it gets.
+
+## Pacing before and after
+
+Five seeds × three profiles × 30 days. Before is v0.19.0 (`V019Config`, events off).
+
+| | Engaged | Casual | Daily |
+|---|---|---|---|
+| **Weeks with all three tiers (of the 4 that end in 30 days)** | **4 of 4, every seed** | 4 of 4 (seed 31337: 3) | 3 of 4 (seeds 7 and 31337: 4) |
+| Weeks with tier 1 or more | 4 of 4 | 4 of 4 | 4 of 4 |
+| First hour, contracts, day-0 facility levels | unchanged | unchanged (± 2 levels) | unchanged |
+| Megaproject stages by day 29 | 14-22 → 13-24 | 23-29 → 24-30 | 13-18 → 16-18 |
+| Credits banked, day 29 | 7-21M → 2-18M | 59-247M → 80-296M | 348-526M → 386-593M |
+| Sectors by day 29 | 17-21 → 18-21 | 10-12 → 10-11 | 6 → 6-7 |
+| Station 10 | d6.0-d11.6 → d5.6-d11.4 | d3.6-d6.6 (seeds move both ways) | unchanged |
+| Milestones by day 29 | 36 of 36 → 38 of 38 | 36 → 38 | 36 → 38 |
+
+- The game starts on a Friday at 08:00 UTC, so a 64-hour opener and three whole weeks end within
+  30 days. The opener's goals are the floors; a new player reaches them on the first day.
+- The daily player's missing third tiers are all Colony Development weeks.
+- Everything else moves by the order in which credits run short, which is chaotic and goes both
+  ways across seeds, as in v0.19.0.
+
+## Pacing tests changed
+
+- **New:** `WeeklyEventsRewardTakingPartWithoutDemandingIt`:
+  - four weeks end in 30 days, the first starting with the game, all four kinds;
+  - Engaged: all three tiers in at least 3 of the 4 weeks;
+  - Casual and Daily: at least tier 1 every week.
+- `EveryMilestoneIsReachableByAnEngagedPlayer` now covers 38 milestones.
+- No band moved. Casual seed 7 keeps 10 facility levels to buy after day 6 (the band is 10).
+- **Test time:** unchanged. The same four 30-day games run; on this machine today the whole
+  suite takes 18 s before and after this release (9 s earlier in the day, under less load).
+
+## Remaining concerns (v0.20.0)
+
+- **Passive weeks are easy.** Industrial Initiative and Scientific Breakthrough reach the third
+  tier for every profile, because production never stops. A goal that asked for more would
+  ask players to check in more, which the spec rules out.
+- **The bot does not play for events.** A player who invests or explores on purpose in a Colony
+  Development or Frontier Survey week will do better than the daily bot.
+- **A harvest-only empire** delivers no alloy, so Industrial Initiative weeks would stay at the
+  floors for it; every real empire refines.
+- **Local time.** Weeks follow the device clock, which the player can change. The M5 backend
+  should pass server time, as for everything else.
 
 # Anomalies, v0.19.0
 

@@ -38,6 +38,9 @@ namespace Frontier.Core
         public long LastRefineOut;
         public LimitReason ExtractLimit;
         public LimitReason RefineLimit;
+
+        /// <summary>A field-for-field copy, for running the economy on the side (Game.MeasureRates).</summary>
+        public ColonyPlan Copy() { return (ColonyPlan)MemberwiseClone(); }
     }
 
     public sealed class RoutePlan
@@ -61,6 +64,9 @@ namespace Frontier.Core
 
         public long LastMoved;
         public LimitReason Limit;
+
+        /// <summary>A field-for-field copy, for running the economy on the side (Game.MeasureRates).</summary>
+        public RoutePlan Copy() { return (RoutePlan)MemberwiseClone(); }
     }
 
     /// <summary>

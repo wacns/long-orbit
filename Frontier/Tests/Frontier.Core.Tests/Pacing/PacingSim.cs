@@ -20,8 +20,8 @@ namespace Frontier.Core.Tests.Pacing
     public enum PacingBot
     {
         /// <summary>
-        /// v0.19.0: sells alloy above a reserve, saves for and builds megaprojects, and buys research
-        /// vessels to analyse anomalies.
+        /// v0.20.0: sells alloy above a reserve, saves for and builds megaprojects, buys research
+        /// vessels to analyse anomalies, and claims weekly event rewards as soon as they are reached.
         /// </summary>
         Current = 0,
         /// <summary>
@@ -38,7 +38,7 @@ namespace Frontier.Core.Tests.Pacing
     {
         /// <summary>Game time since the game was created.</summary>
         public long AtMs;
-        /// <summary>contract, commission, milestone, research, station, systems, sector, colonies, scouts, haulers, tier, facility, mega (a megaproject stage; Value = stages built in total), megaproject (a whole project; Value = projects complete), vessels (research vessels owned), anomaly (a result chosen; Value = results chosen in total).</summary>
+        /// <summary>contract, commission, milestone, research, station, systems, sector, colonies, scouts, haulers, tier, facility, mega (a megaproject stage; Value = stages built in total), megaproject (a whole project; Value = projects complete), vessels (research vessels owned), anomaly (a result chosen; Value = results chosen in total), event (a weekly event tier claimed; Value = the tier).</summary>
         public string Kind;
         public string Label;
         public long Value;
@@ -89,6 +89,18 @@ namespace Frontier.Core.Tests.Pacing
         public string Waiting;
     }
 
+    /// <summary>One weekly event as the simulated player saw it.</summary>
+    public sealed class PacingWeek
+    {
+        public int Week;
+        public WeeklyEventKind Kind;
+        public long StartMs, EndMs;
+        /// <summary>Highest tier reached (0-3).</summary>
+        public int TiersReached;
+        /// <summary>Goals and progress (display units) when last seen.</summary>
+        public long Goal1, Goal3, Progress;
+    }
+
     public sealed class PacingResult
     {
         public long Seed;
@@ -117,6 +129,32 @@ namespace Frontier.Core.Tests.Pacing
 
         /// <summary>Bottleneck dumps (2 h, 6 h, days 1, 3 and 10) when requested; null otherwise.</summary>
         public StringBuilder Diagnostics;
+
+        /// <summary>Every weekly event the player saw, by week (v0.20.0).</summary>
+        public readonly SortedDictionary<int, PacingWeek> Weeks = new SortedDictionary<int, PacingWeek>();
+
+        /// <summary>The weekly events that ended before the run did.</summary>
+        public List<PacingWeek> EndedWeeks()
+        {
+            var list = new List<PacingWeek>();
+            foreach (var w in Weeks.Values) if (w.EndMs <= PacingSim.StartMs + Days * 24 * 3600_000L) list.Add(w);
+            return list;
+        }
+
+        /// <summary>"w2902 Industrial 3/3 (64h), ..." for messages and the report.</summary>
+        public string DescribeWeeks()
+        {
+            var sb = new StringBuilder();
+            foreach (var w in Weeks.Values)
+            {
+                if (sb.Length > 0) sb.Append(", ");
+                sb.Append(w.Kind.ToString().Substring(0, 5)).Append(' ').Append(w.TiersReached).Append("/3");
+                sb.Append(" (").Append(((w.EndMs - w.StartMs) / 3600_000).ToString(CultureInfo.InvariantCulture)).Append("h");
+                if (w.EndMs > PacingSim.StartMs + Days * 24 * 3600_000L) sb.Append(", running");
+                sb.Append(')');
+            }
+            return sb.ToString();
+        }
 
         /// <summary>Events in time order (research and station events are logged when they finish, which can be before the check-in that notices them).</summary>
         public void SortEvents()
@@ -297,7 +335,8 @@ namespace Frontier.Core.Tests.Pacing
     /// three hours of income are saved rather than spent on upgrades. Once the station is
     /// finished it also tops off any facility level costing at most eight hours of income.
     /// Since v0.19.0 it also buys research vessels, analyses the furthest anomaly its spare data
-    /// allows and picks a result at once (Anomalies, ChooseResult).
+    /// allows and picks a result at once (Anomalies, ChooseResult). Since v0.20.0 it claims every
+    /// weekly event tier it has reached at each check-in (Claims); it does not play for the events.
     /// </summary>
     public sealed class PacingSim
     {
@@ -414,6 +453,8 @@ namespace Frontier.Core.Tests.Pacing
             var report = _g.Settle(abs, true);
             day.CappedHours += report.IdleTicks / 3600.0;
             NoteJobs();
+            NoteWeek(_g.CurrentEvent());
+            NoteWeek(_g.LastEvent());
             _earnings.Add(new[] { t, _g.CreditsEarnedTotal() });
             _r.Production.Add(new[] { t, _g.State.Stats.CreditsIncome });
 
@@ -459,6 +500,8 @@ namespace Frontier.Core.Tests.Pacing
             var report = _g.Settle(StartMs + endMs, false);
             d.CappedHours += report.IdleTicks / 3600.0;
             NoteJobs();
+            NoteWeek(_g.CurrentEvent());
+            NoteWeek(_g.LastEvent());
             var st = _g.State;
             long earned = _g.CreditsEarnedTotal();
             long produced = st.Stats.CreditsIncome;
@@ -722,6 +765,19 @@ namespace Frontier.Core.Tests.Pacing
                 if (_g.ClaimMilestone(def.Id, now) != Err.Ok) continue;
                 any = true;
                 Add("milestone", def.Name, def.Id);
+            }
+
+            // Weekly event rewards, this week's and last week's (v0.20.0).
+            foreach (var e in new[] { _g.CurrentEvent(), _g.LastEvent() })
+            {
+                if (e == null) continue;
+                int week = Game.WeekOfEvent(e);
+                for (int tier = 1; tier <= WeeklyEvents.Tiers; tier++)
+                {
+                    if (!Game.EventTierClaimable(e, tier) || _g.ClaimEventReward(week, tier, now) != Err.Ok) continue;
+                    any = true;
+                    Add("event", e.Kind + " tier " + tier, tier);
+                }
             }
 
             // Analyses with results waiting: pick one (v0.19.0).
@@ -1267,6 +1323,25 @@ namespace Frontier.Core.Tests.Pacing
 
         // ------------------------------------------------------------------ event log
 
+        private void NoteWeek(WeeklyEventState e)
+        {
+            if (e == null) return;
+            int week = Game.WeekOfEvent(e);
+            PacingWeek w;
+            if (!_r.Weeks.TryGetValue(week, out w))
+            {
+                w = new PacingWeek { Week = week, Kind = e.Kind, StartMs = e.StartMs, EndMs = e.EndMs };
+                _r.Weeks[week] = w;
+            }
+            int tiers = 0;
+            for (int tier = 1; tier <= WeeklyEvents.Tiers; tier++) if (Game.EventTierReached(e, tier)) tiers = tier;
+            w.TiersReached = Math.Max(w.TiersReached, tiers);
+            long scale = WeeklyEvents.Scale(e.Kind);
+            w.Goal1 = e.Goal1 / scale;
+            w.Goal3 = e.Goal3 / scale;
+            w.Progress = _g.EventProgress(e) / scale;
+        }
+
         private void Add(string kind, string label, long value)
         {
             _r.Events.Add(new PacingEvent { AtMs = _now, Kind = kind, Label = label, Value = value });
@@ -1322,6 +1397,8 @@ namespace Frontier.Core.Tests.Pacing
         private void Observe()
         {
             NoteJobs();
+            NoteWeek(_g.CurrentEvent());
+            NoteWeek(_g.LastEvent());
             var st = _g.State;
             if (st.Systems.Count > _systems) { _systems = st.Systems.Count; Add("systems", _systems + " systems open", _systems); }
             if (_g.FurthestSector() > _sector) { _sector = _g.FurthestSector(); Add("sector", "sector " + _sector, _sector); }

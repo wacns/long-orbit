@@ -115,6 +115,8 @@ namespace Frontier.Core.Tests
                     break;
                 case MilestoneKind.AnomaliesFound: s.Stats.AnomaliesFound = d.Target; break;
                 case MilestoneKind.AnomaliesAnalysed: s.Stats.AnomaliesAnalysed = d.Target; break;
+                case MilestoneKind.EventsEntered: s.Stats.EventsEntered = d.Target; break;
+                case MilestoneKind.Commendations: s.Stats.Commendations = d.Target; break;
                 default: throw new InvalidOperationException("no way to satisfy " + d.Kind);
             }
         }

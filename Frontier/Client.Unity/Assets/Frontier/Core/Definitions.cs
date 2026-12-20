@@ -199,7 +199,8 @@ namespace Frontier.Core
         // 8: balance pass (v0.14.0): facility levels 6-10, station levels 7-10 and commissions (docs/BALANCE.md).
         // 9: megaprojects, auto-sell above a reserve, Autonomous Operations deeper in the tree (v0.16.0).
         // 10: anomalies and research vessels (v0.19.0).
-        public int RulesVersion = 10;
+        // 11: weekly events (v0.20.0).
+        public int RulesVersion = 11;
         public int GenVersion = 1;
 
         public long StartCredits = 400;
@@ -395,6 +396,43 @@ namespace Frontier.Core
         public int MaxResearchVessels = 2;
         public long[] ResearchVesselPriceCredits = { 3000, 40000 };
         public long[] ResearchVesselPriceAlloy = { 60, 300 };
+
+        // Weekly events (v0.20.0, Events.cs). One event a week (Monday 00:00 UTC to Monday), the
+        // four kinds in turn. Goals and rewards are set when the event starts for the player, from
+        // the economy's output at that moment (Game.MeasureRates: an EventMeasureHours run of the
+        // economy on a copy), with floors for a new empire (a few hours of its first day, so the
+        // onboarding plays as before). A player joining mid-week gets goals shortened to the share
+        // of the week left (at least EventMinWindowPermille; floors are not shortened), full rewards.
+        // A week's rewards can be claimed until the end of the following week; then the rules grant
+        // whatever is left. See docs/BALANCE.md.
+        /// <summary>False turns weekly events off (the v0.19.0 rules, for the pacing report).</summary>
+        public bool EventsEnabled = true;
+        public int EventMeasureHours = 4;
+        public int EventMinWindowPermille = 143;
+        /// <summary>Frontier Survey points: per world surveyed, per star system opened, per anomaly analysed.</summary>
+        public long EventPointsSurvey = 1, EventPointsSystem = 3, EventPointsAnomaly = 2;
+        /// <summary>Frontier Survey goals of tiers 1-3 in points, and at least this many however late a player joins.</summary>
+        public long[] EventSurveyGoals = { 15, 40, 80 };
+        public long[] EventSurveyGoalFloor = { 8, 20, 40 };
+        /// <summary>Industrial Initiative and Scientific Breakthrough goals: hours of alloy deliveries or laboratory output.</summary>
+        public int[] EventGoalHours = { 24, 60, 120 };
+        /// <summary>Colony Development goals: hours of income invested.</summary>
+        public int[] EventInvestGoalHours = { 6, 30, 90 };
+        /// <summary>
+        /// Goals at least this much (whole units), for an empire that produces little yet: about the
+        /// first hours of a new game, after its opening contracts, which a reward (above all research
+        /// data) in the first minutes would hurry along.
+        /// </summary>
+        public long[] EventAlloyGoalFloor = { 1000, 4000, 15000 };
+        public long[] EventDataGoalFloor = { 2000, 8000, 30000 };
+        public long[] EventInvestGoalFloor = { 50_000, 200_000, 800_000 };
+        /// <summary>Rewards: credits worth these hours of income for tiers 1-3, alloy worth an hour of deliveries for tier 2, data worth hours of laboratory output for tier 3.</summary>
+        public int[] EventRewardIncomeHours = { 1, 2, 3 };
+        public long[] EventRewardCreditsFloor = { 100, 200, 300 };
+        public int EventRewardAlloyHours = 1;
+        public long EventRewardAlloyFloor = 10;
+        public int EventRewardDataHours = 4;
+        public long EventRewardDataFloor = 20;
 
         public readonly Dictionary<FacilityType, FacilityDef> Facilities = new Dictionary<FacilityType, FacilityDef>();
         public readonly List<ResearchDef> Research = new List<ResearchDef>();

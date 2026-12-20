@@ -1124,6 +1124,7 @@ namespace Frontier.Client
             Text(sheet, Strings.T("hud.command.title"), "h1");
             Text(sheet, Strings.T("hud.command.intro"), "sub");
 
+            BuildEventCard(sheet);   // Hud.Event: this week's event first
             BuildStationCard(sheet);
             BuildEmpireCard(sheet);
             BuildMegaCard(sheet);

@@ -388,6 +388,7 @@ namespace Frontier.Core
             if (funds != Err.Ok) return funds;
 
             Spend(credits, alloy, 0);
+            NoteInvested(credits);
             State.Ships.Add(new Ship { Id = State.NextId++, Role = ShipRole.Research });
             return Done();
         }
@@ -465,15 +466,8 @@ namespace Frontier.Core
                     RewardCredits(checked(amount * Units.Credits));
                     break;
                 case AnomalyOutcome.Alloy:
-                {
-                    long alloy = checked(amount * Units.Alloy);
-                    long room = Math.Max(0, StationCap(Res.Alloy, StationLevel()) - State.Station.Alloy);
-                    long kept = Math.Min(alloy, room);
-                    State.Station.Alloy = checked(State.Station.Alloy + kept);
-                    // What the station cannot hold is sold at the market price, as auto-sell would.
-                    if (alloy > kept) RewardCredits(checked((alloy - kept) * MarketPrice(Res.Alloy)));
+                    RewardAlloy(checked(amount * Units.Alloy));
                     break;
-                }
                 case AnomalyOutcome.Data:
                     State.ResearchData = checked(State.ResearchData + amount * Units.Data);
                     break;
@@ -488,6 +482,18 @@ namespace Frontier.Core
         {
             State.Credits = checked(State.Credits + internalCredits);
             State.Stats.CreditsRewarded = checked(State.Stats.CreditsRewarded + internalCredits);
+        }
+
+        /// <summary>
+        /// Alloy from a reward, to the station. What the station cannot hold is sold at the market
+        /// price, as auto-sell would, and counts as a reward (not a delivery or a sale).
+        /// </summary>
+        private void RewardAlloy(long internalAlloy)
+        {
+            long room = Math.Max(0, StationCap(Res.Alloy, StationLevel()) - State.Station.Alloy);
+            long kept = Math.Min(internalAlloy, room);
+            State.Station.Alloy = checked(State.Station.Alloy + kept);
+            if (internalAlloy > kept) RewardCredits(checked((internalAlloy - kept) * MarketPrice(Res.Alloy)));
         }
 
         /// <summary>Analyses with results waiting for the player's choice.</summary>
@@ -611,6 +617,9 @@ namespace Frontier.Core
                 if (st.Status != AnomalyStatus.Analysing || st.EndMs > timeMs) continue;
                 st.Status = AnomalyStatus.Ready;
                 State.Stats.AnomaliesAnalysed++;
+                // What the analysis cost counts towards Scientific Breakthrough weeks (v0.20.0).
+                var a = FindAnomaly(st.Id);
+                if (a != null) State.Stats.BreakthroughData = checked(State.Stats.BreakthroughData + AnomalyDataCost(a) * Units.Data);
                 report.Completed.Add(Strings.F("job.anomaly_ready", AnomalyTitle(st.Kind, st.BodyId)));
             }
         }

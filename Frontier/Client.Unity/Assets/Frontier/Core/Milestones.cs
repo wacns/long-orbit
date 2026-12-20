@@ -30,6 +30,10 @@ namespace Frontier.Core
         AnomaliesFound = 16,
         /// <summary>Anomaly analyses finished (v0.19.0).</summary>
         AnomaliesAnalysed = 17,
+        /// <summary>Weekly events with at least their first tier reached (v0.20.0).</summary>
+        EventsEntered = 18,
+        /// <summary>Commendations received: weekly events whose third tier reward was received (v0.20.0).</summary>
+        Commendations = 19,
     }
 
     /// <summary>A permanent achievement: reached once, its reward claimed once.</summary>
@@ -118,6 +122,9 @@ namespace Frontier.Core
             Add(list, 34, 1, MilestoneKind.AnomaliesAnalysed, 1, "Field Scientist", 1500, 50);
             Add(list, 35, 2, MilestoneKind.AnomaliesFound, 25, "Strange Skies", 6000, 150);
             Add(list, 36, 3, MilestoneKind.AnomaliesAnalysed, 25, "Xenologist", 30000, 400);
+            // Weekly events (v0.20.0)
+            Add(list, 37, 1, MilestoneKind.EventsEntered, 4, "Regular", 3000, 80);
+            Add(list, 38, 2, MilestoneKind.Commendations, 3, "Decorated", 10000, 200);
             return list;
         }
 
@@ -249,6 +256,8 @@ namespace Frontier.Core
                 case MilestoneKind.ResearchProjects: value = Math.Max(st.ResearchCompleted, CountResearchDone()); break;
                 case MilestoneKind.AnomaliesFound: value = st.AnomaliesFound; break;
                 case MilestoneKind.AnomaliesAnalysed: value = st.AnomaliesAnalysed; break;
+                case MilestoneKind.EventsEntered: value = st.EventsEntered; break;
+                case MilestoneKind.Commendations: value = st.Commendations; break;
                 default: value = 0; break;
             }
             return new[] { value, target };

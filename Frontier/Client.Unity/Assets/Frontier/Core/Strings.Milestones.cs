@@ -32,6 +32,8 @@ namespace Frontier.Core
                 case MilestoneKind.ResearchBranch: return "milestone.goal.research_branch";
                 case MilestoneKind.AnomaliesFound: return "milestone.goal.anomalies_found";
                 case MilestoneKind.AnomaliesAnalysed: return "milestone.goal.anomalies_analysed";
+                case MilestoneKind.EventsEntered: return "milestone.goal.events_entered";
+                case MilestoneKind.Commendations: return "milestone.goal.commendations";
                 default: return "milestone.goal.research";
             }
         }
@@ -66,7 +68,9 @@ namespace Frontier.Core
              .Add("milestone.goal.research_branch", "Research every {0} project")
              .Add("milestone.goal.research", "Complete {0} research projects")
              .Add("milestone.goal.anomalies_found", "Find {0} anomalies")
-             .Add("milestone.goal.anomalies_analysed", "Analyse {0} anomalies");
+             .Add("milestone.goal.anomalies_analysed", "Analyse {0} anomalies")
+             .Add("milestone.goal.events_entered", "Reach the first tier of {0} weekly events")
+             .Add("milestone.goal.commendations", "Earn {0} commendations");
 
             t.Add("job.milestone_reached", "Milestone reached: {0}");
 
@@ -79,6 +83,7 @@ namespace Frontier.Core
              .Add("hud.empire.sector", "Furthest sector")
              .Add("hud.empire.credits", "Credits earned in total")
              .Add("hud.empire.age", "Time since founding")
+             .Add("hud.empire.commendations", "Commendations")
              .Add("hud.empire.milestones", "MILESTONES")
              .Add("hud.empire.count", "{0} of {1} reached")
              .Add("hud.empire.claim_detail", "{0}  -  reward {1}")

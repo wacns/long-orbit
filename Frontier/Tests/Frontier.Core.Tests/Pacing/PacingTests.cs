@@ -5,8 +5,8 @@ namespace Frontier.Core.Tests.Pacing
 {
     /// <summary>
     /// Locks in the pacing of the v0.14.0 balance pass, the v0.16.0 late game (megaprojects,
-    /// auto-sell above a reserve, a later Autonomous Operations) and the v0.19.0 anomalies
-    /// (docs/BALANCE.md). The simulated player
+    /// auto-sell above a reserve, a later Autonomous Operations), the v0.19.0 anomalies and the
+    /// v0.20.0 weekly events (docs/BALANCE.md). The simulated player
     /// (PacingSim) plays 30 days of game time; these tests check broad bands, not exact numbers,
     /// so ordinary tuning passes but a change that makes a ladder race or stall again fails.
     /// Bands come from five seeds per profile, with margin; each run happens once and is shared.
@@ -206,6 +206,35 @@ namespace Frontier.Core.Tests.Pacing
             // Players who look in less often still get there, later.
             Assert.InRange(Casual.Value.FirstHours("anomaly"), 0, 7 * 24);
             Assert.InRange(Daily.Value.FirstHours("anomaly"), 0, 12 * 24);
+        }
+
+        // ------------------------------------------------------------------ weekly events (v0.20.0)
+
+        [Fact]
+        public void WeeklyEventsRewardTakingPartWithoutDemandingIt()
+        {
+            foreach (var r in AllRuns())
+            {
+                // The game starts on a Friday at 08:00 UTC: a 64-hour opener and three whole weeks end
+                // within the 30 days, and a fifth week is under way.
+                var ended = r.EndedWeeks();
+                Assert.True(ended.Count == 4, Why(r) + ", weeks: " + r.DescribeWeeks());
+                Assert.Equal(PacingSim.StartMs, ended[0].StartMs);
+                var kinds = new System.Collections.Generic.HashSet<WeeklyEventKind>();
+                foreach (var w in ended) kinds.Add(w.Kind);
+                Assert.Equal(4, kinds.Count);   // the four kinds take turns
+                Assert.True(r.Count("event", Days * 24) > 0, "seed " + r.Seed + " " + r.Profile + " claimed no event reward");
+            }
+            // An engaged player completes all three tiers of most weeks (every week of these seeds).
+            foreach (var r in EngagedRuns())
+            {
+                int full = 0;
+                foreach (var w in r.EndedWeeks()) if (w.TiersReached == 3) full++;
+                Assert.True(full >= 3, "seed " + r.Seed + ": " + r.DescribeWeeks());
+            }
+            // Once a day is enough for the first tier every week; the third may need more.
+            foreach (var w in Daily.Value.EndedWeeks()) Assert.True(w.TiersReached >= 1, "daily: " + Daily.Value.DescribeWeeks());
+            foreach (var w in Casual.Value.EndedWeeks()) Assert.True(w.TiersReached >= 1, "casual: " + Casual.Value.DescribeWeeks());
         }
 
         // ------------------------------------------------------------------ no dead air
