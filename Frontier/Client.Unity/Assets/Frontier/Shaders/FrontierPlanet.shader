@@ -1,9 +1,14 @@
 // Stylized planet (and star) surface, shaded per pixel with procedural noise: no texture maps.
-// A height field picks a colour from a four-step palette with soft cartoon edges; optional
-// latitude banding (deserts, gas giants), polar caps, glowing lava, sea glint and a drifting
-// cloud layer are all driven by material properties set per world type.
-// PERFORMANCE NOTE: this is three to six noise octaves per pixel. Fine on desktop; it must be
-// profiled on the target phones (spec AC-11) and may need a cheaper low-quality variant.
+// A height field picks a colour from a four-step palette with crisp, anti-aliased edges and a
+// little shading inside each step; optional latitude banding with turbulence and a storm (gas
+// giants), craters, dunes, cracks (lava or crevasses), polar caps, coastal shallows, glowing lava,
+// sea glint and a drifting cloud layer are all driven by material properties set per world type.
+// Every detail layer fades out by its on-screen size (fwidth of the surface direction), so small
+// and distant worlds stay calm instead of shimmering, and skip the finest noise.
+// PERFORMANCE NOTE: one noise evaluation is eight hashes. Close up the cost is 6-11 noise
+// evaluations per pixel depending on the world type (see the type notes in PlanetLook); small
+// worlds skip the fine octaves, craters and cracks. Uniform branches keep each world type paying
+// only for its own features. Still to be profiled on the target phones (spec AC-11).
 Shader "Frontier/Planet"
 {
     Properties
@@ -33,6 +38,16 @@ Shader "Frontier/Planet"
         _Terminator ("Terminator Glow", Range(0,2)) = 0.6
         _CityLights ("City Lights (colonised worlds)", Range(0,2)) = 0
         _CityDir ("City Centre (object space) xyz, cos of spread w", Vector) = (0,1,0,0.7)
+        _Wrap ("Light Wrap (terminator softness)", Range(0,0.6)) = 0.12
+        _Variation ("Colour Variation", Range(0,1)) = 0
+        _Craters ("Craters: amount x, cells per unit y, rim z, floor w", Vector) = (0,5,0.3,0.2)
+        _Cracks ("Cracks: amount x, scale y, width z, glow w", Vector) = (0,3,0.02,0)
+        _CrackColor ("Crack / Storm Color", Color) = (1,0.48,0.12,1)
+        _Dunes ("Dunes: amount x, frequency y, warp z", Vector) = (0,18,5,0)
+        _ShallowColor ("Shallows (a = depth band, 0 = none)", Color) = (0.25,0.77,0.79,0)
+        _Gloss ("Sea Glint", Range(0,3)) = 1
+        _Turbulence ("Band Turbulence", Range(0,2)) = 0
+        _Storm ("Storm Centre (object space) xyz, size w (0 = none)", Vector) = (0,-0.3,0.95,0)
     }
     SubShader
     {
@@ -67,6 +82,16 @@ Shader "Frontier/Planet"
             half _Terminator;
             half _CityLights;
             float4 _CityDir;
+            float _Wrap;
+            half _Variation;
+            float4 _Craters;
+            float4 _Cracks;
+            half4 _CrackColor;
+            float4 _Dunes;
+            half4 _ShallowColor;
+            half _Gloss;
+            float _Turbulence;
+            float4 _Storm;
         CBUFFER_END
 
         float4 _FrontierSunPos;
@@ -91,13 +116,56 @@ Shader "Frontier/Planet"
             return lerp(lerp(a, b, f.y), lerp(c, d, f.y), f.z);
         }
 
-        float FrontierFbm(float3 p)
+        // 1 while a feature of this many cells per unit of the sphere spans several pixels, falling
+        // to 0 before it shrinks to a couple of pixels, where it would only shimmer.
+        float FrontierResolve(float cellsPerUnit, float px)
+        {
+            return 1.0 - smoothstep(0.12, 0.4, cellsPerUnit * px);
+        }
+
+        // Diffuse light with a defined day/night edge: a short smoothstep across the terminator
+        // (width set by the wrap) carries the light most of the way up, then Lambert shading
+        // takes over. Crisp but soft, instead of the long linear fade into the night side.
+        float FrontierDiffuse(float ndl, float wrap)
+        {
+            float lambert = saturate((ndl + wrap) / (1.0 + wrap));
+            return smoothstep(-wrap, wrap, ndl) * (0.45 + 0.55 * lambert);
+        }
+
+        // Four octaves; the finest one fades to its mean (and is skipped) when it cannot resolve.
+        float FrontierFbm(float3 p, float fine)
         {
             float sum = FrontierNoise(p) * 0.5;
             sum += FrontierNoise(p * 2.03 + 11.7) * 0.25;
             sum += FrontierNoise(p * 4.11 + 23.1) * 0.125;
-            sum += FrontierNoise(p * 8.27 + 41.3) * 0.0625;
-            return sum / 0.9375;
+            float o4 = 0.5;
+            [branch] if (fine > 0.01) o4 = lerp(0.5, FrontierNoise(p * 8.27 + 41.3), fine);
+            return (sum + o4 * 0.0625) / 0.9375;
+        }
+
+        // One crater per hashed cell, as in the city lights: a jittered centre in the middle of the
+        // cell and a radius small enough that the crater and its flank never cross the cell edge,
+        // so no neighbour search is needed. Measured in 3D, so a centre off the surface gives a
+        // smaller circle (free size variety) or none at all. Adds to the colour scale and the
+        // normal tilt (object space) of the caller.
+        void FrontierCrater(float3 p, float3 dir, float coverage, float rimLight, float floorDark, float amount,
+                            inout half shade, inout float3 tiltOS)
+        {
+            float3 cell = floor(p);
+            float rnd = FrontierHash(cell);
+            float3 centre = cell + 0.3 + 0.4 * frac(rnd * float3(13.13, 71.71, 37.37));
+            float r = lerp(0.12, 0.22, frac(rnd * 5.37));
+            float k = step(frac(rnd * 9.71), coverage) * amount;
+            float3 off = p - centre;
+            float d = length(off) / r;
+            float floorM = 1.0 - smoothstep(0.5, 0.88, d);
+            float rim = smoothstep(0.7, 0.95, d) * (1.0 - smoothstep(0.98, 1.3, d));
+            shade *= (half)(1.0 - floorM * floorDark * k) * (half)(1.0 + rim * rimLight * k);
+            // Wall slopes: the inner wall faces the centre, the outer flank faces away.
+            float slope = d < 1.0 ? smoothstep(0.3, 0.95, d) : -0.5 * (1.0 - smoothstep(1.0, 1.35, d));
+            float3 across = off - dir * dot(off, dir);
+            across *= rsqrt(max(dot(across, across), 1e-8));
+            tiltOS += across * (slope * 0.55 * k);
         }
         ENDHLSL
 
@@ -146,59 +214,189 @@ Shader "Frontier/Planet"
                 float3 toSun = normalize(_FrontierSunPos.xyz - i.positionWS);
                 float3 toEye = normalize(_WorldSpaceCameraPos.xyz - i.positionWS);
 
-                // Height field, optionally pulled towards horizontal bands.
-                float3 p = dir * _Scale + _Seed.xyz;
-                float h = FrontierFbm(p);
+                // How much of the unit sphere one pixel covers: every detail layer fades by it.
+                // Screen-space derivatives are only taken at the top level, never inside a branch.
+                float dirPx = max(length(fwidth(dir)), 1e-5);
+
+                // ---- height field, stretched along the bands on turbulent gas giants
+                float3 p = dir * float3(1.0, 1.0 + _Turbulence * 1.5, 1.0) * _Scale + _Seed.xyz;
+                float h = FrontierFbm(p, FrontierResolve(_Scale * 8.27, dirPx));
                 float swirl = FrontierNoise(dir * 2.3 + _Seed.zxy);
-                float band = sin(dir.y * _BandFreq + swirl * 3.0 + h * 2.0) * 0.5 + 0.5;
+                float grain = FrontierNoise(dir * 19.0 + _Seed.yzx);   // unfaded: the city lights use it
+                float fine = FrontierResolve(19.0, dirPx);
+                float grainSeen = lerp(0.5, grain, fine);
+
+                // ---- gas giants: a storm oval the bands flow round, and eddies along the band edges
+                float lat = dir.y;
+                float stormE = 9.0;
+                float2 stormUV = float2(0.0, 0.0);
+                [branch] if (_Storm.w > 0.001)
+                {
+                    float3 sd = normalize(_Storm.xyz);
+                    float3 east = normalize(cross(float3(0.0, 1.0, 0.0), sd));
+                    float3 north = cross(sd, east);
+                    float3 off = dir - sd;
+                    stormUV = float2(dot(off, east), dot(off, north)) / _Storm.w;
+                    stormE = dot(dir, sd) > 0.0 ? length(float2(stormUV.x * 0.6, stormUV.y)) : 9.0;
+                    float bulge = saturate(1.6 - stormE);
+                    lat -= stormUV.y * _Storm.w * 0.6 * bulge * bulge;
+                }
+                [branch] if (_Turbulence > 0.001)
+                {
+                    float3 q = float3(dir.x * 5.0, dir.y * 12.0, dir.z * 5.0) + _Seed.yzx;
+                    float eddy = FrontierNoise(q) - 0.5;
+                    float fineEddy = FrontierResolve(26.0, dirPx);
+                    [branch] if (fineEddy > 0.01) eddy += (FrontierNoise(q * 2.17 + 7.3) - 0.5) * 0.5 * fineEddy;
+                    lat += eddy * 0.11 * _Turbulence * FrontierResolve(12.0, dirPx);
+                }
+                float band = sin(lat * _BandFreq + swirl * 3.0 + h * 2.5) * 0.5 + 0.5;
                 h = lerp(h, band, _Banding);
 
-                // Four-step palette with soft cartoon edges.
-                float s = _Steps.w;
+                // ---- four-step palette with crisp edges, softened only as far as the pixel needs
+                float hw = fwidth(h);
+                float s = max(max(_Steps.w, hw * 0.8), 1e-4);
                 half3 col = lerp(_ColA.rgb, _ColB.rgb, smoothstep(_Steps.x - s, _Steps.x + s, h));
                 col = lerp(col, _ColC.rgb, smoothstep(_Steps.y - s, _Steps.y + s, h));
                 col = lerp(col, _ColD.rgb, smoothstep(_Steps.z - s, _Steps.z + s, h));
 
-                // Fine grain so large flat areas are not perfectly uniform.
-                float grain = FrontierNoise(dir * 19.0 + _Seed.yzx);
-                col *= 0.9 + 0.2 * grain;
+                // Inside each step the colour shades from its lower to its upper edge, so a biome
+                // reads as terrain rather than a flat fill, and a broad warm/cool drift keeps large
+                // regions from repeating.
+                float lo = h < _Steps.x ? 0.0 : (h < _Steps.y ? _Steps.x : (h < _Steps.z ? _Steps.y : _Steps.z));
+                float hi = h < _Steps.x ? _Steps.x : (h < _Steps.y ? _Steps.y : (h < _Steps.z ? _Steps.z : 1.0));
+                half inStep = (half)saturate((h - lo) / max(hi - lo, 1e-3));
+                col *= 1.0 + _Variation * (inStep - 0.5) * 0.3;
+                col *= 1.0 + _Variation * ((half)swirl - 0.5) * half3(0.5, 0.22, -0.25);
 
-                // Polar caps with a ragged edge.
-                float pole = smoothstep(_PoleStart - 0.03, _PoleStart + 0.03, abs(dir.y) + (grain - 0.5) * 0.08);
-                col = lerp(col, _PoleColor.rgb, pole);
+                // Fine grain so large flat areas are not perfectly uniform.
+                col *= 0.9 + 0.2 * (half)grainSeen;
+
+                // ---- storm oval: a dark core wound into a spiral, inside a pale collar
+                [branch] if (stormE < 1.2)
+                {
+                    float spin = sin(stormE * 9.0 + atan2(stormUV.y, stormUV.x + 1e-5) * 2.0);
+                    float core = 1.0 - smoothstep(0.78, 0.95, stormE);
+                    float collar = smoothstep(0.62, 0.86, stormE) * core;
+                    half3 storm = _CrackColor.rgb * (half)(0.9 + 0.12 * spin * fine);
+                    storm = lerp(storm, _ColD.rgb, (half)collar * 0.8);
+                    col = lerp(col, storm, (half)core);
+                }
+
+                // Polar caps whose edge follows the terrain.
+                float poleAA = 0.015 + dirPx * 0.5;
+                float pole = smoothstep(_PoleStart - poleAA, _PoleStart + poleAA, abs(dir.y) + (h - 0.5) * 0.16 + (grainSeen - 0.5) * 0.05);
+                pole *= step(_PoleStart, 1.0);
+                col = lerp(col, _PoleColor.rgb, (half)pole);
+
+                // ---- sea: everything below sea level, with turquoise shallows and a pale surf line
+                float seaAA = hw + 0.002;
+                float water = (1.0 - smoothstep(_SeaLevel - seaAA, _SeaLevel + seaAA, h)) * step(0.001, _SeaLevel) * (1.0 - pole);
+                [branch] if (_ShallowColor.a > 0.001)
+                {
+                    float shallow = smoothstep(_SeaLevel - _ShallowColor.a, _SeaLevel, h) * water;
+                    col = lerp(col, _ShallowColor.rgb, (half)(shallow * shallow * 0.85));
+                    float surf = 1.0 - smoothstep(0.0, 0.004 + seaAA, abs(h - _SeaLevel + 0.003));
+                    col = lerp(col, half3(0.88, 0.95, 0.93), (half)(surf * 0.35 * fine * (1.0 - pole)));
+                }
+                float land = 1.0 - water;
+
+                // ---- relief: craters and dunes shade the colour and tilt the lighting normal
+                float3 tiltOS = float3(0.0, 0.0, 0.0);
+                half shade = 1.0;
+                [branch] if (_Craters.x > 0.001)
+                {
+                    float bigFade = FrontierResolve(_Craters.y * 0.9, dirPx) * _Craters.x * land;
+                    float smallFade = FrontierResolve(_Craters.y * 2.4, dirPx) * _Craters.x * land;
+                    [branch] if (bigFade > 0.01)
+                        FrontierCrater(dir * (_Craters.y * 0.45) + _Seed.zxy, dir, 0.55, _Craters.z, _Craters.w, bigFade, shade, tiltOS);
+                    [branch] if (smallFade > 0.01)
+                        FrontierCrater(dir * _Craters.y + _Seed.yzx, dir, 0.75, _Craters.z, _Craters.w, smallFade, shade, tiltOS);
+                }
+                [branch] if (_Dunes.x > 0.001)
+                {
+                    // Wave fronts across a tilted axis, warped by the terrain; faded near the axis
+                    // (where they would close into rings) and kept to the sand seas.
+                    float3 axis = float3(0.3313, 0.9114, 0.2445);
+                    float along = dot(dir, axis);
+                    float duneFade = FrontierResolve(_Dunes.y * 1.5, dirPx) * _Dunes.x * land
+                                   * smoothstep(_Steps.x, _Steps.x + 0.05, h) * (1.0 - smoothstep(_Steps.z - 0.04, _Steps.z, h))
+                                   * (1.0 - smoothstep(0.7, 0.92, abs(along)));
+                    [branch] if (duneFade > 0.01)
+                    {
+                        float wave = along * _Dunes.y + (h - 0.5) * _Dunes.z + swirl * 1.5;
+                        float f = frac(wave);
+                        // Long gentle windward slope, short steep slip face, a crisp crest between.
+                        float crest = f < 0.78 ? f / 0.78 : (1.0 - f) / 0.22;
+                        float slope = f < 0.78 ? 0.35 : -1.0;
+                        shade *= (half)(1.0 + ((crest - 0.5) * 0.16 - (slope < 0.0 ? 0.07 : 0.0)) * duneFade);
+                        float3 g = axis - dir * along;
+                        g *= rsqrt(max(dot(g, g), 1e-8));
+                        tiltOS += g * (slope * 0.6 * duneFade);
+                    }
+                }
+                col *= shade;
+
+                // ---- cracks: thin lines where a noise crosses its middle value, on land above the
+                // lava or the sea. They widen and dim with distance instead of breaking into dashes.
+                float crack = 0.0;
+                [branch] if (_Cracks.x > 0.001)
+                {
+                    float3 cp = dir * _Cracks.y + _Seed.zxy * 1.3;
+                    float cn = FrontierNoise(cp) * 0.7 + FrontierNoise(cp * 2.31 + 5.7) * 0.3;
+                    float aa = dirPx * _Cracks.y * 0.8;
+                    float width = _Cracks.z;
+                    float floorLevel = max(_EmitLevel, _SeaLevel);
+                    crack = (1.0 - smoothstep(width * 0.4, width + aa, abs(cn - 0.5))) * (width / (width + aa));
+                    crack *= _Cracks.x * smoothstep(floorLevel + 0.01, floorLevel + 0.05, h) * (1.0 - pole);
+                    col = lerp(col, _CrackColor.rgb, (half)crack);
+                }
 
                 half grey = dot(col, half3(0.299, 0.587, 0.114));
                 col = lerp(col, half3(grey, grey, grey), _Desaturate);
+                // Grain and crater rims must not push white ice or pale bands past the bloom threshold
+                // (stars keep their unclamped colours).
+                col = lerp(min(col, (half3)1.0), col, (half)saturate(_SelfLit));
 
-                // Light from the star, wrapped so the night side stays readable.
+                // ---- light from the star: a small wrap, so the terminator is crisp but not cut
                 float ndl = dot(n, toSun);
-                float lit = saturate(ndl * 0.65 + 0.35);
-                lit = lit * lit;
-                half3 light = _Ambient + (1.0 - _Ambient) * lit * _FrontierSunColor.rgb;
+                float wrap = max(_Wrap, 0.01);
+                float lit = FrontierDiffuse(ndl, wrap);
+                float3 nb = n;
+                [branch] if (dot(tiltOS, tiltOS) > 1e-6)
+                    nb = normalize(n - TransformObjectToWorldDir(tiltOS, false) / max(length(TransformObjectToWorldDir(float3(1.0, 0.0, 0.0), false)), 1e-4));
+                float litRelief = FrontierDiffuse(dot(nb, toSun), wrap);
+                half3 ambient = _Ambient * half3(0.82, 0.9, 1.12);
+                half3 light = ambient + (1.0 - _Ambient) * (half)lit * _FrontierSunColor.rgb;
+                half3 groundLight = ambient + (1.0 - _Ambient) * (half)litRelief * _FrontierSunColor.rgb;
 
-                // Sea glint.
-                float water = step(h, _SeaLevel) * (1.0 - pole);
+                // Sea glint: a sharp sun highlight over a broad sheen, on the day side only.
                 float3 halfway = normalize(toSun + toEye);
-                float glint = pow(saturate(dot(n, halfway)), 48.0) * water * 0.9;
+                float nh = saturate(dot(n, halfway));
+                float glint = (pow(nh, 120.0) * 1.3 + pow(nh, 16.0) * 0.12) * water * _Gloss * saturate(ndl * 4.0);
 
-                half3 surface = col * light + glint * _FrontierSunColor.rgb;
+                half3 surface = col * groundLight + glint * _FrontierSunColor.rgb;
 
-                // Lava and other self-glowing lowlands.
+                // Lava and other self-glowing lowlands, and glowing cracks.
                 float glow = (1.0 - smoothstep(_EmitLevel - 0.03, _EmitLevel + 0.03, h)) * step(0.001, _EmitLevel);
                 surface += col * glow * _EmitStrength;
+                surface += _CrackColor.rgb * (half)(crack * (0.6 + 0.4 * crack) * _Cracks.w);
 
                 // Cloud layer drifting slowly around the axis.
-                float drift = _Time.y * _Cloud.w;
-                float3 cp = float3(dir.x * cos(drift) - dir.z * sin(drift), dir.y * 1.6, dir.x * sin(drift) + dir.z * cos(drift));
-                float cloudField = FrontierFbm(cp * _Cloud.z + _Seed.zyx + 5.0);
-                float cloud = smoothstep(_Cloud.x, _Cloud.x + 0.08, cloudField) * _Cloud.y;
-                surface = lerp(surface, _CloudColor.rgb * light, cloud);
+                float cloud = 0.0;
+                [branch] if (_Cloud.y > 0.001)
+                {
+                    float drift = _Time.y * _Cloud.w;
+                    float cd = cos(drift), sd = sin(drift);
+                    float3 cp = float3(dir.x * cd - dir.z * sd, dir.y * 1.6, dir.x * sd + dir.z * cd);
+                    float cloudField = FrontierFbm(cp * _Cloud.z + _Seed.zyx + 5.0, FrontierResolve(_Cloud.z * 8.27, dirPx));
+                    cloud = smoothstep(_Cloud.x, _Cloud.x + 0.08, cloudField) * _Cloud.y;
+                    surface = lerp(surface, _CloudColor.rgb * light, (half)cloud);
+                }
 
                 // Night-side city lights on colonised worlds: warm dots in hashed direction cells,
                 // clustered round the colony and thinned by the grain noise. Uniform branch: only
                 // worlds with a colony pay for it. The pixel footprint is taken outside the branch,
                 // since screen-space derivatives must not be taken inside flow control.
-                float dirPx = length(fwidth(dir));
                 [branch] if (_CityLights > 0.001)
                 {
                     float toCity = dot(dir, _CityDir.xyz);
@@ -219,15 +417,15 @@ Shader "Frontier/Planet"
                     surface += half3(1.0, 0.72, 0.38) * cityGlow * _CityLights * 1.3;
                 }
 
-                // Atmosphere rim, strongest on the lit side.
+                // Atmosphere rim on the lit limb, with only a faint trace round the night side.
                 float ndv = saturate(dot(n, toEye));
                 float fresnel = pow(1.0 - ndv, _RimPower) * _RimStrength;
-                surface += _RimColor.rgb * fresnel * (0.2 + 0.8 * lit);
+                surface += _RimColor.rgb * (half)(fresnel * (0.06 + 0.94 * smoothstep(-0.2, 0.5, ndl)));
 
                 // Terminator glow: the atmosphere colour bleeds a little into the night side along
                 // the day/night line. Scales with the rim strength, so airless rock barely shows it.
-                float term = saturate(1.0 - abs(ndl + 0.12) * 4.0);
-                surface += _RimColor.rgb * (term * term * _Terminator * _RimStrength * 0.35);
+                float term = saturate(1.0 - abs(ndl + 0.05) * 3.5);
+                surface += _RimColor.rgb * (half)(term * term * _Terminator * _RimStrength * 0.15);
 
                 // Stars ignore external light and simply glow, with a hot rim at the limb.
                 half3 star = col * _SelfLit * (0.75 + 0.5 * ndv) + _ColD.rgb * (pow(1.0 - ndv, 3.0) * 0.35 * _SelfLit);
