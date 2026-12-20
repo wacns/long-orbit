@@ -108,6 +108,22 @@ def need_disk(stage: str) -> None:
         raise ReleaseError(f"only {free:.1f} GB free on the drive; the {stage} build needs about {wanted:.0f} GB")
 
 
+def unchecked(file_name: str) -> Path:
+    """Where a stage writes a file before its checks pass. A file left there by a failed check is
+    never picked up by --resume, which only reuses files in OUT itself."""
+    path = OUT / "unchecked" / file_name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.unlink(missing_ok=True)
+    return path
+
+
+def accept(path: Path) -> Path:
+    """Moves a file that has passed every check from the staging folder into OUT."""
+    final = OUT / path.name
+    os.replace(path, final)
+    return final
+
+
 def check_size(kind: str, path: Path) -> None:
     """Fails the release if a package is over its hard size limit; warns above the target."""
     mb = path.stat().st_size / 2**20
@@ -233,7 +249,7 @@ def build_windows(version: str, name: str) -> Path:
         raise ReleaseError("Windows verification failed:\n" + result.stdout[-2500:])
 
     source = BUILD / "Windows"
-    archive = OUT / f"{APP}-{version}-win-x64.zip"
+    archive = unchecked(f"{APP}-{version}-win-x64.zip")
     files = scrubbed = 0
     with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
         for folder, dirs, names in os.walk(source):
@@ -261,7 +277,7 @@ def build_windows(version: str, name: str) -> Path:
         raise ReleaseError("the packaged Windows copy failed its scripted run")
     log("windows: packaged copy passes its scripted run")
     shutil.rmtree(test, ignore_errors=True)
-    return archive
+    return accept(archive)
 
 
 def build_android(version: str) -> Path:
@@ -270,7 +286,7 @@ def build_android(version: str) -> Path:
     built = BUILD / "Android" / f"{APP}.apk"
     if not built.exists():
         raise ReleaseError("Android build reported success but produced no APK")
-    apk = OUT / f"{APP}-{version}-android-debug.apk"
+    apk = unchecked(f"{APP}-{version}-android-debug.apk")
     shutil.copyfile(built, apk)
 
     tools = ANDROID_TOOLS / "SDK" / "build-tools"
@@ -289,6 +305,7 @@ def build_android(version: str) -> Path:
         raise ReleaseError("APK signature does not verify:\n" + (verify.stdout + verify.stderr)[-600:])
     log(f"android: {apk.name} {apk.stat().st_size / 2**20:.1f} MB, version {version} ({code}), signature verifies")
     check_size("apk", apk)
+    apk = accept(apk)
 
     # The native build cache is several GB and fully regenerable.
     shutil.rmtree(PROJECT / "Library" / "Bee" / "Android", ignore_errors=True)
@@ -416,7 +433,7 @@ def finish_ios(version: str, run: dict) -> Path:
     download = BUILD / "iOS" / "ipa"
     shutil.rmtree(download, ignore_errors=True)
     gh("run", "download", str(run_id), "--repo", REPO, "--name", "LongOrbit-unsigned-ipa", "--dir", str(download))
-    ipa = OUT / f"{APP}-{version}-ios-unsigned.ipa"
+    ipa = unchecked(f"{APP}-{version}-ios-unsigned.ipa")
     shutil.copyfile(download / "LongOrbit-unsigned.ipa", ipa)
     with zipfile.ZipFile(ipa) as z:
         info_name = next(n for n in z.namelist() if n.endswith(".app/Info.plist") and n.count("/") == 2)
@@ -427,6 +444,7 @@ def finish_ios(version: str, run: dict) -> Path:
     log(f"ios: {ipa.name} {ipa.stat().st_size / 2**20:.1f} MB, version {version}, minimum iOS {info.get('MinimumOSVersion')}, "
         f"{'signed' if signed else 'unsigned'}")
     check_size("ipa", ipa)
+    ipa = accept(ipa)
     (OUT / IOS_RUN_RECORD).unlink(missing_ok=True)
     return ipa
 
