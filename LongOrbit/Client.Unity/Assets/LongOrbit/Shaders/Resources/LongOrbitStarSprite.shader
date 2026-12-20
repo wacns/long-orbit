@@ -7,11 +7,14 @@
 //   TEXCOORD0 float4  xy corner in {-1,+1}, z radius in world units, w spike count (0, 4 or 6)
 //   TEXCOORD1 float4  x blackbody LUT u, y core intensity (HDR), z halo strength 0..1, w phase seed 0..1
 //   COLOR     Color32 rgb tint multiplier (normally white), a brightness 0..1
-// r below is the distance from the centre in units of the radius. The radius is clamped to at
-// least _MinPixels screen pixels. The quad itself is larger than the radius (4 radii, more for
-// long spikes) and everything fades to 0 before its edge, so no square ever shows.
-// Only hero stars (TEXCOORD1.y >= 2) may be soft blobs larger than 4 px: any other star has its
-// radius capped at 2.4 px (core FWHM 4 px) and its quad at 2 radii.
+// The radius is the quad's half-size (corner * radius * _SizeScale), clamped to at least
+// _MinPixels screen pixels; nothing is drawn outside it. Inside, r is measured in a shape unit of
+// radius / Q, with Q = clamp(radius in px / 0.75, 2, 4): the core exp(-r^2) stays at least about
+// a pixel wide on the smallest stars, and the halo and spikes get the room out to the edge.
+// Everything fades to 0 before the edge, so no square ever shows. Spikes (_SpikeLength 1 = to
+// the edge) only on hero stars (TEXCOORD1.y >= 2), the only ones that may be soft blobs larger
+// than 4 px: any other star has its radius capped at max(_MinPixels, 2) px. The minimum-pixel
+// clamp does not dim a star (the galaxy map keeps its state brightness when zoomed out).
 // The world centre gets + _WorldSpaceCameraPos * (_CameraFollow - 1): 1 is no change; a layer
 // parented to a camera-following root with 0.95 lags the camera a little (parallax).
 // The LUT colour and the twinkle (at most _Twinkle, x _LO_MotionScale) are per vertex.
@@ -23,7 +26,7 @@ Shader "LongOrbit/StarSprite"
         _SizeScale ("Radius Multiplier", Float) = 1
         _MinPixels ("Minimum Radius (screen px)", Float) = 1.5
         _Twinkle ("Twinkle Amplitude", Float) = 0.03
-        _SpikeLength ("Spike Length (1 = to the quad edge)", Float) = 1
+        _SpikeLength ("Spike Length (0..1, 1 = to the quad edge)", Float) = 1
         _Intensity ("Intensity", Float) = 1
         _CameraFollow ("Camera Follow (1 = none)", Float) = 1
     }
@@ -71,8 +74,8 @@ Shader "LongOrbit/StarSprite"
             struct Varyings
             {
                 float4 positionCS : SV_POSITION;
-                float4 shape : TEXCOORD0;   // xy position in radii, z radius in px, w quad half-size in radii
-                half4 amp : TEXCOORD1;      // x core, y halo, z spike count, w spike length in radii
+                float4 shape : TEXCOORD0;   // xy position in shape units, z px per shape unit, w Q (half-size in shape units)
+                half4 amp : TEXCOORD1;      // x core, y halo, z spike count, w spike length in shape units
                 half3 tint : TEXCOORD2;     // LUT colour
                 half3 gain : TEXCOORD3;     // COLOR.rgb * COLOR.a * _Intensity * twinkle
             };
@@ -90,14 +93,14 @@ Shader "LongOrbit/StarSprite"
                 float radiusPx = max(input.corner.z * _SizeScale, 0.0) * pxPerUnit;
                 bool hero = input.star.y >= 2.0;
                 radiusPx = max(radiusPx, _MinPixels);
-                radiusPx = hero ? radiusPx : min(radiusPx, max(_MinPixels, 2.4));
-                float spikeLen = 4.0 * clamp(_SpikeLength, 0.0, 2.0) * 0.95;
-                float quad = hero ? max(4.0, spikeLen / 0.95) : 2.0;
+                radiusPx = hero ? radiusPx : min(radiusPx, max(_MinPixels, 2.0));
+                float quad = clamp(radiusPx / 0.75, 2.0, 4.0);
+                float spikeLen = quad * 0.95 * saturate(_SpikeLength);
 
                 float radiusWorld = radiusPx / max(pxPerUnit, 1e-5);
                 float2 corner = input.corner.xy;
-                o.positionCS = TransformWViewToHClip(centreVS + float3(corner * (radiusWorld * quad), 0.0));
-                o.shape = float4(corner * quad, radiusPx, quad);
+                o.positionCS = TransformWViewToHClip(centreVS + float3(corner * radiusWorld, 0.0));
+                o.shape = float4(corner * quad, radiusPx / quad, quad);
 
                 float spikes = input.corner.w > 5.0 ? 6.0 : (input.corner.w > 3.0 ? 4.0 : 0.0);
                 o.amp = half4(input.star.y, saturate(input.star.z), spikes, hero ? spikeLen : 0.0);
@@ -124,7 +127,7 @@ Shader "LongOrbit/StarSprite"
 
                 // Diffraction spikes: thin Gaussian lines (sigma 0.6 px) through the centre, 2 for
                 // four points (0 and 90 degrees), 3 for six (90, 30 and 150 degrees), tapering out
-                // over amp.w radii (quadratic taper).
+                // over amp.w shape units (quadratic taper).
                 half spike = 0.0;
                 [branch] if (i.amp.z > 0.5 && i.amp.w > 0.0)
                 {
@@ -132,7 +135,7 @@ Shader "LongOrbit/StarSprite"
                     float2 d0 = six ? float2(0.0, 1.0) : float2(1.0, 0.0);
                     float2 d1 = six ? float2(0.8660254, 0.5) : float2(0.0, 1.0);
                     float2 d2 = float2(-0.8660254, 0.5);
-                    float k = i.shape.z * i.shape.z * 1.3888889;   // (px per radius)^2 / (2 * 0.6^2)
+                    float k = i.shape.z * i.shape.z * 1.3888889;   // (px per shape unit)^2 / (2 * 0.6^2)
                     float len = (float)i.amp.w;
                     float a0 = dot(p, d0), a1 = dot(p, d1), a2 = dot(p, d2);
                     float c0 = p.x * d0.y - p.y * d0.x, c1 = p.x * d1.y - p.y * d1.x, c2 = p.x * d2.y - p.y * d2.x;
