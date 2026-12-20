@@ -133,6 +133,9 @@ research order). It reproduces the v0.15.0 report exactly. "After" is v0.16.0 wi
 | Autonomous Operations | 45 min → d1.0-d1.2 | 45 min → d2.6 | 45 min → d4.5 |
 | Production lost to the away limit (30 days) | 0 → 0 h | 0 → 4 h | 0-1 → 60 h |
 | Production income, day 1 / 29 (per hour) | 0.6-1.0M / 0.9-1.1M → 0.8-1.1M / 1.4-1.7M | 0.3-0.6M / 1.0-1.2M → 0.3-0.6M / 1.5-1.8M | 0.3-0.6M / 0.9-1.2M → 0.2-0.3M / 1.4-1.6M |
+| All 16 contracts, station 5 | unchanged (50m-1.3h, 44m-1.1h) | unchanged | unchanged |
+| 7 colonies | 22-23h → 11h | d3.0 → d2.0 | d5.5-d6.5 → d3.5 |
+| Sector 2 / sector 3 | d1.1-d1.2 / d1.9-d2.3 → 22-23h / d1.4-d1.6 | d3.9-d4.0 / d6.9-d8.0 → d2.9-d3.0 / d4.9-d5.5 | d7.4-d7.5 / d13.5-d16.5 → d5.5 / d9.5-d10.5 |
 | Station level 10 | d3.2-d7.6 → d6.0-d9.4 | d3.6-d14.0 → d3.6-d6.6 | d4.5-d21.5 → d6.5 |
 | First facility at level 10 | 22h-d3.2 → 8h-d2.0 | d6.9-d10.0 → d2.0-d3.0 | d4.5-d15.5 → d3.5-d5.5 |
 | Every facility maxed | d9-d15 → d9-d11 | d16-d20 → d8-d9 | never → d19-d23 |
@@ -145,6 +148,10 @@ What it shows:
 - **The pile-up is gone for engaged players:** they hold 2-16M at the end of each sampled day after day 10
   (the test allows at most 50M). Megaprojects (13-19 stages) and jumps take every credit. Casual players build four to six
   projects and end the month with a tenth to a third of what they banked before.
+- **The first hour is unchanged, the rest of the first day is faster.** Contracts and station 5
+  land when they did, but without alloy stalls the seventh colony comes at about 11 hours instead
+  of 22 for an engaged player, and the first sector gate half a day sooner. The v0.14.0 claim
+  that the first day is unchanged no longer holds past the first hour.
 - **The reserve removes the alloy wall.** Casual and daily players no longer lose whole absences
   of alloy production while saving for the station or a jump. Their station 10 comes days to
   weeks earlier, every facility gets maxed (daily players never managed it), and they open
@@ -187,6 +194,11 @@ stalls):
 - **Daily players still bank 400-500M.** One check-in a day starts at most one stage, so they
   build 13-18 stages a month. A queue, or stages that take a day and cost more, would fix it;
   both change the "one stage at a time" design.
+- **Engaged players build fewer stages than casual ones** (13-19 against 24-30). Their first
+  project completes on day 14-20, not two to five days after it starts, because the bot spends
+  most credits on jumps (18-22 sectors) and only saves for a stage once it is within eight hours
+  of income. At their income a project is still 2-5 days of credits, so a player who prefers
+  wonders to sectors finishes one in that time. The bot's priorities, not the prices, set this.
 - **Engaged dead air.** Up to a quarter of late check-ins of an engaged player find nothing to
   buy: a stage is under way and the next jump waits for a scout or credits. Smaller things to
   buy late (for example a scout or hauler upgrade line) would fill them.

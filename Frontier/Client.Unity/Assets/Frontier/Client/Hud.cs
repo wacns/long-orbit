@@ -169,8 +169,10 @@ namespace Frontier.Client
         {
             var parts = new List<string>();
             if (credits > 0) parts.Add(Strings.F("hud.cost.credits", Format.Compact(credits, 1)));
-            if (alloy > 0) parts.Add(Strings.F("hud.cost.alloy", alloy));
-            if (data > 0) parts.Add(Strings.F("hud.cost.data", data));
+            // Compact leaves amounts up to 9999 as they were and shortens the megaproject and late
+            // research prices (131072 data reads 131K).
+            if (alloy > 0) parts.Add(Strings.F("hud.cost.alloy", Format.Compact(alloy, 1)));
+            if (data > 0) parts.Add(Strings.F("hud.cost.data", Format.Compact(data, 1)));
             return parts.Count == 0 ? Strings.T("hud.cost.free") : string.Join(Strings.T("hud.cost.join"), parts);
         }
 
