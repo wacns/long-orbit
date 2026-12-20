@@ -9,6 +9,8 @@ namespace LongOrbit.Client
     /// from the top of the Command tab. It shares the overlay slot (Hud.Story) and scrolls, so it
     /// fits any screen at any text size. Its last section is the expedition log: every story card
     /// the player has reached, newest first, with the names worked out again when it is read.
+    /// Each section is led by its icon (the resource icons, Info, Timer, the event mark); the
+    /// page enters once per opening (Hud.Story, OverlayReveal).
     /// </summary>
     public sealed partial class Hud
     {
@@ -18,6 +20,7 @@ namespace LongOrbit.Client
             var open = Btn(sheet, "help-open", Strings.T("hud.help.open"), "btn-small btn-primary", () =>
             {
                 _helpOpen = true;
+                _overlayOpening++;
                 _app.StructureVersion++;
             });
             open.style.alignSelf = Align.FlexStart;
@@ -30,21 +33,25 @@ namespace LongOrbit.Client
             var modal = Add(bg, "modal");
             modal.name = "handbook";
             var content = ModalScroll(modal);
-            Text(content, Strings.T("hud.help.title"), "h1");
+            var head = Add(content, "row-left");
+            head.pickingMode = PickingMode.Ignore;
+            head.style.flexWrap = Wrap.NoWrap;
+            OverlayIcon(head, IconId.Info, HelpTitleIcon);
+            Text(head, Strings.T("hud.help.title"), "h1");
             Text(content, Strings.T("hud.help.intro"), "sub");
 
-            HelpSection(content, Strings.T("res.credits"), Strings.T("hud.help.credits"));
-            HelpSection(content, Strings.T("res.ore"), Strings.T("hud.help.ore"));
-            HelpSection(content, Strings.T("res.alloy"), Strings.T("hud.help.alloy"));
-            HelpSection(content, Strings.T("res.data"), Strings.T("hud.help.data"));
-            HelpSection(content, Strings.T("hud.help.tabs_title"), Strings.T("hud.help.tabs"));
+            HelpResource(content, Res.Credits, Strings.T("res.credits"), Strings.T("hud.help.credits"));
+            HelpResource(content, Res.Ore, Strings.T("res.ore"), Strings.T("hud.help.ore"));
+            HelpResource(content, Res.Alloy, Strings.T("res.alloy"), Strings.T("hud.help.alloy"));
+            HelpResource(content, Res.Data, Strings.T("res.data"), Strings.T("hud.help.data"));
+            HelpSection(content, IconId.Info, Strings.T("hud.help.tabs_title"), Strings.T("hud.help.tabs"));
 
-            var away = HelpSection(content, Strings.T("hud.command.away"), Strings.F("hud.command.away_text", G.AccrualCapTicks() / 3600));
+            var away = HelpSection(content, IconId.Timer, Strings.T("hud.command.away"), Strings.F("hud.command.away_text", G.AccrualCapTicks() / 3600));
             Text(away, Strings.F("hud.command.relief", G.Config.ReliefFloorCredits), "sub");
 
             var log = Add(content, "inner");
             log.name = "help-log";
-            Text(log, Strings.T("hud.help.log_title"), "h2");
+            HelpHeading(log, IconId.Event, Strings.T("hud.help.log_title"));
             int entries = 0;
             for (int id = Story.LastCard; id >= Story.FirstCard; id--)
             {
@@ -63,6 +70,7 @@ namespace LongOrbit.Client
                 _overlayClosedAt = Time.unscaledTime;
                 _app.StructureVersion++;
             });
+            OverlayReveal(modal, null, null);
         }
 
         /// <summary>Entries in the Handbook's expedition log as last built. Used by the scripted smoke run.</summary>
@@ -72,12 +80,48 @@ namespace LongOrbit.Client
             return log == null ? 0 : log.Query(className: "help-entry").ToList().Count;
         }
 
-        private static VisualElement HelpSection(VisualElement parent, string title, string text)
+        /// <summary>Panel units of the icons by the Handbook's title and its section headings.</summary>
+        private const float HelpTitleIcon = 44f, HelpSectionIcon = 36f;
+
+        private static VisualElement HelpSection(VisualElement parent, IconId icon, string title, string text)
         {
             var section = Add(parent, "inner");
-            Text(section, title, "h2");
+            HelpHeading(section, icon, title);
             Text(section, text, "sub");
             return section;
+        }
+
+        /// <summary>A resource's section, its icon in the resource bar's own colour for it (white under high contrast).</summary>
+        private static void HelpResource(VisualElement parent, Res res, string title, string text)
+        {
+            var section = Add(parent, "inner");
+            Color tone = HelpResColor(res);
+            HelpHeading(section, HudIcons.ForRes(res), title, tone, Color.Lerp(tone, Color.white, 0.45f));
+            Text(section, text, "sub");
+        }
+
+        /// <summary>The resource colours of the resource bar (Hud.BuildResourceBar).</summary>
+        private static Color HelpResColor(Res res)
+        {
+            switch (res)
+            {
+                case Res.Credits: return new Color(1f, 0.84f, 0.42f);
+                case Res.Ore: return new Color(0.96f, 0.65f, 0.14f);
+                case Res.Alloy: return new Color(0.55f, 0.75f, 1f);
+                default: return new Color(0.21f, 0.82f, 0.78f);
+            }
+        }
+
+        /// <summary>A section heading led by its icon; the heading wraps beside the icon at large text sizes.</summary>
+        private static void HelpHeading(VisualElement section, IconId icon, string title, Color? a = null, Color? b = null)
+        {
+            var head = Add(section, "row-left");
+            head.pickingMode = PickingMode.Ignore;
+            head.style.flexWrap = Wrap.NoWrap;
+            OverlayIcon(head, icon, HelpSectionIcon, a, b);
+            var label = Text(head, title, "h2");
+            label.style.flexShrink = 1;
+            label.style.whiteSpace = WhiteSpace.Normal;
         }
     }
 }
