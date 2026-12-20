@@ -13,8 +13,9 @@ namespace LongOrbit.Client
     /// - RunBuyAmounts: x1 / Next / Max switch what the facility and hauler upgrade buttons buy;
     ///   Next aims at the next breakpoint and never buys part of its levels; Max buys several
     ///   levels at once, never past the next breakpoint, and the ones after the first wait in the
-    ///   queue; a hauler bought to its breakpoint says so; the Fleet tab fits at Larger text;
-    /// - RunTapLaunch: on the fresh game RunStoryOpening leaves, the one-tap "Launch now".
+    ///   queue; the hauler's Next aims at its breakpoint; the Fleet tab fits at Larger text;
+    /// - RunTapLaunch: on the fresh game RunStoryOpening leaves, the one-tap "Launch now", then
+    ///   Max on that hauler buying it to its breakpoint, which says so.
     /// </summary>
     public sealed partial class SmokeRunner
     {
@@ -206,20 +207,8 @@ namespace LongOrbit.Client
                 Settings.TextSize = size;
                 yield return Frames(4);
 
-                // Max on the hauler, bought: up to its breakpoint at most. TEST GRANT (in memory): the price of those levels.
-                Check(hud.Click("buy-amount-max"), "Max can be chosen on the Fleet tab");
-                var all = G.QuoteHaulerUpgrade(hauler.Id, hbp - level0);
-                if (G.State.Credits < all.Credits * Units.Credits) G.State.Credits = all.Credits * Units.Credits;
-                if (G.State.Station.Alloy < all.Alloy * Units.Alloy) G.State.Station.Alloy = all.Alloy * Units.Alloy;
-                _app.StructureVersion++;
-                yield return Frames(2);
-                var qhm = G.QuoteHaulerBuy(hauler.Id, BuyAmount.Max);
-                Check(qhm.Affordable && qhm.TargetLevel == hbp, "Max on the hauler stops at its breakpoint (" + hud.HaulerBuyTitle(level0, qhm) + ")");
                 yield return Shot("08d_buy_fleet");
-                Check(hud.Click("hauler-upgrade-1"), "the hauler upgrade buys its levels with Max");
-                yield return Frames(2);
-                Check(hauler.Level == hbp, "the hauler is at its breakpoint at once (level " + level0 + " -> " + hauler.Level + ")");
-                Check(hud.ShowsText(Strings.F("hud.breakpoint.hauler_reached", Strings.HaulerBreakpointName(hbp), 1)), "reaching a hauler breakpoint says so");
+                // The hauler is bought with Max on RunTapLaunch's throwaway game, so this run's fleet is left as it was.
                 Check(hud.Click("buy-amount-1"), "x1 is chosen again on the Fleet tab");
                 yield return Frames(2);
                 if (hauler.Level < G.Config.HaulerMaxLevel)
@@ -263,6 +252,29 @@ namespace LongOrbit.Client
             Check(G.State.Routes.Count == 1 && G.State.Routes[0].Resource == Res.Ore && G.LaunchableHauler() == null && G.AutopilotAtMs == 0,
                   "one tap on Launch now launches the hauler: one ore route, no countdown left");
             Check(hud.ShowsText(Strings.T("hud.launch.done")), "the tap launch is celebrated with the same toast");
+
+            // Max on the launched hauler, bought: up to its breakpoint and no further, with a toast
+            // that names it. TEST GRANT (in memory): ten times the price of those levels.
+            Ship hauler = null;
+            foreach (var s in G.State.Ships) if (hauler == null && s.Role == ShipRole.Hauler) hauler = s;
+            int level0 = hauler != null ? hauler.Level : 0, hbp = hauler != null ? G.NextHaulerBreakpoint(level0) : 0;
+            if (hauler != null && hbp > 0)
+            {
+                var all = G.QuoteHaulerUpgrade(hauler.Id, hbp - level0);
+                G.State.Credits += 10 * all.Credits * Units.Credits;
+                G.State.Station.Alloy += 10 * all.Alloy * Units.Alloy;
+                Check(hud.Click("buy-amount-max"), "Max can be chosen on the Fleet tab");
+                yield return Frames(2);
+                var qhm = G.QuoteHaulerBuy(hauler.Id, BuyAmount.Max);
+                Check(qhm.Affordable && qhm.TargetLevel == hbp && hud.ShowsText(hud.HaulerBuyTitle(level0, qhm)),
+                      "Max on the hauler stops at its breakpoint, with credits for more (" + hud.HaulerBuyTitle(level0, qhm) + ")");
+                Check(hud.Click("hauler-upgrade-1"), "the hauler upgrade buys its levels with Max");
+                yield return Frames(2);
+                Check(hauler.Level == hbp, "the hauler is at its breakpoint at once (level " + level0 + " -> " + hauler.Level + ")");
+                Check(hud.ShowsText(Strings.F("hud.breakpoint.hauler_reached", Strings.HaulerBreakpointName(hbp), 1)), "reaching a hauler breakpoint says so");
+                Check(hud.Click("buy-amount-1"), "x1 is chosen again");
+                yield return Frames(2);
+            }
             _app.SetTab(Tab.Map);
             yield return Frames(2);
         }

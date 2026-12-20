@@ -91,8 +91,10 @@ retiring that promise for v0.29.0; the written target curve below replaces it.
   4 1.48x (2.05x), 5 3.28x (2.4x), 6 3.33x (2.75x), 8 3.44x (3.45x), 9 3.50x (3.8x), 10 7.10x
   (4.15x). Haulers: level 3 1.5x (1.6x), 4 3.5x (1.9x), 8 7.7x (3.1x). Old saves keep their levels
   and get these rates: a facility at level 2-4 produces up to 30% less (Generator 30%, Harvester
-  29%, Extractor and Refinery 28%, Laboratory 27% at level 4), at 9 8% less, at 5-7 and 10 more,
-  so a colony at levels 2-4 may also run short of power. Such a save is told once
+  29%, Extractor and Refinery 28%, Laboratory 27% at level 4); at level 8 the Generator 5% and the
+  Harvester 3% less (the others the same); at level 9 the Generator 13%, the Harvester 11% and the
+  others 8% less; at 5-7 and 10 more. A colony at levels 2-4 (or a Generator at 8-9) may also run
+  short of power. Such a save is told once
   (`GameState.RulesNoteDue`, set by the v1 -> v2 step when it had built something). Not measured on a real mid-game save. The `save_v0.27.1.json` colony is held back by its
   hauler, so its income does not change. Queued megaproject stages keep the price they were paid
   (a reprice only ever lowers it).

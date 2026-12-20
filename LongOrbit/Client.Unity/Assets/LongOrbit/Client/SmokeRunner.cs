@@ -1899,6 +1899,9 @@ namespace LongOrbit.Client
             _hudEnd = hud.Diagnostics();
             yield return MeasureText();
             Check(_textPixels > 110, "HUD text is legible (" + _textPixels + " bright pixels in the resource bar)");
+            // Last: the Autopilot must not have fired before the quit, or the load phase checks nothing.
+            Check(G.LaunchableHauler() != null && G.AutopilotAtMs > _app.NowMs, "the hauler still waits at the quit ("
+                  + Format.Duration(G.AutopilotAtMs - _app.NowMs) + " before the Autopilot)");
             _summary = "quitting with " + Format.Amount(G.State.Credits, Res.Credits) + " credits, 1 outpost, a hauler waiting for the Autopilot, 2 jobs in flight"
                        + (granted ? " (credits granted for the upgrade)" : "");
             // Finish() quits through Application.Quit, so OnApplicationQuit performs the real save.

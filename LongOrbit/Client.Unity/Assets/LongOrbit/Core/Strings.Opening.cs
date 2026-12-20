@@ -107,7 +107,7 @@ namespace LongOrbit.Core
 
             // The one note for a save from before v0.29.0 (SaveMigration, GameState.RulesNoteDue)
             t.Add("hud.rules_note.title", "New: breakpoints")
-             .Add("hud.rules_note.text", "Levels 5 and 10 are now breakpoints that double a building's output, and Extractors and Refineries also double their haulers' cargo. Levels 2 to 4 now give a little less. Each building shows its next breakpoint.")
+             .Add("hud.rules_note.text", "Levels 5 and 10 are now breakpoints that double a building's output, and Extractors and Refineries also double their haulers' cargo. Levels 2 to 4, 8 and 9 now give less than before, so your income may be lower than you remember. Each building shows its next breakpoint.")
              .Add("hud.rules_note.ok", "Got it");
         }
     }

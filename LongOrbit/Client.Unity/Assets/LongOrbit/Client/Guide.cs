@@ -299,7 +299,12 @@ namespace LongOrbit.Client
             string hint = first - paid > 1 ? Strings.F("guide.breakpoint.extractor", first, name, first - paid, total)
                                            : Strings.F("guide.breakpoint.extractor_one", first, name);
             var nav = ToColony(g, ui, colony);
-            if (nav != null) return nav;
+            if (nav != null)
+            {
+                // Every hop on the way says what it is for: the highlight shows where to tap.
+                nav.Hint = hint;
+                return nav;
+            }
             if (ui.SelectedSlot == extractor.Slot) return GuideTarget.Tap("act-upgrade", hint);
             return GuideTarget.World(GuideKind.Site, colony.BodyId, extractor.Slot, hint, Strings.T("guide.breakpoint.label"));
         }

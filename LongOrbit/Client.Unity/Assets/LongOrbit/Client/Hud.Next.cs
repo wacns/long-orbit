@@ -384,6 +384,8 @@ namespace LongOrbit.Client
                     return;
                 case NextGoalKind.Build:
                 case NextGoalKind.Upgrade:
+                    // v0.29.0: a breakpoint goal several levels away opens with Next selected, the amount it priced.
+                    if (goal.Kind == NextGoalKind.Upgrade && G.FacilityLevelPaid(goal.ColonyId, goal.Slot) + 1 < goal.Level) _buyAmount = BuyAmount.Next;
                     StripGoToBody(goal.BodyId, goal.Slot, true);
                     return;
                 case NextGoalKind.Tier:

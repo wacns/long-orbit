@@ -18,7 +18,7 @@ A quicker start, and levels worth working towards.
 - Lane Plotting, Standard Parts and Trade Exchange now take 5 minutes (were 10), Deep-Core Drills 7.5 minutes (was 15) and Orbital Platforms 15 minutes (was 30).
 - Megaproject stages cost twice as many credits, because a built-up economy now earns about twice as much.
 - In our simulated first hour, a player who works towards breakpoints makes the first sale at about 20 seconds (was about 33) and earns about twice as much by the end of the hour. A player who upgrades one level at a time without aiming for them has a slower first hour than before.
-- Saves from earlier versions keep loading. Their games never hold a hauler for launch and never set an autopilot. Buildings keep their levels but produce at the new rates: at levels 2 to 4 up to 30% less (Generators; Extractors, Refineries, Laboratories and Gas Harvesters up to 29% less, and with less power a colony may run short), at level 9 about 8% less, and at levels 5 to 7 and 10 more. A game that had built something shows one note about this when it is first loaded.
+- Saves from earlier versions keep loading. Their games never hold a hauler for launch and never set an autopilot. Buildings keep their levels but produce at the new rates: at levels 2 to 4 up to 30% less (Generators; Extractors, Refineries, Laboratories and Gas Harvesters up to 29% less, and with less power a colony may run short), at level 8 up to 5% less and at level 9 up to 13% less (Generators; Gas Harvesters 11%, the others about 8%), and at levels 5 to 7 and 10 more. A game that had built something shows one note about this when it is first loaded.
 
 ### Checks
 

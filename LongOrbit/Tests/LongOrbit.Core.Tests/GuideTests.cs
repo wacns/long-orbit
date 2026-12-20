@@ -86,20 +86,33 @@ namespace LongOrbit.Core.Tests
             t = Guide.Next(g, Ui(GuideTab.Fleet));
             Assert.Equal(GuideKind.None, t.Kind);
             Assert.StartsWith("Save up for Twin Drills: an Extractor at Lv 5", t.Hint);
-            // With the next level affordable: to the outpost, its Extractor's site, then the upgrade button.
+            // With the next level affordable: to the outpost, its Extractor's site, then the upgrade
+            // button, every hop naming Twin Drills and what is left to pay.
             g.State.Credits = 100_000L * Units.Credits;
+            string hint = Strings.F("guide.breakpoint.extractor", 5, "Twin Drills", 4, Strings.F("hud.cost.credits", Format.Compact(g.QuoteFacilityUpgrade(colony.Id, 1, 4).Credits, 1)));
+            Assert.StartsWith("Upgrade your Extractor to Lv 5 for Twin Drills: x2 ore and x2 cargo on its route (4 levels, ", hint);
             t = Guide.Next(g, Ui(GuideTab.Fleet));
-            Assert.NotEqual(GuideKind.None, t.Kind);
+            Assert.Equal("tab-map", t.Button);
+            Assert.Equal(hint, t.Hint);
+            t = Guide.Next(g, Ui());
+            Assert.Equal(GuideKind.Body, t.Kind);
+            Assert.Equal(colony.BodyId, t.Id);
+            Assert.Equal(hint, t.Hint);
             var close = Ui();
             close.FocusedBody = colony.BodyId;
             close.SelectedBody = colony.BodyId;
             t = Guide.Next(g, close);
             Assert.Equal(GuideKind.Site, t.Kind);
             Assert.Equal(1, t.Slot);
-            Assert.Equal(Strings.F("guide.breakpoint.extractor", 5, "Twin Drills", 4, Strings.F("hud.cost.credits", Format.Compact(g.QuoteFacilityUpgrade(colony.Id, 1, 4).Credits, 1))), t.Hint);
+            Assert.Equal(hint, t.Hint);
+            Assert.Equal(Strings.T("guide.breakpoint.label"), t.LabelHint);
             close.SelectedSlot = 1;
             t = Guide.Next(g, close);
             Assert.Equal("act-upgrade", t.Button);
+            Assert.Equal(hint, t.Hint);
+            // One level from Twin Drills, the hint drops the count.
+            Assert.Equal(Err.Ok, g.UpgradeFacilityTo(colony.Id, 1, 4, now));
+            Assert.Equal(Strings.F("guide.breakpoint.extractor_one", 5, "Twin Drills"), Guide.Next(g, close).Hint);
             // Levels paid ahead count: with Twin Drills paid for, the guide waits for the ore again.
             Assert.Equal(Err.Ok, g.UpgradeFacilityTo(colony.Id, 1, 5, now));
             t = Guide.Next(g, Ui(GuideTab.Fleet));
