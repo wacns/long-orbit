@@ -1,6 +1,11 @@
 // Unlit vertex-colour shader with configurable blending. Used for the star, glows, the star
 // field, orbit lines, route lines, selection rings and engine trails. _Soft > 0 fades a quad into a
-// soft disc; _EdgeSoft > 0 fades a line or trail towards its long edges (uv.y 0 and 1).
+// soft disc. _EdgeSoft > 0 anti-aliases a line or trail across its width (uv.y 0 and 1): the
+// alpha ramps from each long edge over max(_EdgeSoft, one pixel) of the half-width, measured with
+// fwidth, so 1 is the old soft triangle profile, a small value a crisp line with a one-pixel
+// analytic edge, and 0 leaves the line as it was. _MainTex (white by default, so it changes
+// nothing) multiplies rgba; _Scroll moves it along uv.x (per second, x _LO_MotionScale), for the
+// tiled engine-trail noise.
 Shader "LongOrbit/Unlit"
 {
     Properties
@@ -9,6 +14,8 @@ Shader "LongOrbit/Unlit"
         _Intensity ("Intensity", Range(0,8)) = 1
         _Soft ("Soft Disc Falloff", Range(0,8)) = 0
         _EdgeSoft ("Soft Line Edges", Range(0,1)) = 0
+        _MainTex ("Texture (rgba multiply)", 2D) = "white" {}
+        _Scroll ("Texture Scroll (uv.x per second)", Float) = 0
         [Enum(UnityEngine.Rendering.BlendMode)] _SrcBlend ("Src Blend", Float) = 1
         [Enum(UnityEngine.Rendering.BlendMode)] _DstBlend ("Dst Blend", Float) = 0
         [Enum(Off,0,On,1)] _ZWrite ("ZWrite", Float) = 1
@@ -41,7 +48,13 @@ Shader "LongOrbit/Unlit"
                 half _DstBlend;
                 half _ZWrite;
                 half _Cull;
+                float4 _MainTex_ST;
+                float _Scroll;
             CBUFFER_END
+
+            TEXTURE2D(_MainTex);
+            SAMPLER(sampler_MainTex);
+            float _LO_MotionScale;      // global: 0 with Reduced motion, else 1
 
             struct Attributes
             {
@@ -56,6 +69,7 @@ Shader "LongOrbit/Unlit"
                 float4 positionCS : SV_POSITION;
                 half4 color : COLOR;
                 float2 uv : TEXCOORD0;
+                float2 uvTex : TEXCOORD1;
                 UNITY_VERTEX_OUTPUT_STEREO
             };
 
@@ -67,19 +81,26 @@ Shader "LongOrbit/Unlit"
                 o.positionCS = TransformObjectToHClip(input.positionOS.xyz);
                 o.color = input.color * _BaseColor;
                 o.uv = input.uv;
+                // frac keeps the offset small however long the game runs (the texture tiles).
+                o.uvTex = TRANSFORM_TEX(input.uv, _MainTex) + float2(frac(_Scroll * _Time.y * _LO_MotionScale), 0.0);
                 return o;
             }
 
             half4 frag(Varyings i) : SV_Target
             {
-                half4 c = i.color;
+                half4 c = i.color * (half4)SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, i.uvTex);
                 c.rgb *= _Intensity;
+                // Distance to the nearer long edge (0 at the edges, 1 on the centre line) and its
+                // size on screen; the derivative is taken here, outside the branch.
+                float across = 1.0 - abs(i.uv.y * 2.0 - 1.0);
+                float acrossPx = fwidth(across);
                 if (_Soft > 0.0)
                 {
                     half d = saturate(1.0 - length(i.uv - 0.5) * 2.0);
                     c.a *= pow(d, _Soft);
                 }
-                c.a *= lerp(1.0, saturate(1.0 - abs(i.uv.y * 2.0 - 1.0)), _EdgeSoft);
+                if (_EdgeSoft > 0.0)
+                    c.a *= (half)saturate(across / max((float)_EdgeSoft, acrossPx));
                 // Premultiply so additive (One, One) and alpha (One, OneMinusSrcAlpha) both fade correctly.
                 c.rgb *= c.a;
                 return c;
