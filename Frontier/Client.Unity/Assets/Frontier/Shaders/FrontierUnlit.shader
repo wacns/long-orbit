@@ -1,5 +1,6 @@
 // Unlit vertex-colour shader with configurable blending. Used for the star, glows, the star
-// field, orbit lines, route lines and selection rings. _Soft > 0 fades a quad into a soft disc.
+// field, orbit lines, route lines, selection rings and engine trails. _Soft > 0 fades a quad into a
+// soft disc; _EdgeSoft > 0 fades a line or trail towards its long edges (uv.y 0 and 1).
 Shader "Frontier/Unlit"
 {
     Properties
@@ -7,6 +8,7 @@ Shader "Frontier/Unlit"
         _BaseColor ("Base Color", Color) = (1,1,1,1)
         _Intensity ("Intensity", Range(0,8)) = 1
         _Soft ("Soft Disc Falloff", Range(0,8)) = 0
+        _EdgeSoft ("Soft Line Edges", Range(0,1)) = 0
         [Enum(UnityEngine.Rendering.BlendMode)] _SrcBlend ("Src Blend", Float) = 1
         [Enum(UnityEngine.Rendering.BlendMode)] _DstBlend ("Dst Blend", Float) = 0
         [Enum(Off,0,On,1)] _ZWrite ("ZWrite", Float) = 1
@@ -34,6 +36,7 @@ Shader "Frontier/Unlit"
                 half4 _BaseColor;
                 half _Intensity;
                 half _Soft;
+                half _EdgeSoft;
                 half _SrcBlend;
                 half _DstBlend;
                 half _ZWrite;
@@ -76,6 +79,7 @@ Shader "Frontier/Unlit"
                     half d = saturate(1.0 - length(i.uv - 0.5) * 2.0);
                     c.a *= pow(d, _Soft);
                 }
+                c.a *= lerp(1.0, saturate(1.0 - abs(i.uv.y * 2.0 - 1.0)), _EdgeSoft);
                 // Premultiply so additive (One, One) and alpha (One, OneMinusSrcAlpha) both fade correctly.
                 c.rgb *= c.a;
                 return c;

@@ -34,6 +34,10 @@ namespace Frontier.Client
         public Material SolidMaterial;
         public Material AdditiveMaterial;
         public Material AlphaMaterial;
+        /// <summary>Procedural nebula backdrop (Frontier/Sky). Null in a scene made before v0.10: the old nebula quads are drawn instead.</summary>
+        public Material SkyMaterial;
+        /// <summary>Animated star corona (Frontier/Corona). Null in a scene made before v0.10: no corona.</summary>
+        public Material CoronaMaterial;
         public UIDocument Document;
         public StyleSheet Style;
         public Volume PostVolume;
@@ -184,6 +188,8 @@ namespace Frontier.Client
                 }
             }
             if (urp != null) _highRenderScale = urp.renderScale;
+            // Dither the final image: the dark sky gradients would otherwise band at 8 bits.
+            if (Cam != null) Cam.GetUniversalAdditionalCameraData().dithering = true;
         }
 
         /// <summary>

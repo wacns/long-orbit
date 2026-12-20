@@ -79,6 +79,7 @@ namespace Frontier.Client
             _starViews.Clear();
             _laneViews.Clear();
             _jumpShips.Clear();
+            _jumpTrails.Clear();
 
             var game = _app.Game;
             var map = game.Galaxy;
@@ -129,6 +130,7 @@ namespace Frontier.Client
                 var ship = NewObject("Jump scout", _galaxyRoot, MeshFactory.Ship(ShipRole.Scout), _shipMat).transform;
                 ship.localScale = Vector3.one * 0.9f;
                 _jumpShips.Add(ship);
+                AddJumpTrail(ship);
             }
             return _jumpShips[i];
         }
@@ -151,6 +153,7 @@ namespace Frontier.Client
             var cam = _app.Cam;
             Labels.Clear();
             _stars.position = cam.transform.position;
+            UpdateSky(cam);
             Shader.SetGlobalVector("_FrontierSunPos", new Vector4(0f, 30f, 0f, 0f));
             Shader.SetGlobalColor("_FrontierSunColor", Color.white);
 
@@ -302,6 +305,7 @@ namespace Frontier.Client
                 Vector3 move = pos - ship.position;
                 if (move.sqrMagnitude > 1e-7f) ship.rotation = Quaternion.Slerp(ship.rotation, Quaternion.LookRotation(move.normalized, Vector3.up), 0.25f);
                 ship.position = pos;
+                TickJumpTrail(used - 1, mission.Id, move);
             }
             for (int i = used; i < _jumpShips.Count; i++) _jumpShips[i].gameObject.SetActive(false);
         }

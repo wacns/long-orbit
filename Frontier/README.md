@@ -41,7 +41,8 @@ Frontier/
     Assets/Frontier/Core/       Game rules. Pure C#, no UnityEngine reference.
     Assets/Frontier/Client/     3D view, camera, HUD, save file, smoke runner.
     Assets/Frontier/Editor/     Creates the scene and assets from code; builds the player.
-    Assets/Frontier/Shaders/    Four small URP shaders (planet, atmosphere, lit toon, unlit/glow).
+    Assets/Frontier/Shaders/    Six small URP shaders (planet, atmosphere, lit toon, unlit/glow,
+                                nebula sky, star corona). All procedural, no textures.
     Assets/Frontier/UI/         UI Toolkit stylesheet and theme.
   Tests/Frontier.Core.Tests/    xUnit tests that compile the Core sources unchanged.
   Build/Windows/                Built player (generated, not source).
@@ -211,8 +212,9 @@ Known gaps and open issues:
   the build before it, identical apart from one diagnostics line, passed every check with a live
   display. Translucent panels look slightly darker in fallback screenshots. Real players are
   unaffected.
-- **Planet shader cost.** Planets are shaded per pixel with procedural noise. That is fine on this
-  laptop and unmeasured on a phone.
+- **Planet and sky shader cost.** Planets and the full-screen nebula sky are shaded per pixel with
+  procedural noise (the sky uses 4 noise octaves on High, 2 on Low). That is fine on this laptop
+  and unmeasured on a phone.
 - **Balance is untuned.** Eight hours away currently yields far more credits and data than the
   early game can spend, and research data has no storage cap.
 

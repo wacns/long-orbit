@@ -211,6 +211,8 @@ MonoBehaviour:
   SolidMaterial: {fileID: 2100000, guid: 0a7eef4e4a56d8c4eb90bad948d76b27, type: 2}
   AdditiveMaterial: {fileID: 2100000, guid: 17842e2319b251146a9dddeefaf90111, type: 2}
   AlphaMaterial: {fileID: 2100000, guid: 31fd3afb5ea16344e9bcceecfe28a374, type: 2}
+  SkyMaterial: {fileID: 2100000, guid: 1cb382521d4842dd93f00aa9ae551024, type: 2}
+  CoronaMaterial: {fileID: 2100000, guid: 5424473d97204394ba63993457573e71, type: 2}
   Document: {fileID: 990406358}
   Style: {fileID: 7433441132597879392, guid: 4022a5a6282f8764d9a1072664aaef7a, type: 3}
   PostVolume: {fileID: 1575522700}

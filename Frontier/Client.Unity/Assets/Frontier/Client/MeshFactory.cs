@@ -343,14 +343,17 @@ namespace Frontier.Client
             return Cached("ring:" + inner + ":" + outer + ":" + innerCol + outerCol, mb => { mb.Annulus(inner, outer, 48, innerCol, outerCol); return mb; });
         }
 
-        /// <summary>Distant stars and a few soft nebula patches, as one mesh that follows the camera.</summary>
-        public static Mesh StarField(int seed)
+        /// <summary>
+        /// Distant stars as one mesh that follows the camera. With <paramref name="nebulae"/> it also
+        /// gets a few soft nebula patches: the fallback when the procedural sky (Frontier/Sky) is missing.
+        /// </summary>
+        public static Mesh StarField(int seed, bool nebulae)
         {
-            return Cached("stars:" + seed, mb =>
+            return Cached("stars:" + seed + ":" + nebulae, mb =>
             {
                 var rng = new System.Random(seed);
                 const float radius = 400f;
-                for (int i = 0; i < 9; i++)
+                for (int i = 0; i < (nebulae ? 9 : 0); i++)
                 {
                     Vector3 dir = RandomDir(rng);
                     Vector3 right = Vector3.Cross(dir, Vector3.up).normalized, up = Vector3.Cross(right, dir);

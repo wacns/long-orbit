@@ -63,6 +63,15 @@ namespace Frontier.EditorTools
             var atmosphere = MaterialAsset("Atmosphere", atmosphereShader);
             atmosphere.renderQueue = (int)RenderQueue.Transparent;
 
+            var skyShader = Shader.Find("Frontier/Sky");
+            var coronaShader = Shader.Find("Frontier/Corona");
+            if (skyShader == null || coronaShader == null) throw new Exception("Sky or corona shader was not found or failed to compile.");
+            // The sky draws first (Background queue) without depth, so everything else covers it.
+            var sky = MaterialAsset("Sky", skyShader);
+            sky.renderQueue = (int)RenderQueue.Background;
+            var corona = MaterialAsset("Corona", coronaShader);
+            corona.renderQueue = (int)RenderQueue.Transparent;
+
             var toon = MaterialAsset("Toon", toonShader);
             var solid = MaterialAsset("Solid", unlitShader);
             Blend(solid, BlendMode.One, BlendMode.Zero, true, CullMode.Back, (int)RenderQueue.Geometry);
@@ -132,6 +141,8 @@ namespace Frontier.EditorTools
             app.SolidMaterial = solid;
             app.AdditiveMaterial = additive;
             app.AlphaMaterial = alpha;
+            app.SkyMaterial = sky;
+            app.CoronaMaterial = corona;
             app.Document = document;
             app.Style = style;
             app.PostVolume = volume;
