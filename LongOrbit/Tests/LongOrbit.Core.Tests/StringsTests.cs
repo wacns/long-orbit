@@ -177,7 +177,7 @@ namespace LongOrbit.Core.Tests
         [Fact]
         public void EveryLoadingStepHasItsOwnShortLine()
         {
-            Assert.Equal(8, Strings.LoadingSteps.Length);
+            Assert.Equal(9, Strings.LoadingSteps.Length);
             var lines = new HashSet<string>();
             foreach (string step in Strings.LoadingSteps)
             {

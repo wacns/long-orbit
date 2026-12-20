@@ -160,7 +160,23 @@ namespace LongOrbit.Client
             streak.numCornerVertices = 0;
             LayLine(streak, slot++);
             LayLine(NewLine("Route", _warmRoot, 0.045f, Color.white, false), slot++);
+
+            // The art tracks' own warm-up objects (WorldView.Planets, .Space, .Hardware). Anything they
+            // make goes under the warm-up root, and any material they make into the list, so
+            // EndWarmup removes both. Without an implementation these calls compile away.
+            WarmPlanets(_warmRoot, _warmMaterials);
+            WarmSpace(_warmRoot, _warmMaterials);
+            WarmHardware(_warmRoot, _warmMaterials);
         }
+
+        /// <summary>Warm-up objects for the planet look (implemented in WorldView.Planets).</summary>
+        partial void WarmPlanets(Transform root, List<Material> mats);
+
+        /// <summary>Warm-up objects for the sky, stars and galaxy look (implemented in WorldView.Space).</summary>
+        partial void WarmSpace(Transform root, List<Material> mats);
+
+        /// <summary>Warm-up objects for ships, the station and buildings (implemented in WorldView.Hardware).</summary>
+        partial void WarmHardware(Transform root, List<Material> mats);
 
         /// <summary>Puts a warm-up object in its own place on a small grid facing the camera.</summary>
         private static void Place(Transform t, int slot)

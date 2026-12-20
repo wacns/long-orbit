@@ -166,8 +166,7 @@ namespace LongOrbit.Client
             // Shared by every producing building; only its emission strength breathes over time.
             _siteWorkMat = new Material(_siteMat);
 
-            var stars = NewObject("Stars", null, MeshFactory.StarField(7, _app.SkyMaterial == null), Additive(Color.white, 1.4f, 2.5f));
-            _stars = stars.transform;
+            _stars = BuildStarField();   // WorldView.Space
             InitSky();
             Rebuild();
         }
@@ -240,24 +239,12 @@ namespace LongOrbit.Client
             Color starColor = StarColors[Mathf.Clamp(system.Layout.StarKind, 0, StarColors.Length - 1)];
             _sunColor = Color.Lerp(Color.white, starColor, 0.35f);
 
-            var sunMat = new Material(_app.PlanetMaterial);
-            PlanetLook.ApplyStar(sunMat, starColor);
-            var sun = NewObject("Star", _root, MeshFactory.SmoothSphere(4), sunMat);
-            sun.transform.localScale = Vector3.one * 1.15f;
-            _sunGlow = NewObject("StarGlow", _root, MeshFactory.GlowQuad(), Additive(starColor, 0.8f, 2.4f)).transform;
-            _sunGlow.localScale = Vector3.one * 7.5f;
-            BuildCorona(starColor);
+            BuildStar(starColor);   // WorldView.Space
 
             foreach (var layout in system.Layout.Bodies)
             {
                 float radius = ViewOrbit(layout);
-                var orbit = NewLine("Orbit " + layout.Name, _root, 0.035f, new Color(0.65f, 0.72f, 1f, 0.16f), true);
-                orbit.positionCount = 96;
-                for (int i = 0; i < 96; i++)
-                {
-                    float a = Mathf.PI * 2f * i / 96f;
-                    orbit.SetPosition(i, new Vector3(Mathf.Cos(a) * radius, 0, Mathf.Sin(a) * radius));
-                }
+                BuildOrbitLine("Orbit " + layout.Name, 0.035f, new Color(0.65f, 0.72f, 1f, 0.16f), 96, radius);   // WorldView.Space
 
                 var bv = new BodyView { Layout = layout };
                 bv.Root = new GameObject("Body " + layout.Name).transform;
@@ -282,14 +269,7 @@ namespace LongOrbit.Client
                 float lat = 24f * Mathf.Deg2Rad;
                 bv.ColonyDir = new Vector3(Mathf.Cos(lat) * Mathf.Cos(lon), Mathf.Sin(lat), Mathf.Cos(lat) * Mathf.Sin(lon));
 
-                if (layout.HasRing)
-                {
-                    var ringMat = new Material(_app.AlphaMaterial);
-                    ringMat.SetFloat("_Cull", 0f);
-                    var ring = NewObject("Ring", bv.Root, MeshFactory.Ring(1.35f, 2.1f, new Color(0.95f, 0.85f, 0.65f, 0.55f), new Color(0.8f, 0.6f, 0.5f, 0.05f)), ringMat);
-                    ring.transform.localScale = Vector3.one * (ViewRadius(layout));
-                    ring.transform.localRotation = Quaternion.Euler(18f, 0, 9f);
-                }
+                BuildRing(bv, layout);   // WorldView.Planets
                 _bodies.Add(bv);
             }
 
@@ -303,13 +283,7 @@ namespace LongOrbit.Client
                 _station.localScale = Vector3.one * 0.42f;
                 _stationScaffold = NewObject("Scaffold", _station, MeshFactory.StationScaffold(), stationMat);
                 _stationScaffold.SetActive(game.StationUpgrading());
-                var stationOrbit = NewLine("Orbit Station", _root, 0.03f, new Color(0.35f, 0.95f, 0.9f, 0.14f), true);
-                stationOrbit.positionCount = 64;
-                for (int i = 0; i < 64; i++)
-                {
-                    float a = Mathf.PI * 2f * i / 64f;
-                    stationOrbit.SetPosition(i, new Vector3(Mathf.Cos(a) * StationOrbit, 0, Mathf.Sin(a) * StationOrbit));
-                }
+                BuildOrbitLine("Orbit Station", 0.03f, new Color(0.35f, 0.95f, 0.9f, 0.14f), 64, StationOrbit);   // WorldView.Space
             }
 
             var selMat = Additive(new Color(0.37f, 0.94f, 0.9f, 1f), 1.6f, 0f);
@@ -441,10 +415,7 @@ namespace LongOrbit.Client
                 if (type != bv.ShownType || force)
                 {
                     bv.ShownType = type;
-                    bv.Filter.sharedMesh = MeshFactory.Planet(type, bv.Layout.VisualSeed);
-                    PlanetLook.Apply(bv.Mat, type, bv.Layout.VisualSeed);
-                    bv.HaloMat.SetColor("_BaseColor", PlanetLook.Atmosphere(type, bv.Layout.VisualSeed));
-                    bv.HaloMat.SetFloat("_Intensity", PlanetLook.AtmosphereStrength(type));
+                    ApplyBodyLook(bv, type);   // WorldView.Planets
                     bv.SiteSignature = null;   // the surface height changes with the type, so re-seat the sites
                     bv.CityShown = -1f;        // Apply switched the city lights off
                     bv.TerraKnown = false;     // and reset the terraformed look

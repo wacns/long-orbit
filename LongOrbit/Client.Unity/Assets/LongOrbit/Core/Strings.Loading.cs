@@ -12,7 +12,7 @@ namespace LongOrbit.Core
         /// </summary>
         public static readonly string[] LoadingSteps =
         {
-            "settings", "save", "catch_up", "sounds", "world", "shaders", "interface", "reveal",
+            "settings", "save", "catch_up", "sounds", "art", "world", "shaders", "interface", "reveal",
         };
 
         /// <summary>"loading.step.sounds" and so on.</summary>
@@ -30,6 +30,7 @@ namespace LongOrbit.Core
              .Add("loading.step.save", "Reading your save")
              .Add("loading.step.catch_up", "Waking the colonies")
              .Add("loading.step.sounds", "Tuning the instruments")
+             .Add("loading.step.art", "Unpacking surface detail")
              .Add("loading.step.world", "Charting the system")
              .Add("loading.step.shaders", "Lighting the stars")
              .Add("loading.step.interface", "Setting out the controls")

@@ -777,7 +777,8 @@ namespace LongOrbit.Client
             yield return RunWeeklyEvent();
             yield return RunTerraforming();
             yield return RunBuildQueue();
-            yield return RunStoryCards();   // SmokeRunner.Story: last, so every pinned check above sees the screens it always did
+            yield return RunArtShots();     // SmokeRunner.Art: the art tracks' high-resolution shots and the Credits screen
+            yield return RunStoryCards();  // SmokeRunner.Story: last, so every pinned check above sees the screens it always did
 
             // The closing checks look at the fixed-seed late game, before the story's Start over replaces it.
             _hudEnd = hud.Diagnostics();

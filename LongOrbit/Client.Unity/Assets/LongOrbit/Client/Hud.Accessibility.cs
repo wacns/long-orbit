@@ -90,6 +90,7 @@ namespace LongOrbit.Client
             markers = Btn(card, "set-markers", "", "btn-small", () => { Settings.StatusMarkers = !Settings.StatusMarkers; refresh(); });
             Text(card, Strings.T("hud.settings.markers_note"), "sub");
             refresh();
+            CreditsButton(card);   // Hud.Credits
         }
 
         private static string TextSizeName(TextSize size)

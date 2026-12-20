@@ -26,6 +26,7 @@ namespace LongOrbit.Core
             AddTerraforming(t);
             AddBuildQueue(t);
             AddStory(t);
+            AddCredits(t);
             return t;
         }
 

@@ -49,10 +49,10 @@ namespace LongOrbit.Client
         /// <summary>The safe-area insets ApplySafeArea worked out (left, top, right, bottom), in panel units.</summary>
         private Vector4 _safeInsets;
 
-        /// <summary>True while the introduction, the welcome-back summary, a story card or the Handbook covers the HUD.</summary>
+        /// <summary>True while the introduction, the welcome-back summary, a story card, the Handbook or the credits cover the HUD.</summary>
         public bool OverlayOpen
         {
-            get { return _introPage >= 0 || (_app != null && _app.OfflineReport != null) || _storyCard >= 0 || _helpOpen; }
+            get { return _introPage >= 0 || (_app != null && _app.OfflineReport != null) || _storyCard >= 0 || _helpOpen || _creditsOpen; }
         }
 
         public bool IntroOpen { get { return _introPage >= 0; } }

@@ -1,0 +1,78 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using LongOrbit.Core;
+using UnityEngine;
+using UnityEngine.UIElements;
+
+namespace LongOrbit.Client
+{
+    /// <summary>
+    /// v0.27.0 art: the full run's art section, played just before the story cards. Each art track
+    /// adds its own shots in its own file (SmokeRunner.Planets, .Space, .Hardware, .Ui) by
+    /// implementing one of the partial methods below; a shot is any coroutine, typically one that
+    /// frames something and calls <see cref="HiShot"/>. Every shot must leave the view as it found
+    /// it: the Map tab, nothing selected, the usual system camera. Then the Credits screen.
+    /// </summary>
+    public sealed partial class SmokeRunner
+    {
+        /// <summary>Planet close-ups (implemented in SmokeRunner.Planets).</summary>
+        partial void AddPlanetShots(List<Func<IEnumerator>> shots);
+
+        /// <summary>Sky, stars, galaxy and the post-processing look (implemented in SmokeRunner.Space).</summary>
+        partial void AddSpaceShots(List<Func<IEnumerator>> shots);
+
+        /// <summary>Ships, the station and colonies (implemented in SmokeRunner.Hardware).</summary>
+        partial void AddHardwareShots(List<Func<IEnumerator>> shots);
+
+        /// <summary>The HUD (implemented in SmokeRunner.Ui).</summary>
+        partial void AddUiShots(List<Func<IEnumerator>> shots);
+
+        /// <summary>The art section: every track's shots in a fixed order, then the Credits screen.</summary>
+        private IEnumerator RunArtShots()
+        {
+            var shots = new List<Func<IEnumerator>>();
+            AddPlanetShots(shots);
+            AddSpaceShots(shots);
+            AddHardwareShots(shots);
+            AddUiShots(shots);
+            foreach (var shot in shots) yield return shot();
+            yield return RunCredits();
+        }
+
+        /// <summary>
+        /// A high-resolution capture for judging the art: art_&lt;name&gt;.png at twice the window
+        /// size (1080x1920 from the 540x960 smoke window), after 3 frames, then 3 more frames.
+        /// </summary>
+        private IEnumerator HiShot(string name)
+        {
+            yield return Frames(3);
+            ScreenCapture.CaptureScreenshot(Path.Combine(OutputDir, "art_" + name + ".png"), 2);
+            yield return Frames(3);
+        }
+
+        /// <summary>The Credits &amp; licences screen, opened from the Settings card, and back.</summary>
+        private IEnumerator RunCredits()
+        {
+            var hud = _app.Hud;
+            _app.SetTab(Tab.Command);
+            _app.ClearSelection();
+            yield return Frames(2);
+            hud.ScrollTo("settings-card");
+            Check(hud.Click("credits-open"), "Credits & licences is on the Settings card");
+            yield return Frames(3);
+            Check(hud.CreditsOpen && hud.Has("credits") && hud.ModalPicking == PickingMode.Position, "the Credits screen is showing");
+            CheckNoMissingKeys("on the Credits screen");
+            yield return Shot("32_credits");
+            yield return HiShot("credits");
+            Check(hud.Click("credits-close"), "Close leaves the Credits screen");
+            yield return Frames(2);
+            Check(!hud.OverlayOpen && hud.ModalPicking == PickingMode.Ignore, "the overlay slot lets taps through again after the Credits screen");
+            _app.SetTab(Tab.Map);
+            _app.ClearSelection();
+            _app.StructureVersion++;
+            yield return Frames(3);
+        }
+    }
+}

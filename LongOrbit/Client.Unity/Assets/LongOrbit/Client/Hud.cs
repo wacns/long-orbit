@@ -105,6 +105,33 @@ namespace LongOrbit.Client
             InitAccessibility();
         }
 
+        /// <summary>
+        /// The band of the screen the HUD leaves free for the 3D view, in screen pixels from the top
+        /// (x the top of the band, y its bottom): from the bottom of the top area (resource bar,
+        /// contract card, hint and toasts) to the top of the bottom sheet, or of the tab bar when
+        /// no sheet is shown. The whole screen height until the HUD has a layout. Used to frame the
+        /// camera on what the HUD does not cover.
+        /// </summary>
+        public Vector2 FreeBandPixels()
+        {
+            float screenHeight = Screen.height;
+            if (_root == null || _root.panel == null) return new Vector2(0f, screenHeight);
+            Rect root = _root.worldBound;
+            if (float.IsNaN(root.height) || root.height <= 1f) return new Vector2(0f, screenHeight);
+            float topEnd = _contractHost.worldBound.yMax;
+            if (_guideHint != null && _guideHint.resolvedStyle.display != DisplayStyle.None) topEnd = Mathf.Max(topEnd, _guideHint.worldBound.yMax);
+            if (_toastHost.childCount > 0) topEnd = Mathf.Max(topEnd, _toastHost.worldBound.yMax);
+            Rect sheet = _sheetHost.worldBound;
+            bool sheetShown = _sheetHost.childCount > 0 && sheet.height > 1f;
+            float bottom = sheetShown ? sheet.yMin : _tabbar.worldBound.yMin;
+            if (float.IsNaN(topEnd) || float.IsNaN(bottom)) return new Vector2(0f, screenHeight);
+            // Panel units to pixels: the root fills the screen.
+            float toPixels = screenHeight / root.height;
+            float top = Mathf.Clamp((topEnd - root.yMin) * toPixels, 0f, screenHeight);
+            float end = Mathf.Clamp((bottom - root.yMin) * toPixels, top, screenHeight);
+            return new Vector2(top, end);
+        }
+
         // ------------------------------------------------------------------ element helpers
 
         private static VisualElement Add(VisualElement parent, string classes)
@@ -1412,7 +1439,7 @@ namespace LongOrbit.Client
 
         /// <summary>
         /// The one overlay slot. When several want it: the introduction, then the welcome-back
-        /// summary, then a story card, then the Handbook (Hud.Story, Hud.Help).
+        /// summary, then a story card, then the Handbook, then the credits (Hud.Story, Hud.Help, Hud.Credits).
         /// </summary>
         private void BuildModal()
         {
@@ -1422,6 +1449,7 @@ namespace LongOrbit.Client
             else if (_app.OfflineReport != null) BuildAway(_app.OfflineReport);
             else if (_storyCard >= 0) BuildStoryCard(_storyCard);
             else if (_helpOpen) BuildHelp();
+            else if (_creditsOpen) BuildCredits();   // Hud.Credits
         }
 
         private void BuildAway(SettleReport report)

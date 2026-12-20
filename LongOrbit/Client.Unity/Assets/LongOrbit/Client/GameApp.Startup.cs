@@ -25,6 +25,8 @@ namespace LongOrbit.Client
     ///   save       reading the save (or starting a new game)
     ///   catch_up   settling the time spent away, in one call exactly as before
     ///   sounds     synthesising the sound clips, one per slice, then the camera rig and the audio director
+    ///   art        loading the detail texture layers (ArtCatalog), a slice per texture; without
+    ///              them the game keeps its procedural look
     ///   world      generating the first view's procedural meshes, a batch per slice
     ///   shaders    putting the sky, then the star system, then one of everything that only appears
     ///              later on stage, and drawing each for a frame or more under the loading screen
@@ -130,6 +132,7 @@ namespace LongOrbit.Client
                 Step("save", 6f, true, StepSave),
                 Step("catch_up", 10f, true, StepCatchUp),
                 Step("sounds", 12f, true, StepSounds),
+                Step("art", 8f, true, StepArt),
                 Step("world", 22f, true, StepWorld),
                 Step("shaders", 30f, true, StepShaders),
                 Step("interface", 16f, true, StepInterface),
@@ -406,6 +409,18 @@ namespace LongOrbit.Client
             Rig = gameObject.AddComponent<CameraRig>();
             Rig.Cam = Cam;
             Audio = gameObject.AddComponent<AudioDirector>();
+        }
+
+        private IEnumerator StepArt()
+        {
+            // ArtCatalog never throws and never logs an error: anything missing leaves the
+            // procedural look in place (_LO_ArtReady 0) and the startup goes on.
+            var load = ArtCatalog.LoadAsync();
+            while (load.MoveNext())
+            {
+                StepProgress(ArtCatalog.Progress);
+                yield return null;
+            }
         }
 
         private IEnumerator StepWorld()
