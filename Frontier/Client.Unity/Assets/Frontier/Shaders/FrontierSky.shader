@@ -27,7 +27,7 @@ Shader "Frontier/Sky"
         _DustDark ("Dust Lane Darkness", Range(0,1)) = 0.55
         _Octaves ("Octaves (2 Low, 4 High)", Range(2,4)) = 4
         _StarDensity ("Fine Star Cells per Radian", Range(40,400)) = 170
-        _StarAmount ("Fine Star Share of Cells", Range(0,0.3)) = 0.05
+        _StarAmount ("Fine Star Share of Cells", Range(0,0.3)) = 0.02
         _StarBright ("Fine Star Brightness", Range(0,2)) = 0.55
     }
     SubShader
@@ -184,7 +184,11 @@ Shader "Frontier/Sky"
                 float3 centre = cell + 0.3 + 0.4 * frac(pick * float3(13.13, 71.71, 37.37));
                 float px = length(fwidth(sp));
                 float rad = 0.16 + px;
-                float spark = saturate(1.0 - length(sp - centre) / rad);
+                // Measure across the sphere only: a centre off the sphere radially would otherwise
+                // be lost, and near the grid axes that offset is shared by whole rings of cells.
+                float3 off = sp - centre;
+                off -= d * dot(off, d);
+                float spark = saturate(1.0 - length(off) / rad);
                 spark *= spark;
                 float amount = _StarAmount * (1.0 + band * 1.5) * (1.0 - lane);
                 float has = step(1.0 - amount, frac(pick * 7.77 + 0.3));

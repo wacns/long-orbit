@@ -210,8 +210,10 @@ Shader "Frontier/Planet"
                     // The dot grows with the pixel footprint and dims to match, so far away it
                     // becomes a faint warm haze instead of sparkling.
                     float rad = 0.2 + dirPx * 46.0;
-                    float spot = saturate(1.0 - length(cityP - centre) / rad);
-                    float has = step(1.0 - spread * 0.6 * (0.4 + grain), frac(pick * 7.77 + 0.3));
+                    float3 off = cityP - centre;
+                    off -= dir * dot(off, dir);   // across the surface only (see the sky's star cells)
+                    float spot = saturate(1.0 - length(off) / rad);
+                    float has = step(1.0 - spread * 0.3 * (0.4 + grain), frac(pick * 7.77 + 0.3));
                     float night = 1.0 - smoothstep(-0.25, 0.02, ndl);
                     float cityGlow = spot * spot * has * night * (1.0 - water) * (1.0 - cloud * 0.7) * (0.2 / rad);
                     surface += half3(1.0, 0.72, 0.38) * cityGlow * _CityLights * 1.6;

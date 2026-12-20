@@ -28,7 +28,7 @@ Material:
     - _DustDark: 0.55
     - _Nebula: 1
     - _Octaves: 4
-    - _StarAmount: 0.05
+    - _StarAmount: 0.02
     - _StarBright: 0.55
     - _StarDensity: 170
     m_Colors:

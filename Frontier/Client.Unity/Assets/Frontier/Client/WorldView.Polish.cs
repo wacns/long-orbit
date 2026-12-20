@@ -22,12 +22,15 @@ namespace Frontier.Client
         private const float CoronaFlicker = 0.06f;
         private const float CoronaPhaseWrap = 10000f;      // seconds; the pattern jumps once per wrap
 
-        // Trails: the length is kept roughly constant by deriving the trail's lifetime from the
-        // ship's speed, so slow idle-game ships still show a trail. Lengths and widths in world units.
+        // System-view trails (TrailRenderer): the length is kept roughly constant by deriving the
+        // trail's lifetime from the ship's speed, so slow idle-game ships still show a trail.
+        // Galaxy jump scouts crawl (minutes per lane), so theirs is a streak drawn along the known
+        // flight path instead, full length at once. Lengths and widths in world units.
         private const float TrailLengthSystem = 0.9f, TrailLengthGalaxy = 1.8f;
         private const float TrailWidthScout = 0.085f, TrailWidthHauler = 0.12f, TrailWidthJump = 0.2f;
         private const float TrailLowLength = 0.55f, TrailLowWidth = 0.65f;   // Low quality multipliers
-        private const float TrailMinTime = 0.25f, TrailMaxTime = 10f;
+        private const float TrailMinTime = 0.25f, TrailMaxTime = 14f;
+        private const int StreakPoints = 8;
         private const float TrailJump = 1.5f;              // a per-frame move longer than this is a jump, not flight
         private const float TrailIntensity = 1.4f;
         private static readonly Color TrailScout = new Color(0.37f, 0.94f, 0.9f, 1f);
@@ -56,7 +59,7 @@ namespace Frontier.Client
         private float _coronaPhase;
         private Gradient _scoutGradient, _haulerGradient;
         private AnimationCurve _trailTaper;
-        private readonly System.Collections.Generic.List<TrailState> _jumpTrails = new System.Collections.Generic.List<TrailState>();
+        private readonly System.Collections.Generic.List<LineRenderer> _jumpStreaks = new System.Collections.Generic.List<LineRenderer>();
 
         // ------------------------------------------------------------------ sky
 
@@ -141,7 +144,9 @@ namespace Frontier.Client
             if (_corona == null) return;
             if (_corona.gameObject.activeSelf != show) _corona.gameObject.SetActive(show);
             if (!show) return;
-            _corona.rotation = cam.transform.rotation;
+            // Face the camera position (not just its rotation), so the limb ring stays matched to the
+            // sphere's silhouette away from the screen centre.
+            _corona.rotation = Quaternion.LookRotation(_corona.position - cam.transform.position, cam.transform.up);
             if (!Settings.ReducedMotion) _coronaPhase = (_coronaPhase + Time.unscaledDeltaTime) % CoronaPhaseWrap;
             _coronaMat.SetFloat(PhaseId, _coronaPhase);
         }
@@ -149,18 +154,22 @@ namespace Frontier.Client
         // ------------------------------------------------------------------ engine trails
 
         /// <summary>An additive trail behind a ship's engines, off until the ship flies somewhere.</summary>
+        /// <summary>Shared additive material, taper and colour ramps for every trail and streak; made once.</summary>
+        private void EnsureTrailAssets()
+        {
+            if (_trailMat != null) return;
+            _trailMat = new Material(_app.AdditiveMaterial);
+            _trailMat.SetFloat("_Intensity", TrailIntensity);
+            _trailMat.SetFloat("_Soft", 0f);
+            _trailMat.SetFloat("_EdgeSoft", 1f);
+            _trailTaper = new AnimationCurve(new Keyframe(0f, 1f), new Keyframe(1f, 0.15f));
+            _scoutGradient = TrailGradient(TrailScout);
+            _haulerGradient = TrailGradient(TrailHauler);
+        }
+
         private TrailState NewTrail(Transform ship, ShipRole role, float engineZ, float width, float length)
         {
-            if (_trailMat == null)
-            {
-                _trailMat = new Material(_app.AdditiveMaterial);
-                _trailMat.SetFloat("_Intensity", TrailIntensity);
-                _trailMat.SetFloat("_Soft", 0f);
-                _trailMat.SetFloat("_EdgeSoft", 1f);
-                _trailTaper = new AnimationCurve(new Keyframe(0f, 1f), new Keyframe(1f, 0.15f));
-                _scoutGradient = TrailGradient(TrailScout);
-                _haulerGradient = TrailGradient(TrailHauler);
-            }
+            EnsureTrailAssets();
             var go = new GameObject("Trail");
             go.transform.SetParent(ship, false);
             go.transform.localPosition = new Vector3(0f, 0f, engineZ);
@@ -228,15 +237,58 @@ namespace Frontier.Client
                 : NewTrail(ship, role, -0.45f, TrailWidthScout, TrailLengthSystem);
         }
 
-        /// <summary>Trail for a new galaxy-map jump scout; kept in step with the ship pool.</summary>
-        private void AddJumpTrail(Transform ship)
+        /// <summary>
+        /// Streak for a new galaxy-map jump scout, kept in step with the ship pool. A child of the
+        /// ship, so it hides with it; its points are in world space.
+        /// </summary>
+        private void AddJumpStreak(Transform ship)
         {
-            _jumpTrails.Add(NewTrail(ship, ShipRole.Scout, -0.45f, TrailWidthJump, TrailLengthGalaxy));
+            EnsureTrailAssets();
+            var lr = NewLine("Streak", ship, TrailWidthJump, Color.white, false);
+            lr.sharedMaterial = _trailMat;
+            lr.positionCount = StreakPoints;
+            lr.widthCurve = _trailTaper;
+            lr.colorGradient = _scoutGradient;
+            lr.textureMode = LineTextureMode.Stretch;
+            lr.numCornerVertices = 0;
+            _jumpStreaks.Add(lr);
         }
 
-        private void TickJumpTrail(int index, int missionId, Vector3 move)
+        /// <summary>Where a travelling jump scout is at smoothed progress <paramref name="s"/> (0..1) from start to stop.</summary>
+        private static Vector3 JumpPath(Vector3 start, Vector3 stop, float s)
         {
-            if (index >= 0 && index < _jumpTrails.Count) TickTrail(_jumpTrails[index], true, true, move, missionId);
+            return Vector3.Lerp(start, stop, s) + Vector3.up * Mathf.Sin(s * Mathf.PI) * 1.5f;
+        }
+
+        /// <summary>Where a jump scout that has arrived circles its star, at an orbit angle in radians.</summary>
+        private static Vector3 JumpOrbit(Vector3 end, float angle)
+        {
+            return end + new Vector3(Mathf.Cos(angle) * 1.4f, 0.4f, Mathf.Sin(angle) * 1.4f);
+        }
+
+        /// <summary>Lays the streak back along the flight path from progress <paramref name="s"/>, ending at the start star.</summary>
+        private void PlaceJumpStreak(int index, Vector3 start, Vector3 stop, float s)
+        {
+            if (index < 0 || index >= _jumpStreaks.Count) return;
+            var lr = _jumpStreaks[index];
+            bool low = Settings.Quality == GraphicsQuality.Low;
+            float length = TrailLengthGalaxy * (low ? TrailLowLength : 1f);
+            // The arc is a little longer than the chord; 1.15 keeps the streak close to its length.
+            float ds = length / Mathf.Max(Vector3.Distance(start, stop) * 1.15f, 0.01f) / (StreakPoints - 1);
+            for (int k = 0; k < StreakPoints; k++) lr.SetPosition(k, JumpPath(start, stop, Mathf.Max(0f, s - k * ds)));
+            lr.widthMultiplier = TrailWidthJump * (low ? TrailLowWidth : 1f);
+        }
+
+        /// <summary>Lays the streak back along the arrival orbit from <paramref name="angle"/>.</summary>
+        private void PlaceJumpOrbitStreak(int index, Vector3 end, float angle)
+        {
+            if (index < 0 || index >= _jumpStreaks.Count) return;
+            var lr = _jumpStreaks[index];
+            bool low = Settings.Quality == GraphicsQuality.Low;
+            float length = TrailLengthGalaxy * (low ? TrailLowLength : 1f);
+            float da = length / 1.4f / (StreakPoints - 1);
+            for (int k = 0; k < StreakPoints; k++) lr.SetPosition(k, JumpOrbit(end, angle - k * da));
+            lr.widthMultiplier = TrailWidthJump * (low ? TrailLowWidth : 1f);
         }
 
         // ------------------------------------------------------------------ city lights
