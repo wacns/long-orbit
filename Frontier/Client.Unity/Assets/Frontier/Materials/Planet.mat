@@ -40,6 +40,7 @@ Material:
     - _SeaLevel: 0
     - _SelfLit: 0
     - _Terminator: 0.6
+    - _Terraform: 0
     - _Turbulence: 0
     - _Variation: 0
     - _Wrap: 0.12
@@ -61,5 +62,6 @@ Material:
     - _ShallowColor: {r: 0.24999997, g: 0.77, b: 0.78999996, a: 0}
     - _Steps: {r: 0.42, g: 0.55, b: 0.68, a: 0.02}
     - _Storm: {r: 0, g: -0.3, b: 0.95, a: 0}
+    - _TerraColor: {r: 0.29999998, g: 0.58, b: 0.24999997, a: 1}
   m_BuildTextureStacks: []
   m_AllowLocking: 1
