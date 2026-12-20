@@ -1,7 +1,203 @@
-# Balance pass, v0.14.0
+# Balance
 
-What the pacing simulator found when it played 30 days of Project Frontier, what was changed
-(rules version 8), and what is still open. All numbers are prototype tuning (spec section 2).
+What the pacing simulator found when it played 30 days of Project Frontier, what was changed,
+and what is still open. All numbers are prototype tuning (spec section 2).
+
+- **v0.16.0 (rules version 9): the late game.** Megaprojects, auto-sell above a reserve, and
+  Autonomous Operations moved deeper. See the next section.
+- **v0.14.0 (rules version 8): the balance pass.** Long-term ladders priced for a built-up
+  economy. See "Balance pass, v0.14.0" below.
+
+# The late game, v0.16.0
+
+The v0.14.0 pass left three problems open (its "Remaining concerns", below):
+
+1. Engaged players banked 50-240M credits from week 2 with nothing to spend them on.
+2. Alloy auto-sell was all-or-nothing. Saving alloy for a jump or the station meant switching
+   it off, and then a full station stalled every alloy route for whole absences.
+3. Autonomous Operations (24-hour accrual) finished 45 minutes into the first session, so the
+   12-hour away limit never mattered.
+
+## What changed
+
+### Megaprojects (`Core/Megaprojects.cs`)
+
+Six great works built at the home system, five stages each, one stage at a time across the
+empire. A stage is paid at once (credits, station alloy, research data) and finishes through the
+settlement job loop like a station upgrade, so settling in one piece or many gives the same
+state. Each finished stage is a permanent bonus added to the research effect groups, so the
+existing ceilings apply (`Game.Bonus` sums research and stages). They open at command station
+level 6.
+
+| Project | Stages 1 / 2 / 3 / 4 / 5 | Complete |
+|---|---|---|
+| Orbital Ring | +25% storage / +1 hauler bay / +25% storage / +1 hauler bay / +50% storage | +100% storage at colonies and the station, 2 more haulers |
+| Dyson Lattice | +15% generator output each | +75% generator output |
+| Deep-Space Array | +15% lab / surveys 10% faster / +15% lab / 10% faster / +15% lab | +45% laboratory output, surveys 20% faster |
+| Trade Concourse | +10% market / +10% hauler capacity / +10% / +10% / +10% market | ore and alloy sell for +30%, +20% hauler capacity |
+| Stellar Foundry | +15% refining / +10% extraction / +15% / +10% / +15% refining | +45% refinery throughput, +20% extraction |
+| Hyperlane Beacon | jumps 10% cheaper / 10% quicker / 10% cheaper / 10% quicker / 10% cheaper | jumps cost 30% fewer credits and take 20% less time (gate jumps too) |
+
+Every project prices its stages from the same table, so the order is the player's choice:
+
+| Stage | 1 | 2 | 3 | 4 | 5 | Project |
+|---|---|---|---|---|---|---|
+| Credits | 4M | 6.4M | 10.2M | 16.4M | 26.2M | 63M |
+| Alloy | 1,000 | 1,600 | 2,560 | 4,096 | 6,554 | 15,810 |
+| Data | 20K | 32K | 51K | 82K | 131K | 316K |
+| Time | 2 h | 3 h | 4.5 h | 6.8 h | 10.1 h | 26 h |
+
+- **Credits and data rise with each project already complete:** +25% each, so the sixth
+  project costs 2.25 times the first (142M). All six cost about 615M. Alloy does not rise.
+- **Why these prices:** a built-up economy earns about 1M credits an hour, so one project is two
+  to five days of income, depending on what else the player buys. Data has had no use after the
+  research tree (a few days in); stages give it one.
+- **Alloy fits the station:** stage 5 (6,554) fits the level 10 station without research,
+  the level 6 station with Deep Storage, and the largest reserve option.
+- **Bounded:** with every research project and every stage, each reduction group stays at least
+  10 points under the 75% ceiling, and each bonus group far under the 300% one
+  (`MegaprojectTests.EveryBonusStaysUnderItsCeilingWithAllResearchAndEveryStage`).
+- **State:** `GameState.Megaprojects`, a list of {Id, Stages, EndMs} sorted by id; an entry
+  appears with its first stage. Older saves load with an empty list.
+
+### Auto-sell above a reserve
+
+Ore and alloy deliveries to the station are now kept until the station holds the reserve and
+sold beyond it. The Command tab's button cycles through the options:
+
+- **Alloy:** sell all, 100, 500, 2,000, 5,000, 10,000, 50,000, keep all.
+- **Ore:** sell all, 1,000, 5,000, 20,000, 100,000, keep all.
+
+A reserve works as the station's storage at most. So the largest option fills the station and
+sells only what no longer fits; unlike "keep all", the routes never stall.
+
+**Old saves:** the reserve fields are new (`OreReserve`, `AlloyReserve`, default 0) and the
+auto-sell switches keep their meaning. `AutoSellAlloy = true` reads as reserve 0 (sell
+everything) and `false` as keep everything, exactly as before (`ReserveTests.OldSavesKeepTheirAutoSellBehaviour`).
+
+**Exactness under the fast-forward.** `Economy.Tick` is piecewise affine: every quantity is a
+min of affine terms of the state, and each min is recorded in the `ClampLog` so the fast-forward
+can prove two ticks repeat and skip ahead until a recorded gap would close. A sold route with a
+reserve now does:
+
+```
+moved = min(rate, source)                    (recorded, as before)
+kept  = min(moved, max(0, reserve - stock))  (two more recorded clamps)
+stock += kept;  credits += (moved - kept) * price
+```
+
+There is no branch on the state outside the log: the `if (Reserve > 0)` reads the plan, which
+is constant between jobs. The reserve is clamped to the station's storage when the plan is
+built, and a route with reserve 0 runs exactly the old code (same clamps, same results). The
+route's limit (shown in the HUD, read by the bot) still comes from the haul clamp. New tests
+compare the fast-forward with tick-by-tick on 1,500 random plans with reserves and check that
+splitting an interval never changes the result (`ReserveTests`).
+
+### Autonomous Operations moved deeper
+
+| | Before | After |
+|---|---|---|
+| Autonomous Operations (24 h) | 80 data, 20 alloy, 5 min, needs Deep Storage | 150K data, 400 alloy, 90 min, needs Colonial Charter and Sector Gate |
+| Long Watch (36 h) | 300 data, 100 alloy, 40 min | 200K data, 600 alloy, 90 min |
+
+- **Why the time could not grow:** `ResearchTreeTests` pins every project at 90 minutes at most,
+  and at least as long and as dear as its prerequisites. That rules out a longer project, and
+  Long Watch has to follow.
+- **Why prerequisites alone were not enough:** an engaged player finishes the whole tree on day
+  1, so the latest prerequisites (Sector Gate, Colonial Charter) still left it 15 hours in.
+- **Why so much data:** data piles up with nothing to spend it on. A sweep from 1,500 to 300K
+  data showed no effect below about 50K; 150K puts it on day 1-1.2 for an engaged player.
+  Casual and daily players are held back by the prerequisites and their visits, not the data.
+
+## Pacing before and after
+
+Five seeds × three profiles × 30 days. "Before" is v0.15.0: its rules (`PacingReport.V015Config`)
+played by the v0.15.0 bot (`PacingBot.V015`: all-or-nothing auto-sell, no megaprojects, the old
+research order). It reproduces the v0.15.0 report exactly. "After" is v0.16.0 with the new bot:
+
+- it sets the alloy reserve to the smallest option covering the next research, station level,
+  jump and megaproject stage;
+- from station level 8 it builds megaprojects in a fixed order (Trade Concourse, Stellar
+  Foundry, Orbital Ring, Deep-Space Array, Hyperlane Beacon, Dyson Lattice);
+- it saves for a stage once it is within 8 hours of income, holding jumps back as it does for
+  the station;
+- once the station is finished, it also buys facility levels costing up to 8 hours of income.
+
+| | Engaged before → after | Casual before → after | Daily before → after |
+|---|---|---|---|
+| **Credits banked, day 14** | **67-133M → 2-13M** | 144-243M → 39-107M | 170-263M → 96-137M |
+| **Credits banked, day 29** | **109-236M → 6-16M** | 421-611M → 37-218M | 400-585M → 412-525M |
+| First megaproject stage | - → d1.0-d1.2 | - → d1.0-d2.0 | - → d1.5-d3.5 |
+| Megaproject stages / projects done by day 29 | - → 13-19 / 2-3 | - → 24-30 / 4-6 | - → 13-18 / 2-3 |
+| First project complete | - → d13.7-d19.9 | - → d6.9-d10.4 | - → d8.9-d9.9 |
+| Autonomous Operations | 45 min → d1.0-d1.2 | 45 min → d2.6 | 45 min → d4.5 |
+| Production lost to the away limit (30 days) | 0 → 0 h | 0 → 4 h | 0-1 → 60 h |
+| Production income, day 1 / 29 (per hour) | 0.6-1.0M / 0.9-1.1M → 0.8-1.1M / 1.4-1.7M | 0.3-0.6M / 1.0-1.2M → 0.3-0.6M / 1.5-1.8M | 0.3-0.6M / 0.9-1.2M → 0.2-0.3M / 1.4-1.6M |
+| Station level 10 | d3.2-d7.6 → d6.0-d9.4 | d3.6-d14.0 → d3.6-d6.6 | d4.5-d21.5 → d6.5 |
+| First facility at level 10 | 22h-d3.2 → 8h-d2.0 | d6.9-d10.0 → d2.0-d3.0 | d4.5-d15.5 → d3.5-d5.5 |
+| Every facility maxed | d9-d15 → d9-d11 | d16-d20 → d8-d9 | never → d19-d23 |
+| Sectors by day 29 | 17-21 → 18-22 | 6-7 → 10-12 | 3-4 → 6 |
+| Commissions by day 29 | 155-183 → 164-189 | 71-80 → 80-82 | 44-49 → 49-53 |
+| Check-ins with nothing to do (after day 1) | 0-11 of 203 → 1-52 of 203 | 0-2 of 58 → 0 | 0 → 0 |
+
+What it shows:
+
+- **The pile-up is gone for engaged players:** they hold 2-16M at the end of each sampled day after day 10
+  (the test allows at most 50M). Megaprojects (13-19 stages) and jumps take every credit. Casual players build four to six
+  projects and end the month with a tenth to a third of what they banked before.
+- **The reserve removes the alloy wall.** Casual and daily players no longer lose whole absences
+  of alloy production while saving for the station or a jump. Their station 10 comes days to
+  weeks earlier, every facility gets maxed (daily players never managed it), and they open
+  roughly twice as many sectors. An engaged player's credits now set the pace of jumps rather
+  than alloy, which is why their station 10 comes a few days later: jumps compete for it.
+- **The away limit matters again.** A once-a-day player loses half of each of the first four
+  days to the 12-hour limit (60 hours of production), then has 24 hours. Engaged players never
+  meet it (their nights are 9 hours).
+- **Income is higher late** (+40-50% by day 29) from Trade Concourse and Stellar Foundry: a
+  reward for the 63M+ a project costs.
+
+## Pacing tests changed
+
+`PacingTests` still runs four 30-day games (about 5 seconds; the suite takes about 8).
+
+**New tests:**
+
+- `MegaprojectsAreTheLateGameCreditSink`:
+  - Engaged: the first stage between hour 12 and day 7, at least one project complete and ten
+    stages by day 30, never more than 50M banked after day 10.
+  - Casual: three projects by day 30 and at most 150M banked.
+  - Daily: one project by day 30.
+- `TheAwayLimitMattersUntilTheSecondDay`:
+  - Autonomous Operations on day 0.75-3 (Engaged), 1.5-5 (Casual), 3-8 (Daily);
+  - a daily player loses 24-120 hours to the limit.
+
+**Bands moved**, each because alloy is now sold above a reserve (the bands had been set by alloy
+stalls):
+
+- **Casual station 10:** not before day 3 (was day 4). Seed 7 now reaches it on day 3.6.
+- **Daily station 10:** not before day 5 (was day 7). It now comes on day 6.5.
+- **First level-10 facility (Engaged):** not before hour 6 (was 18). It is usually a generator
+  at 564K, bought at 8-14 hours now that alloy for upgrades is always at hand.
+- **Check-ins with nothing to do (Engaged):** at most a third (was a quarter). Saving for 4-50M
+  stages means some check-ins only find the stage under way. Seed 99 has 52 of 203. The quarter
+  was met before only because credits piled up.
+
+## Remaining concerns (v0.16.0)
+
+- **Daily players still bank 400-500M.** One check-in a day starts at most one stage, so they
+  build 13-18 stages a month. A queue, or stages that take a day and cost more, would fix it;
+  both change the "one stage at a time" design.
+- **Engaged dead air.** Up to a quarter of late check-ins of an engaged player find nothing to
+  buy: a stage is under way and the next jump waits for a scout or credits. Smaller things to
+  buy late (for example a scout or hauler upgrade line) would fill them.
+- **Autonomous Operations costs 150K data.** That is out of scale with the rest of the tree
+  (at most 800), because data piles up with no sink until megaprojects. A later pass could
+  rescale data across the board.
+- **Faster mid-game for casual and daily players.** Without the alloy wall, station 10 and
+  maxed facilities come one to two weeks earlier for them. That is the point of the reserve,
+  but those ladders are now shorter than the v0.14.0 pass intended.
+
+# Balance pass, v0.14.0
 
 ## Summary
 
@@ -102,6 +298,8 @@ A typical person is slower, so read Engaged as "how fast it can go" and Casual o
   dotnet test Tests\Frontier.Core.Tests --filter PacingReport.WriteFullReport
   ```
 
+  Since v0.16.0 "before" is v0.15.0 (`PacingReport.V015Config` played by `PacingBot.V015`); the
+  v0.14.0 baseline is still `PacingReport.BaselineConfig`.
   "Before" is the old balance rebuilt from config (`PacingReport.BaselineConfig`). The one
   exception is the Architect milestone target: milestones are static, and the target does not
   affect pacing.
@@ -424,7 +622,7 @@ Run against the old balance, three of these tests fail, one for each change:
 
 ## Remaining concerns
 
-### Credits pile up late
+### Credits pile up late (addressed in v0.16.0: megaprojects)
 
 An engaged player banks 50-100M from week 2. Once the station and facilities are done, jumps
 are the only credit sink, and their pace is set by scout flight time and alloy as much as by
@@ -435,7 +633,7 @@ credits. A late-game sink is needed if credits should keep meaning something:
 - a credit price on research;
 - more station levels.
 
-### Auto-sell is all-or-nothing
+### Auto-sell is all-or-nothing (addressed in v0.16.0: sell above a reserve)
 
 With alloy auto-sell on, nothing reaches station storage. With it off, the station fills in
 minutes at mid-game rates and every alloy route stalls.
@@ -448,7 +646,7 @@ bot accepts that stall only for large needs; real players will notice it.
 **Suggestion:** auto-sell above a reserve the player sets. This is a Core and HUD change, so it
 was not made here.
 
-### Offline caps are generous
+### Offline caps are generous (addressed in v0.16.0: Autonomous Operations moved deeper)
 
 Autonomous Operations (24 h) is cheap and early, so the 12-hour base cap is felt only in the
 first hour, and a player returning once a day loses nothing.

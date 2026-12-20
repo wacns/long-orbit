@@ -4,7 +4,8 @@ using Xunit;
 namespace Frontier.Core.Tests.Pacing
 {
     /// <summary>
-    /// Locks in the pacing of the v0.14.0 balance pass (docs/BALANCE.md). The simulated player
+    /// Locks in the pacing of the v0.14.0 balance pass and the v0.16.0 late game (megaprojects,
+    /// auto-sell above a reserve, a later Autonomous Operations; docs/BALANCE.md). The simulated player
     /// (PacingSim) plays 30 days of game time; these tests check broad bands, not exact numbers,
     /// so ordinary tuning passes but a change that makes a ladder race or stall again fails.
     /// Bands come from five seeds per profile, with margin; each run happens once and is shared.
@@ -64,8 +65,11 @@ namespace Frontier.Core.Tests.Pacing
                 Assert.True(r.DayStats[Days - 1].StationLevel == r.Game.Config.StationMaxLevel, Why(r));
             }
             foreach (var r in EngagedRuns()) Assert.InRange(r.FirstHours("station", 10), 48, 21 * 24);
-            Assert.True(Casual.Value.FirstHours("station", 10) >= 4 * 24, Why(Casual.Value));
-            Assert.True(Daily.Value.FirstHours("station", 10) >= 7 * 24, Why(Daily.Value));
+            // Since v0.16.0 alloy is sold above a reserve, so saving the 1,735 alloy for level 10 no
+            // longer stalls the routes for whole absences: Casual and Daily reach it days earlier
+            // (day 3.6-6.6 and 6.5; it was day 10-14 and 14-21). Credits set the date now.
+            Assert.True(Casual.Value.FirstHours("station", 10) >= 3 * 24, Why(Casual.Value));
+            Assert.True(Daily.Value.FirstHours("station", 10) >= 5 * 24, Why(Daily.Value));
         }
 
         [Fact]
@@ -76,7 +80,9 @@ namespace Frontier.Core.Tests.Pacing
                 // Plenty still to build after three days; everything maxed by the end of week three.
                 Assert.True(r.DayStats[2].LevelsToMax >= 10, Why(r) + ", levels to max on day 3: " + r.DayStats[2].LevelsToMax);
                 Assert.Equal(0, r.DayStats[20].LevelsToMax);
-                Assert.True(r.FirstHours("facility", 10) >= 18, Why(r));
+                // The first level 10 (usually a generator at 564K) comes at 8 h to day 2 since alloy is
+                // sold above a reserve (v0.16.0): no stalled alloy routes in the first evening.
+                Assert.True(r.FirstHours("facility", 10) >= 6, Why(r));
             }
             Assert.True(Casual.Value.DayStats[6].LevelsToMax >= 10, Why(Casual.Value));
         }
@@ -125,6 +131,52 @@ namespace Frontier.Core.Tests.Pacing
             Assert.InRange(Daily.Value.FirstHours("sector", 2), 0, 14 * 24);
         }
 
+        // ------------------------------------------------------------------ megaprojects (v0.16.0)
+
+        private static long MostBanked(PacingResult r, int fromDay)
+        {
+            long most = 0;
+            for (int d = fromDay; d < r.DayStats.Count; d++) most = Math.Max(most, r.DayStats[d].Credits);
+            return most;
+        }
+
+        [Fact]
+        public void MegaprojectsAreTheLateGameCreditSink()
+        {
+            foreach (var r in EngagedRuns())
+            {
+                // The first stage in the first week (day 1 in practice), not in the first session.
+                Assert.InRange(r.FirstHours("mega", 1), 12, 7 * 24);
+                // At least one whole project and ten stages in the month (two to three and 13-19).
+                Assert.True(r.DayStats[Days - 1].MegaComplete >= 1, Why(r));
+                Assert.True(r.DayStats[Days - 1].MegaStages >= 10, Why(r) + ", stages by day 30: " + r.DayStats[Days - 1].MegaStages);
+                // Credits no longer pile up: an engaged player banked 50-110M from week two in v0.15.0.
+                Assert.True(MostBanked(r, 10) <= 50L * 1_000_000 * Units.Credits, Why(r) + ", most banked after day 10: " + PacingResult.Short(MostBanked(r, 10)));
+            }
+            // Casual players build most of them (4-6 projects); daily players one stage a visit.
+            Assert.True(Casual.Value.DayStats[Days - 1].MegaComplete >= 3, Why(Casual.Value));
+            Assert.True(Casual.Value.DayStats[Days - 1].Credits <= 150L * 1_000_000 * Units.Credits, Why(Casual.Value));
+            Assert.True(Daily.Value.DayStats[Days - 1].MegaComplete >= 1, Why(Daily.Value));
+        }
+
+        [Fact]
+        public void TheAwayLimitMattersUntilTheSecondDay()
+        {
+            // Autonomous Operations (24 h away) is a mid-game goal since v0.16.0: day 1-2 for an
+            // engaged player (it was 45 minutes in), day 2-3 for a casual one, day 4-5 for a daily one.
+            foreach (var r in AllRuns())
+            {
+                double at = r.FirstHours("research", "Autonomous Operations");
+                double from = r.Profile == PlayerProfile.Engaged ? 18 : r.Profile == PlayerProfile.Casual ? 36 : 72;
+                double to = r.Profile == PlayerProfile.Engaged ? 3 * 24 : r.Profile == PlayerProfile.Casual ? 5 * 24 : 8 * 24;
+                Assert.InRange(at, from, to);
+            }
+            // A once-a-day player now loses half of each of the first days' production to the cap.
+            double capped = 0;
+            foreach (var d in Daily.Value.DayStats) capped += d.CappedHours;
+            Assert.InRange(capped, 24, 120);
+        }
+
         // ------------------------------------------------------------------ no dead air
 
         [Fact]
@@ -140,7 +192,10 @@ namespace Frontier.Core.Tests.Pacing
             {
                 int empty = 0, checkIns = 0;
                 for (int d = 1; d < r.DayStats.Count; d++) { empty += r.DayStats[d].EmptyCheckIns; checkIns += r.DayStats[d].CheckIns; }
-                Assert.True(empty * 4 <= checkIns, "seed " + r.Seed + ": " + empty + " of " + checkIns + " check-ins had nothing to do");
+                // At most a third: since v0.16.0 an engaged player saves for megaproject stages of
+                // 4-50M, so some check-ins only find the stage under way (it was a quarter while
+                // credits simply piled up).
+                Assert.True(empty * 3 <= checkIns, "seed " + r.Seed + ": " + empty + " of " + checkIns + " check-ins had nothing to do");
             }
         }
 

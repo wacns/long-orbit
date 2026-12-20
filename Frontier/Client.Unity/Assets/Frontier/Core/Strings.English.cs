@@ -10,7 +10,8 @@ namespace Frontier.Core
         private static StringTable BuildEnglish()
         {
             var t = new StringTable("en", false);
-            AddDefinitions(t, GameConfig.CreateDefault());
+            var config = GameConfig.CreateDefault();
+            AddDefinitions(t, config);
             AddCore(t);
             AddNames(t);
             AddHud(t);
@@ -18,6 +19,7 @@ namespace Frontier.Core
             AddGuide(t);
             AddMilestones(t);
             AddAccessibility(t);
+            AddMegaprojects(t, config);
             return t;
         }
 
@@ -359,8 +361,6 @@ namespace Frontier.Core
              .Add("hud.command.intro", "Everything your haulers deliver arrives here. Alloy kept in stock pays for upgrades and research.")
              .Add("hud.command.sell_ore", "Sell all ore  (+{0} cr)")
              .Add("hud.command.sell_alloy", "Sell all alloy  (+{0} cr)")
-             .Add("hud.command.auto_ore", "Sell ore on arrival: {0}")
-             .Add("hud.command.auto_alloy", "Sell alloy on arrival: {0}")
              .Add("hud.command.away", "While you are away")
              .Add("hud.command.away_text", "Colonies and haulers keep working for up to {0} hours after you close the game. Research, construction and surveys always finish on time.")
              .Add("hud.command.relief", "If your credits ever fall below {0}, the station tops them back up slowly, so you can never be stuck with nothing to build.")

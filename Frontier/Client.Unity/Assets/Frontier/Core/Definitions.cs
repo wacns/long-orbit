@@ -66,6 +66,11 @@ namespace Frontier.Core
 
         /// <summary>Lets gas giants be settled with orbital platforms (see Game.CanSettle).</summary>
         OrbitalPlatforms = 19,
+
+        // Added in rules version 9 (v0.16.0), for megaproject stages.
+
+        /// <summary>Raises the hauler limit by Value ships.</summary>
+        HaulerSlots = 20,
     }
 
     /// <summary>The three branches of the research tree (spec: propulsion, industry, development).</summary>
@@ -186,7 +191,8 @@ namespace Frontier.Core
         // 6: orbital platforms on gas giants and the Gas Harvester (v0.12.0).
         // 7: milestones (v0.13.0).
         // 8: balance pass (v0.14.0): facility levels 6-10, station levels 7-10 and commissions (docs/BALANCE.md).
-        public int RulesVersion = 8;
+        // 9: megaprojects, auto-sell above a reserve, Autonomous Operations deeper in the tree (v0.16.0).
+        public int RulesVersion = 9;
         public int GenVersion = 1;
 
         public long StartCredits = 400;
@@ -216,6 +222,14 @@ namespace Frontier.Core
 
         public long StationOreCap = 3000;
         public long StationAlloyCap = 1500;
+
+        // Auto-sell above a reserve (v0.16.0): deliveries to the station are kept until it holds the
+        // reserve and sold beyond it. The HUD cycles through these amounts (whole units), then
+        // "keep everything" (auto-sell off). A reserve works as the station's storage at most, so
+        // the largest option fills the station and sells only what no longer fits: unlike "keep
+        // everything", the routes never stall at a full station.
+        public long[] OreReserveSteps = { 0, 1000, 5000, 20000, 100000 };
+        public long[] AlloyReserveSteps = { 0, 100, 500, 2000, 5000, 10000, 50000 };
         public long ColonyOreCapPerTier = 600;
         public long ColonyAlloyCapPerTier = 300;
         public long DepotOrePerLevel = 1500;
@@ -323,9 +337,30 @@ namespace Frontier.Core
         /// <summary>Shortest a timed job (survey, jump, construction, hauler round trip) can become.</summary>
         public int MinJobSeconds = 1;
 
+        // Megaprojects (v0.16.0, Megaprojects.cs): the late-game credit sink. Every project prices
+        // its stages from the same table, so the order is the player's choice. Stage s (1 to 5)
+        // costs the base grown by the growth factor s - 1 times: 4M, 6.4M, 10.2M, 16.4M and 26.2M
+        // credits (63M a project, two to five days of a built-up economy), 1,000 to 6,554 alloy
+        // and 20K to 131K data, and takes 2 to 10 hours. Every megaproject already complete adds
+        // MegaCompletedPermille to the credits and data of later stages (the sixth costs 2.25x
+        // the first); alloy stays as it is, so every stage still fits the station.
+        /// <summary>Command station level needed before the first megaproject stage can start.</summary>
+        public int MegaMinStationLevel = 6;
+        public int MegaCompletedPermille = 250;
+        public long MegaBaseCredits = 4_000_000;
+        public int MegaCreditGrowthPermille = 1600;
+        public long MegaBaseAlloy = 1000;
+        public int MegaAlloyGrowthPermille = 1600;
+        public long MegaBaseData = 20_000;
+        public int MegaDataGrowthPermille = 1600;
+        public int MegaBaseSeconds = 2 * 3600;
+        public int MegaTimeGrowthPermille = 1500;
+
         public readonly Dictionary<FacilityType, FacilityDef> Facilities = new Dictionary<FacilityType, FacilityDef>();
         public readonly List<ResearchDef> Research = new List<ResearchDef>();
         public readonly List<ContractDef> Contracts = new List<ContractDef>();
+        /// <summary>The megaprojects, in display order. Ids are stored in saves.</summary>
+        public readonly List<MegaprojectDef> Megaprojects = new List<MegaprojectDef>();
 
         public const int ResearchJumpDrive = 6;
         public const int ResearchSectorGate = 21;
@@ -385,7 +420,11 @@ namespace Frontier.Core
             c.Research.Add(new ResearchDef { Id = 4, Branch = I, Name = "Smelting Arrays", Blurb = "+30% refinery throughput.", CostData = 45, CostAlloy = 10, Seconds = 120, Prereqs = new[] { 1 }, Effect = EffectKind.RefinePermille, Value = 300 });
             c.Research.Add(new ResearchDef { Id = 5, Branch = D, Name = "Deep Storage", Blurb = "Doubles storage at colonies and the station.", CostData = 40, Seconds = 90, Prereqs = new[] { 2 }, Effect = EffectKind.StoragePermille, Value = 1000 });
             c.Research.Add(new ResearchDef { Id = ResearchJumpDrive, Branch = P, Name = "Jump Drive", Blurb = "Lets your scouts jump to neighbouring star systems.", CostData = 90, CostAlloy = 30, Seconds = 240, Prereqs = new[] { 2, 3 }, Effect = EffectKind.JumpDrive, Value = 0 });
-            c.Research.Add(new ResearchDef { Id = 7, Branch = D, Name = "Autonomous Operations", Blurb = "Colonies keep producing for 24 hours while you are away (was 12).", CostData = 80, CostAlloy = 20, Seconds = 300, Prereqs = new[] { 5 }, Effect = EffectKind.AccrualHours, Value = 24 });
+            // Rules version 9 (v0.16.0): Autonomous Operations follows the Colonial Charter and the
+            // Sector Gate at a mid-game price (was 80 data, 20 alloy, 5 minutes after Deep Storage),
+            // so the 12-hour away limit lasts into the second day instead of the first hour
+            // (docs/BALANCE.md). Long Watch, which needs it, moved up with it.
+            c.Research.Add(new ResearchDef { Id = 7, Branch = D, Name = "Autonomous Operations", Blurb = "Colonies keep producing for 24 hours while you are away (was 12).", CostData = 150000, CostAlloy = 400, Seconds = 5400, Prereqs = new[] { 20, ResearchSectorGate }, Effect = EffectKind.AccrualHours, Value = 24 });
             c.Research.Add(new ResearchDef { Id = 8, Branch = D, Name = "Data Lattice", Blurb = "+40% laboratory output.", CostData = 60, Seconds = 120, Prereqs = new[] { 3 }, Effect = EffectKind.LabPermille, Value = 400 });
 
             // Propulsion: scouts and haulers.
@@ -405,7 +444,7 @@ namespace Frontier.Core
 
             // Development: colonies, the station and time away.
             c.Research.Add(new ResearchDef { Id = 18, Branch = D, Name = "Trade Exchange", Blurb = "Ore and alloy sell for 20% more at the station.", CostData = 120, CostAlloy = 30, Seconds = 600, Prereqs = new[] { 5 }, Effect = EffectKind.MarketPermille, Value = 200 });
-            c.Research.Add(new ResearchDef { Id = 19, Branch = D, Name = "Long Watch", Blurb = "Colonies keep producing for 36 hours while you are away.", CostData = 300, CostAlloy = 100, Seconds = 2400, Prereqs = new[] { 7 }, Effect = EffectKind.AccrualHours, Value = 36 });
+            c.Research.Add(new ResearchDef { Id = 19, Branch = D, Name = "Long Watch", Blurb = "Colonies keep producing for 36 hours while you are away.", CostData = 200000, CostAlloy = 600, Seconds = 5400, Prereqs = new[] { 7 }, Effect = EffectKind.AccrualHours, Value = 36 });
             c.Research.Add(new ResearchDef { Id = 20, Branch = D, Name = "Colonial Charter", Blurb = "Lets you run a seventh colony.", CostData = 500, CostAlloy = 180, Seconds = 3600, Prereqs = new[] { 8, 18 }, Effect = EffectKind.ColonySlots, Value = 1 });
             // Added in v0.12.0: gas giants become settleable.
             c.Research.Add(new ResearchDef { Id = ResearchOrbitalPlatforms, Branch = D, Name = "Orbital Platforms", Blurb = "Lets you settle gas giants with platforms in orbit. Gas Harvesters there sell atmospheric gases for credits, and generators run 50% stronger.", CostData = 300, CostAlloy = 120, Seconds = 1800, Prereqs = new[] { 5, 14 }, Effect = EffectKind.OrbitalPlatforms, Value = 0 });
@@ -429,6 +468,8 @@ namespace Frontier.Core
             c.Contracts.Add(new ContractDef { Index = i++, Title = "Trade Network", Goal = "Deliver 300 alloy to the station in total.", RewardCredits = 2500, Progress = g => new[] { g.State.Stats.AlloyDelivered / Units.Alloy, 300L } });
             c.Contracts.Add(new ContractDef { Index = i++, Title = "Charted Space", Goal = "Have four star systems open.", RewardCredits = 4000, RewardData = 150, Progress = g => new[] { (long)g.State.Systems.Count, 4L } });
             c.Contracts.Add(new ContractDef { Index = i++, Title = "Five Worlds", Goal = "Run five colonies at once.", RewardCredits = 6000, RewardData = 200, Progress = g => new[] { (long)g.State.Colonies.Count, 5L } });
+
+            MegaprojectCatalog.AddDefaults(c);
             return c;
         }
 
@@ -625,5 +666,23 @@ namespace Frontier.Core
 
         /// <summary>Upgrade time in milliseconds to <paramref name="targetLevel"/>, before research.</summary>
         public long StationUpgradeMs(int targetLevel) { return GrowCeil(StationBaseSeconds, StationTimeGrowthPermille, Math.Max(0, targetLevel - 2)) * 1000; }
+
+        /// <summary>Credits for megaproject stage <paramref name="stage"/> (1 for the first) of any project.</summary>
+        public long MegaStageCredits(int stage) { return GrowCeil(MegaBaseCredits, MegaCreditGrowthPermille, Math.Max(0, stage - 1)); }
+
+        /// <summary>Station alloy for megaproject stage <paramref name="stage"/> (1 for the first).</summary>
+        public long MegaStageAlloy(int stage) { return GrowCeil(MegaBaseAlloy, MegaAlloyGrowthPermille, Math.Max(0, stage - 1)); }
+
+        /// <summary>Research data for megaproject stage <paramref name="stage"/> (1 for the first).</summary>
+        public long MegaStageData(int stage) { return GrowCeil(MegaBaseData, MegaDataGrowthPermille, Math.Max(0, stage - 1)); }
+
+        /// <summary>Construction time in milliseconds of megaproject stage <paramref name="stage"/> (1 for the first).</summary>
+        public long MegaStageMs(int stage) { return GrowCeil(MegaBaseSeconds, MegaTimeGrowthPermille, Math.Max(0, stage - 1)) * 1000; }
+
+        public MegaprojectDef FindMegaproject(int id)
+        {
+            for (int i = 0; i < Megaprojects.Count; i++) if (Megaprojects[i].Id == id) return Megaprojects[i];
+            return null;
+        }
     }
 }

@@ -105,6 +105,19 @@ namespace Frontier.Core
         public long EndMs;
     }
 
+    /// <summary>
+    /// One megaproject's progress (v0.16.0). An entry exists once its first stage was started.
+    /// </summary>
+    [Serializable]
+    public class MegaprojectState
+    {
+        public int Id;
+        /// <summary>Stages finished, 0 to the project's stage count.</summary>
+        public int Stages;
+        /// <summary>When the stage under way finishes; 0 when none is being built.</summary>
+        public long EndMs;
+    }
+
     [Serializable]
     public class Stats
     {
@@ -171,8 +184,17 @@ namespace Frontier.Core
         public int StationLevel;
         /// <summary>When the station upgrade under way finishes; 0 when none is running.</summary>
         public long StationUpgradeEndMs;
+        /// <summary>False: every delivery of ore to the station is kept ("keep everything").</summary>
         public bool AutoSellOre = true;
+        /// <summary>False: every delivery of alloy to the station is kept ("keep everything").</summary>
         public bool AutoSellAlloy;
+        /// <summary>
+        /// While auto-sell is on, deliveries are kept until the station holds this much (whole
+        /// units) and sold beyond it (v0.16.0). 0, the value in older saves, sells everything, as
+        /// auto-sell always did. Read it through Game.SellReserve.
+        /// </summary>
+        public long OreReserve;
+        public long AlloyReserve;
 
         public int ContractIndex;
         public Stats Stats = new Stats();
@@ -191,6 +213,12 @@ namespace Frontier.Core
         public List<int> MilestonesUnlocked = new List<int>();
         /// <summary>Milestone ids whose reward was claimed, sorted ascending. Always a subset of MilestonesUnlocked.</summary>
         public List<int> MilestonesClaimed = new List<int>();
+
+        /// <summary>
+        /// Megaproject progress (v0.16.0), sorted by id; a project appears once its first stage is
+        /// started. Empty in older saves. At most one entry has a stage under way.
+        /// </summary>
+        public List<MegaprojectState> Megaprojects = new List<MegaprojectState>();
     }
 
     /// <summary>What a settlement produced, for the return summary screen.</summary>

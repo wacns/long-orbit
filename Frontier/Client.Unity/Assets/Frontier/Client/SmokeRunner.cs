@@ -605,6 +605,8 @@ namespace Frontier.Client
             _app.SetTab(Tab.Map);
             yield return Frames(3);
 
+            yield return RunMegaprojects();
+
             _hudEnd = hud.Diagnostics();
             Check(hud.LayoutLooksValid(), "HUD has a valid layout at the end");
             yield return MeasureText();
@@ -739,6 +741,161 @@ namespace Frontier.Client
             _app.BackToSystem();
             _app.SwitchSystem(0);
             yield return Frames(3);
+        }
+
+        // ------------------------------------------------------------------ megaprojects
+
+        /// <summary>Stages each megaproject is taken to for the landmark screenshot, by id (1 to 6).</summary>
+        private static readonly int[] MegaShowcaseStages = { 5, 3, 3, 3, 2, 4 };
+
+        /// <summary>
+        /// v0.16.0: presses the alloy auto-sell reserve button, then starts the first stage of the
+        /// Orbital Ring from the Megaprojects card on the Command tab, finishes it by advancing the
+        /// clock and checks its storage bonus and its landmark in the home system. Further stages
+        /// of every project are then built through the rules so the system view shows all six
+        /// landmarks at different sizes for the screenshot. Test grants (resources, station level)
+        /// are fine: the run is in memory.
+        /// </summary>
+        private IEnumerator RunMegaprojects()
+        {
+            var hud = _app.Hud;
+            Check(hud.Click("tab-command"), "Command tab opens for the Megaprojects card");
+            yield return Frames(2);   // the HUD builds the new tab's panel on the next frame
+
+            // --- auto-sell above a reserve: one press moves the alloy reserve to the next option
+            long reserve0 = G.SellReserve(Res.Alloy), reserveNext = G.NextSellReserve(Res.Alloy);
+            Check(hud.Has("auto-ore-reserve") && hud.Has("auto-alloy-reserve"), "the auto-sell reserve buttons are on the Command tab");
+            Check(hud.Click("auto-alloy-reserve"), "the alloy reserve button can be pressed");
+            Check(G.SellReserve(Res.Alloy) == reserveNext && reserveNext != reserve0,
+                  "the alloy reserve moved to the next option (" + reserve0 + " -> " + G.SellReserve(Res.Alloy) + ", expected " + reserveNext + ")");
+            Check(G.SetSellReserve(Res.Alloy, reserve0, _app.NowMs) == Err.Ok, "the alloy reserve can be put back");
+
+            // --- the command station opens megaprojects (the run took it past level 7 above)
+            for (int guard = 0; guard < 12 && !G.MegaprojectsUnlocked(); guard++)
+            {
+                if (!G.StationUpgrading())
+                {
+                    int target = G.StationLevel() + 1;
+                    G.State.Credits += G.Config.StationUpgradeCredits(target) * Units.Credits;
+                    G.State.Station.Alloy += G.Config.StationUpgradeAlloy(target) * Units.Alloy;
+                    G.UpgradeStation(_app.NowMs);
+                }
+                Advance(System.Math.Max(1000L, G.State.StationUpgradeEndMs - _app.NowMs + 2000));
+            }
+            Check(G.MegaprojectsUnlocked(), "megaprojects are open at station level " + G.StationLevel() + " (from level " + G.Config.MegaMinStationLevel + ")");
+            Check(G.ActiveMegaproject() == null && G.MegaStagesTotal() == 0, "no megaproject stage was started before");
+
+            // Every landmark variant builds (a runtime error in an unseen one would otherwise go unnoticed).
+            int meshes = 0, variants = 0, mostTris = 0;
+            foreach (var def in G.Config.Megaprojects)
+                for (int s = 1; s <= def.StageCount; s++)
+                {
+                    variants++;
+                    var mesh = MeshFactory.Megaproject(def.Id, s);
+                    if (mesh == null || mesh.vertexCount == 0) continue;
+                    meshes++;
+                    mostTris = Mathf.Max(mostTris, mesh.triangles.Length / 3);
+                }
+            Check(meshes == variants, "every megaproject landmark builds at every stage (" + meshes + " of " + variants + " meshes, at most " + mostTris + " triangles)");
+
+            // --- the first stage of the Orbital Ring, started from the card (test grant of its price)
+            int ring = MegaprojectCatalog.OrbitalRing;
+            var ringDef = G.Config.FindMegaproject(ring);
+            string start = "mega-start-" + ring;
+            int stage = G.MegaNextStage(ring);
+            G.State.Credits += G.MegaStageCredits(stage) * Units.Credits;
+            G.State.Station.Alloy = System.Math.Max(G.State.Station.Alloy, G.MegaStageAlloy(stage) * Units.Alloy);
+            G.State.ResearchData += G.MegaStageData(stage) * Units.Data;
+            int level = G.StationLevel();
+            int storage0 = G.Bonus(EffectKind.StoragePermille), megaStorage0 = G.MegaBonus(EffectKind.StoragePermille);
+            long cap0 = G.StationCap(Res.Ore, level);
+            _app.StructureVersion++;
+            yield return Frames(2);   // the rebuilt card enables the Start button on its first update
+            Check(hud.Has("mega-card"), "Megaprojects card is on the Command tab");
+            Check(hud.Has(start), "the Orbital Ring has a Start button (" + start + ")");
+            Check(hud.Click(start), "Start button begins stage " + stage + " of the Orbital Ring");
+            var active = G.ActiveMegaproject();
+            Check(active != null && active.Id == ring && active.EndMs > _app.NowMs, "the Orbital Ring's stage " + stage + " is under way");
+            Check(G.StartMegaproject(MegaprojectCatalog.TradeConcourse, _app.NowMs) == Err.Busy, "only one megaproject stage builds at a time");
+            yield return Frames(2);
+            string other = "mega-start-" + MegaprojectCatalog.TradeConcourse;
+            Check(hud.Has(other) && !hud.Click(other), "another project's Start button is disabled while a stage builds");
+            hud.ScrollTo("mega-" + ring);
+            yield return Shot("26a_megaproject_card");
+            var missing = hud.FindMissingKeys();
+            Check(missing.Count == 0, "no missing string keys on the Megaprojects card" + (missing.Count > 0 ? " (" + string.Join(", ", missing) + ")" : ""));
+
+            if (active != null) Advance(active.EndMs - _app.NowMs + 2000);
+            yield return Frames(2);
+            Check(G.MegaStagesDone(ring) == stage && G.ActiveMegaproject() == null,
+                  "stage " + stage + " of the Orbital Ring completed (" + G.MegaStagesDone(ring) + " of " + ringDef.StageCount + ")");
+            Check(G.MegaBonus(EffectKind.StoragePermille) == megaStorage0 + ringDef.Values[stage - 1] && G.Bonus(EffectKind.StoragePermille) > storage0,
+                  "the stage adds its storage bonus (" + Format.Percent(storage0) + " -> " + Format.Percent(G.Bonus(EffectKind.StoragePermille)) + ")");
+            // Measured at the level held before, since a station upgrade may finish meanwhile.
+            long cap1 = G.StationCap(Res.Ore, level);
+            Check(cap1 > cap0, "station ore storage grew with the Orbital Ring (" + Format.Amount(cap0, Res.Ore) + " -> " + Format.Amount(cap1, Res.Ore) + ")");
+
+            // --- its landmark in the home system, live and after a rebuild of the view
+            _app.SetTab(Tab.Map);
+            yield return Frames(2);
+            Check(_app.ViewSystem == 0 && _app.World.MegaLandmarkStages(ring) == stage, "the Orbital Ring's landmark appears in the home system (showing "
+                  + _app.World.MegaLandmarkStages(ring) + " stages)");
+            _app.SwitchSystem(0);
+            yield return Frames(2);
+            Check(_app.World.MegaLandmarkCount() == 1 && _app.World.MegaLandmarkStages(ring) == stage, "the landmark is rebuilt with the system view ("
+                  + _app.World.MegaLandmarkCount() + " landmarks)");
+
+            // --- more stages of every project through the rules, so the shot shows all six landmarks growing
+            foreach (var def in G.Config.Megaprojects)
+            {
+                int goal = def.Id >= 1 && def.Id <= MegaShowcaseStages.Length ? Mathf.Min(MegaShowcaseStages[def.Id - 1], def.StageCount) : 1;
+                for (int guard = 0; guard < def.StageCount && G.MegaStagesDone(def.Id) < goal; guard++)
+                {
+                    int next = G.MegaNextStage(def.Id);
+                    G.State.Credits += G.MegaStageCredits(next) * Units.Credits;
+                    G.State.Station.Alloy = System.Math.Max(G.State.Station.Alloy, G.MegaStageAlloy(next) * Units.Alloy);
+                    G.State.ResearchData += G.MegaStageData(next) * Units.Data;
+                    var err = G.StartMegaproject(def.Id, _app.NowMs);
+                    if (err != Err.Ok)
+                    {
+                        Check(false, "stage " + next + " of " + Strings.MegaprojectName(def.Id) + " could not start (" + err + ")");
+                        break;
+                    }
+                    Advance(G.ActiveMegaproject().EndMs - _app.NowMs + 1000);
+                }
+                yield return null;
+            }
+            yield return Frames(2);
+            bool match = true;
+            var shown = new StringBuilder();
+            foreach (var def in G.Config.Megaprojects)
+            {
+                int done = G.MegaStagesDone(def.Id), drawn = _app.World.MegaLandmarkStages(def.Id);
+                if (done == 0 || drawn != done) match = false;
+                shown.Append(shown.Length > 0 ? ", " : "").Append(def.Id).Append(':').Append(drawn).Append('/').Append(done);
+            }
+            Check(match && _app.World.MegaLandmarkCount() == G.Config.Megaprojects.Count,
+                  "every megaproject's landmark shows its finished stages (id:shown/done " + shown + ")");
+            Check(G.MegaprojectComplete(ring) && G.MegaprojectsCompleted() >= 1, "the Orbital Ring is complete (" + G.MegaprojectsCompleted() + " complete)");
+
+            // --- the screenshot: the home star framed closely, then the usual system view
+            _app.SetTab(Tab.Map);
+            _app.World.OnFocusChanged();
+            for (float until = Time.realtimeSinceStartup + 1.4f; Time.realtimeSinceStartup < until; )
+            {
+                // Framed on the home star, closer than the usual system camera (37); OnFocusChanged
+                // below puts the usual camera back.
+                _app.Rig.Target = Vector3.zero;
+                _app.Rig.Distance = 21f;
+                _app.Rig.Lift = 0.12f;
+                yield return null;
+            }
+            yield return Shot("26_megaproject");
+            missing = hud.FindMissingKeys();
+            Check(missing.Count == 0, "no missing string keys with the megaproject landmarks shown" + (missing.Count > 0 ? " (" + string.Join(", ", missing) + ")" : ""));
+            _app.World.OnFocusChanged();   // back to the usual system camera
+            yield return new WaitForSecondsRealtime(1.2f);
+            yield return Shot("26b_megaproject_system");
         }
 
         // ------------------------------------------------------------------ sound and settings

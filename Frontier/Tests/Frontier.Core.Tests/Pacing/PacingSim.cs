@@ -16,12 +16,24 @@ namespace Frontier.Core.Tests.Pacing
         Daily = 2,
     }
 
+    /// <summary>Which habits the simulated player has.</summary>
+    public enum PacingBot
+    {
+        /// <summary>v0.16.0: sells alloy above a reserve and saves for and builds megaprojects.</summary>
+        Current = 0,
+        /// <summary>
+        /// The v0.15.0 player, for the "before" runs: all-or-nothing alloy auto-sell, no
+        /// megaprojects, and the old research order (Autonomous Operations eleventh).
+        /// </summary>
+        V015 = 1,
+    }
+
     /// <summary>Something the player would notice: a contract, a milestone, a new system, a research result...</summary>
     public sealed class PacingEvent
     {
         /// <summary>Game time since the game was created.</summary>
         public long AtMs;
-        /// <summary>contract, commission, milestone, research, station, systems, sector, colonies, scouts, haulers, tier, facility.</summary>
+        /// <summary>contract, commission, milestone, research, station, systems, sector, colonies, scouts, haulers, tier, facility, mega (a megaproject stage; Value = stages built in total), megaproject (a whole project; Value = projects complete).</summary>
         public string Kind;
         public string Label;
         public long Value;
@@ -57,6 +69,8 @@ namespace Frontier.Core.Tests.Pacing
         public long AlloyDelivered, OreExtracted, DataProduced;
         public int Haulers;
         public int Scouts;
+        /// <summary>Megaproject stages built in total, and whole projects complete.</summary>
+        public int MegaStages, MegaComplete;
         /// <summary>Hours of absence during the day in which nothing was produced because the accrual cap ran out.</summary>
         public double CappedHours;
         public int CheckIns;
@@ -156,13 +170,13 @@ namespace Frontier.Core.Tests.Pacing
                     sb.AppendLine(string.Format(ci, "  {0,8}  {1,-10} {2}", Stamp(e.AtMs), e.Kind, e.Label));
                 }
             }
-            sb.AppendLine(" day  credits   earned/h  prod/h   stn sys sec col res  con  com  ms  maxLv lvls tomax hl sc  capped  empty  waiting for");
+            sb.AppendLine(" day  credits   earned/h  prod/h   stn sys sec col res  con  com  ms  maxLv lvls tomax hl sc mega  capped  empty  waiting for");
             foreach (var d in DayStats)
             {
-                sb.AppendLine(string.Format(ci, " {0,3} {1,9} {2,9} {3,8} {4,4} {5,3} {6,3} {7,3} {8,3} {9,4} {10,4} {11,3} {12,5} {13,5} {14,5} {15,2} {16,2} {17,6:0.0}h {18,3}/{19,-2} {20}",
+                sb.AppendLine(string.Format(ci, " {0,3} {1,9} {2,9} {3,8} {4,4} {5,3} {6,3} {7,3} {8,3} {9,4} {10,4} {11,3} {12,5} {13,5} {14,5} {15,2} {16,2} {21,2}/{22} {17,6:0.0}h {18,3}/{19,-2} {20}",
                     d.Day, Short(d.Credits), Short(d.Earned / 24), Short(d.Produced / 24), d.StationLevel, d.Systems, d.Sector, d.Colonies,
                     d.ResearchDone, d.ContractIndex, d.Commissions, d.MilestonesClaimed, d.HighestFacilityLevel, d.FacilityLevels, d.LevelsToMax,
-                    d.Haulers, d.Scouts, d.CappedHours, d.EmptyCheckIns, d.CheckIns, d.Waiting));
+                    d.Haulers, d.Scouts, d.CappedHours, d.EmptyCheckIns, d.CheckIns, d.Waiting, d.MegaStages, d.MegaComplete));
             }
             if (CommissionHours.Count > 0)
             {
@@ -200,7 +214,18 @@ namespace Frontier.Core.Tests.Pacing
                 + ", level 10 " + When("facility", 10, false)
                 + ", sector 2 " + When("sector", 2, false)
                 + ", sector 3 " + When("sector", 3, false)
-                + ", milestones " + When("milestone", milestones, true);
+                + ", milestones " + When("milestone", milestones, true)
+                + ", accrual 24h " + When("research", "Autonomous Operations")
+                + ", mega stage 1 " + When("mega", 1, false)
+                + ", mega 1 done " + When("megaproject", 1, false)
+                + ", mega 2 done " + When("megaproject", 2, false);
+        }
+
+        /// <summary>Time of the first event of a kind with this label; "never" otherwise.</summary>
+        private string When(string kind, string label)
+        {
+            foreach (var e in Events) if (e.Kind == kind && e.Label == label) return Stamp(e.AtMs);
+            return "never";
         }
 
         /// <summary>Time the n-th event of a kind happened (count), or its value first reached n; "never" otherwise.</summary>
@@ -246,13 +271,17 @@ namespace Frontier.Core.Tests.Pacing
     ///
     /// What the player does at a check-in, repeated until nothing more can be done:
     /// claim arrived scouts, the contract and milestones; start research in a fixed sensible order;
-    /// keep enough alloy for the next purchases (auto-sell alloy on once the reserve is met); found
+    /// keep enough alloy for the next purchases (since v0.16.0 by setting the auto-sell reserve to
+    /// the smallest option that covers them; PacingBot.V015 switched auto-sell off and on); found
     /// colonies on the best surveyed worlds (industry on ore-rich ones, one science colony, gas
     /// giants once possible); build each colony's template; staff routes, buying haulers; buy
-    /// scouts; jump towards the current sector's gate, then through it; upgrade the station; and
+    /// scouts; jump towards the current sector's gate, then through it; upgrade the station;
+    /// from station level 8, build megaprojects one stage after another (MegaOrder), saving for a
+    /// stage once it is within eight hours of income (jumps wait for it, as for the station); and
     /// with what is left, fix each colony's bottleneck (power, then extraction or refining, then
-    /// hauler capacity). Credits for a jump or station level that is within three hours of income
-    /// are saved rather than spent on upgrades.
+    /// hauler capacity). Credits for a jump, station level or megaproject stage that is within
+    /// three hours of income are saved rather than spent on upgrades. Once the station is
+    /// finished it also tops off any facility level costing at most eight hours of income.
     /// </summary>
     public sealed class PacingSim
     {
@@ -264,7 +293,20 @@ namespace Frontier.Core.Tests.Pacing
         private enum Role { Industry, Science, Harvest }
 
         // Research order: the onboarding projects, then the cheap bonuses, then the long ones.
-        private static readonly int[] ResearchOrder = { 1, 2, 3, 6, 5, 4, 8, 9, 10, 14, 7, 18, 15, 16, 11, 22, 12, 13, 17, 19, 20, 21 };
+        // Autonomous Operations (7) needs the Colonial Charter (20) since v0.16.0, so it comes last
+        // with Long Watch (19); the v0.15.0 player researched it eleventh.
+        private static readonly int[] ResearchOrderCurrent = { 1, 2, 3, 6, 5, 4, 8, 9, 10, 14, 18, 15, 16, 11, 22, 12, 13, 17, 20, 21, 7, 19 };
+        private static readonly int[] ResearchOrderV015 = { 1, 2, 3, 6, 5, 4, 8, 9, 10, 14, 7, 18, 15, 16, 11, 22, 12, 13, 17, 19, 20, 21 };
+
+        // Megaprojects in the order the player builds them: income first, then production, storage, data, jumps and power.
+        private static readonly int[] MegaOrder =
+        {
+            MegaprojectCatalog.TradeConcourse, MegaprojectCatalog.StellarFoundry, MegaprojectCatalog.OrbitalRing,
+            MegaprojectCatalog.DeepSpaceArray, MegaprojectCatalog.HyperlaneBeacon, MegaprojectCatalog.DysonLattice,
+        };
+
+        private readonly PacingBot _bot;
+        private int[] ResearchOrder { get { return _bot == PacingBot.V015 ? ResearchOrderV015 : ResearchOrderCurrent; } }
 
         private static readonly FacilityType[] IndustryTemplate = { FacilityType.Generator, FacilityType.Extractor, FacilityType.Refinery, FacilityType.Refinery, FacilityType.Generator };
         private static readonly FacilityType[] ScienceTemplate = { FacilityType.Generator, FacilityType.Laboratory, FacilityType.Laboratory, FacilityType.Laboratory, FacilityType.Generator };
@@ -285,8 +327,9 @@ namespace Frontier.Core.Tests.Pacing
         private readonly HashSet<int> _researchSeen = new HashSet<int>();
         private long _lastCommissionClaimMs = -1;
 
-        private PacingSim(long seed, PlayerProfile profile, int days, GameConfig config)
+        private PacingSim(long seed, PlayerProfile profile, int days, GameConfig config, PacingBot bot)
         {
+            _bot = bot;
             _g = Game.NewGame(config ?? GameConfig.CreateDefault(), seed, StartMs);
             _rng = new Rng(Rng.Hash(seed, 0x50414345, (long)profile, 1));   // "PACE"
             _r = new PacingResult { Seed = seed, Profile = profile, Days = days, Game = _g };
@@ -297,9 +340,9 @@ namespace Frontier.Core.Tests.Pacing
             _station = 1;
         }
 
-        public static PacingResult Run(long seed, int days, PlayerProfile profile = PlayerProfile.Engaged, GameConfig config = null, bool diagnose = false)
+        public static PacingResult Run(long seed, int days, PlayerProfile profile = PlayerProfile.Engaged, GameConfig config = null, bool diagnose = false, PacingBot bot = PacingBot.Current)
         {
-            var sim = new PacingSim(seed, profile, days, config);
+            var sim = new PacingSim(seed, profile, days, config, bot);
             if (diagnose) sim._r.Diagnostics = new StringBuilder();
             sim.Play(days, profile);
             sim._r.SortEvents();
@@ -425,6 +468,8 @@ namespace Frontier.Core.Tests.Pacing
             d.LevelsToMax = toMax;
             d.Haulers = _g.CountHaulers();
             d.Scouts = _g.CountScouts();
+            d.MegaStages = _g.MegaStagesTotal();
+            d.MegaComplete = _g.MegaprojectsCompleted();
             d.Waiting = _waiting;
             _r.DayStats.Add(d);
         }
@@ -444,9 +489,74 @@ namespace Frontier.Core.Tests.Pacing
             any |= Logistics(now);
             any |= Exploration(now);
             any |= Station(now);
+            any |= Megaprojects(now);
             any |= Upgrades(now);
             return any;
         }
+
+        // ------------------------------------------------------------------ megaprojects
+
+        /// <summary>The project the player builds next (the first unfinished one in MegaOrder), or 0.</summary>
+        private int NextMegaproject()
+        {
+            if (_bot == PacingBot.V015) return 0;
+            foreach (int id in MegaOrder)
+                if (_g.Config.FindMegaproject(id) != null && !_g.MegaprojectComplete(id)) return id;
+            return 0;
+        }
+
+        /// <summary>
+        /// Credits (internal) for the next megaproject stage while the player is saving for it, or 0.
+        /// The player turns to megaprojects once the station is at level 8 or more and the next
+        /// station level is not being saved for, and only while no stage is under way; like the
+        /// station, a stage is saved for when it is at most eight hours of income away.
+        /// </summary>
+        private long MegaGoal()
+        {
+            int id = NextMegaproject();
+            if (id == 0 || !_g.MegaprojectsUnlocked() || _g.ActiveMegaproject() != null) return 0;
+            if (_g.StationLevel() < 8 || StationGoal() > 0) return 0;
+            long cost = _g.MegaStageCredits(_g.MegaNextStage(id)) * Units.Credits;
+            return cost <= _g.State.Credits + 8 * IncomePerHour() ? cost : 0;
+        }
+
+        /// <summary>
+        /// Alloy (whole units) for the megaproject stage the player will start next, counting the
+        /// one after a stage under way, so the station fills up while it is built. 0 before the
+        /// player turns to megaprojects.
+        /// </summary>
+        private long MegaAlloyWanted()
+        {
+            int id = NextMegaproject();
+            if (id == 0 || !_g.MegaprojectsUnlocked() || _g.StationLevel() < 8) return 0;
+            int stage = _g.MegaNextStage(id);
+            var active = _g.ActiveMegaproject();
+            if (active != null && active.Id == id)
+            {
+                stage++;
+                if (stage > _g.Config.FindMegaproject(id).StageCount)
+                {
+                    id = 0;
+                    foreach (int other in MegaOrder)
+                        if (other != active.Id && _g.Config.FindMegaproject(other) != null && !_g.MegaprojectComplete(other)) { id = other; break; }
+                    if (id == 0) return 0;
+                    stage = _g.MegaNextStage(id);
+                }
+            }
+            return _g.MegaStageAlloy(stage);
+        }
+
+        private bool Megaprojects(long now)
+        {
+            if (MegaGoal() == 0) return false;
+            int id = NextMegaproject();
+            if (!Did(_g.StartMegaproject(id, now))) return false;
+            _megaEnds[id] = _g.FindMegaproject(id).EndMs - StartMs;
+            return true;
+        }
+
+        private readonly Dictionary<int, long> _megaEnds = new Dictionary<int, long>();
+        private int _megaStages, _megaComplete;
 
         private bool Did(Err e)
         {
@@ -532,11 +642,25 @@ namespace Frontier.Core.Tests.Pacing
                 int target = JumpTarget(out progress);
                 if (target >= 0) want += _g.JumpCostAlloy(target);
             }
+            want += MegaAlloyWanted();
             want = Math.Min(want, cap * 9 / 10);
             _alloyWant = want;
             long have = _g.State.Station.Alloy / Units.Alloy;
-            bool sell = have >= want;
-            if (sell != _g.State.AutoSellAlloy) _g.SetAutoSell(Res.Alloy, sell, now);
+            if (_bot == PacingBot.V015)
+            {
+                bool sell = have >= want;
+                if (sell != _g.State.AutoSellAlloy) _g.SetAutoSell(Res.Alloy, sell, now);
+            }
+            else
+            {
+                // Sell above a reserve: the smallest option on the button that covers what is
+                // wanted, so deliveries top the station up to it and the rest is sold. Routes never
+                // stall, and nothing is sold that is needed.
+                long[] steps = _g.SellReserveSteps(Res.Alloy);
+                long reserve = steps[steps.Length - 1];   // the largest fills the station, selling only the overflow
+                foreach (long step in steps) if (step >= want) { reserve = step; break; }
+                if (reserve != _g.SellReserve(Res.Alloy)) _g.SetSellReserve(Res.Alloy, reserve, now);
+            }
             if (have > want && _g.HasJumpDrive()) _g.Sell(Res.Alloy, have - want, now);
         }
 
@@ -550,7 +674,8 @@ namespace Frontier.Core.Tests.Pacing
         /// </summary>
         private void Leave(long now, long away)
         {
-            if (_g.State.AutoSellAlloy) return;
+            // With a reserve the routes never stall: nothing to decide on the way out.
+            if (_g.State.AutoSellAlloy || _bot != PacingBot.V015) return;
             long inflow = 0;   // internal alloy per tick
             foreach (var rp in _g.Plan.Routes)
                 if (rp.Resource == Res.Alloy && !rp.Sold && _g.FindRouteByShip(rp.ShipId).ToLoc == 0) inflow += rp.Rate;
@@ -748,6 +873,8 @@ namespace Frontier.Core.Tests.Pacing
                     // A station level being saved for (or a cheaper one) comes first.
                     long station = StationGoal();
                     if (station == 0 && StationCost() > 0 && StationCost() < credits * Units.Credits) station = StationCost();
+                    // A megaproject stage being saved for waits for nothing either (v0.16.0 player).
+                    if (station == 0) station = MegaGoal();
                     bool waitForStation = station > 0 && _g.State.Credits < station + credits * Units.Credits;
                     if ((progress && !waitForStation || comfortable) && Did(_g.StartJump(target, now))) any = true;
                 }
@@ -904,6 +1031,8 @@ namespace Frontier.Core.Tests.Pacing
             long station = StationGoal();
             if (station > 0) { goal = station; what = "station " + (_g.StationLevel() + 1); }
             else if (StationCost() > 0 && StationCost() < goal) { goal = StationCost(); what = "station " + (_g.StationLevel() + 1); }
+            long mega = station > 0 ? 0 : MegaGoal();
+            if (mega > 0) { goal = mega; what = "megaproject " + _g.Config.FindMegaproject(NextMegaproject()).Name + " " + _g.MegaNextStage(NextMegaproject()); }
             long income = IncomePerHour();
             _waiting = goal == long.MaxValue ? what : what + " " + PacingResult.Short(goal) + (income > 0 ? string.Format(CultureInfo.InvariantCulture, " ({0:0.0}h)", Math.Max(0, goal - _g.State.Credits) / (double)income) : "");
             if (goal == long.MaxValue) return 0;
@@ -960,6 +1089,12 @@ namespace Frontier.Core.Tests.Pacing
             // Anything costing under 5% of the spare credits is worth doing anyway: a player with
             // money to spare queues upgrades everywhere, not only at the bottleneck.
             long spare = (_g.State.Credits - reserve) / Units.Credits;
+            // Once the station is finished, the v0.16.0 player also tops off any facility level
+            // costing at most eight hours of income: credits no longer pile up to make the last
+            // levels look cheap, but they still get bought.
+            long cheap = spare / 20;
+            if (_bot != PacingBot.V015 && _g.StationLevel() >= _g.Config.StationMaxLevel)
+                cheap = Math.Max(cheap, Math.Min(spare, 8 * IncomePerHour() / Units.Credits));
             var picked = new HashSet<long>();
             foreach (var cand in candidates) if (cand[1] == 0) picked.Add(cand[2] * 100 + cand[3]);
             foreach (var c in _g.State.Colonies)
@@ -969,7 +1104,7 @@ namespace Frontier.Core.Tests.Pacing
                     var def = _g.Config.Facilities[f.Type];
                     if (f.Level >= def.MaxLevel) continue;
                     long cost = _g.FacilityCostCredits(def, f.Level + 1);
-                    if (cost * 20 <= spare) candidates.Add(new[] { cost, 0, c.Id, f.Slot, _g.Config.CostAlloy(def, f.Level + 1) });
+                    if (cost * 20 <= spare || cost <= cheap) candidates.Add(new[] { cost, 0, c.Id, f.Slot, _g.Config.CostAlloy(def, f.Level + 1) });
                 }
             candidates.Sort((a, b) => a[0] != b[0] ? a[0].CompareTo(b[0]) : a[2] != b[2] ? a[2].CompareTo(b[2]) : a[3].CompareTo(b[3]));
 
@@ -986,6 +1121,8 @@ namespace Frontier.Core.Tests.Pacing
         private bool DataWanted()
         {
             if (_g.InCommissions && _g.CurrentContract().TextKey == "commission.data") return true;
+            int mega = NextMegaproject();
+            if (mega != 0 && _g.MegaprojectsUnlocked() && _g.StationLevel() >= 8 && _g.State.ResearchData < _g.MegaStageData(_g.MegaNextStage(mega)) * Units.Data) return true;
             var next = NextResearch();
             return next != null && _g.State.ResearchData < next.CostData * Units.Data;
         }
@@ -1018,6 +1155,29 @@ namespace Frontier.Core.Tests.Pacing
             {
                 _station = _g.StationLevel();
                 _r.Events.Add(new PacingEvent { AtMs = _stationEnd > 0 ? _stationEnd : _now, Kind = "station", Label = "station level " + _station, Value = _station });
+            }
+            foreach (var ms in _g.State.Megaprojects)
+            {
+                if (ms.EndMs > 0) _megaEnds[ms.Id] = ms.EndMs - StartMs;
+            }
+            if (_g.MegaStagesTotal() > _megaStages)
+            {
+                // At most one stage finishes between two looks (one is built at a time).
+                foreach (var ms in _g.State.Megaprojects)
+                {
+                    if (ms.EndMs > 0) continue;
+                    long at;
+                    if (!_megaEnds.TryGetValue(ms.Id, out at) || at < 0) continue;
+                    _megaEnds[ms.Id] = -1;
+                    _megaStages++;
+                    _r.Events.Add(new PacingEvent { AtMs = at, Kind = "mega", Label = _g.Config.FindMegaproject(ms.Id).Name + " stage " + ms.Stages, Value = _megaStages });
+                    if (_g.MegaprojectComplete(ms.Id))
+                    {
+                        _megaComplete++;
+                        _r.Events.Add(new PacingEvent { AtMs = at, Kind = "megaproject", Label = _g.Config.FindMegaproject(ms.Id).Name + " complete", Value = _megaComplete });
+                    }
+                }
+                _megaStages = _g.MegaStagesTotal();
             }
         }
 

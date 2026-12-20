@@ -470,6 +470,7 @@ namespace Frontier.Client
                 if (_app.FocusedBody < 0)
                     Labels.Add(new WorldLabel { Id = "station", World = _station.position, Title = Strings.T("world.station"), Tone = 3, Lift = 46 });
             }
+            UpdateMegaLandmarks(game, seconds, force);   // WorldView.Mega
 
             UpdateShips(game, seconds);
             UpdateSelection(cam);

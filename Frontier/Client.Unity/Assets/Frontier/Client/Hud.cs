@@ -1115,18 +1115,20 @@ namespace Frontier.Client
 
             BuildStationCard(sheet);
             BuildEmpireCard(sheet);
+            BuildMegaCard(sheet);
 
             var stock = Add(sheet, "inner");
             StockLine(stock, Strings.T("res.ore"), Res.Ore, "bar-amber");
             var sellOre = Btn(stock, "sell-ore", "", "btn-small btn-amber", () => _app.Run(G.Sell(Res.Ore, -1, Now)));
             _live.Add(() => { sellOre.text = Strings.F("hud.command.sell_ore", Format.Compact(G.State.Station.Ore * G.MarketPrice(Res.Ore), Units.Credits)); sellOre.SetEnabled(G.State.Station.Ore > 0); });
-            Btn(stock, "auto-ore", Strings.F("hud.command.auto_ore", OnOff(G.State.AutoSellOre)), "btn-small " + (G.State.AutoSellOre ? "btn-on" : "btn-ghost"), () => _app.Run(G.SetAutoSell(Res.Ore, !G.State.AutoSellOre, Now)));
+            ReserveButton(stock, "auto-ore-reserve", Res.Ore);
 
             var alloy = Add(sheet, "inner");
             StockLine(alloy, Strings.T("res.alloy"), Res.Alloy, "bar-steel");
             var sellAlloy = Btn(alloy, "sell-alloy", "", "btn-small btn-amber", () => _app.Run(G.Sell(Res.Alloy, -1, Now)));
             _live.Add(() => { sellAlloy.text = Strings.F("hud.command.sell_alloy", Format.Compact(G.State.Station.Alloy * G.MarketPrice(Res.Alloy), Units.Credits)); sellAlloy.SetEnabled(G.State.Station.Alloy > 0); });
-            Btn(alloy, "auto-alloy", Strings.F("hud.command.auto_alloy", OnOff(G.State.AutoSellAlloy)), "btn-small " + (G.State.AutoSellAlloy ? "btn-on" : "btn-ghost"), () => _app.Run(G.SetAutoSell(Res.Alloy, !G.State.AutoSellAlloy, Now)));
+            ReserveButton(alloy, "auto-alloy-reserve", Res.Alloy);
+            Text(alloy, Strings.T("hud.command.reserve_note"), "sub");
 
             var info = Add(sheet, "inner");
             Text(info, Strings.T("hud.command.away"), "h2");

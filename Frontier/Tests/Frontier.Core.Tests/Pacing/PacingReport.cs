@@ -21,10 +21,26 @@ namespace Frontier.Core.Tests.Pacing
         /// </summary>
         public static GameConfig BaselineConfig()
         {
-            var c = GameConfig.CreateDefault();
+            var c = V015Config();
             c.UpgradeSteepGrowthPermille = 1000;
             c.StationSteepGrowthPermille = 1000;
             c.CommissionMaxSteps = 60;
+            return c;
+        }
+
+        /// <summary>
+        /// The rules of v0.15.0, before megaprojects: no megaprojects, and Autonomous Operations and
+        /// Long Watch at their old prices and place in the tree. Play it with PacingBot.V015, which
+        /// also has the all-or-nothing alloy auto-sell habits.
+        /// </summary>
+        public static GameConfig V015Config()
+        {
+            var c = GameConfig.CreateDefault();
+            c.Megaprojects.Clear();
+            var ao = c.FindResearch(7);
+            ao.CostData = 80; ao.CostAlloy = 20; ao.Seconds = 300; ao.Prereqs = new[] { 5 };
+            var watch = c.FindResearch(19);
+            watch.CostData = 300; watch.CostAlloy = 100; watch.Seconds = 2400;
             return c;
         }
 
@@ -40,14 +56,15 @@ namespace Frontier.Core.Tests.Pacing
             {
                 foreach (bool before in new[] { true, false })
                 {
-                    w.WriteLine(before ? "######## BEFORE (v0.13.0 balance)" : "######## AFTER (v0.14.0 balance)");
+                    w.WriteLine(before ? "######## BEFORE (v0.15.0: no megaprojects, all-or-nothing auto-sell, early Autonomous Operations)" : "######## AFTER (v0.16.0)");
                     var summaries = new System.Text.StringBuilder();
                     foreach (var profile in new[] { PlayerProfile.Engaged, PlayerProfile.Casual, PlayerProfile.Daily })
                         foreach (long seed in new long[] { 2026, 7, 12345, 99, 31337 })
                         {
                             var sw = Stopwatch.StartNew();
                             bool detail = seed == 2026 && profile != PlayerProfile.Daily;
-                            var r = PacingSim.Run(seed, days, profile, before ? BaselineConfig() : GameConfig.CreateDefault(), detail);
+                            var r = before ? PacingSim.Run(seed, days, profile, V015Config(), detail, PacingBot.V015)
+                                           : PacingSim.Run(seed, days, profile, GameConfig.CreateDefault(), detail);
                             w.WriteLine(r.Describe(detail));
                             w.WriteLine("(" + sw.ElapsedMilliseconds + " ms)");
                             w.WriteLine();
@@ -71,20 +88,21 @@ namespace Frontier.Core.Tests.Pacing
             var variants = new System.Collections.Generic.List<Tuple<string, Action<GameConfig>>>
             {
                 Tuple.Create<string, Action<GameConfig>>("current", c => { }),
-                Tuple.Create<string, Action<GameConfig>>("station steep 3000", c => { c.StationSteepGrowthPermille = 3000; }),
-                Tuple.Create<string, Action<GameConfig>>("station steep 3800", c => { c.StationSteepGrowthPermille = 3800; }),
             };
+            string only = Environment.GetEnvironmentVariable("FRONTIER_PACING_SWEEP_VARIANT");
             using (var w = new StreamWriter(path))
             {
                 foreach (var v in variants)
                 {
+                    if (!string.IsNullOrEmpty(only) && only != v.Item1) continue;
                     w.WriteLine("== " + v.Item1);
-                    foreach (var run in new[] { Tuple.Create(2026L, PlayerProfile.Engaged), Tuple.Create(7L, PlayerProfile.Engaged), Tuple.Create(99L, PlayerProfile.Engaged), Tuple.Create(2026L, PlayerProfile.Casual), Tuple.Create(2026L, PlayerProfile.Daily) })
+                    foreach (var run in new[] { Tuple.Create(2026L, PlayerProfile.Engaged), Tuple.Create(7L, PlayerProfile.Engaged), Tuple.Create(99L, PlayerProfile.Engaged), Tuple.Create(2026L, PlayerProfile.Casual), Tuple.Create(7L, PlayerProfile.Casual), Tuple.Create(2026L, PlayerProfile.Daily) })
                     {
                         var config = GameConfig.CreateDefault();
                         v.Item2(config);
-                        var r = PacingSim.Run(run.Item1, 30, run.Item2, config);
+                        var r = PacingSim.Run(run.Item1, 30, run.Item2, config, false, Environment.GetEnvironmentVariable("FRONTIER_PACING_SWEEP_BOT") == "V015" ? PacingBot.V015 : PacingBot.Current);
                         w.WriteLine(Summary(r));
+                        if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("FRONTIER_PACING_SWEEP_DETAIL"))) w.WriteLine(r.Describe(false));
                     }
                     w.Flush();
                 }
@@ -111,6 +129,14 @@ namespace Frontier.Core.Tests.Pacing
             sb.Append(" | levels to max");
             foreach (int d in new[] { 0, 1, 3, 7, 14 }) sb.Append(" d").Append(d).Append('=').Append(r.DayStats[d].LevelsToMax);
             sb.Append(" | milestones d7=").Append(r.DayStats[7].MilestonesClaimed).Append(" d29=").Append(r.DayStats[29].MilestonesClaimed);
+            sb.AppendLine();
+            sb.Append("    credits banked");
+            foreach (int d in new[] { 3, 7, 14, 21, 29 }) sb.Append(" d").Append(d).Append('=').Append(PacingResult.Short(r.DayStats[d].Credits));
+            sb.Append(" | mega stages/complete");
+            foreach (int d in new[] { 3, 7, 14, 21, 29 }) sb.Append(" d").Append(d).Append('=').Append(r.DayStats[d].MegaStages).Append('/').Append(r.DayStats[d].MegaComplete);
+            double capped = 0;
+            foreach (var day in r.DayStats) capped += day.CappedHours;
+            sb.Append(" | capped h total ").Append(capped.ToString("0", System.Globalization.CultureInfo.InvariantCulture));
             int empty = 0, checkins = 0;
             for (int d = 1; d < r.DayStats.Count; d++) { empty += r.DayStats[d].EmptyCheckIns; checkins += r.DayStats[d].CheckIns; }
             double from;

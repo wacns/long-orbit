@@ -36,8 +36,16 @@ prototype for testing whether the loop is fun. It is not a release candidate.
   credits, ore, alloy, contracts, commissions, research). Each is reached once, announced with a
   toast, and pays a small credits and data reward when claimed. Older saves unlock what they
   already meet when loaded.
+- **Megaprojects:** six great works built at the home star from the Command tab (Orbital Ring,
+  Dyson Lattice, Deep-Space Array, Trade Concourse, Stellar Foundry, Hyperlane Beacon), five
+  stages each, one stage at a time. Each stage costs millions of credits plus alloy and data,
+  takes 2-10 hours and adds a permanent, capped empire-wide bonus; finished stages grow a landmark
+  in the home system. They open at station level 6 and are the late-game credit sink.
+- **Auto-sell above a reserve:** the station keeps ore and alloy deliveries up to a chosen amount
+  (sell all, a few steps, fill the station, or keep all) and sells the rest on arrival.
 - **Idle:** colonies and haulers keep working while the game is closed, up to 12 hours (24, then 36
-  after research). Timers always finish. A "welcome back" summary shows what happened.
+  after research; Autonomous Operations is a mid-game project). Timers always finish. A
+  "welcome back" summary shows what happened.
 
 ## Layout
 
