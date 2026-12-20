@@ -124,7 +124,7 @@ namespace Frontier.EditorTools
                 urp.renderScale = 1f;
                 ShaderUtil.allowAsyncCompilation = false;
                 stage = new IconStage();
-                stage.Render(BackdropShot, 64, Color.black);   // warm-up: compiles every shader once
+                stage.Render(IconShot, 64, Color.black);   // warm-up: every shader of the scene compiles once
 
                 // Rendered at 2x or 4x and box-filtered down, on top of 4x MSAA.
                 byte[] icon = EncodeOpaque(Downsample(stage.Render(IconShot, 2048, Color.black), 2048, 2), 1024, out string iconProblem);
@@ -323,6 +323,7 @@ namespace Frontier.EditorTools
 
             private Scene _scene;
             private readonly List<Object> _materials = new List<Object>();
+            private readonly List<GameObject> _roots = new List<GameObject>();
             private readonly Camera _cam;
             private readonly GameObject _sky, _planet, _ship;
 
@@ -427,6 +428,9 @@ namespace Frontier.EditorTools
 
             public void Dispose()
             {
+                // Hidden, unsaved objects are ours to destroy; closing the preview scene alone may not.
+                foreach (var go in _roots) if (go != null) Object.DestroyImmediate(go);
+                _roots.Clear();
                 if (_scene.IsValid()) EditorSceneManager.ClosePreviewScene(_scene);
                 foreach (var m in _materials) if (m != null) Object.DestroyImmediate(m);
                 _materials.Clear();
@@ -540,7 +544,11 @@ namespace Frontier.EditorTools
             {
                 var go = EditorUtility.CreateGameObjectWithHideFlags(name, HideFlags.HideAndDontSave);
                 if (parent != null) go.transform.SetParent(parent, false);
-                else SceneManager.MoveGameObjectToScene(go, _scene);
+                else
+                {
+                    SceneManager.MoveGameObjectToScene(go, _scene);
+                    _roots.Add(go);
+                }
                 if (mesh != null)
                 {
                     go.AddComponent<MeshFilter>().sharedMesh = mesh;
