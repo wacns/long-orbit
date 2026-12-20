@@ -751,9 +751,168 @@
 /* Gold on a gold button would vanish: the claim button gets a white ring. */
 .root .guide-ring-light { border-color: rgb(255, 255, 255); }
 
+/* ---------- v0.28.0 "Feel it": income readout, peek strip and Next strip, milestone banner, reveal card,
+   Collect all. Kept after the button rules so the Next strip's slot buttons look like slots. */
+
+/* Income per second under the credits balance (filled by the Next part). */
+.res-rate {
+    font-size: 20px;
+    -unity-font-style: bold;
+    color: rgb(95, 240, 230);
+    -unity-text-align: middle-left;
+    white-space: nowrap;
+    margin: 0; padding: 0;
+}
+
+/* The peek strip between the bottom sheet and the tab bar: income, the Next strip and the sheet toggle.
+   About 64 units of content; the toggle keeps the 88-unit touch target. */
+.peek {
+    flex-direction: row;
+    align-items: center;
+    flex-shrink: 0;
+    min-height: 64px;
+    padding: 4px 10px;
+    background-color: rgba(8, 11, 32, 0.96);
+    border-top-width: 1px;
+    border-color: rgba(120, 150, 255, 0.35);
+}
+
+.peek-income-col {
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    width: 112px;
+    flex-shrink: 0;
+}
+
+.peek-income {
+    font-size: 22px;
+    -unity-font-style: bold;
+    color: rgb(95, 240, 230);
+    white-space: nowrap;
+    -unity-text-align: middle-center;
+    margin: 2px 0 0 0; padding: 0;
+}
+
+/* The Next part's three slots share the strip's width equally; titles ellipsize. */
+.next-strip {
+    flex-direction: row;
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    min-width: 0;
+    align-self: stretch;
+    align-items: stretch;
+}
+
+.root .next-slot {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    min-width: 0;
+    min-height: 64px;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: center;
+    overflow: hidden;
+    margin: 4px 3px;
+    padding: 4px 10px;
+    border-radius: 12px;
+    border-width: 1px;
+    border-color: rgba(120, 150, 255, 0.30);
+    background-color: rgba(20, 26, 68, 0.92);
+    color: rgb(233, 236, 255);
+    font-size: 21px;
+    -unity-text-align: middle-left;
+    white-space: nowrap;
+    transition-property: border-color, background-color;
+    transition-duration: 0.3s;
+}
+
+.root .next-slot:hover { background-color: rgba(30, 38, 92, 0.95); }
+.root .next-slot:active { background-color: rgba(44, 56, 126, 0.95); }
+
+/* Now is the one to act on: a teal edge. Soon carries the commission; Horizon is quieter. */
+.root .next-slot-now { border-color: rgb(53, 208, 200); border-left-width: 4px; }
+.root .next-slot-soon { border-color: rgba(120, 150, 255, 0.45); }
+.root .next-slot-horizon { background-color: rgba(14, 18, 50, 0.92); border-color: rgba(120, 150, 255, 0.22); }
+
+.next-slot-cap {
+    font-size: 15px;
+    -unity-font-style: bold;
+    letter-spacing: 2px;
+    color: rgb(160, 184, 255);
+    white-space: nowrap;
+    overflow: hidden;
+    margin: 0; padding: 0;
+}
+
+.next-slot-title {
+    font-size: 21px;
+    -unity-font-style: bold;
+    color: rgb(255, 255, 255);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    margin: 0; padding: 0;
+}
+
+.next-slot-eta {
+    font-size: 16px;
+    color: rgb(95, 240, 230);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    margin: 0; padding: 0;
+}
+
+/* A goal just completed: a gold edge for about a second (no transition with Reduced motion). */
+.root .next-slot-done { border-color: rgb(255, 214, 107); border-width: 3px; background-color: rgba(40, 34, 20, 0.95); }
+
+.root .sheet-toggle { min-width: 96px; margin: 0 0 0 8px; padding: 6px 12px; font-size: 22px; }
+
+/* The introduction hides the strip with the rest of the bottom HUD. */
+.root.intro-on .peek { display: none; }
+
+/* The milestone banner: full width under the resource bar, gold for a reward, tap to open Command. */
+.milestone-banner {
+    flex-direction: row;
+    align-items: center;
+    min-height: 88px;
+    margin-top: 10px;
+    padding: 8px 16px;
+    border-radius: 14px;
+    border-width: 3px;
+    border-color: rgb(255, 214, 107);
+    background-color: rgba(20, 22, 52, 0.96);
+}
+
+.banner-icon { margin-right: 14px; }
+.banner-words { flex-grow: 1; flex-shrink: 1; min-width: 0; }
+.banner-eyebrow { color: rgb(255, 214, 107); }
+.banner-title { color: rgb(255, 236, 190); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.banner-sub { font-size: 21px; }
+.milestone-banner > .banner-chips { flex-wrap: nowrap; flex-shrink: 0; margin: 0 0 0 10px; }
+
+/* The reveal card: an unlock, so teal glass, centred, with one wide button. */
+.root .reveal-card {
+    align-items: center;
+    border-color: rgba(95, 240, 230, 0.60);
+    border-top-color: rgba(150, 250, 244, 0.85);
+}
+
+.reveal-icon { margin-bottom: 14px; }
+.reveal-eyebrow { color: rgb(95, 240, 230); }
+.reveal-title { margin-top: 6px; -unity-text-align: middle-center; white-space: normal; }
+.reveal-text { margin-top: 12px; -unity-text-align: middle-center; }
+.root .reveal-ok { align-self: stretch; margin-top: 26px; }
+
+.root .collect-all { margin-top: 12px; }
+
 /* ---------- reduced motion (Settings.ReducedMotion puts "reduced-motion" on the root): no USS transitions. */
 
 .root.reduced-motion .btn, .root.reduced-motion .tab, .root.reduced-motion .tab-icon { transition-duration: 0s; }
+.root.reduced-motion .next-slot, .root.reduced-motion .next-slot-done { transition-duration: 0s; }
 
 /* ---------- high contrast (Settings.HighContrast puts "hc" on the root). Kept last, and every rule
    starts with .root.hc, so it wins over the rules above whatever their order. Secondary text is
@@ -837,3 +996,27 @@
 .root.hc .page-dot { background-color: rgb(110, 116, 150); border-width: 2px; border-color: rgb(255, 255, 255); }
 .root.hc .page-dot-on { background-color: rgb(255, 255, 255); }
 .root.hc .help-entry { color: rgb(255, 255, 255); }
+
+/* v0.28.0 in high contrast: opaque strips, solid 3-unit borders, white text. */
+.root.hc .res-rate { color: rgb(130, 255, 246); }
+.root.hc .peek { background-color: rgb(4, 5, 18); border-top-width: 3px; border-color: rgba(200, 210, 255, 0.75); }
+.root.hc .peek-income { color: rgb(130, 255, 246); }
+.root.hc .next-strip { margin: 0; }
+.root.hc .next-slot { background-color: rgb(22, 27, 62); border-width: 3px; border-color: rgba(214, 220, 255, 0.85); color: rgb(255, 255, 255); }
+.root.hc .next-slot-now { border-color: rgb(130, 255, 246); border-left-width: 6px; }
+.root.hc .next-slot-soon { border-color: rgba(214, 220, 255, 0.85); }
+.root.hc .next-slot-horizon { background-color: rgb(10, 13, 40); }
+.root.hc .next-slot-cap { color: rgb(214, 226, 255); }
+.root.hc .next-slot-title { color: rgb(255, 255, 255); }
+.root.hc .next-slot-eta { color: rgb(130, 255, 246); }
+.root.hc .next-slot-done { border-color: rgb(255, 224, 140); border-width: 4px; background-color: rgb(40, 30, 6); }
+.root.hc .milestone-banner { background-color: rgb(6, 8, 26); border-width: 3px; border-color: rgb(255, 224, 140); }
+.root.hc .banner-eyebrow { color: rgb(255, 224, 140); }
+.root.hc .banner-title { color: rgb(255, 255, 255); }
+.root.hc .banner-sub { color: rgb(228, 232, 255); }
+.root.hc .reveal-card { border-color: rgb(130, 255, 246); }
+.root.hc .reveal-eyebrow { color: rgb(130, 255, 246); }
+.root.hc .reveal-title, .root.hc .reveal-text { color: rgb(255, 255, 255); }
+.root.hc .banner-icon, .root.hc .reveal-icon, .root.hc .peek-icon { opacity: 1; }
+.root.hc .sheet-toggle { color: rgb(255, 255, 255); }
+.root.hc .collect-all { border-color: rgb(255, 255, 255); }

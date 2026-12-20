@@ -53,8 +53,8 @@ namespace LongOrbit.Core
              .Add("hud.reveal.research.title", "Research is open")
              .Add("hud.reveal.research.text", "Your first data is in. The Research tab turns it into faster ships, richer mines and, one day, the Jump Drive.")
              .Add("hud.reveal.mega.title", "Megaprojects are open")
-             .Add("hud.reveal.mega.text", "Your station is ready for great works. Find Megaprojects on the Command tab: each stage lifts your whole empire.")
-             .Add("hud.reveal.ok", "Let's go");
+             .Add("hud.reveal.mega.text", "Your station is ready for great works. Find Megaprojects on the Command tab: each stage lifts every colony you run.")
+             .Add("hud.reveal.ok", "Got it");
 
             // The milestone banner under the resource bar.
             t.Add("hud.banner.eyebrow", "Milestone reached")
