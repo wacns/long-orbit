@@ -154,11 +154,14 @@ namespace LongOrbit.Client
             // Every card in a sheet or overlay gets the panel frame (a bright top edge and a
             // hairline); high contrast hides it and draws a solid 3-unit border instead.
             if (e.ClassListContains("inner")) HudSkin.Decorate(e, SkinPart.Frame, CardFrameTint);
+            // Every overlay card (story, introduction, Handbook, credits, welcome back) gets it too.
+            else if (e.ClassListContains("modal")) HudSkin.Decorate(e, SkinPart.Frame, ModalFrameTint);
             parent.Add(e);
             return e;
         }
 
         private static readonly Color CardFrameTint = new Color(0.47f, 0.59f, 1f, 0.55f);
+        private static readonly Color ModalFrameTint = new Color(0.85f, 0.88f, 1f, 0.60f);
 
         private static void AddClasses(VisualElement e, string classes)
         {
@@ -799,6 +802,8 @@ namespace LongOrbit.Client
             b.AddToClassList("tab");
             if (on) b.AddToClassList("tab-on");
             ApplyFace(b, null);
+            // The open tab's glow: a teal sheen behind its lifted icon (hidden in high contrast, where the bar under it stays).
+            if (on) HudSkin.Decorate(b, SkinPart.GradientTeal, new Color(0.37f, 0.94f, 0.90f, 0.35f));
             var icon = HudIcons.Make(HudIcons.ForTab(tab), 56f, on ? HudSkin.Teal : HudSkin.TextMid, on ? new Color(0.10f, 0.45f, 0.50f, 1f) : HudSkin.Border);
             icon.name = "tab-icon-" + id;
             icon.AddToClassList("tab-icon");
@@ -1955,7 +1960,7 @@ namespace LongOrbit.Client
             PadSafe(bg, 0f);
             var modal = Add(bg, "modal");
             ShadowUnder(bg, modal, 28f);
-            HudSkin.Decorate(modal, SkinPart.Frame, new Color(1f, 0.84f, 0.42f, 0.75f));
+            // Add framed it; a warm sheen under the frame, for a summary of what was earned.
             HudSkin.Decorate(modal, SkinPart.GradientGold, new Color(1f, 0.84f, 0.42f, 0.10f));
             // The entrance and the count-up play once, when the summary first opens; a rebuild while
             // it is open (a job finishing) shows it as it is.
@@ -2107,9 +2112,11 @@ namespace LongOrbit.Client
                 Rect r = v.Root.layout;
                 float w = float.IsNaN(r.width) ? 0f : r.width, h = float.IsNaN(r.height) ? 0f : r.height;
                 float x = v.AnchorX, y = v.AnchorY;
-                if (w > 0f) x = Mathf.Clamp(x, Mathf.Min(edge + w * 0.5f, width * 0.5f), Mathf.Max(width - edge - w * 0.5f, width * 0.5f));
+                // A world beside the screen is not pinned to its edge: its plate is hidden.
+                bool beside = v.AnchorX < 0f || v.AnchorX > width;
+                if (w > 0f && !beside) x = Mathf.Clamp(x, Mathf.Min(edge + w * 0.5f, width * 0.5f), Mathf.Max(width - edge - w * 0.5f, width * 0.5f));
                 // Push up past every plate already placed that this one would overlap.
-                for (int pass = 0; pass < 4 && w > 0f; pass++)
+                for (int pass = 0; pass < 4 && w > 0f && !beside; pass++)
                 {
                     bool moved = false;
                     for (int j = 0; j < i; j++)
@@ -2126,7 +2133,7 @@ namespace LongOrbit.Client
                 }
                 // Never above the top area; hidden when the anchor is under the top area or the sheet.
                 if (y - h < bandTop) y = bandTop + h;
-                bool hidden = v.AnchorY < bandTop || v.AnchorY > bandBottom || y > bandBottom;
+                bool hidden = beside || v.AnchorY < bandTop || v.AnchorY > bandBottom || y > bandBottom;
                 v.X = x; v.Y = y; v.W = w; v.H = h;
                 v.Placed = !hidden;
                 if (v.Root.style.left.value.value != x) v.Root.style.left = x;

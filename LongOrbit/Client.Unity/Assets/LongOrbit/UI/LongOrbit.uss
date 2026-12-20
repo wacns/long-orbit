@@ -356,9 +356,14 @@
     display: none;
 }
 
-.root .btn:disabled { background-color: rgb(40, 44, 70); color: rgb(150, 156, 190); border-color: rgba(150, 156, 190, 0.35); padding-right: 60px; }
+.root .btn:disabled { background-color: rgb(40, 44, 70); color: rgb(150, 156, 190); border-color: rgba(150, 156, 190, 0.35); padding-right: 60px; opacity: 1; }
+/* Drawn as set here, not dimmed again by the default theme's disabled look. */
+.root .btn:disabled .unity-label, .root .btn:disabled .icon { opacity: 1; }
 .root .btn:disabled .opt-sub { color: rgb(150, 156, 190); }
 .root .btn:disabled > .btn-lock { display: flex; }
+/* The small square buttons in a row (volume - and +) keep their size and show no lock: the value beside them says why. */
+.root .btn-inline:disabled { padding-right: 20px; }
+.root .btn-inline:disabled > .btn-lock { display: none; }
 /* The selected choice (a focus already chosen) is disabled too, but it is not locked. */
 .root .btn-on:disabled { background-color: rgb(12, 62, 72); color: rgb(95, 240, 230); border-color: rgb(53, 208, 200); padding-right: 20px; }
 .root .btn-on:disabled > .btn-lock { display: none; }
