@@ -27,6 +27,15 @@ namespace LongOrbit.Core
             return Strings.F("fmt.per_minute", Compact(perMinute, Units.Scale(r)));
         }
 
+        /// <summary>
+        /// The figure of <see cref="PerMinute"/> without its unit ("48", "1.2K"), for a template that
+        /// names the unit once after two rates ("Haulers move 48 of 78/min").
+        /// </summary>
+        public static string PerMinuteNumber(long perTickInternal, Res r)
+        {
+            return Compact(perTickInternal * (60000 / Units.TickMs), Units.Scale(r));
+        }
+
         public static string Compact(long value, long scale)
         {
             bool negative = value < 0;

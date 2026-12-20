@@ -27,6 +27,7 @@ namespace LongOrbit.Core
             AddBuildQueue(t);
             AddStory(t);
             AddCredits(t);
+            AddFeel(t);
             return t;
         }
 
