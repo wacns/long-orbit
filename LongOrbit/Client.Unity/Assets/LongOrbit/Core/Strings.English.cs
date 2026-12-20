@@ -24,6 +24,7 @@ namespace LongOrbit.Core
             AddEvents(t);
             AddTerraforming(t);
             AddBuildQueue(t);
+            AddStory(t);
             return t;
         }
 
@@ -459,7 +460,7 @@ namespace LongOrbit.Core
         {
             t.Add("guide.claim", "Claim your contract reward")
              .Add("guide.scouts_busy", "Your scouts are busy. Wait for one to come back.")
-             .Add("guide.survey.en_route", "Your scout is on its way to {0}. Its findings arrive soon.")
+             .Add("guide.survey.en_route", "Your scout is on its way to {0}. A survey shows what a world holds and brings back data.")
              .Add("guide.survey.send", "Send your scout to survey {0}")
              .Add("guide.survey.tap", "Tap {0} to send your scout")
              .Add("guide.survey.label", "Tap to send your scout")
@@ -471,11 +472,11 @@ namespace LongOrbit.Core
              .Add("guide.outpost.second", "Establish a second outpost on {0}")
              .Add("guide.outpost.tap", "Tap {0} to settle it")
              .Add("guide.outpost.label", "Tap to settle")
-             .Add("guide.power_up.wait", "Your buildings are under construction. They are ready in a few seconds.")
-             .Add("guide.supply.wait", "Your hauler is carrying ore to the station.")
-             .Add("guide.refinery.working", "Your refinery is smelting ore into alloy.")
+             .Add("guide.power_up.wait", "Your buildings are under construction. The Generator powers the Extractor, which mines ore.")
+             .Add("guide.supply.wait", "Your hauler is carrying ore to the station, where it is sold for credits.")
+             .Add("guide.refinery.working", "Your refinery is smelting ore into alloy. Alloy pays for upgrades and research.")
              .Add("guide.refinery.building", "Your refinery is under construction.")
-             .Add("guide.alloy.wait", "Your hauler is bringing alloy to the station.")
+             .Add("guide.alloy.wait", "Your hauler is bringing alloy home. Work like this carries on after you close the game.")
              .Add("guide.research.under_way", "Research under way: {0}.")
              .Add("guide.focus.back", "Go back to the colony overview to pick its focus")
              .Add("guide.focus.give", "Give {0} a focus. {1} suits it.")
