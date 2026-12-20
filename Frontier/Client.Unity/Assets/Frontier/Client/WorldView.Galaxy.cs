@@ -239,7 +239,7 @@ namespace Frontier.Client
                 int entry = map.Sectors[s].EntryStar;
                 if (entry < 0 || entry >= _starViews.Count) continue;
                 // A negative lift puts the label below the star, clear of the star's own name.
-                Labels.Add(new WorldLabel { Id = "sector" + s, World = _starViews[entry].Root.position, Title = "Sector " + (s + 1), Tone = 3, Lift = -52 });
+                Labels.Add(new WorldLabel { Id = "sector" + s, World = _starViews[entry].Root.position, Title = "Sector " + (s + 1), Tone = 3, Lift = -78 });
             }
         }
 
