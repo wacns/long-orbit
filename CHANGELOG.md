@@ -3,6 +3,19 @@
 Every release is listed here, newest first. The text under a version heading becomes that
 release's notes on GitHub.
 
+## v0.14.0 - 2026-12-20
+
+Easier to read, easier to tap.
+
+### What's Changed
+
+- New Text size setting (Normal, Large, Larger) scales all text, buttons and map labels together.
+- New High contrast setting: brighter secondary text, solid panels and stronger borders and outlines.
+- Status no longer relies on colour alone: labels that need action are marked with », finished ones with *, worlds' ore and sunlight say high or low, and lanes to reachable stars are dashed. Status markers can be turned off in Settings.
+- Every greyed-out action now says why (for example, which resource is short).
+- All buttons and tabs are larger and easier to tap.
+- Building sites on a colony now read "Build here".
+
 ## v0.13.0 - 2026-12-20
 
 Your empire at a glance, and milestones to chase.

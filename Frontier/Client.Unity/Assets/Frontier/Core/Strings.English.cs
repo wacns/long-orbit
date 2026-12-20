@@ -17,6 +17,7 @@ namespace Frontier.Core
             AddWorld(t);
             AddGuide(t);
             AddMilestones(t);
+            AddAccessibility(t);
             return t;
         }
 
@@ -432,7 +433,7 @@ namespace Frontier.Core
              .Add("world.survey_ready", "Survey ready")
              .Add("world.type_open", "{0} - open")
              .Add("world.site.locked", "Locked")
-             .Add("world.site.build", "+ Build")
+             .Add("world.site.build", "Build here")
              .Add("world.site.building", "Building {0}")
              .Add("world.site.facility", "{0} {1}")
              .Add("world.site.upgrading", "Upgrading {0}")

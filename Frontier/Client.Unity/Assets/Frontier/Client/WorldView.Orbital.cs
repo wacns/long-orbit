@@ -26,7 +26,7 @@ namespace Frontier.Client
         /// the orbit hangs below the planet and must clear the colony sheet (up to about 60% of a
         /// portrait screen, tab bar included).
         /// </summary>
-        private const float PlatformViewLift = 0.6f;
+        private const float PlatformViewLift = 0.32f;   // centres the planet between the contract card and the colony sheet
 
         /// <summary>
         /// Camera pitch over the platforms: steep enough that the far side of the orbit clears the

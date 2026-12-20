@@ -5,8 +5,11 @@ namespace Frontier.Client
 {
     public enum GraphicsQuality { Low = 0, High = 1 }
 
+    /// <summary>HUD text and touch-target size: Normal, Large (about +15%) or Larger (about +30%).</summary>
+    public enum TextSize { Normal = 0, Large = 1, Larger = 2 }
+
     /// <summary>
-    /// Device preferences (sound, motion, graphics, guidance), kept in PlayerPrefs. These belong to the
+    /// Device preferences (sound, motion, graphics, guidance, text size, contrast, status markers), kept in PlayerPrefs. These belong to the
     /// device, not to the game: they are never part of the save and survive "Start over".
     /// Read freely every frame; every change is written at once and raises <see cref="Changed"/>.
     /// </summary>
@@ -18,6 +21,9 @@ namespace Frontier.Client
         private const string KeyMotion = "frontier.reducedMotion";
         private const string KeyQuality = "frontier.graphicsQuality";
         private const string KeyGuidance = "frontier.guidance";
+        private const string KeyTextSize = "frontier.textSize";
+        private const string KeyHighContrast = "frontier.highContrast";
+        private const string KeyStatusMarkers = "frontier.statusMarkers";
 
         public const bool DefaultSound = true;
         public const int DefaultEffectsVolume = 80;
@@ -25,6 +31,9 @@ namespace Frontier.Client
         public const bool DefaultReducedMotion = false;
         public const GraphicsQuality DefaultQuality = GraphicsQuality.High;
         public const bool DefaultGuidance = true;
+        public const TextSize DefaultTextSize = TextSize.Normal;
+        public const bool DefaultHighContrast = false;
+        public const bool DefaultStatusMarkers = true;
         /// <summary>Step of the +/- volume buttons, in percent.</summary>
         public const int VolumeStep = 10;
 
@@ -33,6 +42,9 @@ namespace Frontier.Client
         private static bool _reducedMotion = DefaultReducedMotion;
         private static GraphicsQuality _quality = DefaultQuality;
         private static bool _guidance = DefaultGuidance;
+        private static TextSize _textSize = DefaultTextSize;
+        private static bool _highContrast = DefaultHighContrast;
+        private static bool _statusMarkers = DefaultStatusMarkers;
 
         /// <summary>Raised after any setting changes (already saved).</summary>
         public static event Action Changed;
@@ -56,6 +68,21 @@ namespace Frontier.Client
         /// <summary>First-session guidance: highlights the next tap of the opening contracts and shows a hint line.</summary>
         public static bool Guidance { get { return _guidance; } set { if (_guidance == value) return; _guidance = value; Store(KeyGuidance, value ? 1 : 0); } }
 
+        /// <summary>Scales the whole HUD (text, buttons, world labels). Applied at once by the HUD; no restart.</summary>
+        public static TextSize TextSize { get { return _textSize; } set { if (_textSize == value) return; _textSize = value; Store(KeyTextSize, (int)value); } }
+
+        /// <summary>Brighter secondary text, opaque panels, stronger button borders and a thicker guidance ring.</summary>
+        public static bool HighContrast { get { return _highContrast; } set { if (_highContrast == value) return; _highContrast = value; Store(KeyHighContrast, value ? 1 : 0); } }
+
+        /// <summary>
+        /// Status shown by more than colour: a mark before world labels that need an action or show a
+        /// good state, and words such as "high" or "low" after coloured values in the panels.
+        /// </summary>
+        public static bool StatusMarkers { get { return _statusMarkers; } set { if (_statusMarkers == value) return; _statusMarkers = value; Store(KeyStatusMarkers, value ? 1 : 0); } }
+
+        /// <summary>Panel scale for a text size: 1, 1.15 or 1.3.</summary>
+        public static float TextScale(TextSize size) { return size == TextSize.Larger ? 1.3f : size == TextSize.Large ? 1.15f : 1f; }
+
         public static float EffectsLevel { get { return _sound ? _effects / 100f : 0f; } }
         public static float AmbienceLevel { get { return _sound ? _ambience / 100f : 0f; } }
 
@@ -68,6 +95,9 @@ namespace Frontier.Client
             _reducedMotion = PlayerPrefs.GetInt(KeyMotion, DefaultReducedMotion ? 1 : 0) != 0;
             _quality = PlayerPrefs.GetInt(KeyQuality, (int)DefaultQuality) == (int)GraphicsQuality.Low ? GraphicsQuality.Low : GraphicsQuality.High;
             _guidance = PlayerPrefs.GetInt(KeyGuidance, DefaultGuidance ? 1 : 0) != 0;
+            _textSize = (TextSize)Mathf.Clamp(PlayerPrefs.GetInt(KeyTextSize, (int)DefaultTextSize), (int)TextSize.Normal, (int)TextSize.Larger);
+            _highContrast = PlayerPrefs.GetInt(KeyHighContrast, DefaultHighContrast ? 1 : 0) != 0;
+            _statusMarkers = PlayerPrefs.GetInt(KeyStatusMarkers, DefaultStatusMarkers ? 1 : 0) != 0;
             Loaded = true;
         }
 

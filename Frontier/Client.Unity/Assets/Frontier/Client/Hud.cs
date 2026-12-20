@@ -20,6 +20,10 @@ namespace Frontier.Client
             public VisualElement Root;
             public Label Title, Sub;
             public bool Used;
+            // What ShowLabel last drew, so an unchanged label is not rebuilt (Hud.Accessibility).
+            public bool Shown, Markers;
+            public string RawTitle, RawSub;
+            public int Tone;
         }
 
         private sealed class ToastView
@@ -96,6 +100,7 @@ namespace Frontier.Client
 
             _modalHost = Add(_root, "fill");
             _modalHost.pickingMode = PickingMode.Ignore;
+            InitAccessibility();
         }
 
         // ------------------------------------------------------------------ element helpers
@@ -202,6 +207,7 @@ namespace Frontier.Client
 
         private Rect _appliedSafeArea;
         private Vector2 _appliedScreen;
+        private float _appliedPanelWidth;
 
         /// <summary>
         /// Insets the HUD by the device safe area (notch, rounded corners, gesture bar). The
@@ -211,11 +217,13 @@ namespace Frontier.Client
         {
             Rect safe = Screen.safeArea;
             var screen = new Vector2(Screen.width, Screen.height);
-            if (safe == _appliedSafeArea && screen == _appliedScreen) return;
             float panelWidth = _root.resolvedStyle.width;
+            // The panel width changes with the text size setting (the panel scale), not only with the screen.
+            if (safe == _appliedSafeArea && screen == _appliedScreen && panelWidth == _appliedPanelWidth) return;
             if (float.IsNaN(panelWidth) || panelWidth <= 0 || screen.x <= 0) return;
             _appliedSafeArea = safe;
             _appliedScreen = screen;
+            _appliedPanelWidth = panelWidth;
             float k = panelWidth / screen.x;   // screen pixels to panel units
             _root.style.paddingLeft = Mathf.Max(0, safe.xMin) * k;
             _root.style.paddingRight = Mathf.Max(0, screen.x - safe.xMax) * k;
@@ -266,7 +274,7 @@ namespace Frontier.Client
                 t.Root.pickingMode = PickingMode.Ignore;
                 Text(t.Root, message, null);
                 _toasts.Add(t);
-                if (_toasts.Count > 3)
+                while (_toasts.Count > _maxToasts)
                 {
                     _toasts[0].Root.RemoveFromHierarchy();
                     _toasts.RemoveAt(0);
@@ -608,8 +616,8 @@ namespace Frontier.Client
             if (body.Colonizable)
             {
                 var stats = Add(sheet, "inner");
-                StatRow(stats, Strings.T("hud.body.ore_richness"), Format.Percent(body.OreRichness), body.OreRichness >= 1200 ? "good" : body.OreRichness < 800 ? "warn" : null);
-                StatRow(stats, Strings.T("hud.body.sunlight"), Format.Percent(body.Solar), body.Solar >= 1200 ? "good" : body.Solar < 800 ? "warn" : null);
+                RatedRow(stats, Strings.T("hud.body.ore_richness"), body.OreRichness);
+                RatedRow(stats, Strings.T("hud.body.sunlight"), body.Solar);
                 StatRow(stats, Strings.T("hud.body.sites"), body.Slots.ToString(System.Globalization.CultureInfo.InvariantCulture));
             }
 
@@ -626,6 +634,7 @@ namespace Frontier.Client
                 {
                     var b = Btn(sheet, "act-outpost", Strings.F("hud.body.establish", Cost(credits, alloy, 0)), "btn-amber", () => _app.Run(G.EstablishOutpost(bodyId, Now)));
                     EnableWhen(b, () => CanPay(credits, alloy, 0));
+                    PayReason(sheet, credits, alloy, 0);
                 }
             }
         }
@@ -739,6 +748,7 @@ namespace Frontier.Client
                 string gain = Strings.T(nextSlots > G.UnlockedSlots(colony) ? "hud.colony.grow_site" : "hud.colony.grow_storage");
                 var up = Option(sheet, "act-tier", Strings.F("hud.colony.grow", WorldView.TierName(colony.Tier + 1), Cost(credits, alloy, 0)), gain, "btn-amber", () => _app.Run(G.UpgradeTier(colonyId, Now)));
                 EnableWhen(up, () => CanPay(credits, alloy, 0));
+                PayReason(sheet, credits, alloy, 0);
             }
         }
 
@@ -775,6 +785,7 @@ namespace Frontier.Client
             if (f == null)
             {
                 Text(sheet, Strings.F(orbital ? "hud.slot.platform" : "hud.slot.choose", slot + 1), "h2");
+                var prices = new List<long>();   // credits, alloy of each priced choice, for the reason line
                 foreach (var type in BuildOptions(orbital))
                 {
                     var def = G.Config.Facilities[type];
@@ -796,7 +807,10 @@ namespace Frontier.Client
                     var b = Option(sheet, "build-" + type, Strings.F("hud.slot.option", name, Cost(credits, alloy, 0), Format.Duration(G.BuildMs(def, 1))), detail,
                         type == (orbital ? FacilityType.Harvester : FacilityType.Laboratory) ? "btn-primary" : "", () => _app.Run(G.Build(colonyId, slot, kind, Now)));
                     EnableWhen(b, () => CanPay(credits, alloy, 0));
+                    prices.Add(credits);
+                    prices.Add(alloy);
                 }
+                BuildMenuReason(sheet, prices);
                 return;
             }
 
@@ -824,6 +838,7 @@ namespace Frontier.Client
                 long credits = G.FacilityCostCredits(fdef, target), alloy = G.Config.CostAlloy(fdef, target);
                 var up = Btn(sheet, "act-upgrade", Strings.F("hud.slot.upgrade", Cost(credits, alloy, 0), Format.Duration(G.BuildMs(fdef, target))), "btn-amber", () => _app.Run(G.Upgrade(colonyId, slot, Now)));
                 EnableWhen(up, () => CanPay(credits, alloy, 0));
+                PayReason(sheet, credits, alloy, 0);
             }
             else if (f.Level >= fdef.MaxLevel) Text(sheet, Strings.T("hud.slot.max_level"), "sub good");
 
@@ -975,6 +990,7 @@ namespace Frontier.Client
                         long credits = G.Config.HaulerUpgradeCredits(ship.Level + 1), alloy = G.Config.HaulerUpgradeAlloy(ship.Level + 1);
                         var up = Btn(buttons, "hauler-upgrade-" + haulerNumber, Strings.F("hud.fleet.upgrade", Cost(credits, alloy, 0)), "btn-amber btn-small btn-flex", () => _app.Run(G.UpgradeHauler(shipId, Now)));
                         EnableWhen(up, () => CanPay(credits, alloy, 0));
+                        PayReason(card, credits, alloy, 0);
                     }
                 }
             }
@@ -985,6 +1001,7 @@ namespace Frontier.Client
                 long credits = G.ScoutBuyCredits(), alloy = G.ScoutBuyAlloy();
                 var buyScout = Btn(sheet, "scout-buy", Strings.F("hud.fleet.buy_scout", Cost(credits, alloy, 0)), "btn-amber", () => _app.Run(G.BuyScout(Now)));
                 EnableWhen(buyScout, () => CanPay(credits, alloy, 0));
+                PayReason(sheet, credits, alloy, 0);
             }
 
             int owned = G.CountHaulers();
@@ -993,6 +1010,7 @@ namespace Frontier.Client
                 long credits = G.Config.HaulerBuyCredits(owned), alloy = G.Config.HaulerBuyAlloy(owned);
                 var buy = Btn(sheet, "hauler-buy", Strings.F("hud.fleet.buy_hauler", Cost(credits, alloy, 0)), "btn-amber", () => _app.Run(G.BuyHauler(Now)));
                 EnableWhen(buy, () => CanPay(credits, alloy, 0));
+                PayReason(sheet, credits, alloy, 0);
             }
         }
 
@@ -1038,6 +1056,7 @@ namespace Frontier.Client
             Text(sheet, Strings.T("hud.research.title"), "h1");
             var balance = Text(sheet, "", "sub");
             Live(balance, () => Strings.F("hud.research.balance", Format.Amount(G.State.ResearchData, Res.Data)));
+            ReasonLine(sheet, () => G.ActiveResearch() != null ? Strings.T("hud.reason.research_busy") : "");
 
             foreach (var branch in Branches)
             {
@@ -1081,6 +1100,8 @@ namespace Frontier.Client
                 {
                     var b = Btn(card, "research-" + id, Strings.T("hud.research.start"), "btn-primary btn-small", () => _app.Run(G.StartResearch(id, Now)));
                     EnableWhen(b, () => G.ActiveResearch() == null && CanPay(0, def.CostAlloy, def.CostData));
+                    // While a project runs, one line at the top of the tab says why every Start is greyed out.
+                    ReasonLine(card, () => G.ActiveResearch() != null ? "" : NeedText(0, def.CostAlloy, def.CostData));
                 }
             }
         }
@@ -1184,6 +1205,7 @@ namespace Frontier.Client
                 : Strings.F("hud.station.upgrade", target, Cost(credits, alloy, 0), Format.Duration(G.StationUpgradeMs(target)));
             var up = Btn(card, "act-station-upgrade", label, "btn-amber", () => _app.Run(G.UpgradeStation(Now)));
             EnableWhen(up, () => !G.StationUpgrading() && CanPay(credits, alloy, 0));
+            ReasonLine(card, () => G.StationUpgrading() ? "" : NeedText(credits, alloy, 0));
         }
 
         /// <summary>One line on what the station does at a level.</summary>
@@ -1218,7 +1240,7 @@ namespace Frontier.Client
         }
 
         /// <summary>
-        /// Device settings card (sound, motion, graphics). Pressing a setting updates the card in place
+        /// Device settings card (sound, motion, graphics, guidance, text size, contrast, markers). Pressing a setting updates the card in place
         /// instead of rebuilding the sheet, so the scroll position stays where it is.
         /// </summary>
         private void BuildSettings(VisualElement sheet)
@@ -1247,6 +1269,7 @@ namespace Frontier.Client
             });
             var qualityNote = Text(card, "", "sub");
             GuidanceToggle(card);
+            AccessibilityButtons(card);
 
             refresh = () =>
             {
@@ -1271,8 +1294,9 @@ namespace Frontier.Client
             text = Text(row, "", "body grow");
             down = Btn(row, name + "-down", "-", "btn-small btn-ghost btn-inline", onDown);
             up = Btn(row, name + "-up", "+", "btn-small btn-ghost btn-inline", onUp);
-            down.style.minWidth = 84;
-            up.style.minWidth = 84;
+            // Square-ish touch targets of at least 88 px (about 44 pt) each way.
+            down.style.minWidth = 88;
+            up.style.minWidth = 88;
         }
 
         /// <summary>"ON" or "OFF" for a toggle caption.</summary>
@@ -1357,14 +1381,10 @@ namespace Frontier.Client
                     Vector2 p = RuntimePanelUtils.CameraTransformWorldToPanel(_root.panel, wl.World, cam);
                     view.Root.style.left = p.x;
                     view.Root.style.top = p.y - wl.Lift;
-                    if (view.Title.text != wl.Title) view.Title.text = wl.Title ?? "";
                     string sub = wl.Sub ?? "";
                     int tone = wl.Tone;
                     GuideLabel(wl.Id, ref sub, ref tone);
-                    if (view.Sub.text != sub) view.Sub.text = sub;
-                    view.Sub.style.display = sub.Length == 0 ? DisplayStyle.None : DisplayStyle.Flex;
-                    SetTone(view.Title, sub.Length == 0 ? tone : 0);
-                    SetTone(view.Sub, tone);
+                    ShowLabel(view, wl.Title ?? "", sub, tone);   // texts, status mark and tone colour
                 }
             }
             foreach (var kv in _labels)
