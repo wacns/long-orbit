@@ -10,7 +10,7 @@ namespace LongOrbit.Client
     /// <summary>
     /// v0.27.0 hardware art: the high-resolution shots of the station (tiers 1 and 3), a ship close
     /// up, a colony by day and by night, orbital platforms and a building going up, plus the
-    /// hardware budgets: triangles per mesh, triangles and SetPass calls in the colony and
+    /// hardware budgets: triangles per mesh, triangles and SetPass calls in the system, colony and
     /// station views. Every shot leaves the Map tab, nothing selected and the usual system camera.
     /// Test grants (credits for a construction) are fine: the run is in memory.
     /// </summary>
@@ -132,10 +132,15 @@ namespace LongOrbit.Client
             yield return Frames(3);
         }
 
-        /// <summary>The station at tiers 1 and 3, lit three-quarters on by the star; the station view's budgets at tier 3.</summary>
+        /// <summary>
+        /// The system view's budgets (the home system on its usual camera, every colony's sites at
+        /// far detail), then the station at tiers 1 and 3, lit three-quarters on by the star, and
+        /// the station view's budgets at tier 3.
+        /// </summary>
         private IEnumerator ShootStationTiers()
         {
             yield return ResetArtView();
+            yield return CheckSceneBudget("system view");
             if (_app.World.StationWorld() == Vector3.zero)
             {
                 Check(false, "the station is drawn in the home system for its art shots");

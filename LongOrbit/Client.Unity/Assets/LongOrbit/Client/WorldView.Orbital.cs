@@ -63,7 +63,7 @@ namespace LongOrbit.Client
                 site.Root.localScale = Vector3.one * PlatformScale;
 
                 bool locked = s >= unlocked;
-                var deck = NewObject("Deck", site.Root, MeshFactory.OrbitalPlatform(locked), _siteMat);
+                var deck = NewObject("Deck", site.Root, MeshFactory.OrbitalPlatform(locked, SiteFar(bv)), _siteMat);
                 bv.Parts.Add(new HullPart { Renderer = deck.GetComponent<MeshRenderer>() });   // paint and night windows (WorldView.Hardware)
                 var f = game.FindFacility(colony, s);
                 // The facility stands on the deck (top at y = 0.07, as on a surface slab), revealed

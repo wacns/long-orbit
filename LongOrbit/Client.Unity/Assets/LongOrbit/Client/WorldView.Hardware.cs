@@ -18,7 +18,9 @@ namespace LongOrbit.Client
     ///  - Engines. Per nozzle an additive flare, a stretched streak and (High quality) a crossed-quad
     ///    plume whose length follows the ship's speed.
     ///  - Sites. A slab with a dust apron under every building, a pulsing ring on an empty site,
-    ///    and the site footprints written to the planet material for its contact shadows.
+    ///    and the site footprints written to the planet material for its contact shadows. Every
+    ///    world but the focused one draws its sites at far detail (MeshBuilder.Far), which keeps the
+    ///    system view within its triangle budget. A building going up uses LongOrbit/ToonCut.
     ///
     /// Everything that pulses stops under Reduced motion. Meshes made here use the MeshBuilder API
     /// as it stood at the art seam and are cached for the life of the app.
@@ -43,6 +45,13 @@ namespace LongOrbit.Client
         // Site footprints for the planet shader's contact shadows (read by the planets track).
         private static readonly int SiteDataId = Shader.PropertyToID("_SiteData");
         private static readonly int SiteCountId = Shader.PropertyToID("_SiteCount");
+        // The hull's sky light (ours), from the space track's sky cube average when it has one.
+        private static readonly int HullSkyId = Shader.PropertyToID("_LO_HullSky");
+        private static readonly int SkyTintId = Shader.PropertyToID("_LO_SkyTint");
+        private static readonly int SkyCubeReadyId = Shader.PropertyToID("_LO_SkyCubeReady");
+
+        /// <summary>Resources name of LongOrbit/ToonCut, the Toon shader with the construction reveal.</summary>
+        private const string ToonCutShader = "LongOrbitToonCut";
 
         // ------------------------------------------------------------------ tunables
 
@@ -59,6 +68,14 @@ namespace LongOrbit.Client
         private const float BuildCutOff = -1f;
         /// <summary>Window emission multiplier on the night side (1 by day).</summary>
         private const float WindowBoostNight = 2.5f;
+        /// <summary>_GroundPos.w: 1 a ship or platform near a world (hemisphere light), 2 a surface part (also the sun's horizon).</summary>
+        private const float GroundNear = 1f, GroundSurface = 2f;
+        // Hull sky: the built-in sky colour (mean 0.38), and how far the space track's tint, brought
+        // to that level, replaces it.
+        private static readonly Color HullSkyDefault = new Color(0.30f, 0.36f, 0.48f, 1f);
+        private const float HullSkyLevel = 0.38f, HullSkyShare = 0.65f;
+        /// <summary>Apron brightness at night, as a share of its daylight colour.</summary>
+        private const float ApronNight = 0.05f;
 
         // Site furniture, in site-local units (one unit = SiteScale of the unit globe).
         private const float DeckTop = 0.07f;                 // facility models stand on the slab's deck (frozen pad dimensions)
@@ -115,11 +132,19 @@ namespace LongOrbit.Client
 
         private readonly MaterialPropertyBlock _block = new MaterialPropertyBlock();
         private Material _stationMat, _siteRingMat, _headlightMat;
+        private Material _siteCutMat;   // LongOrbit/ToonCut copy of _siteMat, for buildings going up; null if the shader is missing
         private readonly Material[] _flareMats = new Material[4], _streakMats = new Material[4], _plumeMats = new Material[4];
         private readonly Dictionary<BodyType, Material> _apronMats = new Dictionary<BodyType, Material>();
         private int _hullProfile = -1;   // 1 hull path values on the materials, 0 fallback values, -1 not yet set
         private int _stationTierOverride;   // scripted art shots only: show this station tier (0 = the real one)
         private Color _stationPaintA, _stationPaintB;
+        private Color _hullSkyShown = Color.clear;
+
+        // Start of each first construction seen this session, by world and site, so a re-seat (a
+        // reload of the view, a system switch, focus) never moves its reveal back: the build time is
+        // worked out from today's research, which can have changed since the build began.
+        private readonly Dictionary<long, long> _buildEnds = new Dictionary<long, long>();
+        private readonly Dictionary<long, long> _buildStarts = new Dictionary<long, long>();
 
         // Surface framing of the focused colony: its centre and local frame in the globe.
         private int _surfaceBody = -1;
@@ -128,12 +153,20 @@ namespace LongOrbit.Client
 
         // ------------------------------------------------------------------ materials
 
-        /// <summary>Sets the hull-path values on the shared materials (Init).</summary>
+        /// <summary>Sets the hull-path values on the shared materials and makes the construction material (Init).</summary>
         private void InitHullMaterials()
         {
             SetHullValues(_shipMat, HullTileShip, WindowCellShip);
             SetHullValues(_siteMat, HullTileSite, WindowCellSite);
+            var cut = Resources.Load<Shader>(ToonCutShader);
+            if (cut != null && _siteMat != null)
+            {
+                _siteCutMat = new Material(cut);
+                _siteCutMat.CopyPropertiesFromMaterial(_siteMat);
+            }
             _hullProfile = -1;
+            Shader.SetGlobalColor(HullSkyId, HullSkyDefault);
+            _hullSkyShown = HullSkyDefault;
         }
 
         private static void SetHullValues(Material m, float tile, float cell)
@@ -160,14 +193,59 @@ namespace LongOrbit.Client
         /// </summary>
         private void ApplyHullProfile(bool force)
         {
+            UpdateHullSky();
             int want = HullPathOn() ? 1 : 0;
             if (want == _hullProfile && !force) return;
+            int was = _hullProfile;
             _hullProfile = want;
             bool hull = want == 1;
             SetLook(_shipMat, hull ? HullAmbientShip : LegacyAmbientShip, hull ? HullRim : LegacyRimShip);
             SetLook(_stationMat, hull ? HullAmbientShip : LegacyAmbientShip, hull ? HullRim : LegacyRimShip);
             SetLook(_siteMat, hull ? HullAmbientSite : LegacyAmbientSite, hull ? HullRim : LegacyRimSite);
             SetLook(_siteWorkMat, hull ? HullAmbientSite : LegacyAmbientSite, hull ? HullRim : LegacyRimSite);
+            SetLook(_siteCutMat, hull ? HullAmbientSite : LegacyAmbientSite, hull ? HullRim : LegacyRimSite);
+            // The fallback reads nothing from the blocks but the construction cut, and a renderer
+            // with a block leaves the SRP Batcher: take them off (the per-frame updates then write
+            // only the cut), and put the station's back when the hull path returns.
+            if (!hull && was == 1) ClearHullBlocks();
+            if (hull && was == 0) ApplyStationBlocks();
+        }
+
+        /// <summary>Removes the property blocks of every hull renderer but the buildings going up (the fallback look).</summary>
+        private void ClearHullBlocks()
+        {
+            foreach (var bv in _bodies)
+                foreach (var part in bv.Parts)
+                    if (!part.Building && part.Renderer != null) part.Renderer.SetPropertyBlock(null);
+            foreach (var view in _ships.Values)
+                if (view.Hull != null) view.Hull.SetPropertyBlock(null);
+            if (_station != null)
+                foreach (var r in _station.GetComponentsInChildren<MeshRenderer>(true)) r.SetPropertyBlock(null);
+        }
+
+        /// <summary>
+        /// Per frame: the hull's sky light (_LO_HullSky). The space track's _LO_SkyTint is the plain
+        /// average of the baked sky cube, mostly black space, so it is used for its hue: brought up
+        /// to the built-in sky's level and blended with it. The built-in colour until the cube is ready.
+        /// </summary>
+        private void UpdateHullSky()
+        {
+            Color sky = HullSkyDefault;
+            if (Shader.GetGlobalFloat(SkyCubeReadyId) >= 0.5f)
+            {
+                Vector4 t = Shader.GetGlobalVector(SkyTintId);
+                float mean = (t.x + t.y + t.z) / 3f;
+                if (mean > 0.002f)
+                {
+                    float gain = HullSkyLevel / Mathf.Max(mean, 0.01f);
+                    var tinted = new Color(Mathf.Min(t.x * gain, 1f), Mathf.Min(t.y * gain, 1f), Mathf.Min(t.z * gain, 1f), 1f);
+                    sky = Color.Lerp(HullSkyDefault, tinted, HullSkyShare);
+                }
+            }
+            sky.a = 1f;
+            if (sky == _hullSkyShown) return;
+            _hullSkyShown = sky;
+            Shader.SetGlobalColor(HullSkyId, sky);
         }
 
         private static void SetLook(Material m, float ambient, float rim)
@@ -322,6 +400,15 @@ namespace LongOrbit.Client
             PaintFor(((ulong)_app.Game.State.UniverseSeed << 20) ^ ((ulong)(uint)shipId * 40503UL + 0x5Bu), out a, out b);
         }
 
+        /// <summary>The fallback look's block: the construction cut alone (LongOrbit/ToonCut reads it on both paths).</summary>
+        private void WriteCutBlock(Renderer r, float cut)
+        {
+            if (r == null) return;
+            _block.Clear();
+            _block.SetFloat(BuildCutId, cut);
+            r.SetPropertyBlock(_block);
+        }
+
         /// <summary>Writes one renderer's block: paint, the ground below, the window boost and the construction cut.</summary>
         private void WriteBlock(Renderer r, Color paintA, Color paintB, Color ground, Vector4 groundPos, float boost, float cut)
         {
@@ -339,24 +426,36 @@ namespace LongOrbit.Client
         // ------------------------------------------------------------------ sites
 
         /// <summary>
+        /// True when this world's site furniture is drawn at far detail: every world but the focused
+        /// one (the system view, and the worlds behind a close-up). Part of the site signature, so
+        /// the sites are re-seated when the focus changes.
+        /// </summary>
+        private bool SiteFar(BodyView bv)
+        {
+            return _app == null || _app.FocusedBody != bv.Layout.Id;
+        }
+
+        /// <summary>
         /// The furniture of one surface site: survey stakes on a locked site, a slab with a dust apron
         /// under a building (built or under construction), and only a pulsing ring on an empty site.
         /// </summary>
         private void AddSiteBase(BodyView bv, SiteView site, bool locked, bool hasFacility)
         {
+            bool far = SiteFar(bv);
             if (locked)
             {
-                var stakes = NewObject("Pad", site.Root, MeshFactory.Pad(true), _siteMat);
+                var stakes = NewObject("Pad", site.Root, MeshFactory.Pad(true, far), _siteMat);
                 bv.Parts.Add(new HullPart { Renderer = stakes.GetComponent<MeshRenderer>() });
                 return;
             }
             if (hasFacility)
             {
                 site.HasPad = true;
-                var pad = NewObject("Pad", site.Root, MeshFactory.Pad(false), _siteMat);
+                var pad = NewObject("Pad", site.Root, MeshFactory.Pad(false, far), _siteMat);
                 bv.Parts.Add(new HullPart { Renderer = pad.GetComponent<MeshRenderer>() });
                 var apron = NewObject("Apron", site.Root, ApronMesh(), ApronMat(bv.ShownType));
                 apron.transform.localPosition = new Vector3(0f, SiteSink + ApronLift, 0f);
+                bv.Aprons.Add(apron.GetComponent<MeshRenderer>());
                 return;
             }
             var ring = NewObject("Ring", site.Root, SiteRingMesh(), SiteRingMat());
@@ -373,20 +472,19 @@ namespace LongOrbit.Client
         private void AddSiteModel(BodyView bv, SiteView site, Game game, Facility f)
         {
             bool building = f.Level == 0;
-            var mesh = MeshFactory.Facility(f.Type, building ? 1 : MeshFactory.FacilityTier(f.Level));
-            var model = NewObject("Model", site.Root, mesh, _siteMat);
+            var mesh = MeshFactory.Facility(f.Type, building ? 1 : MeshFactory.FacilityTier(f.Level), SiteFar(bv));
+            // A building going up draws with LongOrbit/ToonCut (the reveal); the rest never clip.
+            var model = NewObject("Model", site.Root, mesh, building && _siteCutMat != null ? _siteCutMat : _siteMat);
             model.transform.localPosition = new Vector3(0f, DeckTop, 0f);
             model.transform.localScale = Vector3.one * 0.82f;
             var renderer = model.GetComponent<MeshRenderer>();
             var part = new HullPart { Renderer = renderer };
             if (building)
             {
-                FacilityDef def;
-                long length = game.Config.Facilities.TryGetValue(f.Type, out def) ? game.BuildMs(def, 1) : 0L;
                 Bounds b = mesh.bounds;
                 part.Building = true;
                 part.EndMs = f.UpgradeEndMs;
-                part.StartMs = f.UpgradeEndMs - System.Math.Max(1L, length);
+                part.StartMs = BuildStart(bv, site.Slot, game, f);
                 part.CutMin = b.min.y;
                 part.CutMax = b.max.y;
             }
@@ -397,6 +495,26 @@ namespace LongOrbit.Client
                 bv.Parts.Add(new HullPart { Renderer = scaffold.GetComponent<MeshRenderer>() });
             }
             if (f.Level > 0) site.Model = renderer;
+        }
+
+        /// <summary>
+        /// When the first construction on a site began, for its reveal. The facility keeps only its
+        /// end time, so the start is the end less the build time under today's research, taken the
+        /// first time the build is seen and kept for the session: research that shortens builds and
+        /// finishes during this one then cannot move the reveal back on a later re-seat. Never later
+        /// than now, so a build seen for the first time after such research is never hidden.
+        /// </summary>
+        private long BuildStart(BodyView bv, int slot, Game game, Facility f)
+        {
+            long key = ((long)bv.Layout.Id << 8) | (uint)(slot & 0xFF);
+            long start, end;
+            if (_buildEnds.TryGetValue(key, out end) && end == f.UpgradeEndMs && _buildStarts.TryGetValue(key, out start)) return start;
+            FacilityDef def;
+            long length = game.Config.Facilities.TryGetValue(f.Type, out def) ? game.BuildMs(def, 1) : 0L;
+            start = System.Math.Min(f.UpgradeEndMs - System.Math.Max(1L, length), _app.NowMs);
+            _buildEnds[key] = f.UpgradeEndMs;
+            _buildStarts[key] = start;
+            return start;
         }
 
         /// <summary>
@@ -437,27 +555,72 @@ namespace LongOrbit.Client
             return v != null ? SunDot(v) : 0f;
         }
 
-        /// <summary>Per frame: the blocks of every hull renderer on this world (sites, platforms, rovers).</summary>
+        /// <summary>
+        /// Per frame: the blocks of every hull renderer on this world (sites, platforms, rovers),
+        /// and the aprons' daylight. On the fallback look (Low quality, no art) only the buildings
+        /// going up get a block, with their cut: the rest have none and stay SRP-batched.
+        /// </summary>
         private void UpdateHullBlocks(BodyView bv, long nowMs)
         {
             if (bv.Parts.Count == 0) return;
+            float sun = SunDot(bv);
+            UpdateAprons(bv, sun);
+            if (_hullProfile != 1)
+            {
+                foreach (var part in bv.Parts)
+                    if (part.Building) WriteCutBlock(part.Renderer, BuildCutAt(part, nowMs));
+                return;
+            }
             if (!bv.PaintKnown)
             {
                 ColonyPaint(bv, out bv.PaintA, out bv.PaintB);
                 bv.PaintKnown = true;
             }
             Vector3 c = bv.Root.position;
-            var groundPos = new Vector4(c.x, c.y, c.z, 1f);
+            // Surface parts also lose the sun below their horizon; platforms in orbit do not.
+            var groundPos = new Vector4(c.x, c.y, c.z, bv.Orbital ? GroundNear : GroundSurface);
             Color ground = DustColor(bv.ShownType);
             ground.a = 1f;
-            float night = Smooth(Mathf.InverseLerp(0.15f, -0.25f, SunDot(bv)));
+            float night = Smooth(Mathf.InverseLerp(0.15f, -0.25f, sun));
             float boost = Mathf.Lerp(1f, WindowBoostNight, night);
             foreach (var part in bv.Parts)
-            {
-                float cut = BuildCutOff;
-                if (part.Building) cut = Mathf.Lerp(part.CutMin, part.CutMax, Progress(part.StartMs, part.EndMs, nowMs));
-                WriteBlock(part.Renderer, bv.PaintA, bv.PaintB, ground, groundPos, boost, cut);
-            }
+                WriteBlock(part.Renderer, bv.PaintA, bv.PaintB, ground, groundPos, boost, part.Building ? BuildCutAt(part, nowMs) : BuildCutOff);
+        }
+
+        /// <summary>The reveal height of a building going up, from its build progress (WorldView.Progress).</summary>
+        private static float BuildCutAt(HullPart part, long nowMs)
+        {
+            return Mathf.Lerp(part.CutMin, part.CutMax, Progress(part.StartMs, part.EndMs, nowMs));
+        }
+
+        /// <summary>
+        /// The dust aprons follow the colony's daylight (the apron material is unlit): full colour by
+        /// day, down to <see cref="ApronNight"/> at night, so no lit disc sits round a building in the
+        /// dark. Written only when the light has moved on (the world turns slowly). Both quality levels.
+        /// </summary>
+        private void UpdateAprons(BodyView bv, float sun)
+        {
+            if (bv.Aprons.Count == 0) return;
+            float day = Smooth(Mathf.InverseLerp(-0.25f, 0.3f, sun));
+            if (bv.ApronDay >= 0f && Mathf.Abs(day - bv.ApronDay) < 0.01f) return;
+            bv.ApronDay = day;
+            Color c = ApronColor(bv.ShownType, day);
+            foreach (var r in bv.Aprons) WriteApronBlock(r, c);
+        }
+
+        private static Color ApronColor(BodyType type, float day)
+        {
+            Color c = DustColor(type);
+            float k = Mathf.Lerp(ApronNight, 1f, day);
+            return new Color(c.r * k, c.g * k, c.b * k, c.a);
+        }
+
+        private void WriteApronBlock(Renderer r, Color c)
+        {
+            if (r == null) return;
+            _block.Clear();
+            _block.SetColor(BaseColorId, c);
+            r.SetPropertyBlock(_block);
         }
 
         /// <summary>Per frame: the empty-site rings breathe (steady under Reduced motion).</summary>
@@ -538,7 +701,7 @@ namespace LongOrbit.Client
         /// <summary>Per frame: a ship's block, with the nearest world below it for the ground light when one is close.</summary>
         private void UpdateShipBlock(ShipView view)
         {
-            if (view.Hull == null) return;
+            if (view.Hull == null || _hullProfile != 1) return;   // the fallback reads nothing from it
             Vector3 p = view.Root.position;
             BodyView near = null;
             float best = float.MaxValue;
@@ -555,15 +718,18 @@ namespace LongOrbit.Client
                 ground = DustColor(near.ShownType);
                 ground.a = 1f;
                 Vector3 c = near.Root.position;
-                groundPos = new Vector4(c.x, c.y, c.z, 1f);
+                groundPos = new Vector4(c.x, c.y, c.z, GroundNear);
             }
             WriteBlock(view.Hull, view.PaintA, view.PaintB, ground, groundPos, 1f, BuildCutOff);
         }
 
-        /// <summary>The station's paint on its model and scaffold (set once per build: it never changes ground or night).</summary>
+        /// <summary>
+        /// The station's paint on its model and scaffold (set once per build: it never changes ground
+        /// or night, and again when the hull path comes back). None on the fallback look.
+        /// </summary>
         private void ApplyStationBlocks()
         {
-            if (_station == null) return;
+            if (_station == null || _hullProfile != 1) return;
             var ground = new Color(0.08f, 0.07f, 0.06f, 0f);
             foreach (var r in _station.GetComponentsInChildren<MeshRenderer>(true))
                 WriteBlock(r, _stationPaintA, _stationPaintB, ground, Vector4.zero, 1f, BuildCutOff);
@@ -796,6 +962,61 @@ namespace LongOrbit.Client
             return MeshFactory.Ring(0.3f, 0.4f, new Color(1f, 1f, 1f, 0.15f), Color.white);
         }
 
+        // ------------------------------------------------------------------ hull mesh pre-bake
+
+        private int _prebakeNext;
+
+        /// <summary>
+        /// After Ready, one hull mesh per frame, so none of them bakes its occlusion in the frame that
+        /// first needs it (a system switch seats every colony at once; an upgrade swaps a model in):
+        /// every facility type and tier at both details, the station tiers, platforms, pads, rovers,
+        /// ships and scaffolds. A mesh already made costs a lookup. About 70 frames, once per run.
+        /// </summary>
+        private void PrebakeHullMeshes()
+        {
+            if (_prebakeNext < 0 || _app == null || !_app.Ready || WarmingUp) return;
+            if (!PrebakeOne(_prebakeNext++)) _prebakeNext = -1;
+        }
+
+        /// <summary>Makes hull mesh number <paramref name="i"/> of the pre-bake list; false past its end.</summary>
+        private static bool PrebakeOne(int i)
+        {
+            // Facilities: 7 types (the construction site is FacilityType.None) x 3 tiers x 2 details,
+            // tier 1 first (new buildings), far before near (the system view comes first).
+            const int types = 7, facilities = types * 3 * 2;
+            if (i < facilities)
+            {
+                int tier = 1 + i / (types * 2), rest = i % (types * 2);
+                var type = (FacilityType)(rest % types);
+                if (type == FacilityType.None && tier > 1) return true;   // one look: tier 1 only
+                MeshFactory.Facility(type, tier, rest < types);
+                return true;
+            }
+            i -= facilities;
+            switch (i)
+            {
+                case 0: MeshFactory.Pad(false, true); return true;
+                case 1: MeshFactory.Pad(true, true); return true;
+                case 2: MeshFactory.Pad(false, false); return true;
+                case 3: MeshFactory.Pad(true, false); return true;
+                case 4: MeshFactory.Rover(true); return true;
+                case 5: MeshFactory.Rover(false); return true;
+                case 6: MeshFactory.OrbitalPlatform(false, true); return true;
+                case 7: MeshFactory.OrbitalPlatform(true, true); return true;
+                case 8: MeshFactory.OrbitalPlatform(false, false); return true;
+                case 9: MeshFactory.OrbitalPlatform(true, false); return true;
+                case 10: MeshFactory.UpgradeScaffold(); return true;
+                case 11: MeshFactory.StationScaffold(); return true;
+                case 12: MeshFactory.Station(1); return true;
+                case 13: MeshFactory.Station(2); return true;
+                case 14: MeshFactory.Station(3); return true;
+                case 15: MeshFactory.Ship(ShipRole.Scout); return true;
+                case 16: MeshFactory.Ship(ShipRole.Hauler); return true;
+                case 17: MeshFactory.Ship(ShipRole.Research); return true;
+                default: return false;
+            }
+        }
+
         // ------------------------------------------------------------------ warm-up
 
         /// <summary>
@@ -844,12 +1065,14 @@ namespace LongOrbit.Client
             var pad = NewObject("Slab", root, MeshFactory.Pad(false), _siteMat).transform;
             Place(pad, slot++);
             WriteBlock(pad.GetComponent<MeshRenderer>(), paintA, paintB, ground, groundPos, 1f, BuildCutOff);
-            NewObject("Apron", pad, ApronMesh(), apronMat).transform.localPosition = new Vector3(0f, 0.02f, 0f);
+            var apron = NewObject("Apron", pad, ApronMesh(), apronMat);
+            apron.transform.localPosition = new Vector3(0f, 0.02f, 0f);
+            WriteApronBlock(apron.GetComponent<MeshRenderer>(), ApronColor(BodyType.Rocky, 0.5f));
             NewObject("Ring", pad, SiteRingMesh(), ringMat).transform.localPosition = new Vector3(0f, 0.12f, 0f);
 
-            // A building under construction: the cut halfway up, with its glowing band.
+            // A building under construction (LongOrbit/ToonCut): the cut halfway up, with its glowing band.
             var mesh = MeshFactory.Facility(FacilityType.Extractor, 1);
-            var site = NewObject("Construction", root, mesh, _siteMat).transform;
+            var site = NewObject("Construction", root, mesh, _siteCutMat != null ? _siteCutMat : _siteMat).transform;
             Place(site, slot++);
             WriteBlock(site.GetComponent<MeshRenderer>(), paintA, paintB, ground, groundPos, 1f, Mathf.Lerp(mesh.bounds.min.y, mesh.bounds.max.y, 0.5f));
             var scaffold = NewObject("Scaffold", site, MeshFactory.UpgradeScaffold(), _siteMat);

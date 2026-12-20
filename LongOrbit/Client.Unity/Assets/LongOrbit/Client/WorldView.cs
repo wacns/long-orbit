@@ -86,6 +86,9 @@ namespace LongOrbit.Client
             public readonly List<HullPart> Parts = new List<HullPart>();
             public Color PaintA, PaintB;
             public bool PaintKnown;
+            // Dust aprons under the slabs, dimmed with the colony's daylight (WorldView.Hardware).
+            public readonly List<Renderer> Aprons = new List<Renderer>();
+            public float ApronDay = -1f;   // daylight the aprons were last coloured for; -1 forces it
 
             // Facility state seen on the previous frame, per slot, to spot completed builds.
             public readonly int[] PrevLevel = new int[TrackedSlots];
@@ -397,6 +400,7 @@ namespace LongOrbit.Client
         {
             if (_app == null || _app.Game == null) return;
             if (_systemHeld) return;   // startup only, one frame: see HoldSystem
+            PrebakeHullMeshes();       // WorldView.Hardware: one hull mesh per frame after Ready
             if (UpdateViewMode()) { UpdateGalaxy(); return; }
             if (_builtSystem != _app.ViewSystem || _builtSeed != _app.Game.State.UniverseSeed) Rebuild();
             else UpdateWorld(false);
@@ -514,7 +518,8 @@ namespace LongOrbit.Client
                 var body = game.FindBody(bv.Layout.Id);
                 // A terraformed world has one more site than it was generated with (v0.21.0).
                 int count = bv.Orbital ? game.SiteCount(body) : game.ColonySites(colony);
-                signature = (bv.Orbital ? "o" : "") + colony.Tier + "/" + count;
+                // Full detail on the focused world, far detail in the system view (WorldView.Hardware).
+                signature = (bv.Orbital ? "o" : "") + (SiteFar(bv) ? "f" : "n") + colony.Tier + "/" + count;
                 for (int s = 0; s < count; s++)
                 {
                     var f = game.FindFacility(colony, s);
@@ -530,6 +535,8 @@ namespace LongOrbit.Client
             foreach (var rover in bv.Rovers) Destroy(rover.Root.gameObject);
             bv.Rovers.Clear();
             bv.Parts.Clear();
+            bv.Aprons.Clear();
+            bv.ApronDay = -1f;
             if (colony == null) { WriteSiteData(bv); return; }
 
             var state = game.FindBody(bv.Layout.Id);
@@ -743,7 +750,7 @@ namespace LongOrbit.Client
             };
             long period = (long)((rv.TripSec + RoverPause) * 2000f);
             rv.OffsetMs = ((long)colony.Id * 7919L + index * 3371L + index * period / 3) % period;
-            rv.Root = NewObject("Rover " + index, bv.Globe, MeshFactory.Rover(), _siteMat).transform;
+            rv.Root = NewObject("Rover " + index, bv.Globe, MeshFactory.Rover(SiteFar(bv)), _siteMat).transform;
             rv.Root.localScale = Vector3.one * (SiteScale * RoverScale);
             rv.Headlights = AddHeadlights(rv.Root, HeadlightMat());   // WorldView.Hardware
             bv.Parts.Add(new HullPart { Renderer = rv.Root.GetComponent<MeshRenderer>() });
