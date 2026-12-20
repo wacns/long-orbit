@@ -1067,9 +1067,11 @@ namespace Frontier.Client
             {
                 // Orbital platforms: a fixed view looking down across the tilted orbit, which does
                 // not turn with the planet (see UpdateCamera), so the platforms are seen circling.
-                rig.Distance = r * (PlatformOrbit(view) + 6.0f);
+                rig.Distance = r * PlatformViewDistance(view);
+                rig.MaxDistance = Mathf.Max(rig.MaxDistance, rig.Distance * 1.4f);
+                rig.Lift = PlatformViewLift;
                 rig.Yaw = PlatformViewYaw;
-                rig.Pitch = PlatformViewPitch;
+                rig.Pitch = PlatformViewPitch(view);
                 return;
             }
             // Look straight at the colony site cluster, in the planet's own (spinning) frame.

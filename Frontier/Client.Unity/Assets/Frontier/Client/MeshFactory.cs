@@ -669,9 +669,12 @@ namespace Frontier.Client
             mb.Dome(new Vector3(-0.22f, 0.62f, -0.24f), 0.15f, 8, 2, Hull);
             Beam(mb, new Vector3(0.12f, 0.12f, 0.02f), new Vector3(0.12f, y - 0.06f, 0.06f), 0.03f, HullDark);
             Beam(mb, new Vector3(0.12f, 0.12f, 0.28f), new Vector3(0.12f, y - 0.16f, 0.24f), 0.03f, HullDark);
+            // The funnel is a capped cone, so the glowing intake sits just proud of its mouth.
             mb.Frustum(new Vector3(0.12f, y, -0.06f), new Vector3(0.12f, y, 0.44f), 0.08f, 0.30f, 8, Amber);
-            mb.Frustum(new Vector3(0.12f, y, 0.40f), new Vector3(0.12f, y, 0.43f), 0.25f, 0.27f, 8, intake);
+            mb.Frustum(new Vector3(0.12f, y, 0.44f), new Vector3(0.12f, y, 0.455f), 0.26f, 0.26f, 8, intake);
             mb.Frustum(new Vector3(0.12f, y, -0.06f), new Vector3(-0.10f, y, -0.20f), 0.045f, 0.045f, 6, HullDark);
+            // A lit band high on the tank, seen from behind and above when the intake faces away.
+            mb.Frustum(new Vector3(-0.22f, 0.52f, -0.24f), new Vector3(-0.22f, 0.55f, -0.24f), 0.156f, 0.156f, 8, Glow(CyanGlow, 0.6f));
             if (tier < 2) return;
 
             // Tier 2: a compressor block between tank and funnel with a lit band, a lit ring round
@@ -681,14 +684,14 @@ namespace Frontier.Client
             mb.Frustum(new Vector3(-0.22f, 0.40f, -0.24f), new Vector3(-0.22f, 0.43f, -0.24f), 0.156f, 0.156f, 8, strip);
             Beam(mb, new Vector3(0.12f, y + 0.08f, 0.0f), new Vector3(-0.08f, y + 0.30f, 0.02f), 0.025f, HullDark);
             mb.Frustum(new Vector3(-0.08f, y + 0.30f, -0.02f), new Vector3(-0.08f, y + 0.30f, 0.26f), 0.05f, 0.16f, 8, Amber);
-            mb.Frustum(new Vector3(-0.08f, y + 0.30f, 0.23f), new Vector3(-0.08f, y + 0.30f, 0.25f), 0.13f, 0.145f, 8, intake);
+            mb.Frustum(new Vector3(-0.08f, y + 0.30f, 0.26f), new Vector3(-0.08f, y + 0.30f, 0.272f), 0.135f, 0.135f, 8, intake);
             if (tier < 3) return;
 
             // Tier 3: a second tank, a bright collar on the main funnel mouth, a beacon mast and lit
             // trim round the slab.
             mb.Frustum(new Vector3(-0.30f, 0.12f, 0.16f), new Vector3(-0.30f, 0.50f, 0.16f), 0.11f, 0.11f, 8, Hull);
             mb.Dome(new Vector3(-0.30f, 0.50f, 0.16f), 0.11f, 8, 2, Hull);
-            mb.Frustum(new Vector3(0.12f, y, 0.44f), new Vector3(0.12f, y, 0.47f), 0.31f, 0.31f, 8, CyanBright);
+            mb.Frustum(new Vector3(0.12f, y, 0.44f), new Vector3(0.12f, y, 0.47f), 0.31f, 0.31f, 8, CyanBright);   // a bright rim over the intake
             Beam(mb, new Vector3(0.36f, 0.12f, -0.36f), new Vector3(0.36f, 1.15f, -0.36f), 0.02f, HullDark);
             mb.Frustum(new Vector3(0.36f, 1.15f, -0.36f), new Vector3(0.36f, 1.25f, -0.36f), 0.05f, 0f, 6, CyanBright);
             for (int s = -1; s <= 1; s += 2)
@@ -786,6 +789,9 @@ namespace Frontier.Client
         /// deck top is at y = 0.07 like a pad's, so a facility model sits on it the same way; below
         /// hang a hub with a thruster glow and a habitat ring on three spokes. Front is +Z.
         /// </summary>
+        public static Mesh OrbitalPlatform() { return OrbitalPlatform(false); }
+
+        /// <summary>The platform; a locked one has a dim deck and no running lights.</summary>
         public static Mesh OrbitalPlatform(bool locked)
         {
             return Cached("platform:" + locked, mb =>

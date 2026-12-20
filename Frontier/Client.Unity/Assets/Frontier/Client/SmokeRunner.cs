@@ -660,6 +660,15 @@ namespace Frontier.Client
             Vector3 camAt = _app.Cam.transform.position;
             near.Sort((a, b) => Vector3.Distance(camAt, _app.World.SitePosition(gas, a)).CompareTo(Vector3.Distance(camAt, _app.World.SitePosition(gas, b))));
             int first = near[0], second = near[1];
+            // Picking is driven directly, so also check a finger could reach the platforms: on screen and above the colony sheet.
+            float sheetTop = hud.SheetTopScreenY();
+            foreach (int s in new[] { first, second })
+            {
+                Vector3 sp = _app.Cam.WorldToScreenPoint(_app.World.SitePosition(gas, s));
+                Check(sp.z > 0 && sp.x > 0 && sp.x < Screen.width && sp.y > sheetTop && sp.y < Screen.height,
+                      "orbital platform " + (s + 1) + " is on screen above the colony sheet (at " + Mathf.RoundToInt(sp.x) + "," + Mathf.RoundToInt(sp.y)
+                      + ", sheet top " + Mathf.RoundToInt(sheetTop) + " of " + Screen.width + "x" + Screen.height + ")");
+            }
 
             Tap(_app.World.SitePosition(gas, first));
             Check(_app.SelectedSlot == first, "tapping an orbital platform selects its site");
@@ -683,8 +692,10 @@ namespace Frontier.Client
             long rate = plan != null ? plan.HarvestRate : 0;
             Check(rate > 0, "the harvester sells gas (" + Format.PerMinute(rate, Res.Credits) + " credits)");
             long income = G.State.Stats.CreditsIncome;
-            Advance(60_000);
-            Check(G.State.Stats.CreditsIncome - income >= rate * 60, "credit income rose by at least a minute of gas sales");
+            // 97.5 s: a minute and a half of sales, and with the 150 s build wait the harvester's
+            // platform is a quarter orbit on from where it was tapped, side on to the camera for the shot.
+            Advance(97_500);
+            Check(G.State.Stats.CreditsIncome - income >= rate * 97, "credit income rose by at least the gas sales over 97 seconds");
 
             _app.SelectSlot(-1);
             yield return new WaitForSecondsRealtime(0.8f);

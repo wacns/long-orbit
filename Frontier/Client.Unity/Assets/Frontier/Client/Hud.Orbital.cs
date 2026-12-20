@@ -69,6 +69,18 @@ namespace Frontier.Client
             });
         }
 
+        /// <summary>
+        /// Screen height (pixels from the bottom) of the top of the bottom sheet, or 0 when none is
+        /// showing. Used by the scripted smoke run to check that orbital platforms are not hidden under it.
+        /// </summary>
+        public float SheetTopScreenY()
+        {
+            if (_sheetHost == null || _sheetHost.childCount == 0) return 0f;
+            float top = _sheetHost.worldBound.yMin;
+            if (float.IsNaN(top)) return 0f;
+            return PanelToScreen(new UnityEngine.Vector2(0f, top)).y;
+        }
+
         /// <summary>A disabled build option for a facility this world cannot take, with the reason.</summary>
         private void UnavailableOption(VisualElement sheet, FacilityType type)
         {

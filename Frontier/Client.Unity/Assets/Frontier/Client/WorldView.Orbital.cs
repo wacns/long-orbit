@@ -17,10 +17,30 @@ namespace Frontier.Client
         public const float PlatformScale = 0.4f;
         /// <summary>Seconds for one platform orbit.</summary>
         private const float PlatformPeriod = 150f;
-        /// <summary>Tilt of the platform orbit; different from the ring tilt (18, 0, 9) so the two read apart.</summary>
-        private static readonly Quaternion PlatformTilt = Quaternion.Euler(-10f, 0f, 14f);
-        /// <summary>Close-up camera over an orbital colony: a fixed yaw and a pitch that shows the orbit as an open ellipse.</summary>
-        private const float PlatformViewYaw = 24f, PlatformViewPitch = 26f;
+        /// <summary>Tilt of the platform orbit: slight, and different from the ring tilt (18, 0, 9) so the two read apart.</summary>
+        private static readonly Quaternion PlatformTilt = Quaternion.Euler(-6f, 0f, 8f);
+        /// <summary>Close-up camera over an orbital colony: a fixed yaw, so the platforms are seen circling.</summary>
+        private const float PlatformViewYaw = 24f;
+        /// <summary>
+        /// Raises the planet further up the screen than a surface close-up (0.3): the near half of
+        /// the orbit hangs below the planet and must clear the colony sheet (up to about 60% of a
+        /// portrait screen, tab bar included).
+        /// </summary>
+        private const float PlatformViewLift = 0.6f;
+
+        /// <summary>
+        /// Camera pitch over the platforms: steep enough that the far side of the orbit clears the
+        /// planet's disc, flat enough that the near side stays above the colony sheet. The wider
+        /// orbit outside a ring needs a flatter look.
+        /// </summary>
+        private static float PlatformViewPitch(BodyView bv) { return bv.Layout.HasRing ? 30f : 40f; }
+
+        /// <summary>
+        /// Camera distance in planet radii. A portrait screen with the 50 degree vertical field of
+        /// view shows about 0.26 distance either side of the centre, which must hold the orbit and a
+        /// platform: 9 radii for the plain orbit, about 12 outside a ring.
+        /// </summary>
+        private static float PlatformViewDistance(BodyView bv) { return Mathf.Max(9f, (PlatformOrbit(bv) + 0.55f) / 0.25f); }
 
         /// <summary>Orbit radius of the platforms in unit-globe units: just outside the halo, or outside the ring.</summary>
         private static float PlatformOrbit(BodyView bv) { return bv.Layout.HasRing ? 2.4f : 1.65f; }
