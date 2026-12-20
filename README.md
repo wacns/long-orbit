@@ -43,6 +43,8 @@ versions.
   the way. Weekly events set goals scaled to your own empire.
 - **Late game:** six five-stage megaprojects at the home star, and anomalies to analyse with research
   vessels. You choose each anomaly's result, with the numbers shown before you pick.
+- **Terraforming:** reshape a colony world stage by stage, adding air, water, warmth and life. It
+  visibly changes the planet, raises its output and opens a new building site.
 - **Idle:** production, hauling and timers carry on while you are away, and a summary greets
   you on return.
 - **Accessibility:** larger text, high contrast, status markers that don't rely on colour, and
