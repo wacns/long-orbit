@@ -274,8 +274,8 @@ Shader "LongOrbit/Planet"
             //   gas giant: cube 2 (looping shear; 1 when _GasWind.y = 0) + LUT 1 ................... 3
             // ALU, measured as fxc ps_5_0 instruction slots of FragBaked on its longest path (every
             // dynamic branch taken, even ones that exclude each other, such as land detail and sea
-            // glint): Ocean close up High 586 (Low 523), Volcanic 389, gas giant 136, Ocean in the
-            // system view 327. A day-side land pixel close up runs about 400 (shared code about 207,
+            // glint): Ocean close up High 585 (Low 524), Volcanic 388, gas giant 136; system view
+            // Ocean 278, Volcanic 181. A day-side land pixel close up runs about 400 (shared code 207,
             // detail about 160, clouds 38); the sea glint is 55 and the night-side city lights 61.
             // Over the plan's "about 220"; for scale, FragClassic's longest path is 2073.
 
