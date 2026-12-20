@@ -807,7 +807,8 @@ namespace LongOrbit.Core
                     var c = g.FindColony(goal.ColonyId);
                     var f = c != null ? g.FindFacility(c, goal.Slot) : null;
                     if (f == null || f.Type != goal.Facility) return false;
-                    return f.Level >= goal.Level || (f.UpgradeEndMs > 0 && f.Level + 1 >= goal.Level);
+                    // Paid for counts: the level being built and, since v0.29.0, the levels queued behind it.
+                    return f.Level >= goal.Level || g.FacilityLevelPaid(goal.ColonyId, goal.Slot) >= goal.Level;
                 }
                 case NextGoalKind.Hauler: return goal.Baseline >= 0 && g.CountHaulers() > goal.Baseline;
                 case NextGoalKind.HaulerRoute: return g.FindRouteByShip(goal.ShipId) != null;

@@ -157,6 +157,7 @@ namespace LongOrbit.Core.Tests
             Assert.False(NextGoals.IsDone(g, twin));
             g.State.Credits = 10_000_000L * Units.Credits;
             Assert.Equal(Err.Ok, g.UpgradeFacilityTo(colony.Id, 1, 5, now));
+            Assert.True(NextGoals.IsDone(g, twin));   // paid for, with levels still queued
             g.Settle(now + 3600_000L, true);
             Assert.True(NextGoals.IsDone(g, twin));
         }
