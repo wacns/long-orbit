@@ -40,7 +40,7 @@ namespace Frontier.Client
 
         /// <summary>
         /// Per frame in the system view: rebuilds the landmarks when the stage counts change (or the
-        /// system was rebuilt, <paramref name="force"/>), turns the Orbital Ring and adds the labels.
+        /// system was rebuilt, <paramref name="force"/>), and turns the Orbital Ring.
         /// </summary>
         private void UpdateMegaLandmarks(Game game, double seconds, bool force)
         {
@@ -69,10 +69,8 @@ namespace Frontier.Client
                 if (mv.Root.gameObject.activeSelf != show) mv.Root.gameObject.SetActive(show);
                 if (mv.Id == MegaprojectCatalog.OrbitalRing)
                     mv.Root.localRotation = MegaRingTilt * Quaternion.Euler(0f, (float)(seconds / MegaRingPeriod * 360.0 % 360.0), 0f);
-                if (!overview) continue;
-                float lift;
-                Vector3 at = MegaLabelPoint(mv, out lift);
-                Labels.Add(new WorldLabel { Id = mv.LabelId, World = at, Title = mv.Label, Tone = mv.Complete ? 2 : 3, Lift = lift });
+                // No world labels: six names round the star stacked on the station's and the inner
+                // worlds' labels. The Megaprojects card on the Command tab names each landmark.
             }
         }
 
@@ -181,32 +179,6 @@ namespace Frontier.Client
         {
             float az = azimuthDeg * Mathf.Deg2Rad, el = elevationDeg * Mathf.Deg2Rad;
             return new Vector3(Mathf.Cos(el) * Mathf.Cos(az), Mathf.Sin(el), Mathf.Cos(el) * Mathf.Sin(az));
-        }
-
-        /// <summary>Where a landmark's label hangs, spread so that the labels round the star do not stack.</summary>
-        private Vector3 MegaLabelPoint(MegaView mv, out float lift)
-        {
-            lift = 18f;
-            Vector3 p = mv.Root.position;
-            switch (mv.Id)
-            {
-                // The two round the star hang on opposite sides, one below its anchor and one above.
-                case MegaprojectCatalog.OrbitalRing:
-                    lift = -12f;
-                    return p + MegaRingTilt * new Vector3(-MeshFactory.MegaRingRadius, 0f, -0.35f);
-                case MegaprojectCatalog.DysonLattice:
-                    lift = 40f;
-                    return p + new Vector3(MeshFactory.MegaLatticeRadius + 0.1f, 0f, -0.3f);
-                case MegaprojectCatalog.TradeConcourse:
-                    lift = -14f;   // under the station, whose own label hangs above it
-                    return p;
-                case MegaprojectCatalog.DeepSpaceArray:
-                    return p + Vector3.up * (0.8f * ArrayScale);
-                case MegaprojectCatalog.StellarFoundry:
-                    return p + Vector3.up * (0.85f * FoundryScale);
-                default:
-                    return p + Vector3.up * ((0.6f + mv.Stages * MeshFactory.BeaconSection) * BeaconScale + 0.2f);
-            }
         }
 
         /// <summary>Landmarks currently built in the system view (home system only). Used by the scripted smoke run.</summary>
