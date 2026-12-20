@@ -55,6 +55,7 @@ namespace Frontier.Client
             }
             var b = Btn(sheet, "act-outpost", Strings.F("hud.body.establish_orbital", Cost(credits, alloy, 0)), "btn-amber", () => _app.Run(G.EstablishOutpost(bodyId, Now)));
             EnableWhen(b, () => CanPay(credits, alloy, 0));
+            PayReason(sheet, credits, alloy, 0);
         }
 
         /// <summary>The gas sales line in an orbital colony's production card.</summary>

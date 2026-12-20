@@ -93,6 +93,8 @@ namespace Frontier.EditorTools
             panel.referenceResolution = new Vector2Int(1080, 1920);
             panel.screenMatchMode = PanelScreenMatchMode.MatchWidthOrHeight;
             panel.match = 0f;   // portrait: scale with width
+            // The Text size setting multiplies this at run time (Hud.Accessibility) and puts it back on exit.
+            panel.scale = 1f;
             // Text settings stay at Unity's default. This version draws HUD text with the Advanced
             // Text Generator, which needs a dynamic font (a pre-baked static atlas is rejected) and
             // is also what Arabic shaping will need in M7.

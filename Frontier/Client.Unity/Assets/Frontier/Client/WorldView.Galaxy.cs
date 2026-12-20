@@ -11,6 +11,7 @@ namespace Frontier.Client
     /// The galaxy map: every star of the sector as a small glowing body, jump lanes between them,
     /// and scouts flying jump expeditions. Open systems are bright, charted ones (reachable through
     /// a lane from an open system) are visible by name, and the rest are faint and nameless.
+    /// Star states differ by size and label text as well as colour; lanes to charted stars are dashed.
     /// Like the system view, this is presentation only; the rules live in Frontier.Core.
     /// </summary>
     public sealed partial class WorldView
@@ -33,7 +34,14 @@ namespace Frontier.Client
             public bool Gate;
             public LineRenderer Line;
             public int Shown = -1;
+            /// <summary>Short segments drawn instead of Line while the lane leads to a charted star; made on first use.</summary>
+            public Transform Dashes;
+            public readonly List<LineRenderer> DashLines = new List<LineRenderer>();
         }
+
+        // Lanes from an open star to a charted one are dashed, so they differ from open-to-open lanes
+        // by shape as well as by colour (amber against teal). Lengths are in map units.
+        private const float LaneDash = 0.9f, LaneDashPeriod = 1.6f, LaneDashWidth = 1.3f;
 
         public const float GalaxyScale = 1f / 1000f;   // map units per milli-unit
 
@@ -207,12 +215,48 @@ namespace Frontier.Client
                 }
                 lv.Line.startColor = c;
                 lv.Line.endColor = c;
+                ShowLaneDashes(lv, kind == 1, c);
             }
 
             AddSectorLabels(game);
             UpdateJumpShips(game);
             UpdateGalaxySelection(cam);
             UpdateGuideRing(cam);
+        }
+
+        /// <summary>
+        /// Shows a lane as dashes (true) or as its solid line. Runs only when the lane's state changes;
+        /// the dash segments are built the first time a lane needs them and kept.
+        /// </summary>
+        private void ShowLaneDashes(LaneView lv, bool dashed, Color color)
+        {
+            lv.Line.enabled = !dashed;
+            if (dashed && lv.Dashes == null)
+            {
+                lv.Dashes = new GameObject("Dashes").transform;
+                lv.Dashes.SetParent(lv.Line.transform, false);
+                Vector3 a = StarPosition(lv.A), b = StarPosition(lv.B);
+                int count = Mathf.Max(3, Mathf.RoundToInt(Vector3.Distance(a, b) / LaneDashPeriod));
+                float share = Mathf.Clamp01(LaneDash / LaneDashPeriod);
+                for (int i = 0; i < count; i++)
+                {
+                    float t0 = (i + (1f - share) * 0.5f) / count, t1 = t0 + share / count;
+                    var dash = NewLine("Dash", lv.Dashes, 0.1f, color, false);
+                    dash.positionCount = 2;
+                    dash.SetPosition(0, Vector3.Lerp(a, b, t0));
+                    dash.SetPosition(1, Vector3.Lerp(a, b, t1));
+                    lv.DashLines.Add(dash);
+                }
+            }
+            if (lv.Dashes == null) return;
+            if (lv.Dashes.gameObject.activeSelf != dashed) lv.Dashes.gameObject.SetActive(dashed);
+            if (!dashed) return;
+            foreach (var dash in lv.DashLines)
+            {
+                dash.startColor = color;
+                dash.endColor = color;
+                dash.widthMultiplier = lv.Line.widthMultiplier * LaneDashWidth;
+            }
         }
 
         /// <summary>

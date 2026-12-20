@@ -466,6 +466,7 @@ namespace Frontier.Client
             Check(hud.Click("tab-command"), "Command tab opens");
             yield return Shot("17_command");
             yield return CheckSettings();
+            yield return CheckAccessibility();
 
             // --- idle: eight hours away, then the return summary
             long creditsBefore = G.State.Credits;
@@ -746,6 +747,8 @@ namespace Frontier.Client
         private bool _sound0, _motion0;
         private int _effects0, _ambience0;
         private GraphicsQuality _quality0;
+        private TextSize _textSize0;
+        private bool _contrast0, _markers0;
 
         /// <summary>Every synthesised clip exists and has samples, and something can hear them.</summary>
         private void CheckSounds()
@@ -799,6 +802,66 @@ namespace Frontier.Client
             yield return Frames(2);
         }
 
+        /// <summary>
+        /// v0.15.0 accessibility settings, pressed on the Command tab's Settings card: status markers on
+        /// and off (checked on the world labels behind the sheet), then the largest text with high
+        /// contrast, where the layout must still fit a 9:16 screen and the text must stay legible.
+        /// Everything is put back afterwards, and again in Finish if the run stops early.
+        /// </summary>
+        private IEnumerator CheckAccessibility()
+        {
+            var hud = _app.Hud;
+            Check(hud.Has("set-text-size") && hud.Has("set-contrast") && hud.Has("set-markers"), "text size, contrast and status marker buttons are on the Settings card");
+            TakeSettings();
+
+            // Status markers: the home system's colony labels (good) carry a mark only while the setting is on.
+            if (!Settings.StatusMarkers) hud.Click("set-markers");
+            yield return Frames(2);
+            Check(Settings.StatusMarkers && hud.MarkedLabelCount() > 0, "with status markers on, world labels carry a status mark (" + hud.MarkedLabelCount() + ")");
+            Check(hud.Click("set-markers") && !Settings.StatusMarkers, "Status markers button turns the marks off");
+            yield return Frames(2);
+            Check(hud.MarkedLabelCount() == 0, "with status markers off, no world label carries a mark");
+            Check(hud.Click("set-markers") && Settings.StatusMarkers, "a second press on Status markers turns them back on");
+
+            // Text size cycles Normal, Large, Larger: press until Larger, whatever the device had.
+            for (int press = 0; press < 3 && Settings.TextSize != TextSize.Larger; press++) hud.Click("set-text-size");
+            Check(Settings.TextSize == TextSize.Larger, "Text size button reaches Larger");
+            if (!Settings.HighContrast) hud.Click("set-contrast");
+            Check(Settings.HighContrast, "High contrast button turns high contrast on");
+            hud.ScrollTo("settings-card");
+            // Three long messages at once: the toast stack is the tallest the top area gets.
+            hud.Toast(Strings.T("app.save_restored"));
+            hud.Toast(Strings.T("app.save_unreadable"));
+            hud.Toast(Strings.T("app.save_restored"));
+            yield return Frames(4);
+            Check(hud.TextSizeApplied == TextSize.Larger && hud.TextScaleApplied > 1.25f && hud.HighContrastShown, "larger text and high contrast are applied without a restart (scale "
+                  + hud.TextScaleApplied.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) + ")");
+            Check(hud.LayoutLooksValid(), "HUD has a valid layout at Larger text with high contrast");
+            Check(hud.LayoutFits(), "at Larger text the top area, sheet and tab bar fit the screen without overlapping (" + hud.LayoutSummary() + ")");
+            yield return MeasureText();
+            Check(_textPixels > 110, "HUD text is legible at Larger text with high contrast (" + _textPixels + " bright pixels in the resource bar)");
+            var missing = hud.FindMissingKeys();
+            Check(missing.Count == 0, "no missing string keys at Larger text" + (missing.Count > 0 ? " (" + string.Join(", ", missing) + ")" : ""));
+            yield return Shot("25_accessibility_larger_text");
+
+            // The map with its world labels at the same settings.
+            _app.SetTab(Tab.Map);
+            yield return Frames(3);
+            Check(hud.LayoutLooksValid() && hud.LayoutFits(), "the map view fits at Larger text (" + hud.LayoutSummary() + ")");
+            yield return Shot("25b_accessibility_map");
+            _app.SetTab(Tab.Command);
+            yield return Frames(2);
+
+            RestoreSettings();
+            yield return Frames(4);
+            Check(Settings.TextSize == _textSize0 && Settings.HighContrast == _contrast0 && Settings.StatusMarkers == _markers0,
+                  "accessibility settings are back as they were");
+            Check(hud.HighContrastShown == _contrast0 && hud.TextSizeApplied == _textSize0, "the HUD follows the restored settings");
+            Check(hud.LayoutLooksValid(), "HUD has a valid layout after the accessibility settings are restored");
+            _app.StructureVersion++;   // the card shows the restored values
+            yield return Frames(2);
+        }
+
         // ------------------------------------------------------------------ guidance
 
         private bool _guidanceTaken, _guidance0;
@@ -847,6 +910,9 @@ namespace Frontier.Client
             _ambience0 = Settings.AmbienceVolume;
             _motion0 = Settings.ReducedMotion;
             _quality0 = Settings.Quality;
+            _textSize0 = Settings.TextSize;
+            _contrast0 = Settings.HighContrast;
+            _markers0 = Settings.StatusMarkers;
             _settingsTaken = true;
         }
 
@@ -859,6 +925,9 @@ namespace Frontier.Client
             Settings.AmbienceVolume = _ambience0;
             Settings.ReducedMotion = _motion0;
             Settings.Quality = _quality0;
+            Settings.TextSize = _textSize0;
+            Settings.HighContrast = _contrast0;
+            Settings.StatusMarkers = _markers0;
         }
 
         // ------------------------------------------------------------------ save, quit, relaunch
