@@ -13,7 +13,8 @@ namespace Frontier.Core.Tests
     {
         private const long Ratio = Units.Alloy / (2 * Units.Ore);
 
-        private static EconomyPlan RandomPlan(ref Rng rng, out long[] v, bool sellOreOnly)
+        /// <summary>A random plan and start vector. Also used by OrbitalTests, which adds harvest income on top.</summary>
+        internal static EconomyPlan RandomPlan(ref Rng rng, out long[] v, bool sellOreOnly)
         {
             int colonies = rng.Range(1, 5);
             var plan = new EconomyPlan

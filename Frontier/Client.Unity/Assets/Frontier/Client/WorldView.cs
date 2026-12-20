@@ -28,6 +28,7 @@ namespace Frontier.Client
             public float PadTop;           // distance of the flat pad top from the globe centre (unit globe)
             public MeshRenderer Model;     // built facility model (level 1+), null otherwise
             public bool Working;           // Model currently uses the pulsing working material
+            public bool Orbital;           // a platform circling a gas giant (Root under BodyView.OrbitFrame), not a surface pad
         }
 
         /// <summary>A colony rover shuttling along a great-circle arc between two built sites.</summary>
@@ -47,6 +48,7 @@ namespace Frontier.Client
             public Material Mat;
             public long StartMs;
             public bool Active;
+            public float Unit;             // size of one pulse radius in the parent's local units
         }
 
         /// <summary>A possible rover route between two entries of the built-site list.</summary>
@@ -70,6 +72,8 @@ namespace Frontier.Client
             public float CityShown = -1f;  // city-light level on Mat; -1 forces a refresh
             public string SiteSignature;
             public Vector3 ColonyDir;
+            public bool Orbital;           // the colony here lives on orbital platforms (a gas giant)
+            public Transform OrbitFrame;   // tilted, non-spinning frame the platforms circle in (unit globe scale), made on first use
             public readonly List<SiteView> Sites = new List<SiteView>();
             public readonly List<RoverView> Rovers = new List<RoverView>();
 
@@ -80,7 +84,7 @@ namespace Frontier.Client
             public bool FacilitiesKnown;
 
             // Production flags are held for a few seconds so a one-tick dip does not flicker.
-            public long ExtractUntilMs, RefineUntilMs, LabUntilMs;
+            public long ExtractUntilMs, RefineUntilMs, LabUntilMs, HarvestUntilMs;
         }
 
         private sealed class ShipView
@@ -379,7 +383,7 @@ namespace Frontier.Client
             var v = FindView(bodyId);
             if (v == null) return Vector3.zero;
             foreach (var site in v.Sites)
-                if (site.Slot == slot) return v.Root.position + v.Globe.rotation * site.LocalDir * ViewRadius(v.Layout) * 1.08f;
+                if (site.Slot == slot) return SiteAnchor(v, site);
             return v.Root.position;
         }
 
@@ -447,9 +451,12 @@ namespace Frontier.Client
                 bv.Globe.localRotation = Quaternion.Euler(0, -spin, 0);
 
                 var colony = game.FindColonyOnBody(bv.Layout.Id);
-                UpdateCityLights(bv, colony);
+                bv.Orbital = colony != null && Game.IsOrbital(state);
+                // Platforms in orbit have no night-side cities to light.
+                UpdateCityLights(bv, bv.Orbital ? null : colony);
                 DetectCompletions(bv, game, colony, allowFlash, nowMs);
                 UpdateSites(bv, game);
+                PlacePlatforms(bv, seconds);
                 UpdateColonyLife(bv, game, colony, nowMs);
                 AddBodyLabels(bv, state, game);
             }
@@ -496,8 +503,9 @@ namespace Frontier.Client
             if (colony != null)
             {
                 var body = game.FindBody(bv.Layout.Id);
-                signature = colony.Tier + "/" + body.Slots;
-                for (int s = 0; s < body.Slots; s++)
+                int count = game.SiteCount(body);
+                signature = (bv.Orbital ? "o" : "") + colony.Tier + "/" + count;
+                for (int s = 0; s < count; s++)
                 {
                     var f = game.FindFacility(colony, s);
                     // Rebuild only when the type, visual tier or upgrading state of a site changes.
@@ -515,6 +523,7 @@ namespace Frontier.Client
 
             var state = game.FindBody(bv.Layout.Id);
             int unlocked = game.UnlockedSlots(colony);
+            if (bv.Orbital) { BuildPlatforms(bv, game, colony, game.SiteCount(state), unlocked); return; }
             for (int s = 0; s < state.Slots; s++)
             {
                 Vector3 dir = SlotDir(bv.ColonyDir, s);
@@ -573,7 +582,11 @@ namespace Frontier.Client
                 FacilityType type = f != null ? f.Type : FacilityType.None;
                 if (allow && f != null && bv.PrevLevel[s] >= 0 && bv.PrevType[s] == type
                     && (level > bv.PrevLevel[s] || (bv.PrevUpgradeEnd[s] > 0 && end == 0)))
-                    StartPulse(bv, SlotDir(bv.ColonyDir, s), type == FacilityType.Laboratory ? PulseScience : PulseIndustry, nowMs);
+                {
+                    Color tint = type == FacilityType.Laboratory || type == FacilityType.Harvester ? PulseScience : PulseIndustry;
+                    if (bv.Orbital) StartPlatformPulse(bv, s, tint, nowMs);
+                    else StartPulse(bv, SlotDir(bv.ColonyDir, s), tint, nowMs);
+                }
                 bv.PrevLevel[s] = level;
                 bv.PrevUpgradeEnd[s] = end;
                 bv.PrevType[s] = type;
@@ -583,6 +596,17 @@ namespace Frontier.Client
 
         private void StartPulse(BodyView bv, Vector3 dir, Color color, long nowMs)
         {
+            StartPulseAt(bv.Globe, dir * (MeshFactory.SurfaceRadius(bv.ShownType, bv.Layout.VisualSeed, dir) + 0.02f),
+                         Quaternion.FromToRotation(Vector3.up, dir), SiteScale, color, nowMs);
+        }
+
+        /// <summary>
+        /// Starts a pulse under <paramref name="parent"/> at a local position and rotation. The pulse
+        /// object is pooled and only reparented, so the parent must outlive it: a globe or an orbit
+        /// frame, never a site (sites are rebuilt when a build completes).
+        /// </summary>
+        private void StartPulseAt(Transform parent, Vector3 localPos, Quaternion localRot, float unit, Color color, long nowMs)
+        {
             PulseView pulse = null;
             foreach (var p in _pulses) if (!p.Active) { pulse = p; break; }
             if (pulse == null)
@@ -590,13 +614,14 @@ namespace Frontier.Client
                 var mat = Additive(color, 0f, 0f);
                 mat.SetFloat("_Cull", 0f);
                 pulse = new PulseView { Mat = mat };
-                pulse.Root = NewObject("Pulse", bv.Globe, MeshFactory.Shockwave(), mat).transform;
+                pulse.Root = NewObject("Pulse", parent, MeshFactory.Shockwave(), mat).transform;
                 _pulses.Add(pulse);
             }
-            pulse.Root.SetParent(bv.Globe, false);
-            pulse.Root.localPosition = dir * (MeshFactory.SurfaceRadius(bv.ShownType, bv.Layout.VisualSeed, dir) + 0.02f);
-            pulse.Root.localRotation = Quaternion.FromToRotation(Vector3.up, dir);
-            pulse.Root.localScale = Vector3.one * (SiteScale * PulseStartRadius);
+            pulse.Root.SetParent(parent, false);
+            pulse.Root.localPosition = localPos;
+            pulse.Root.localRotation = localRot;
+            pulse.Unit = unit;
+            pulse.Root.localScale = Vector3.one * (unit * PulseStartRadius);
             pulse.Mat.SetColor(BaseColorId, color);
             pulse.Mat.SetFloat(IntensityId, 0f);
             pulse.StartMs = nowMs;
@@ -618,7 +643,7 @@ namespace Frontier.Client
                 }
                 float k = 1f - t;
                 float grow = 1f - k * k * k;   // fast out, easing to a stop
-                p.Root.localScale = Vector3.one * (SiteScale * Mathf.Lerp(PulseStartRadius, PulseEndRadius, grow));
+                p.Root.localScale = Vector3.one * (p.Unit * Mathf.Lerp(PulseStartRadius, PulseEndRadius, grow));
                 // A quick flare over the first tenth, then a smooth fade.
                 p.Mat.SetFloat(IntensityId, PulseIntensity * Mathf.Clamp01(t * 10f) * k * k);
             }
@@ -713,9 +738,11 @@ namespace Frontier.Client
                 if (cp.LastExtract > 0) bv.ExtractUntilMs = nowMs + ProduceHoldMs;
                 if (cp.LastRefineOut > 0) bv.RefineUntilMs = nowMs + ProduceHoldMs;
                 if (cp.LabRate > 0) bv.LabUntilMs = nowMs + ProduceHoldMs;
+                if (cp.HarvestRate > 0) bv.HarvestUntilMs = nowMs + ProduceHoldMs;
             }
             bool extracting = nowMs < bv.ExtractUntilMs, refining = nowMs < bv.RefineUntilMs, researching = nowMs < bv.LabUntilMs;
-            bool producing = extracting || refining || researching;
+            bool harvesting = nowMs < bv.HarvestUntilMs;
+            bool producing = extracting || refining || researching || harvesting;
 
             foreach (var site in bv.Sites)
             {
@@ -728,6 +755,7 @@ namespace Frontier.Client
                         case FacilityType.Extractor: working = extracting; break;
                         case FacilityType.Refinery: working = refining; break;
                         case FacilityType.Laboratory: working = researching; break;
+                        case FacilityType.Harvester: working = harvesting; break;
                         default: working = producing; break;   // generators and depots serve the whole colony
                     }
                 if (working == site.Working) continue;
@@ -814,7 +842,7 @@ namespace Frontier.Client
                 else if (mission != null) { label.Sub = Strings.T("world.survey_ready"); label.Tone = 1; }
                 else if (state == null || !state.Surveyed) { label.Sub = Strings.T("body.unsurveyed"); label.Tone = 3; }
                 else if (colony != null) { label.Sub = TierName(colony.Tier); label.Tone = 2; }
-                else if (!state.Colonizable) { label.Sub = TypeName(state.Type); label.Tone = 3; }
+                else if (!game.CanSettle(state)) { label.Sub = TypeName(state.Type); label.Tone = 3; }
                 else { label.Sub = Strings.F("world.type_open", TypeName(state.Type)); label.Tone = 0; }
                 Labels.Add(label);
                 return;
@@ -827,10 +855,9 @@ namespace Frontier.Client
             int unlocked = game.UnlockedSlots(col);
             foreach (var site in bv.Sites)
             {
-                Vector3 worldDir = bv.Globe.rotation * site.LocalDir;
-                if (Vector3.Dot(worldDir, toCam) < 0.15f) continue;
+                if (!SiteVisible(bv, site, toCam, 0.15f)) continue;
                 var f = game.FindFacility(col, site.Slot);
-                var label = new WorldLabel { Id = "site" + id + "_" + site.Slot, World = bv.Root.position + worldDir * radius * (1f + SiteScale * 1.45f), Lift = 6 };
+                var label = new WorldLabel { Id = "site" + id + "_" + site.Slot, World = SiteLabelPoint(bv, site), Lift = 6 };
                 if (site.Slot >= unlocked) { label.Title = Strings.T("world.site.locked"); label.Tone = 3; }
                 else if (f == null) { label.Title = Strings.T("world.site.build"); label.Tone = 1; }
                 else if (f.Level == 0) { label.Title = Strings.F("world.site.building", Format.Duration(f.UpgradeEndMs - _app.NowMs)); label.Tone = 0; }
@@ -995,10 +1022,10 @@ namespace Frontier.Client
                         if (site.Slot == _app.SelectedSlot)
                         {
                             show = true;
-                            float r = ViewRadius(view.Layout);
-                            pos = view.Root.position + view.Globe.rotation * site.LocalDir * r * 1.03f;
-                            size = r * SiteScale * 0.78f;
-                            _selection.rotation = Quaternion.FromToRotation(Vector3.up, view.Globe.rotation * site.LocalDir);
+                            Vector3 up;
+                            SiteRing(view, site, 1.03f, out pos, out up, out size);
+                            size *= 0.78f;
+                            _selection.rotation = Quaternion.FromToRotation(Vector3.up, up);
                         }
             }
             _selection.gameObject.SetActive(show);
@@ -1036,6 +1063,15 @@ namespace Frontier.Client
             rig.MinPitch = -55f; rig.MaxPitch = 70f;
             rig.Distance = r * 6.8f;
             rig.Lift = 0.3f;   // the lower half of the screen belongs to the colony panel
+            if (Game.IsOrbital(_app.Game.FindBody(view.Layout.Id)))
+            {
+                // Orbital platforms: a fixed view looking down across the tilted orbit, which does
+                // not turn with the planet (see UpdateCamera), so the platforms are seen circling.
+                rig.Distance = r * (PlatformOrbit(view) + 6.0f);
+                rig.Yaw = PlatformViewYaw;
+                rig.Pitch = PlatformViewPitch;
+                return;
+            }
             // Look straight at the colony site cluster, in the planet's own (spinning) frame.
             Vector3 d = view.ColonyDir;
             rig.Yaw = Mathf.Atan2(-d.x, -d.z) * Mathf.Rad2Deg;
@@ -1048,7 +1084,8 @@ namespace Frontier.Client
             var view = FindView(_app.FocusedBody);
             if (view == null) return;
             _app.Rig.Target = view.Root.position;
-            _app.Rig.FrameYaw = view.Globe.localRotation.eulerAngles.y;
+            // The surface turns with the globe; orbital platforms circle in a frame that does not spin.
+            _app.Rig.FrameYaw = view.Orbital ? 0f : view.Globe.localRotation.eulerAngles.y;
         }
 
         // ------------------------------------------------------------------ picking
@@ -1071,10 +1108,10 @@ namespace Frontier.Client
                 Vector3 toCam = (cam.transform.position - view.Root.position).normalized;
                 foreach (var site in view.Sites)
                 {
-                    Vector3 dir = view.Globe.rotation * site.LocalDir;
-                    if (Vector3.Dot(dir, toCam) < 0.1f) continue;
-                    float d = ScreenDistance(cam, view.Root.position + dir * r * 1.08f, screen);
-                    float reach = Mathf.Max(minPixels, PixelRadius(cam, view.Root.position + dir * r, r * SiteScale * 0.6f));
+                    if (!SiteVisible(view, site, toCam, 0.1f)) continue;
+                    Vector3 anchor = SiteAnchor(view, site);
+                    float d = ScreenDistance(cam, anchor, screen);
+                    float reach = Mathf.Max(minPixels, PixelRadius(cam, anchor, r * (site.Orbital ? PlatformScale : SiteScale) * 0.6f));
                     if (d < reach && d < best) { best = d; bestSlot = site.Slot; }
                 }
                 if (bestSlot >= 0) _app.SelectSlot(bestSlot);

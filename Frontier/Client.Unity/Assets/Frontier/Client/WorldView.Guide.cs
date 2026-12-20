@@ -79,16 +79,12 @@ namespace Frontier.Client
             {
                 var view = FindView(target.Id);
                 if (view == null) return false;
-                float r = ViewRadius(view.Layout);
                 Vector3 toCam = (cam.transform.position - view.Root.position).normalized;
                 foreach (var site in view.Sites)
                 {
                     if (site.Slot != target.Slot) continue;
-                    Vector3 dir = view.Globe.rotation * site.LocalDir;
-                    if (Vector3.Dot(dir, toCam) < 0.1f) return false;   // on the far side of the planet
-                    pos = view.Root.position + dir * r * 1.04f;
-                    size = r * SiteScale * 1.0f;
-                    normal = dir;
+                    if (!SiteVisible(view, site, toCam, 0.1f)) return false;   // on the far side of the planet
+                    SiteRing(view, site, 1.04f, out pos, out normal, out size);
                     return true;
                 }
             }

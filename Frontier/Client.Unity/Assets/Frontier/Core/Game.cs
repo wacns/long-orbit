@@ -267,8 +267,71 @@ namespace Frontier.Core
         public int UnlockedSlots(Colony c)
         {
             var body = FindBody(c.BodyId);
-            int bySlots = body != null ? body.Slots : 0;
+            int bySlots = body != null ? SiteCount(body) : 0;
             return Math.Min(Config.TierSlots[c.Tier], bySlots);
+        }
+
+        // ------------------------------------------------------------------ orbital platforms
+
+        /// <summary>True once a research with the Orbital Platforms effect is complete.</summary>
+        public bool HasOrbitalPlatforms()
+        {
+            foreach (var def in Config.Research)
+                if (def.Effect == EffectKind.OrbitalPlatforms && IsResearched(def.Id)) return true;
+            return false;
+        }
+
+        /// <summary>
+        /// True for a surveyed gas giant: a colony there lives on platforms in orbit rather than on
+        /// the surface. Decided by the body type, never by the stored traits, which stay as generated.
+        /// </summary>
+        public static bool IsOrbital(BodyState body) { return body != null && body.Surveyed && body.Type == BodyType.GasGiant; }
+
+        /// <summary>True if the colony on this body (if any) is an orbital one.</summary>
+        public bool IsOrbitalColony(Colony c) { return c != null && IsOrbital(FindBody(c.BodyId)); }
+
+        /// <summary>
+        /// True when an outpost may be founded on the body as far as its kind goes (cost, the colony
+        /// limit and an existing colony are checked by EstablishOutpost): a surveyed colonizable
+        /// world, or a surveyed gas giant once Orbital Platforms is researched.
+        /// </summary>
+        public bool CanSettle(BodyState body)
+        {
+            if (body == null || !body.Surveyed) return false;
+            return body.Colonizable || (IsOrbital(body) && HasOrbitalPlatforms());
+        }
+
+        /// <summary>Building sites a colony on this body can grow to: the surveyed slots, or GasGiantSlots orbital sites.</summary>
+        public int SiteCount(BodyState body)
+        {
+            if (body == null) return 0;
+            return IsOrbital(body) ? Config.GasGiantSlots : body.Slots;
+        }
+
+        /// <summary>Generator output on this body in permille of the base: sunlight, or atmospheric fusion around a gas giant.</summary>
+        public int GeneratorPermille(BodyState body)
+        {
+            if (body == null) return 0;
+            return IsOrbital(body) ? Config.GasGiantGeneratorPermille : body.Solar;
+        }
+
+        /// <summary>
+        /// Whether this kind of facility suits the colony's world, ignoring cost, sites and the
+        /// opening guard: no Extractor around a gas giant (there is no surface ore), and Gas
+        /// Harvesters only there. Returns Ok or NotAllowed.
+        /// </summary>
+        public Err FacilityAllowed(Colony c, FacilityType type)
+        {
+            bool orbital = IsOrbitalColony(c);
+            if (orbital && type == FacilityType.Extractor) return Err.NotAllowed;
+            if (!orbital && type == FacilityType.Harvester) return Err.NotAllowed;
+            return Err.Ok;
+        }
+
+        /// <summary>Credits per tick from one Gas Harvester at a level, at full power, after the current market bonus.</summary>
+        public long HarvestRate(FacilityDef def, int level)
+        {
+            return checked(Config.Output(def, level) * (1000 + MarketBonusPermille(StationLevel())) / 1000);
         }
 
         public string BodyName(int bodyId)
@@ -609,6 +672,7 @@ namespace Frontier.Core
             int refineBonus = 1000 + Bonus(EffectKind.RefinePermille);
             int labBonus = 1000 + Bonus(EffectKind.LabPermille);
             int powerBonus = 1000 + Bonus(EffectKind.PowerPermille);
+            int marketBonus = MarketBonusPermille(StationLevel());
 
             checked
             {
@@ -623,7 +687,8 @@ namespace Frontier.Core
                         AlloyIdx = EconomyPlan.VColonyBase + 2 * i + 1,
                     };
 
-                    long extract = 0, refine = 0, lab = 0, depotLevels = 0;
+                    long extract = 0, refine = 0, lab = 0, harvest = 0, depotLevels = 0;
+                    int generator = GeneratorPermille(body);
                     foreach (var f in c.Facilities)
                     {
                         if (f.Level <= 0) continue;
@@ -631,11 +696,12 @@ namespace Frontier.Core
                         long output = Config.Output(def, f.Level);
                         switch (f.Type)
                         {
-                            case FacilityType.Generator: cp.PowerSupply += output * body.Solar / 1000 * powerBonus / 1000; break;
+                            case FacilityType.Generator: cp.PowerSupply += output * generator / 1000 * powerBonus / 1000; break;
                             case FacilityType.Extractor: extract += output; break;
                             case FacilityType.Refinery: refine += output; break;
                             case FacilityType.Laboratory: lab += output; break;
                             case FacilityType.Depot: depotLevels += f.Level; break;
+                            case FacilityType.Harvester: harvest += output; break;
                         }
                         cp.PowerDemand += Config.Power(def, f.Level) * body.PowerUpkeep / 1000;
                     }
@@ -652,6 +718,8 @@ namespace Frontier.Core
                     cp.RefineOreRate = refine * body.RefineBonus / 1000 * industry / 1000 * refineBonus / 1000 * cp.PowerPermille / 1000;
                     cp.RefineOutRate = cp.RefineOreRate * plan.RefineRatio;
                     cp.LabRate = lab * body.LabBonus / 1000 * science / 1000 * labBonus / 1000 * cp.PowerPermille / 1000;
+                    // Gas is sold where it is skimmed, so the market bonus (research and station) applies; focus does not.
+                    cp.HarvestRate = harvest * (1000 + marketBonus) / 1000 * cp.PowerPermille / 1000;
 
                     cp.OreCap = (Config.ColonyOreCapPerTier * c.Tier + Config.DepotOrePerLevel * depotLevels) * storage / 1000 * Units.Ore;
                     cp.AlloyCap = (Config.ColonyAlloyCapPerTier * c.Tier + Config.DepotAlloyPerLevel * depotLevels) * storage / 1000 * Units.Alloy;
@@ -1175,7 +1243,7 @@ namespace Frontier.Core
             var body = FindBody(bodyId);
             if (body == null) return Err.UnknownTarget;
             if (!body.Surveyed) return Err.PrerequisiteMissing;
-            if (!body.Colonizable) return Err.NotAllowed;
+            if (!CanSettle(body)) return IsOrbital(body) ? Err.PrerequisiteMissing : Err.NotAllowed;
             if (FindColonyOnBody(bodyId) != null) return Err.AlreadyDone;
             if (State.Colonies.Count >= MaxColonies()) return Err.LimitReached;
 
@@ -1202,6 +1270,8 @@ namespace Frontier.Core
             var c = FindColony(colonyId);
             if (c == null) return Err.UnknownTarget;
             if (type == FacilityType.None || !Config.Facilities.ContainsKey(type)) return Err.InvalidArgument;
+            var allowed = FacilityAllowed(c, type);
+            if (allowed != Err.Ok) return allowed;
             if (!IsFacilityUnlocked(type)) return Err.PrerequisiteMissing;
             if (slot < 0 || slot >= UnlockedSlots(c)) return Err.NotAllowed;
             if (FindFacility(c, slot) != null) return Err.SlotOccupied;

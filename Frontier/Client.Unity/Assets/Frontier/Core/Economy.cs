@@ -24,6 +24,8 @@ namespace Frontier.Core
         public long RefineOreRate;
         public long RefineOutRate;
         public long LabRate;
+        /// <summary>Credits per tick from Gas Harvesters, sold on the spot (v0.12.0). A constant, like LabRate, so the fast-forward stays exact.</summary>
+        public long HarvestRate;
         public long OreCap;
         public long AlloyCap;
 
@@ -184,7 +186,7 @@ namespace Frontier.Core
     /// The economy step. One tick is one second. Processing order inside a tick is fixed:
     ///   0. station relief: top credits up towards the relief floor, never above it;
     ///   1. routes, in plan order (ascending route id): move min(rate, source stock, destination space);
-    ///   2. each colony, in ascending id: extract, then refine, then research.
+    ///   2. each colony, in ascending id: extract, then refine, then research, then harvest gas.
     /// Resources are only moved or converted by the recipe; nothing is created by a route, so a
     /// circular route cannot produce goods.
     /// </summary>
@@ -261,6 +263,10 @@ namespace Frontier.Core
 
                     v[EconomyPlan.VData] += c.LabRate;
                     v[EconomyPlan.VStatDataProduced] += c.LabRate;
+
+                    // Harvested gas is sold at once: a fixed income every tick, with no clamp.
+                    v[EconomyPlan.VCredits] += c.HarvestRate;
+                    v[EconomyPlan.VStatCreditsIncome] += c.HarvestRate;
                 }
             }
         }

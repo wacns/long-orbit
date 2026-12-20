@@ -604,6 +604,7 @@ namespace Frontier.Client
             }
 
             Text(sheet, TypeBlurb(body.Type), "sub");
+            if (Game.IsOrbital(body)) { BuildOrbitalBody(sheet, bodyId, body, colony); return; }
             if (body.Colonizable)
             {
                 var stats = Add(sheet, "inner");
@@ -637,7 +638,8 @@ namespace Frontier.Client
             long output = G.Config.Output(def, level);
             switch (type)
             {
-                case FacilityType.Generator: return Strings.F("hud.stat.power", Format.Compact(output * body.Solar / 1000, 1000));
+                case FacilityType.Generator: return Strings.F("hud.stat.power", Format.Compact(output * G.GeneratorPermille(body) / 1000, 1000));
+                case FacilityType.Harvester: return Strings.F("hud.stat.credits", Format.PerMinute(G.HarvestRate(def, level), Res.Credits));
                 case FacilityType.Extractor: return Strings.F("hud.stat.ore", Format.PerMinute(output * body.OreRichness / 1000, Res.Ore));
                 case FacilityType.Refinery: return Strings.F("hud.stat.alloy", Format.PerMinute(output * body.RefineBonus / 1000 * G.Config.RefineRatio, Res.Alloy));
                 case FacilityType.Laboratory: return Strings.F("hud.stat.data", Format.PerMinute(output * body.LabBonus / 1000, Res.Data));
@@ -666,7 +668,8 @@ namespace Frontier.Client
 
             if (_app.SelectedSlot >= 0) { BuildSlot(sheet, colony, body, _app.SelectedSlot); return; }
 
-            Text(sheet, Strings.F("hud.colony.tap_site", WorldView.TypeName(body.Type)), "sub");
+            bool orbital = Game.IsOrbital(body);
+            Text(sheet, Strings.F(orbital ? "hud.colony.tap_platform" : "hud.colony.tap_site", WorldView.TypeName(body.Type)), "sub");
 
             // Power
             var power = Add(sheet, "inner");
@@ -694,7 +697,7 @@ namespace Frontier.Client
             Live(oreStatus, () =>
             {
                 var p = G.Plan.FindColony(colonyId);
-                if (p == null || p.ExtractRate == 0) return Strings.T("hud.colony.no_extractor");
+                if (p == null || p.ExtractRate == 0) return Strings.T(orbital ? "hud.colony.no_ore_orbital" : "hud.colony.no_extractor");
                 return Strings.F(p.ExtractLimit == LimitReason.StorageFull ? "hud.colony.mining_full" : "hud.colony.mining",
                     Format.PerMinute(p.LastExtract, Res.Ore), Format.PerMinute(p.ExtractRate, Res.Ore));
             });
@@ -716,6 +719,7 @@ namespace Frontier.Client
             });
             var labStatus = Text(prod, "", "sub");
             Live(labStatus, () => { var p = G.Plan.FindColony(colonyId); return p != null && p.LabRate > 0 ? Strings.F("hud.colony.lab", Format.PerMinute(p.LabRate, Res.Data)) : ""; });
+            if (orbital) HarvestLine(prod, colonyId);
 
             // Focus
             var focus = Add(sheet, "inner");
@@ -731,7 +735,7 @@ namespace Frontier.Client
             if (colony.Tier < G.Config.MaxTier)
             {
                 long credits = G.Config.TierCostCredits[colony.Tier + 1], alloy = G.Config.TierCostAlloy[colony.Tier + 1];
-                int nextSlots = Math.Min(G.Config.TierSlots[colony.Tier + 1], body.Slots);
+                int nextSlots = Math.Min(G.Config.TierSlots[colony.Tier + 1], G.SiteCount(body));
                 string gain = Strings.T(nextSlots > G.UnlockedSlots(colony) ? "hud.colony.grow_site" : "hud.colony.grow_storage");
                 var up = Option(sheet, "act-tier", Strings.F("hud.colony.grow", WorldView.TierName(colony.Tier + 1), Cost(credits, alloy, 0)), gain, "btn-amber", () => _app.Run(G.UpgradeTier(colonyId, Now)));
                 EnableWhen(up, () => CanPay(credits, alloy, 0));
@@ -759,9 +763,10 @@ namespace Frontier.Client
             var back = Btn(sheet, "act-slot-back", Strings.T("hud.slot.back"), "btn-ghost btn-small", () => _app.SelectSlot(-1));
             back.style.alignSelf = Align.FlexStart;
 
+            bool orbital = G.IsOrbitalColony(colony);
             if (slot >= G.UnlockedSlots(colony))
             {
-                Text(sheet, Strings.F("hud.slot.locked", slot + 1), "h2");
+                Text(sheet, Strings.F(orbital ? "hud.slot.platform_locked" : "hud.slot.locked", slot + 1), "h2");
                 Text(sheet, Strings.T("hud.slot.locked_text"), "sub");
                 return;
             }
@@ -769,14 +774,15 @@ namespace Frontier.Client
             var f = G.FindFacility(colony, slot);
             if (f == null)
             {
-                Text(sheet, Strings.F("hud.slot.choose", slot + 1), "h2");
-                foreach (var type in new[] { FacilityType.Generator, FacilityType.Extractor, FacilityType.Refinery, FacilityType.Laboratory, FacilityType.Depot })
+                Text(sheet, Strings.F(orbital ? "hud.slot.platform" : "hud.slot.choose", slot + 1), "h2");
+                foreach (var type in BuildOptions(orbital))
                 {
                     var def = G.Config.Facilities[type];
-                    long credits = G.FacilityCostCredits(def, 1);
+                    long credits = G.FacilityCostCredits(def, 1), alloy = G.Config.CostAlloy(def, 1);
                     string name = Strings.FacilityName(type);
                     string detail = Strings.F("hud.slot.option_detail", Strings.FacilityBlurb(type), FacilityStat(type, 1, body), PowerNeed(type, 1, body));
                     var kind = type;
+                    if (G.FacilityAllowed(colony, type) != Err.Ok) { UnavailableOption(sheet, type); continue; }
                     if (!G.IsFacilityUnlocked(type))
                     {
                         // Opening guard: only the two starter facilities until the first contracts are done.
@@ -787,9 +793,9 @@ namespace Frontier.Client
                         locked.SetEnabled(false);
                         continue;
                     }
-                    var b = Option(sheet, "build-" + type, Strings.F("hud.slot.option", name, Cost(credits, 0, 0), Format.Duration(G.BuildMs(def, 1))), detail,
-                        type == FacilityType.Laboratory ? "btn-primary" : "", () => _app.Run(G.Build(colonyId, slot, kind, Now)));
-                    EnableWhen(b, () => CanPay(credits, 0, 0));
+                    var b = Option(sheet, "build-" + type, Strings.F("hud.slot.option", name, Cost(credits, alloy, 0), Format.Duration(G.BuildMs(def, 1))), detail,
+                        type == (orbital ? FacilityType.Harvester : FacilityType.Laboratory) ? "btn-primary" : "", () => _app.Run(G.Build(colonyId, slot, kind, Now)));
+                    EnableWhen(b, () => CanPay(credits, alloy, 0));
                 }
                 return;
             }

@@ -125,7 +125,7 @@ namespace Frontier.Core
              .Add("body.blurb.frozen", "Cold and dim, but its ice cores boost laboratories by 50%.")
              .Add("body.blurb.ocean", "Gentle and roomy: five building sites and a 20% lab bonus. Little ore.")
              .Add("body.blurb.volcanic", "The richest ore and 30% faster smelting, but everything draws 30% more power.")
-             .Add("body.blurb.gasgiant", "No surface to build on. Orbital platforms arrive in a later update.")
+             .Add("body.blurb.gasgiant", "No surface and no ore, but platforms in orbit can skim its atmosphere for gas to sell, and generators run stronger here.")
              .Add("body.blurb.unknown", "Nothing is known about this world yet.")
              .Add("body.unsurveyed", "Unsurveyed");
 
@@ -230,7 +230,13 @@ namespace Frontier.Core
              .Add("hud.body.view_tier.2", "View settlement")
              .Add("hud.body.view_tier.3", "View colony")
              .Add("hud.body.max_colonies", "You already run the maximum of {0} colonies.")
-             .Add("hud.body.establish", "Establish outpost  -  {0}");
+             .Add("hud.body.establish", "Establish outpost  -  {0}")
+             // Gas giants (v0.12.0): orbital platforms
+             .Add("hud.body.orbital_sites", "Orbital sites")
+             .Add("hud.body.orbital_power", "Generator output")
+             .Add("hud.body.orbital_text", "A colony here lives on up to {0} platforms circling the planet. Gas Harvesters sell its gases for credits, generators run {1} stronger, and refineries work on ore hauled in.")
+             .Add("hud.body.orbital_needs", "Settling a gas giant needs the {0} research.")
+             .Add("hud.body.establish_orbital", "Establish orbital platform  -  {0}");
 
             // Facility figures
             t.Add("hud.stat.power", "{0} power")
@@ -238,6 +244,7 @@ namespace Frontier.Core
              .Add("hud.stat.alloy", "{0} alloy")
              .Add("hud.stat.data", "{0} data")
              .Add("hud.stat.depot", "+{0} ore, +{1} alloy storage")
+             .Add("hud.stat.credits", "{0} credits")
              .Add("hud.stat.no_power", "no power needed")
              .Add("hud.stat.uses_power", "uses {0} power")
              .Add("hud.stat.line", "{0}, {1}");
@@ -256,6 +263,10 @@ namespace Frontier.Core
              .Add("hud.colony.smelting_short", "Smelting {0} of {1}  -  short of ore")
              .Add("hud.colony.smelting_full", "Smelting {0} of {1}  -  alloy storage full")
              .Add("hud.colony.lab", "Research {0} data")
+             .Add("hud.colony.tap_platform", "{0}. Tap a platform in orbit to build or upgrade.")
+             .Add("hud.colony.no_ore_orbital", "No ore to mine in orbit. Haul ore in to run a refinery.")
+             .Add("hud.colony.harvest", "Selling gas for {0} credits")
+             .Add("hud.colony.no_harvester", "No gas harvester running yet.")
              .Add("hud.colony.focus", "Colony focus")
              .Add("hud.colony.focus_rule", "+{0}% to the chosen work, -{1}% to the other two.")
              .Add("hud.colony.focus_first", "Pick a speciality: {0} The first choice is free.")
@@ -273,6 +284,10 @@ namespace Frontier.Core
              .Add("hud.slot.option_locked", "{0}  -  locked")
              .Add("hud.slot.option_locked_detail", "Available once you claim the \"{0}\" contract. Start with {1} and {2}.")
              .Add("hud.slot.option", "{0}  -  {1}  -  {2}")
+             .Add("hud.slot.option_unavailable", "{0}  -  not possible here")
+             .Add("hud.slot.no_extractor_orbital", "A gas giant has no surface ore to mine. Build {0} instead.")
+             .Add("hud.slot.platform", "Platform {0}  -  choose what to build")
+             .Add("hud.slot.platform_locked", "Platform {0} is locked")
              .Add("hud.slot.title_level", "{0}  -  level {1}")
              .Add("hud.slot.constructing", "Under construction. Ready in {0}")
              .Add("hud.slot.now", "Now")

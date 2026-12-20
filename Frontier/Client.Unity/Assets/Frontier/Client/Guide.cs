@@ -368,10 +368,11 @@ namespace Frontier.Client
             if (colony == null)
                 foreach (var c in g.State.Colonies)
                 {
-                    if (FreeSlot(g, c) < 0) continue;
+                    // Not every world takes every building: no Extractor on orbital platforms.
+                    if (FreeSlot(g, c) < 0 || g.FacilityAllowed(c, kind) != Err.Ok) continue;
                     if (colony == null || c.BodyId == ui.FocusedBody) colony = c;
                 }
-            if (colony == null || FreeSlot(g, colony) < 0) return GuideTarget.Nothing;
+            if (colony == null || FreeSlot(g, colony) < 0 || g.FacilityAllowed(colony, kind) != Err.Ok) return GuideTarget.Nothing;
 
             var nav = ToColony(g, ui, colony);
             if (nav != null) return nav;
