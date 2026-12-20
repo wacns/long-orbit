@@ -1167,6 +1167,7 @@ namespace LongOrbit.Client
                     Text(sheet, Strings.T("hud.body.unknown_text"), "sub");
                     var send = Btn(sheet, "act-survey", Strings.F("hud.body.send_scout", G.SurveySeconds(bodyId)), "btn-primary", () => _app.Run(G.StartSurvey(bodyId, Now), Sfx.Launch));
                     EnableWhen(send, () => G.IdleScout() != null);
+                    if (G.State.Stats.Surveys == 0) Text(sheet, Strings.T("hud.survey.first_quick"), "sub good");   // v0.29.0: the first survey is quick
                     var busy = Text(sheet, "", "sub warn");
                     Live(busy, () => G.IdleScout() == null ? Strings.T("hud.common.scouts_busy") : "");
                 }
@@ -1433,14 +1434,7 @@ namespace LongOrbit.Client
                 StatRow(stats, Strings.T("hud.slot.now"), Strings.F("hud.stat.line", FacilityStat(f.Type, f.Level, body), PowerNeed(f.Type, f.Level, body)));
                 if (f.Level < fdef.MaxLevel) StatRow(stats, Strings.F("hud.slot.level", f.Level + 1), Strings.F("hud.stat.line", FacilityStat(f.Type, f.Level + 1, body), PowerNeed(f.Type, f.Level + 1, body)), "good");
             }
-            if (f.UpgradeEndMs == 0 && f.Level < fdef.MaxLevel)
-            {
-                int target = f.Level + 1;
-                long credits = G.FacilityCostCredits(fdef, target), alloy = G.Config.CostAlloy(fdef, target);
-                var up = CostButton(sheet, "act-upgrade", Strings.F("hud.slot.upgrade_title", target), credits, alloy, 0, G.BuildMs(fdef, target), "btn-amber", () => _app.Run(G.Upgrade(colonyId, slot, Now)));
-                EnableWhen(up, () => CanPay(credits, alloy, 0));
-                PayReason(sheet, credits, alloy, 0);
-            }
+            if (f.Level < fdef.MaxLevel) BuildFacilityBuy(sheet, colonyId, slot, f, fdef);   // Hud.Buy: x1 / x10 / Max, queued behind a running upgrade
             else if (f.Level >= fdef.MaxLevel) Text(sheet, Strings.T("hud.slot.max_level"), "sub good");
 
             if (_confirmDemolishSlot == slot)
@@ -1574,6 +1568,7 @@ namespace LongOrbit.Client
         private void BuildFleet(VisualElement sheet)
         {
             Text(sheet, Strings.T("hud.fleet.title"), "h1");
+            BuildBuyAmount(sheet);   // Hud.Buy
             int haulerNumber = 0, scoutNumber = 0, vesselNumber = 0;
             foreach (var ship in G.State.Ships)
             {
@@ -1625,6 +1620,7 @@ namespace LongOrbit.Client
                         return Strings.F("hud.fleet.moving", Format.PerMinute(rp.LastMoved, res), Format.PerMinute(rp.Rate, res), Format.LimitText(rp.Limit));
                     });
                 }
+                BuildLaunchControl(card, ship, haulerNumber);   // Hud.Buy: only while this hauler waits for the first launch
 
                 if (_routeShip == shipId) BuildRouteEditor(card, ship);
                 else
@@ -1642,10 +1638,7 @@ namespace LongOrbit.Client
                     });
                     if (ship.Level < G.Config.HaulerMaxLevel)
                     {
-                        long credits = G.Config.HaulerUpgradeCredits(ship.Level + 1), alloy = G.Config.HaulerUpgradeAlloy(ship.Level + 1);
-                        var up = CostButton(buttons, "hauler-upgrade-" + haulerNumber, Strings.F("hud.fleet.upgrade_title", ship.Level + 1), credits, alloy, 0, 0, "btn-amber btn-small btn-flex", () => _app.Run(G.UpgradeHauler(shipId, Now)));
-                        EnableWhen(up, () => HasColony() && CanPay(credits, alloy, 0));
-                        PayReason(card, credits, alloy, 0);
+                        BuildHaulerBuy(buttons, card, ship, haulerNumber);   // Hud.Buy
                     }
                 }
             }

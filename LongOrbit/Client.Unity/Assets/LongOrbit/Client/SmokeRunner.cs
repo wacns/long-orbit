@@ -407,10 +407,10 @@ namespace LongOrbit.Client
             yield return Shot("02_unsurveyed_world");
             Check(hud.Click("act-survey"), "Send scout button starts a survey");
             Check(G.FindMissionForBody(rocky) != null, "survey mission exists");
-            Advance(9000);
+            Advance(2500);   // v0.29.0: the first survey takes 5 s, so the scout is still on its way here
             yield return new WaitForSecondsRealtime(0.4f);
             yield return Shot("03_scout_en_route");
-            Advance(13000);
+            Advance(4000);
             yield return Frames(3);
             Check(hud.Click("act-claim-survey"), "Collect survey button works");
             Check(G.FindBody(rocky).Surveyed, "world is surveyed");
@@ -469,14 +469,8 @@ namespace LongOrbit.Client
             // --- transport
             Check(hud.Click("tab-fleet"), "Fleet tab opens");
             yield return Frames(2);
-            Check(hud.Click("route-edit-1"), "route editor opens");
-            yield return Shot("08_route_editor");
-            Check(hud.Click("route-assign"), "route assigned from the HUD");
-            Check(G.State.Routes.Count == 1, "route exists");
-            Advance(150_000);
-            yield return Shot("09_fleet_running");
-            Check(G.State.Stats.OreDelivered > 0, "ore reached the station");
-            Check(G.State.Credits > 0, "delivered ore was sold");
+            yield return RunLaunch();             // SmokeRunner.Buy (v0.29.0): hold to launch, the route editor, the first deliveries
+            yield return RunBuyAmounts(rocky);    // SmokeRunner.Buy (v0.29.0): x1 / x10 / Max
 
             Check(hud.Click("tab-map"), "Map tab opens");
             yield return new WaitForSecondsRealtime(0.6f);
