@@ -35,10 +35,10 @@ namespace LongOrbit.Core
             t.Add("story.outpost.title", "The first outpost")
              .Add("story.outpost.body", "The outpost on the world {0} is the first thing anyone has built here. The Charter Office has entered it in the record.")
              .Add("story.supply.title", "A working supply line")
-             .Add("story.supply.body", "Ore goes out and alloy comes home. The expedition can now pay its own way.")
+             .Add("story.supply.body", "Ore and alloy now reach the station without you. The expedition can pay its own way.")
              .Add("story.jump.title", "A second sun")
              .Add("story.jump.body", "The scout has crossed a jump lane to the star {0}. The home star is no longer the only one on your map.")
-             .Add("story.jump.guide", "Step-by-step hints end here. The contract card still names your next goal, and the Handbook on the Command tab explains the rest.")
+             .Add("story.jump.guide", "Step-by-step hints end here. The contract card still names your next goal, and the Handbook on the Command tab covers the basics.")
              .Add("story.charter.title", "Your own course")
              .Add("story.charter.body", "The founding contracts are complete. From now on the Charter Office sends commissions, and you choose where the expedition goes.")
              .Add("story.relic.title", "Not the first")
@@ -57,7 +57,7 @@ namespace LongOrbit.Core
             t.Add("tip.eyebrow", "BRIEFING")
              .Add("tip.ok", "Got it")
              .Add("tip.data", "Surveys bring back data, the Data number at the top. Research spends it, so every new world is worth a look.")
-             .Add("tip.power", "Every building needs power. A Generator makes it, and an Extractor uses it to mine ore.")
+             .Add("tip.power", "Most buildings need power. A Generator makes it, and an Extractor uses it to mine ore.")
              .Add("tip.fleet", "Ore earns nothing while it sits at an outpost. A hauler on a route carries it to the station.")
              .Add("tip.selling", "Ore is sold as soon as it reaches the station, so Ore stays at 0 while your credits rise.")
              .Add("tip.alloy", "A Refinery turns 2 ore into 1 alloy. Alloy kept at the station pays for upgrades and research.")
@@ -67,7 +67,7 @@ namespace LongOrbit.Core
             t.Add("hud.help.open", "Open the Handbook")
              .Add("hud.help.title", "Handbook")
              .Add("hud.help.intro", "How the expedition works, in short.")
-             .Add("hud.help.credits", "Credits pay for outposts, buildings and ships. The station earns them by selling ore and alloy.")
+             .Add("hud.help.credits", "Credits pay for outposts, buildings and ships. They come from contract rewards and from what the station sells.")
              .Add("hud.help.ore", "Ore is mined at your colonies. Haulers bring it to the station, where it is sold on arrival unless you choose to keep it.")
              .Add("hud.help.alloy", "Alloy is smelted from ore in a Refinery. Alloy kept at the station pays for upgrades and research.")
              .Add("hud.help.data", "Data comes from surveys, contracts and laboratories. Research spends it.")
@@ -77,10 +77,11 @@ namespace LongOrbit.Core
              .Add("hud.help.log_empty", "No entries yet. They are added as the expedition reaches new firsts.");
 
             // Why a choice is held back in the opening, and the guide's new lines.
-            t.Add("hud.build.reserved", "Keep this site for {0}. Your next contracts need it.")
+            t.Add("hud.build.reserved", "This site is kept for {0}. Your contracts need it.")
              .Add("hud.fleet.too_early", "Establish your first outpost before buying or upgrading ships.")
              .Add("guide.build.no_site", "No free site for {0}. Settle another world, or demolish a building you can spare.")
-             .Add("guide.survey.for_data", "Survey {0} for more research data while you wait");
+             .Add("guide.survey.for_data", "Survey {0} for more research data while you wait")
+             .Add("guide.outpost.for", "Settle {0} to make room for {1}");
         }
     }
 }

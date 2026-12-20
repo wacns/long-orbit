@@ -56,7 +56,7 @@ namespace LongOrbit.Core
         public const int TipResearch = 6;
         public const int FirstTip = 1, LastTip = 6;
 
-        /// <summary>Every note's bit: what an older save gets, since its player is past the opening.</summary>
+        /// <summary>Every note's bit: what an older save under way gets, since its player is past the opening.</summary>
         public const int AllTipBits = (1 << 1) | (1 << 2) | (1 << 3) | (1 << 4) | (1 << 5) | (1 << 6);
 
         // ------------------------------------------------------------------ the introduction
@@ -234,7 +234,8 @@ namespace LongOrbit.Core
                 case TipData: return s.Stats.Surveys >= 1 && s.ContractIndex <= 1;
                 case TipPower: return s.Colonies.Count >= 1 && s.ContractIndex == 2;
                 case TipFleet: return s.ContractIndex == 3 && s.Routes.Count == 0;
-                case TipSelling: return s.Stats.OreDelivered > 0 && s.ContractIndex <= 5;
+                // Supply Line only: it explains the first haul, and stands aside for the alloy note after it.
+                case TipSelling: return s.Stats.OreDelivered > 0 && s.ContractIndex == 3 && g.SellReserve(Res.Ore) == 0;
                 case TipAlloy: return HasFacility(g, FacilityType.Refinery) && s.ContractIndex <= 5;
                 case TipResearch: return s.ContractIndex >= 6 && s.ContractIndex <= 9;
                 default: return false;
@@ -250,7 +251,7 @@ namespace LongOrbit.Core
                 case TipData: return s.ContractIndex >= 2;
                 case TipPower: return HasFacility(g, FacilityType.Generator) && HasFacility(g, FacilityType.Extractor);
                 case TipFleet: return s.Routes.Count >= 1;
-                case TipSelling: return s.ContractIndex >= 6;
+                case TipSelling: return s.ContractIndex >= 4;
                 case TipAlloy: return s.Stats.AlloyDelivered > 0;
                 case TipResearch: return s.Stats.ResearchCompleted >= 1;
                 default: return false;
@@ -308,10 +309,11 @@ namespace LongOrbit.Core
 
         /// <summary>
         /// Called by FromState. A save from before the story (StoryVersion 0) is past whatever it has
-        /// done: every beat whose moment has already come is recorded without being shown, Arrival
-        /// is recorded if the game has any progress, and every briefing note is marked seen. The
-        /// away line stays pending, so the player gets that one sentence on the next welcome-back.
-        /// A save written with the story is left exactly as it is.
+        /// done: every beat whose moment has already come is recorded without being shown and, if
+        /// the game has any progress, Arrival is recorded and every briefing note is marked seen. A
+        /// save with no progress gets the introduction and the notes like a new game. The away line
+        /// stays pending, so the player gets that one sentence on the next welcome-back. A save
+        /// written with the story is left exactly as it is.
         /// </summary>
         private void LoadStory()
         {
@@ -319,8 +321,11 @@ namespace LongOrbit.Core
             if (State.StoryShown == null) State.StoryShown = new List<int>();
             for (int id = Story.FirstCard; id <= Story.LastCard; id++)
                 if (Story.BeatTriggered(this, id)) MarkStory(id);
-            if (Story.HasProgress(this)) MarkStory(Story.Arrival);
-            State.TipsSeen |= Story.AllTipBits;
+            if (Story.HasProgress(this))
+            {
+                MarkStory(Story.Arrival);
+                State.TipsSeen |= Story.AllTipBits;
+            }
             State.StoryVersion = Story.CurrentVersion;
         }
     }

@@ -9,8 +9,8 @@ A proper welcome.
 
 ### What's Changed
 
-- A short introduction greets a new game: three cards over the live view of your star, your station and your first world, with the camera moving to each. You set the pace: nothing moves on until you tap, Skip is always there, and Settings has Replay the introduction. With Reduced motion each card is a still picture.
-- A story to go with it: you command the Long Orbit Expedition, sent out by the Charter Office. A few short story cards mark your firsts (your first outpost, a working supply line, a second sun and more), one at a time and never in the middle of something.
+- A short introduction greets a new game: three cards over the live view of your star, your station and your first world, with the camera moving to each. You set the pace: nothing moves on until you tap, Skip is on the first two cards, and Settings has Replay the introduction. With Reduced motion each card is a still picture.
+- A story to go with it: you command the Long Orbit Expedition, sent out by the Charter Office. A few short story cards mark your firsts (your first outpost, a working supply line, a second sun and more), one at a time, never over the welcome-back summary, the route editor or a confirmation.
 - Briefing notes explain the opening while you wait: what surveys and data are for, why buildings need power, how haulers turn ore into credits, and what alloy and research do. They sit at the top of the bottom panel, never block anything, and go away once you have done what they describe. Guidance off hides them.
 - The hints under the contract card now say why you are waiting, not only that you are.
 - The Handbook, at the top of the Command tab, explains credits, ore, alloy, data and the five tabs, and keeps a log of the expedition's firsts.

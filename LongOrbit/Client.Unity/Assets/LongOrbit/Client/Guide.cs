@@ -167,8 +167,11 @@ namespace LongOrbit.Client
             return GuideTarget.World(GuideKind.Body, body, -1, Strings.F("guide.claim_survey.tap", name), Strings.T("guide.claim_survey.label"));
         }
 
-        /// <summary>Contract 2 (and the second colony of contract 8): pick a surveyed world and found an outpost.</summary>
-        private static GuideTarget OutpostStep(Game g, GuideUi ui, bool first)
+        /// <summary>
+        /// Contract 2 (and the second colony of contract 8): pick a surveyed world and found an outpost.
+        /// <paramref name="roomFor"/> names the building the new outpost makes room for ("a Refinery"), or null.
+        /// </summary>
+        private static GuideTarget OutpostStep(Game g, GuideUi ui, bool first, string roomFor = null)
         {
             if (g.State.Colonies.Count >= g.MaxColonies()) return GuideTarget.Nothing;
             int body = OpenWorld(g, ui);
@@ -177,9 +180,11 @@ namespace LongOrbit.Client
             var nav = ToSystemView(g, ui, WorldGenerator.SystemOf(body));
             if (nav != null) return nav;
             string name = g.BodyName(body);
+            // Settling for room: say why, since the contract card names a building, not an outpost.
+            string why = roomFor == null ? null : Strings.F("guide.outpost.for", name, roomFor);
             if (ui.SelectedBody == body)
-                return GuideTarget.Tap("act-outpost", Strings.F(first ? "guide.outpost.first" : "guide.outpost.second", name));
-            return GuideTarget.World(GuideKind.Body, body, -1, Strings.F("guide.outpost.tap", name), Strings.T("guide.outpost.label"));
+                return GuideTarget.Tap("act-outpost", why ?? Strings.F(first ? "guide.outpost.first" : "guide.outpost.second", name));
+            return GuideTarget.World(GuideKind.Body, body, -1, why ?? Strings.F("guide.outpost.tap", name), Strings.T("guide.outpost.label"));
         }
 
         /// <summary>Contract 3: a Generator, then an Extractor.</summary>
@@ -270,6 +275,9 @@ namespace LongOrbit.Client
             if (active != null) return GuideTarget.Wait(Strings.F("guide.research.under_way", Strings.ResearchName(active.Id)));
             var next = NextOnPath(g, researchId, new HashSet<int>());
             if (next == null) return GuideTarget.Nothing;
+            // A survey that has arrived holds its data until it is collected, and keeps the scout busy.
+            foreach (var m in g.State.Missions)
+                if (m.Kind == MissionKind.Survey && m.State == MissionState.Arrived) return ClaimSurvey(g, ui, m);
             // Surveys and contracts alone do not pay for the Jump Drive chain: with no laboratory
             // producing data the player would wait forever on a disabled button, so set one up.
             if (g.State.ResearchData < next.CostData * Units.Data && LabRate(g) == 0)
@@ -279,10 +287,17 @@ namespace LongOrbit.Client
             }
             // A laboratory is running but data is still short: a survey of a home world brings data
             // sooner than waiting on the laboratory alone, and the scout is otherwise idle.
-            if (g.State.ResearchData < next.CostData * Units.Data && LabRate(g) > 0 && g.IdleScout() != null)
+            if (g.State.ResearchData < next.CostData * Units.Data && LabRate(g) > 0)
             {
-                var survey = SurveyForData(g, ui);
-                if (survey != null) return survey;
+                if (g.IdleScout() != null)
+                {
+                    var survey = SurveyForData(g, ui);
+                    if (survey != null) return survey;
+                }
+                // The data is on its way with the scout: say so rather than point at a button that cannot be used yet.
+                foreach (var m in g.State.Missions)
+                    if (m.Kind == MissionKind.Survey && m.State == MissionState.Traveling)
+                        return GuideTarget.Wait(Strings.F("guide.survey.en_route", g.BodyName(m.TargetBodyId)));
             }
             return StartResearch(ui, next, g);
         }
@@ -410,7 +425,7 @@ namespace LongOrbit.Client
         {
             if (g.State.Colonies.Count < g.MaxColonies())
             {
-                var outpost = OutpostStep(g, ui, false);
+                var outpost = OutpostStep(g, ui, false, Strings.FacilityWithArticle(kind));
                 if (outpost.Kind != GuideKind.None || outpost.Hint != null) return outpost;
             }
             return GuideTarget.Wait(Strings.F("guide.build.no_site", Strings.FacilityWithArticle(kind)));

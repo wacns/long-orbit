@@ -13,6 +13,8 @@
   <ItemGroup>
     <!-- The rules live inside the Unity project and are compiled here unchanged. -->
     <Compile Include="..\..\Client.Unity\Assets\LongOrbit\Core\**\*.cs" LinkBase="Core" />
+    <!-- The first-session guide is pure logic over the rules (no UnityEngine), so its stall fixes are checked here too. -->
+    <Compile Include="..\..\Client.Unity\Assets\LongOrbit\Client\Guide.cs" LinkBase="Client" />
   </ItemGroup>
 
   <ItemGroup>

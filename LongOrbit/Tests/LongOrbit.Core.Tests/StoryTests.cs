@@ -276,6 +276,48 @@ namespace LongOrbit.Core.Tests
             Assert.Equal(0, Story.TipFor(g, TipPlace.Colony));
         }
 
+        [Fact]
+        public void InARealGameTheSellingNoteStandsAsideForTheAlloyNoteAfterSupplyLine()
+        {
+            var g = Game.NewGame(GameConfig.CreateDefault(), 37, T0);
+            var s = g.State;
+            int rocky = BodyOfType(g, BodyType.Rocky);
+            long now = Survey(g, rocky, T0);
+            Assert.Equal(Err.Ok, g.ClaimContract(now));
+            Assert.Equal(Err.Ok, g.EstablishOutpost(rocky, now));
+            Assert.Equal(Err.Ok, g.ClaimContract(now));
+            var colony = g.FindColonyOnBody(rocky);
+            Assert.Equal(Err.Ok, g.Build(colony.Id, 0, FacilityType.Generator, now));
+            Assert.Equal(Err.Ok, g.Build(colony.Id, 1, FacilityType.Extractor, now));
+            now += 60_000;
+            g.Settle(now, true);
+            Assert.Equal(Err.Ok, g.ClaimContract(now));
+            int hauler = 0;
+            foreach (var ship in s.Ships) if (ship.Role == ShipRole.Hauler) hauler = ship.Id;
+            Assert.Equal(Err.Ok, g.AssignRoute(hauler, colony.Id, 0, Res.Ore, now));
+            Story.RetireTips(g);
+
+            // Supply Line: the first ore is sold on arrival, so the selling note is due.
+            for (int i = 0; i < 60 && s.Stats.OreDelivered == 0; i++) { now += 10_000; g.Settle(now, true); }
+            Assert.Equal(3, s.ContractIndex);
+            Assert.Equal(Story.TipSelling, Story.TipFor(g, TipPlace.Colony));
+            // Ore kept at the station: the note would be wrong, so it stays away.
+            Assert.Equal(Err.Ok, g.SetSellReserve(Res.Ore, -1, now));
+            Assert.Equal(0, Story.TipFor(g, TipPlace.Command));
+            Assert.Equal(Err.Ok, g.SetSellReserve(Res.Ore, 0, now));
+
+            // Heavy Industry: a Refinery on the last site, and the alloy note is the one shown.
+            for (int i = 0; i < 60 && s.ContractIndex < 4; i++) { now += 30_000; g.Settle(now, true); g.ClaimContract(now); }
+            Assert.Equal(4, s.ContractIndex);
+            Assert.True(Story.RetireTips(g));   // the selling note is done once Supply Line is claimed
+            Assert.True(g.IsTipSeen(Story.TipSelling));
+            s.Credits += 100_000L * Units.Credits;
+            Assert.Equal(Err.Ok, g.Build(colony.Id, 2, FacilityType.Refinery, now));
+            Assert.Equal(Story.TipAlloy, Story.TipFor(g, TipPlace.Colony));
+            Assert.Equal(Story.TipAlloy, Story.TipFor(g, TipPlace.Fleet));
+            Assert.Equal(0, Story.TipFor(g, TipPlace.Command));
+        }
+
         // ------------------------------------------------------------------ saves
 
         [Fact]
@@ -311,6 +353,8 @@ namespace LongOrbit.Core.Tests
             Assert.Equal(Story.CurrentVersion, g.State.StoryVersion);
             Assert.True(Story.IntroDue(g));
             Assert.Empty(g.State.StoryShown);
+            // A newcomer in all but the save version: the briefing notes are still to come.
+            Assert.Equal(0, g.State.TipsSeen);
         }
 
         [Fact]

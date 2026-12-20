@@ -1,0 +1,211 @@
+using System.Collections.Generic;
+using LongOrbit.Client;
+using Xunit;
+
+namespace LongOrbit.Core.Tests
+{
+    /// <summary>
+    /// The first-session guide (Client/Guide.cs, pure logic over the rules) in the opening states
+    /// where it used to stall (v0.26.0): every site full at Heavy Industry, the research pick at
+    /// Curiosity, research data short while a laboratory runs, and the focus of an empty second outpost.
+    /// </summary>
+    public class GuideTests
+    {
+        private const long T0 = 1_800_000_000_000;
+
+        private static int BodyOfType(Game g, BodyType type)
+        {
+            var sys = g.GetSystem(0);
+            for (int i = 0; i < sys.Traits.Count; i++) if (sys.Traits[i].Type == type) return sys.Layout.Bodies[i].Id;
+            return -1;
+        }
+
+        private static GuideUi Ui(GuideTab tab = GuideTab.Map)
+        {
+            return new GuideUi { Tab = tab, ViewSystem = 0, SelectedBody = -1, FocusedBody = -1, SelectedSlot = -1, SelectedStar = -1, RouteShip = -1 };
+        }
+
+        private static long Survey(Game g, int bodyId, long now)
+        {
+            Assert.Equal(Err.Ok, g.StartSurvey(bodyId, now));
+            now += g.SurveySeconds(bodyId) * 1000L + 1000;
+            g.Settle(now, true);
+            Assert.Equal(Err.Ok, g.ClaimMission(g.FindMissionForBody(bodyId).Id, now));
+            return now;
+        }
+
+        /// <summary>Plays the opening through the rules to Heavy Industry (contract index 4).</summary>
+        private static Game ToHeavyIndustry(out long now, out Colony colony)
+        {
+            var g = Game.NewGame(GameConfig.CreateDefault(), 12345, T0);
+            int rocky = BodyOfType(g, BodyType.Rocky);
+            now = Survey(g, rocky, T0);
+            Assert.Equal(Err.Ok, g.ClaimContract(now));
+            Assert.Equal(Err.Ok, g.EstablishOutpost(rocky, now));
+            Assert.Equal(Err.Ok, g.ClaimContract(now));
+            colony = g.FindColonyOnBody(rocky);
+            Assert.Equal(Err.Ok, g.Build(colony.Id, 0, FacilityType.Generator, now));
+            Assert.Equal(Err.Ok, g.Build(colony.Id, 1, FacilityType.Extractor, now));
+            now += 60_000; g.Settle(now, true);
+            Assert.Equal(Err.Ok, g.ClaimContract(now));
+            int hauler = 0;
+            foreach (var s in g.State.Ships) if (s.Role == ShipRole.Hauler) hauler = s.Id;
+            Assert.Equal(Err.Ok, g.AssignRoute(hauler, colony.Id, 0, Res.Ore, now));
+            for (int i = 0; i < 60 && g.State.ContractIndex < 4; i++) { now += 30_000; g.Settle(now, true); g.ClaimContract(now); }
+            Assert.Equal(4, g.State.ContractIndex);
+            return g;
+        }
+
+        [Fact]
+        public void HeavyIndustryWithEverySiteFullStillPointsSomewhere()
+        {
+            long now; Colony colony;
+            var g = ToHeavyIndustry(out now, out colony);
+            g.State.Credits += 100_000L * Units.Credits;
+            Assert.Equal(Err.Ok, g.Build(colony.Id, 2, FacilityType.Laboratory, now));
+            var t = Guide.Next(g, Ui());
+            Assert.False(t.Kind == GuideKind.None && t.Hint == null, "the guide went silent: " + t);
+            // A second world: the next unsurveyed home world, to settle it.
+            Assert.Equal(GuideKind.Body, t.Kind);
+            Assert.False(g.FindBody(t.Id).Surveyed);
+
+            // No colony slot left at all: say so.
+            while (g.State.Colonies.Count < g.MaxColonies())
+            {
+                var c = new Colony { Id = g.State.NextId++, BodyId = 9000 + g.State.Colonies.Count };
+                for (int s = 0; s < g.Config.TierSlots[1]; s++) c.Facilities.Add(new Facility { Slot = s, Type = FacilityType.Generator, Level = 1 });
+                g.State.Colonies.Add(c);
+            }
+            var w = Guide.Next(g, Ui());
+            Assert.Equal(GuideKind.None, w.Kind);
+            Assert.Equal(Strings.F("guide.build.no_site", Strings.FacilityWithArticle(FacilityType.Refinery)), w.Hint);
+        }
+
+        [Fact]
+        public void ASecondOutpostForRoomSaysWhichBuildingItMakesRoomFor()
+        {
+            long now; Colony colony;
+            var g = ToHeavyIndustry(out now, out colony);
+            g.State.Credits += 100_000L * Units.Credits;
+            Assert.Equal(Err.Ok, g.Build(colony.Id, 2, FacilityType.Laboratory, now));
+            int desert = BodyOfType(g, BodyType.Desert);
+            Survey(g, desert, now);
+            string why = Strings.F("guide.outpost.for", g.BodyName(desert), Strings.FacilityWithArticle(FacilityType.Refinery));
+
+            var t = Guide.Next(g, Ui());
+            Assert.Equal(GuideKind.Body, t.Kind);
+            Assert.Equal(desert, t.Id);
+            Assert.Equal(why, t.Hint);
+            var sel = Ui(); sel.SelectedBody = desert;
+            var tap = Guide.Next(g, sel);
+            Assert.Equal("act-outpost", tap.Button);
+            Assert.Equal(why, tap.Hint);
+        }
+
+        private static HashSet<int> PathTo(GameConfig c, int id, HashSet<int> into)
+        {
+            if (!into.Add(id)) return into;
+            foreach (int p in c.FindResearch(id).Prereqs) PathTo(c, p, into);
+            return into;
+        }
+
+        [Fact]
+        public void CuriosityPicksAProjectOnTheJumpDrivePathWhenItCanBePaid()
+        {
+            var g = Game.NewGame(GameConfig.CreateDefault(), 12345, T0);
+            g.State.ContractIndex = 6;
+            g.State.ResearchData = 10_000L * Units.Data;
+            g.State.Station.Alloy = 10_000L * Units.Alloy;
+            var t = Guide.Next(g, Ui(GuideTab.Research));
+            Assert.Equal(GuideKind.Button, t.Kind);
+            int id = int.Parse(t.Button.Substring("research-".Length));
+            Assert.Contains(id, PathTo(g.Config, GameConfig.ResearchJumpDrive, new HashSet<int>()));
+
+            // Nothing on the path payable: the cheapest, as before.
+            g.State.ResearchData = 0;
+            g.State.Station.Alloy = 0;
+            var cheap = Guide.Next(g, Ui(GuideTab.Research));
+            Assert.Equal(GuideKind.Button, cheap.Kind);
+        }
+
+        /// <summary>Contract 8 (index 8) with a powered laboratory and research data short.</summary>
+        private static Game ShortOfDataWithALab(out long now)
+        {
+            var g = Game.NewGame(GameConfig.CreateDefault(), 12345, T0);
+            int rocky = BodyOfType(g, BodyType.Rocky);
+            now = Survey(g, rocky, T0);
+            var c = new Colony { Id = g.State.NextId++, BodyId = rocky };
+            c.Facilities.Add(new Facility { Slot = 0, Type = FacilityType.Generator, Level = 3 });
+            c.Facilities.Add(new Facility { Slot = 1, Type = FacilityType.Laboratory, Level = 1 });
+            g.State.Colonies.Add(c);
+            g.State.ContractIndex = 8;
+            g = Game.FromState(g.Config, g.State);   // plans the economy with the new colony
+            now += 2000; g.Settle(now, true);
+            g.State.ResearchData = 0;
+            return g;
+        }
+
+        [Fact]
+        public void ShortOfDataWithALabRunningTheGuideSendsTheScoutToSurvey()
+        {
+            long now;
+            var g = ShortOfDataWithALab(out now);
+            var t = Guide.Next(g, Ui());
+            Assert.Equal(GuideKind.Body, t.Kind);
+            Assert.False(g.FindBody(t.Id).Surveyed);
+            Assert.Equal(0, WorldGenerator.SystemOf(t.Id));
+            Assert.Equal(Strings.F("guide.survey.for_data", g.BodyName(t.Id)), t.Hint);
+            var sel = Ui(); sel.SelectedBody = t.Id;
+            Assert.Equal("act-survey", Guide.Next(g, sel).Button);
+        }
+
+        [Fact]
+        public void ASurveyForDataIsWaitedForAndThenCollected()
+        {
+            long now;
+            var g = ShortOfDataWithALab(out now);
+            int body = Guide.Next(g, Ui()).Id;
+            Assert.Equal(Err.Ok, g.StartSurvey(body, now));
+            var m = g.FindMissionForBody(body);
+
+            // On its way: the guide says so instead of pointing at a research button that cannot be used yet.
+            var wait = Guide.Next(g, Ui(GuideTab.Research));
+            Assert.Equal(GuideKind.None, wait.Kind);
+            Assert.Equal(Strings.F("guide.survey.en_route", g.BodyName(body)), wait.Hint);
+
+            // Arrived: collect it, wherever the player is.
+            now += g.SurveySeconds(body) * 1000L + 1000;
+            g.Settle(now, true);
+            g.State.ResearchData = 0;
+            Assert.Equal(MissionState.Arrived, m.State);
+            var map = Guide.Next(g, Ui());
+            Assert.Equal(GuideKind.Body, map.Kind);
+            Assert.Equal(body, map.Id);
+            Assert.Equal(Strings.F("guide.claim_survey.tap", g.BodyName(body)), map.Hint);
+            var sel = Ui(); sel.SelectedBody = body;
+            Assert.Equal("act-claim-survey", Guide.Next(g, sel).Button);
+            Assert.Equal("fleet-claim-1", Guide.Next(g, Ui(GuideTab.Fleet)).Button);
+            Assert.Equal("tab-map", Guide.Next(g, Ui(GuideTab.Research)).Button);
+
+            // Collected: the data is in, and the scout is free for the next world.
+            Assert.Equal(Err.Ok, g.ClaimMission(m.Id, now));
+            Assert.True(g.State.ResearchData > 0);
+            Assert.NotNull(g.IdleScout());
+        }
+
+        [Fact]
+        public void AnEmptySecondOutpostIsOfferedScienceWhileNoColonyHasALaboratory()
+        {
+            var g = Game.NewGame(GameConfig.CreateDefault(), 12345, T0);
+            int rocky = BodyOfType(g, BodyType.Rocky), desert = BodyOfType(g, BodyType.Desert);
+            var a = new Colony { Id = g.State.NextId++, BodyId = rocky, Focus = Focus.Mining };
+            a.Facilities.Add(new Facility { Slot = 0, Type = FacilityType.Generator, Level = 1 });
+            g.State.Colonies.Add(a);
+            g.State.Colonies.Add(new Colony { Id = g.State.NextId++, BodyId = desert });
+            g.State.ContractIndex = 7;
+            var ui = Ui(); ui.FocusedBody = desert; ui.SelectedBody = desert;
+            var t = Guide.Next(g, ui);
+            Assert.Equal("focus-science", t.Button);
+        }
+    }
+}
