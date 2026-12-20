@@ -114,17 +114,25 @@ namespace LongOrbit.Client
             public const float PlanetMin = 0.1f, PlanetMax = 1f;
             public const float HotMin = 1.5f, HotMax = 4f;                       // city lights, engines, hero stars
             public const float StarCoreMin = 4f, StarCoreMax = 8f;
-            public const float SunCoreMin = 3f, SunCoreMax = 6f;                 // bloom makes the sun's glow
-            // Deviation from SunCore: the star's disc seen close up (LongOrbit/Star scales itself to
-            // 0.45 x its 3.5..5.5 once it is big on screen), on ACES's mid-slope so the granulation shows.
-            public const float SunResolvedMin = 1.5f, SunResolvedMax = 2.5f;
-            public const float StarGlowMax = 0.3f;                               // the soft glow quad behind a star
+            // The system's star: just above the bloom threshold, so the disc keeps its colour under
+            // ACES and bloom adds a modest glow (3..6 tone-mapped to a white blob that bloomed over
+            // the megaprojects round it).
+            public const float SunCoreMin = 1.8f, SunCoreMax = 2.4f;
+            // The star's disc seen close up (LongOrbit/Star scales itself to 0.45 x its core once it
+            // is big on screen), on ACES's mid-slope so the granulation shows.
+            public const float SunResolvedMin = 0.8f, SunResolvedMax = 1.1f;
+            public const float CoronaMax = 0.7f;                                 // the corona at the limb: below the threshold
+            public const float StarGlowMax = 0.3f;                               // the soft glow halo round a star
             public const float GalaxyDiscMin = 0.35f, GalaxyDiscMax = 0.6f;
         }
 
         // ---- the post-processing look (v0.27.0 art): ACES with a light grade, bloom on HDR emitters only
-        private const float PostBloomThreshold = 1.05f, PostBloomIntensity = 0.8f, PostBloomScatter = 0.65f;
-        private const int PostBloomIterations = 5, PostBloomIterationsLow = 3;
+        // Bloom is a modest, tight glow round the few HDR emitters, not a haze: 3 mip levels from a
+        // quarter-size start reach about 6% of the screen width, and each level costs 3 passes
+        // (3N - 2 SetPass calls in all: 7 instead of 13 at 5 levels, which also spread the sun
+        // over the megaprojects round it). Low quality uses the same.
+        private const float PostBloomThreshold = 1.1f, PostBloomIntensity = 0.6f, PostBloomScatter = 0.65f;
+        private const int PostBloomIterations = 3, PostBloomIterationsLow = 3;
         private const float PostContrast = 14f, PostSaturation = 8f;
         /// <summary>
         /// Exposure that brings the mean scene luminance back to v0.26.0's under ACES (whose toe
@@ -292,7 +300,7 @@ namespace LongOrbit.Client
 
         /// <summary>
         /// Applies the Graphics quality setting. High is the look set up above. Low renders at 0.75
-        /// scale, keeps bloom with fewer passes (3 instead of 5), turns off the vignette and the film
+        /// scale, keeps bloom (PostBloomIterationsLow passes), turns off the vignette and the film
         /// grain, uses 2x MSAA on phones and caps the frame rate at 30. Below full scale the image is
         /// upscaled with FSR. Reduced motion also turns the grain off (it changes every frame).
         /// </summary>

@@ -563,8 +563,9 @@ namespace LongOrbit.Client
 
         /// <summary>
         /// One balance: its icon ("res-icon-ore"), then the value in pure white over its caption, both
-        /// right-aligned in a box a quarter of the bar wide, so a changing number never moves the
-        /// others. The value rolls to each new amount (it snaps with Reduced motion).
+        /// left-aligned right beside the icon, in a box a quarter of the bar wide that the icon holds
+        /// the left of, so a changing number never moves its icon or the others. The value rolls to
+        /// each new amount (it snaps with Reduced motion).
         /// </summary>
         private void Resource(VisualElement bar, Res res, string id, string caption, Func<long> value)
         {
@@ -753,11 +754,11 @@ namespace LongOrbit.Client
         private bool _contractOpen;
 
         /// <summary>
-        /// The contract as a compact quest pill (about 88 units tall): an icon, the eyebrow and title,
-        /// the reward chips and a thin progress line. Tapping the title shows the goal, the count and
-        /// the reward in words. When the contract is ready, the Claim button ("contract-claim", always
-        /// in the pill, hidden until then) takes the place of the chips and the pill glows with a
-        /// shimmer (a still streak with Reduced motion).
+        /// The contract as a compact quest pill (about 88 units tall): an icon, the eyebrow with the
+        /// live count beside it ("0 / 1"), the title, the reward chips and a thin progress line.
+        /// Tapping the title shows the goal and the reward in words. When the contract is ready, the
+        /// Claim button ("contract-claim", always in the pill, hidden until then) shows after the
+        /// reward chips and the pill glows with a shimmer (a still streak with Reduced motion).
         /// </summary>
         private void BuildContract()
         {
@@ -787,13 +788,32 @@ namespace LongOrbit.Client
                 if (_contractOpen) Text(pill, Strings.T("hud.contract.all_done_text"), "sub quest-more");
                 return;
             }
-            Text(words, contract.IsCommission
+            // The eyebrow line carries the live count, so the progress is read without opening the pill.
+            var top = Add(words, "quest-top");
+            Text(top, contract.IsCommission
                 ? Strings.F("hud.contract.commission", contract.Index - G.Config.Contracts.Count + 1)
                 : Strings.F("hud.contract.number", contract.Index + 1, G.Config.Contracts.Count), "eyebrow");
+            var count = Text(top, "", "quest-count");
+            HudFonts.ApplyDisplay(count);
+            if (HudFonts.Loaded) count.style.unityFontStyleAndWeight = FontStyle.Normal;
+            // Formatted only when the numbers change, so a steady count allocates nothing per frame.
+            long shownDone = -1, shownGoal = -1;
+            _live.Add(() =>
+            {
+                var p = contract.Progress(G);
+                long done = Math.Min(p[0], p[1]), goal = p[1];
+                if (done == shownDone && goal == shownGoal) return;
+                shownDone = done;
+                shownGoal = goal;
+                count.text = Strings.F("hud.common.of_cap", done, goal);
+            });
             Text(words, Strings.ContractTitle(contract), "h2 quest-title");
-            var chips = RewardChips(main, contract.RewardCredits, 0, contract.RewardData);
+            // The reward stays in view, also beside the Claim button once the contract is ready.
+            RewardChips(main, contract.RewardCredits, 0, contract.RewardData);
 
-            var claim = Btn(main, "contract-claim", Strings.T("hud.contract.claim"), "btn-gold btn-small quest-claim", () =>
+            // "Claim" beside the gold reward chips (the short label of every other Claim button): the
+            // long "Claim reward" left the eyebrow and count too little room at Larger text.
+            var claim = Btn(main, "contract-claim", Strings.T("hud.event.claim"), "btn-gold btn-small quest-claim", () =>
             {
                 if (_app.Run(G.ClaimContract(Now), Sfx.Reward) && !Still) HudMotion.Flare(_resbar, HudSkin.Gold);
             });
@@ -804,11 +824,7 @@ namespace LongOrbit.Client
             {
                 var more = Add(pill, "quest-more");
                 Text(more, Strings.ContractGoal(contract), "sub");
-                var row = Add(more, "row");
-                Text(row, Strings.F("hud.contract.reward", Cost(contract.RewardCredits, 0, contract.RewardData)), "sub gold grow");
-                var count = Text(row, "", "sub");
-                count.style.marginLeft = 14;
-                Live(count, () => { var p = contract.Progress(G); return Strings.F("hud.common.of_cap", Math.Min(p[0], p[1]), p[1]); });
+                Text(more, Strings.F("hud.contract.reward", Cost(contract.RewardCredits, 0, contract.RewardData)), "sub gold");
             }
 
             bool shown = false, first = true;
@@ -819,7 +835,6 @@ namespace LongOrbit.Client
                 first = false;
                 shown = ready;
                 claim.style.display = ready ? DisplayStyle.Flex : DisplayStyle.None;
-                chips.style.display = ready ? DisplayStyle.None : DisplayStyle.Flex;
                 pill.EnableInClassList("quest-ready", ready);
                 HudIcons.Set(icon, ready ? IconId.Reward : IconId.Event, HudSkin.Gold, new Color(0.55f, 0.38f, 0.08f, 1f));
                 HudMotion.Shimmer(pill, ready);

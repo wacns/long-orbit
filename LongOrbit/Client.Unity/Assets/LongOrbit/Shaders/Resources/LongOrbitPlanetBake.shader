@@ -27,8 +27,9 @@
 // COST: no derivatives except one fwidth at the top. Every fractal sum fades each octave to nothing
 // as it nears the texel size (BkFade), so a 64 or 128 face computes only the coarse octaves and a
 // 512 face the rest: the small cube is a blurred copy of the hero cube, and the swap sharpens
-// rather than pops. Worst paths at 512 (Ocean, Unknown, Rocky, Volcanic): about 45 simplex
-// evaluations a texel, plus the crater stamps or the two 27-cell cellular passes.
+// rather than pops. Worst paths at 512 (Ocean, Unknown, Rocky, Volcanic): about 49 simplex
+// evaluations a texel (tune1 added 4 to the clouds and 3 to the lava mask), plus the crater stamps
+// or the two 27-cell cellular passes.
 // No keywords, no branch on quality: Low quality only halves the face size.
 Shader "Hidden/LongOrbit/PlanetBake"
 {
@@ -374,11 +375,12 @@ Shader "Hidden/LongOrbit/PlanetBake"
             // ---------------------------------------------------------------- clouds
 
             // Cloud cover for the terrain types. Latitude bands (a narrow ITCZ, dry subtropics,
-            // mid-latitude storm tracks), 3-6 seeded cyclone spirals that wind the field round their
-            // eyes, a curl-noise warp, then a threshold of a fractal with a narrow soft edge (so the
-            // cover is defined cloud systems over clear ground, not a veil). 'amount' is the type's
-            // opacity, 'cover' its target coverage, 'softness' the width of its edges (1 normal,
-            // 2 for a haze).
+            // mid-latitude storm tracks), 3-6 seeded cyclones, a light curl-noise warp, fine wisps
+            // stretched along the wind, then a WIDE smoothstep of the sum (tune1): soft edges and
+            // varied density inside a system instead of flat white cut-outs. 'amount' is the type's
+            // opacity, 'cover' its coverage setting, 'softness' the width of its edges (1 normal,
+            // 2 for a haze). Measured with a numpy port over 3 seeds (cover 0.62, softness 1): mean
+            // opacity about 0.38 of 'amount', against about 0.5 for the old ramp at cover 0.52.
             float BkClouds(float3 dir, float amount, float cover, float softness)
             {
                 float3 wp = dir;
@@ -396,28 +398,42 @@ Shader "Hidden/LongOrbit/PlanetBake"
                     float3 u = BkRand3(620u + (uint)k);
                     // Mostly in the storm tracks, some tropical; either hemisphere.
                     float latC = u.x < 0.7 ? lerp(0.55, 0.88, u.y) : lerp(0.18, 0.38, u.y);
-                    latC *= u.z < 0.5 ? -1.0 : 1.0;
+                    float sgn = u.z < 0.5 ? -1.0 : 1.0;
+                    latC *= sgn;
                     float lon = frac(u.y * 7.31 + u.x * 3.7) * 6.2831853;
                     float rc = sqrt(1.0 - latC * latC);
                     float3 c = float3(rc * cos(lon), latC, rc * sin(lon));
                     float rad = lerp(0.12, 0.26, frac(u.z * 5.3));
-                    float dd = length(wp - c) / rad;
+                    float3 o = wp - c;
+                    float dd = length(o) / rad;
                     float f = exp(-dd * dd);
-                    // Counter-clockwise lows in the north, clockwise in the south.
-                    float twist = lerp(2.5, 5.0, frac(u.x * 11.1)) * (latC > 0.0 ? 1.0 : -1.0);
+                    // Counter-clockwise lows in the north, clockwise in the south. A gentle wind-up
+                    // (at most 2 rad at the eye, so the noise is never sheared into thin streaks);
+                    // the arms are drawn analytically, a two-armed logarithmic spiral.
+                    float twist = lerp(1.5, 2.0, frac(u.x * 11.1)) * sgn;
+                    float3 east = normalize(cross(float3(0.0, 1.0, 0.0), c));
+                    float3 north = cross(c, east);
+                    float ang = atan2(dot(o, north), dot(o, east) + 1e-6);
+                    float arm = cos(2.0 * ang - sgn * 3.0 * log(dd + 0.08));
                     wp = BkRotate(wp, c, twist * f);
-                    spiral += f * (0.28 - 0.5 * exp(-dd * dd * 40.0));   // dense arms, a clear eye
+                    spiral += f * (0.12 + 0.45 * arm * saturate(dd * 2.0) - 0.6 * exp(-dd * dd * 40.0));   // arms, a clear eye
                 }
 
                 float4 curl = BkNoise(wp * 3.2, BkSalt(70u));
-                wp += cross(wp, curl.yzw) * 0.02;
+                wp += cross(wp, curl.yzw) * 0.006;
                 float3 sp = float3(wp.x, wp.y * 1.3, wp.z);   // stretched along the parallels
-                float f = BkFbm(sp, lerp(2.2, 3.2, BkRand(62u)), 6, 0.55, BkSalt(71u)).x;
-                float v = f + lat + spiral;
+                float f = BkFbm(sp, lerp(2.2, 3.2, BkRand(62u)), 6, 0.5, BkSalt(71u)).x;
+                // Fine wisps, strongly stretched along the parallels: they fray the edges.
+                // (written as the across-wind frequency, 9 x 2.6, so BkFade sees the finest direction)
+                float wisp = BkFbm(float3(wp.x * (1.0 / 2.6), wp.y, wp.z * (1.0 / 2.6)), 23.4, 3, 0.5, BkSalt(72u)).x;
+                float v = f + lat + spiral + wisp * 0.14;
                 float thr = (0.5 - cover) * 0.8;
-                // An ease-out ramp over a narrow edge band: dense cores, soft fringes.
-                float c = saturate((v - thr) / (0.22 * softness));
-                return amount * c * (2.0 - c);
+                // A wide smoothstep (about 1.7 standard deviations of the field): thin fringes,
+                // dense cores only where the field is well above the threshold.
+                float c = smoothstep(thr - 0.12 * softness, thr + 0.55 * softness, v);
+                // Varied opacity between systems.
+                float op = 0.72 + 0.28 * saturate(0.5 + BkNoise(dir * 1.6, BkSalt(73u)).x * 0.9);
+                return amount * c * op;
             }
 
             // Volcanic ash: 3-5 vents whose plumes trail east and widen, broken up by a fractal.
@@ -481,9 +497,11 @@ Shader "Hidden/LongOrbit/PlanetBake"
                 {
                     float steps = 6.0 + floor(BkRand(8u) * 8.0);
                     float mesa = smoothstep(0.05, 0.25, BkFbm(dir, 2.2, 3, 0.5, BkSalt(8u)).x);
+                    // tune1: half strength and wider risers. Fully flat treads each took one LUT
+                    // colour, so a desert read as a topographic heat map of flat-filled steps.
                     float t = h * steps;
-                    float terr = (floor(t) + smoothstep(0.55, 0.92, frac(t))) / steps;
-                    h = lerp(h, terr, mesa * land);
+                    float terr = (floor(t) + smoothstep(0.35, 0.95, frac(t))) / steps;
+                    h = lerp(h, terr, mesa * land * 0.5);
                 }
 
                 float code = 0.5;
@@ -509,13 +527,19 @@ Shader "Hidden/LongOrbit/PlanetBake"
                 {
                     // Crust plates (cellular F2-F1) with molten seams, finer cracks inside the
                     // plates, lava rivers running downhill and lava lakes in the lowest ground.
+                    // tune1: the first build read as a football (an even net of straight, equally
+                    // bright seams). The plate edges are bent harder by the continent warp, the seams
+                    // are thinner, and a broad mask keeps only about half of them molten: the rest
+                    // are cold grooves (heat about 0.3, below the ramp's glow).
                     float vf = lerp(2.6, 4.2, BkRand(10u));
-                    float3 vp = (dir + warp * 0.08) * vf;
+                    float3 vp = (dir + warp * 0.12) * vf;
                     float2 v1 = BkVoronoi(vp, BkSalt(10u));
-                    float sw = max(lerp(0.05, 0.1, BkRand(11u)), gPx * vf * 3.0);
-                    float seam = 1.0 - smoothstep(0.0, sw, v1.y - v1.x);
+                    float hot = smoothstep(-0.35, 0.3, BkFbm(dir, 1.6, 3, 0.5, BkSalt(14u)).x);
+                    float sw = max(lerp(0.035, 0.07, BkRand(11u)), gPx * vf * 3.0);
+                    float seamM = 1.0 - smoothstep(0.0, sw, v1.y - v1.x);
+                    float seam = seamM * lerp(0.3, 1.0, hot);
                     float2 v2 = BkVoronoi(vp * 2.7, BkSalt(11u));
-                    float crack = (1.0 - smoothstep(0.0, max(0.05, gPx * vf * 8.0), v2.y - v2.x)) * 0.55;
+                    float crack = (1.0 - smoothstep(0.0, max(0.05, gPx * vf * 8.0), v2.y - v2.x)) * 0.45 * hot;
                     // Rivers: a noise averaged along the downhill direction of the continents (a
                     // 5-tap line convolution over a whole noise cell), so its zero lines run with
                     // the slope. Gated by the flow gradient's length (measured: 10% of the sphere
@@ -531,9 +555,11 @@ Shader "Hidden/LongOrbit/PlanetBake"
                     float rw = max(0.06, gPx * rf * 4.0);
                     float river = (1.0 - smoothstep(0.0, rw, abs(rn))) * smoothstep(0.8, 2.0, gl)
                                 * (1.0 - smoothstep(seaRef + 0.1, seaRef + 0.35, h));
-                    float lake = 1.0 - smoothstep(0.06, 0.12, h);
-                    vol = max(max(seam, crack), max(river * 0.9, lake * 0.85));
-                    h -= 0.03 * seam;
+                    // Lava lakes carry a broken crust: dark plates (the fine cells) over bright cracks,
+                    // instead of one flat glowing blob.
+                    float lake = (1.0 - smoothstep(0.07, 0.1, h)) * lerp(0.95, 0.5, smoothstep(0.0, 0.12, v2.y - v2.x));
+                    vol = max(max(seam, crack), max(river * 0.8, lake));
+                    h -= 0.03 * seamM;
                     code = vol;
                 }
 
@@ -550,12 +576,14 @@ Shader "Hidden/LongOrbit/PlanetBake"
                 }
                 else
                 {
+                    // Coverage settings sit about 0.1 above the old ramp's: with BkClouds' wide
+                    // edge they give somewhat less cloud overall than before (tune1).
                     float r = BkRand(20u);
-                    float3 cl = type == 4 ? float3(1.0, lerp(0.45, 0.6, r), 1.0)       // opacity, coverage, edge softness
-                              : type == 3 ? float3(0.85, lerp(0.25, 0.38, r), 1.0)
-                              : type == 0 ? float3(0.9, lerp(0.32, 0.45, r), 1.0)
-                              : type == 1 ? float3(0.85, lerp(0.3, 0.42, r), 1.0)      // Rocky, once terraformed
-                              : float3(0.35, lerp(0.3, 0.45, r), 2.0);                 // Desert haze
+                    float3 cl = type == 4 ? float3(1.0, lerp(0.55, 0.68, r), 1.0)      // opacity, coverage, edge softness
+                              : type == 3 ? float3(0.85, lerp(0.34, 0.46, r), 1.0)
+                              : type == 0 ? float3(0.9, lerp(0.44, 0.55, r), 1.0)
+                              : type == 1 ? float3(0.85, lerp(0.38, 0.5, r), 1.0)      // Rocky, once terraformed
+                              : float3(0.35, lerp(0.36, 0.5, r), 2.0);                 // Desert haze
                     cloud = BkClouds(dir, cl.x, cl.y, cl.z);
                 }
 
@@ -566,17 +594,20 @@ Shader "Hidden/LongOrbit/PlanetBake"
 
             float BkJitter(float i, uint3 salt) { return 0.15 + 0.7 * BkU(BkPcg(uint3(int(i) + 64, 7, 3) + salt).x); }
 
+            // Band value: dark belts and pale zones alternate (by the parity of k), each pulled about
+            // a third of the way toward a hashed value, so the alternation always reads (tune1: was
+            // 0.55 of the way, which let neighbours match and the banding dissolve).
             float BkBandValue(float k, uint3 salt)
             {
-                float alt = frac(k * 0.5) < 0.25 ? 0.28 : 0.72;   // dark belts and pale zones alternate
-                return saturate(lerp(alt, BkU(BkPcg(uint3(int(k) + 64, 11, 5) + salt).x), 0.55));
+                float alt = frac(k * 0.5) < 0.25 ? 0.28 : 0.72;
+                return saturate(lerp(alt, BkU(BkPcg(uint3(int(k) + 64, 11, 5) + salt).x), 0.32));
             }
 
             // Band profile at latitude coordinate x (in band units, 0..n pole to pole). Boundary i sits
             // at i + jitter_i (jitter 0.15..0.85), so bands have random widths with an O(1) lookup.
-            // Returns the band value (blended softly across the nearest boundary) and, in edge, how
-            // close x is to a boundary (1 on it, 0 half a band away).
-            float BkBands(float x, uint3 salt, out float edge)
+            // Returns the band value (blended softly across the nearest boundary) and, in dist, the
+            // distance to the nearest boundary in band units (0 on it, up to about 0.85).
+            float BkBands(float x, uint3 salt, out float dist)
             {
                 float i = floor(x);
                 float bi = i + BkJitter(i, salt);
@@ -588,73 +619,84 @@ Shader "Hidden/LongOrbit/PlanetBake"
                 float vk = BkBandValue(k, salt);
                 float nearLower = dl < du ? 1.0 : 0.0;
                 float vn = BkBandValue(k + (nearLower > 0.5 ? -1.0 : 1.0), salt);
-                float dist = min(dl, du);
-                float blend = 0.5 * (1.0 - smoothstep(0.0, 0.14, dist));   // 0.5 on the boundary itself
-                edge = 1.0 - smoothstep(0.0, 0.5, dist);
+                dist = min(dl, du);
+                float blend = 0.5 * (1.0 - smoothstep(0.0, 0.18, dist));   // 0.5 on the boundary itself
                 return lerp(vk, vn, blend);
             }
 
+            // Gas giant (tune1, after the first build showed marbled paint): zones and belts parallel
+            // to the equator, with turbulence only along the band edges. Latitude is never advected
+            // far: every displacement is in band units and bounded (the bands meander by at most
+            // about a third of a band, the edges ripple by at most about a quarter), and the ovals
+            // only swirl their own cores. A numpy port of this function was rendered over 6 seeds
+            // before it was written here.
             float4 BkGasGiant(float3 dir)
             {
-                float n = 12.0 + floor(BkRand(30u) * 12.999);   // 12-24 bands
+                float n = 10.0 + floor(BkRand(30u) * 10.999);   // 10-20 bands, pole to pole
                 uint3 bs = BkSalt(30u);
                 float3 wp = dir;
+                float shift = 0.0;   // latitude offset round the ovals, in tLat units (0..1 pole to pole)
 
-                // Storms: one big oval and 3-10 smaller ones. Each winds the flow round its centre
-                // (a spiral warp of the sample point) and writes its intensity to B.
-                float storm = 0.0;
-                int ovals = 3 + (int)(BkRand(31u) * 7.999);
+                // Storms: one big oval (tinted by the frame through B) and 2-7 small pale ones.
+                // The bands are squeezed round each oval (its inside reads as one band) and only the
+                // core is wound, by at most 1.4 rad.
+                float storm = 0.0, pale = 0.0;
+                int ovals = 2 + (int)(BkRand(31u) * 5.999);
                 [loop] for (int k = 0; k <= ovals; k++)
                 {
                     float3 u = BkRand3(900u + (uint)k);
                     bool big = k == 0;
-                    float latC = big ? lerp(0.18, 0.42, u.x) * (u.z < 0.5 ? -1.0 : 1.0) : (u.x * 2.0 - 1.0) * 0.8;
+                    float latC = big ? lerp(0.18, 0.42, u.x) * (u.z < 0.5 ? -1.0 : 1.0) : (u.x * 2.0 - 1.0) * 0.75;
                     float lon = u.y * 6.2831853;
                     float rc = sqrt(1.0 - latC * latC);
                     float3 c = float3(rc * cos(lon), latC, rc * sin(lon));
-                    float a = big ? lerp(0.22, 0.34, frac(u.z * 7.7)) : lerp(0.03, 0.09, frac(u.z * 7.7));
+                    float a = big ? lerp(0.16, 0.24, frac(u.z * 7.7)) : lerp(0.03, 0.07, frac(u.z * 7.7));
                     float b = a * lerp(0.5, 0.62, frac(u.x * 3.3));
                     float3 east = normalize(cross(float3(0.0, 1.0, 0.0), c));
                     float3 north = cross(c, east);
-                    float3 o = wp - c;
+                    float3 o = dir - c;
                     float2 e2 = float2(dot(o, east) / a, dot(o, north) / b);
                     float e = length(e2);
-                    [branch] if (e < 2.5 && dot(wp, c) > 0.0)
+                    [branch] if (e < 2.0 && dot(dir, c) > 0.0)
                     {
-                        float f = exp(-e * e * 1.2);
-                        float spin = (latC > 0.0 ? 1.0 : -1.0) * (big ? 5.0 : 3.5);
-                        wp = BkRotate(wp, c, spin * f);
-                        float arms = 0.5 + 0.5 * cos(2.0 * atan2(e2.y, e2.x + 1e-5) + e * 9.0 * spin / 5.0);
-                        float core = 1.0 - smoothstep(0.65, 1.0, e);
-                        float strength = big ? 1.0 : lerp(0.45, 0.8, frac(u.y * 9.1));
-                        storm = max(storm, core * (0.72 + 0.28 * arms) * strength);
+                        float bulge = saturate(1.8 - e);
+                        shift -= dot(o, north) * 0.75 * bulge * bulge * (1.0 / 3.1415927);
+                        float sgn = latC > 0.0 ? 1.0 : -1.0;
+                        wp = BkRotate(wp, c, sgn * (big ? 1.4 : 1.0) * exp(-e * e * 2.5));
+                        float arms = 0.5 + 0.5 * cos(2.0 * atan2(e2.y, e2.x + 1e-5) + e * 6.0 * sgn);
+                        float core = 1.0 - smoothstep(0.6, 1.0, e);
+                        [flatten] if (big) storm = max(storm, core * (0.75 + 0.25 * arms));
+                        else pale = max(pale, core * lerp(0.5, 0.9, frac(u.y * 9.1)));
                     }
                 }
 
-                // Curl-noise advection of the latitude, strongest along the band edges (festoons
-                // and eddies in the shear zones): three steps through a divergence-free flow.
-                float tLat = asin(clamp(wp.y, -1.0, 1.0)) * (1.0 / 3.1415927) + 0.5;
-                float edge;
-                BkBands(tLat * n, bs, edge);
-                float fa = lerp(2.5, 4.0, BkRand(32u));
-                [loop] for (int s = 0; s < 3; s++)
-                {
-                    float4 cn = BkNoise(float3(wp.x, wp.y * 1.8, wp.z) * (fa * (1.0 + s * 0.9)), BkSalt(33u + (uint)s));
-                    float3 v = cross(wp, float3(cn.y, cn.z * 1.8, cn.w));
-                    wp = normalize(wp + v * ((0.004 + 0.016 * edge) / (1.0 + s * 0.9)));
-                    tLat = asin(clamp(wp.y, -1.0, 1.0)) * (1.0 / 3.1415927) + 0.5;
-                    BkBands(tLat * n, bs, edge);
-                }
+                float tLat = asin(clamp(wp.y, -1.0, 1.0)) * (1.0 / 3.1415927) + 0.5 + shift;
+                // A slow meander of the whole band system (standard deviation about 0.12 of a band).
+                tLat += BkFbm(float3(dir.x, dir.y * 2.0, dir.z), 1.4, 3, 0.5, BkSalt(32u)).x * (0.30 / n);
+                // Edge turbulence: festoons and eddies within about a quarter band of each boundary,
+                // from a noise stretched three to one along the parallels.
+                float dist;
+                BkBands(tLat * n, bs, dist);
+                float em = 1.0 - smoothstep(0.0, 0.28, dist);
+                float ft = lerp(3.5, 5.5, BkRand(33u));
+                float3 sq = float3(wp.x, wp.y * 3.0, wp.z);
+                // Each tap fades by its frequency across the bands (3x the noise frequency), so a
+                // 128 face gets smooth edges rather than aliased ones.
+                float turb = BkNoise(sq * ft, BkSalt(34u)).x * BkFade(ft * 3.0)
+                           + 0.35 * BkNoise(sq * (ft * 2.1), BkSalt(35u)).x * BkFade(ft * 6.3);
+                tLat += turb * em * (0.2 / n);
 
-                float value = BkBands(tLat * n, bs, edge);
-                // Fine streaks along the bands, and a mottled turbulence stronger in the shear zones
-                // and toward the poles.
-                float3 sp = float3(wp.x, wp.y * 4.0, wp.z);
-                float streak = BkFbm(sp, 5.0, 4, 0.55, BkSalt(36u)).x;
-                float turb = BkFbm(wp, 4.5, 4, 0.5, BkSalt(37u)).x;
-                float polar = smoothstep(0.75, 0.95, abs(wp.y));
-                value = lerp(value, 0.5 + turb * 0.6, polar * 0.45) + streak * 0.05;
-                float shade = 0.5 + turb * (0.15 + 0.25 * edge + 0.25 * polar) + streak * 0.12;
+                float value = BkBands(tLat * n, bs, dist);
+                // Fine sub-bands inside each band (a noise of latitude alone), streaks along the
+                // parallels, and darker, mottled, less banded poles.
+                value += BkNoise(float3(tLat * n * 1.9, 0.37, 0.71), BkSalt(38u)).x * 0.07;
+                // (written as the across-band frequency, 24, so BkFade sees the finest direction)
+                float streak = BkFbm(float3(wp.x * (1.0 / 6.0), wp.y, wp.z * (1.0 / 6.0)), 24.0, 4, 0.55, BkSalt(36u)).x;
+                float polar = smoothstep(0.78, 0.95, abs(wp.y));
+                float mott = BkFbm(wp, 5.0, 3, 0.5, BkSalt(37u)).x;
+                value = lerp(value, 0.5 + mott * 0.18, polar * 0.45) + streak * 0.035;
+                value = lerp(value, 0.82, pale * 0.8);   // small white ovals
+                float shade = 0.5 + streak * 0.07 + turb * em * 0.06 + mott * polar * 0.06 - polar * 0.08;
                 return float4(value, shade, storm, 0.0);
             }
 

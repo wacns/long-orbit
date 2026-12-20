@@ -34,11 +34,16 @@ namespace LongOrbit.Client
         private const float SkyBakeOctavesHigh = 8f, SkyBakeOctavesLow = 6f;
 
         private const float StarRadius = 1.15f;            // the star sphere's scale in Rebuild (unit mesh)
-        private const float CoronaSize = 5.6f;             // quad edge length; the rays fill the ring outside the limb
-        private const float CoronaRayLength = 0.16f;       // in quad half-sizes
-        private const float CoronaIntensity = 0.95f;
+        // The corona quad's edge length: the old StarGlow quad's 7.5, as the corona now draws the
+        // glow halo too. Its rays fill the ring just outside the limb.
+        private const float CoronaSize = 7.5f;
+        private const float CoronaRayWorld = 0.42f;        // streamer e-folding length, world units (0.45 before)
+        // Below the bloom threshold (about 0.6 at the limb): the corona shows the star's colour
+        // and structure and only the disc blooms (0.95 made a white ring that bloomed into a blob).
+        private const float CoronaIntensity = 0.45f;
+        private const float CoronaHotMix = 0.45f;          // limb colour: the star colour this far to white
         private const float CoronaFlicker = 0.06f;
-        private const float CoronaArcHeight = 0.12f;       // prominence arcs, in quad half-sizes
+        private const float CoronaArcWorld = 0.26f;        // prominence arch height, world units (0.34 before)
         private const float CoronaPhaseWrap = 10000f;      // seconds; the pattern jumps once per wrap
 
         // System-view trails (TrailRenderer): the length is kept roughly constant by deriving the
@@ -49,6 +54,13 @@ namespace LongOrbit.Client
         private const float TrailWidthScout = 0.085f, TrailWidthHauler = 0.12f, TrailWidthJump = 0.2f;
         private const float TrailLowLength = 0.55f, TrailLowWidth = 0.65f;   // Low quality multipliers
         private const float TrailMinTime = 0.25f, TrailMaxTime = 14f;
+        // Close to the camera (the station view, a colony close-up) a trail as wide as in the
+        // system view is a thick beam across the screen: from TrailViewDistance in, its width and
+        // length shrink with the distance, to at most TrailViewMin. The line shader also fades it
+        // out where it passes within TrailNearFull of the lens (gone at TrailNearHidden).
+        private const float TrailViewDistance = 14f, TrailViewMin = 0.35f;
+        private const float TrailNearHidden = 1f, TrailNearFull = 2.5f;
+        private const int TrailQueue = 3010;               // after the other transparents: all trails in a row
         private const int StreakPoints = 8;
         private const float TrailJump = 1.5f;              // a per-frame move longer than this is a jump, not flight
         private const float TrailIntensity = 2.0f;         // engines 1.5..4 in the luminance budget: the white-hot head blooms
@@ -78,6 +90,8 @@ namespace LongOrbit.Client
         private static readonly int CoronaArcHeightId = Shader.PropertyToID("_ArcHeight");
         private static readonly int TrailMainTexId = Shader.PropertyToID("_MainTex");
         private static readonly int TrailScrollId = Shader.PropertyToID("_Scroll");
+        private static readonly int TrailDepthFadeId = Shader.PropertyToID("_DepthFade");
+        private static readonly int CoronaHaloId = Shader.PropertyToID("_Halo");
 
         /// <summary>
         /// The 12 sky palettes: two linear emission hues (normalised to a brightest channel of 1 when
@@ -131,6 +145,9 @@ namespace LongOrbit.Client
         private AnimationCurve _trailTaper;
         private readonly System.Collections.Generic.List<LineRenderer> _jumpStreaks = new System.Collections.Generic.List<LineRenderer>();
         private float _trailScrollShown = -1f;
+        // The camera position for TickTrail (static, called per ship): set each frame in UpdateSky.
+        private static Vector3 _trailCamPos;
+        private static bool _trailCamKnown;
 
         // The baked sky: the cube on show (live) and the one being baked (pending, a face per frame).
         private bool _skyBakeOff;
@@ -187,6 +204,11 @@ namespace LongOrbit.Client
         private void UpdateSky(Camera cam)
         {
             if (_sky != null && cam != null) _sky.position = cam.transform.position;
+            if (cam != null)
+            {
+                _trailCamPos = cam.transform.position;
+                _trailCamKnown = true;
+            }
             var quality = Settings.Quality;
             if (quality != _skyQuality)
             {
@@ -547,23 +569,29 @@ namespace LongOrbit.Client
 
         // ------------------------------------------------------------------ star corona
 
-        /// <summary>Adds the corona quad to a freshly built system. One material instance is reused across rebuilds.</summary>
-        private void BuildCorona(Color starColor)
+        /// <summary>
+        /// Adds the corona quad to a freshly built system. One material instance is reused across
+        /// rebuilds. <paramref name="halo"/> is the star's soft glow drawn by the same quad (0: none,
+        /// when a separate glow quad draws it).
+        /// </summary>
+        private void BuildCorona(Color starColor, float halo)
         {
             _corona = null;
             if (_app.CoronaMaterial == null) return;
             if (_coronaMat == null) _coronaMat = new Material(_app.CoronaMaterial);
+            float half = CoronaSize * 0.5f;
             _coronaMat.SetColor("_BaseColor", starColor);
-            _coronaMat.SetColor("_HotColor", Color.Lerp(starColor, Color.white, 0.7f));
-            _coronaMat.SetFloat("_Inner", StarRadius / (CoronaSize * 0.5f));
-            _coronaMat.SetFloat("_RayLength", CoronaRayLength);
+            _coronaMat.SetColor("_HotColor", Color.Lerp(starColor, Color.white, CoronaHotMix));
+            _coronaMat.SetFloat("_Inner", StarRadius / half);
+            _coronaMat.SetFloat("_RayLength", CoronaRayWorld / half);
             _coronaMat.SetFloat("_Intensity", CoronaIntensity);
             _coronaMat.SetFloat("_Flicker", CoronaFlicker);
             _coronaMat.SetFloat("_Seed", _builtSystem * 3.7f % 50f);
-            // 1-3 prominence arcs, placed by the shader from _Seed; their count and height per system.
+            _coronaMat.SetFloat(CoronaHaloId, halo);
+            // 0-2 faint prominence arches, placed by the shader from _Seed; their count and height per system.
             var rng = new System.Random(SpaceSeedInt(SpaceSkySeedFor(_app.Game.State.UniverseSeed, _builtSystem, false)) ^ 0x1B873593);
-            _coronaMat.SetFloat(CoronaProminencesId, 1 + rng.Next(3));
-            _coronaMat.SetFloat(CoronaArcHeightId, CoronaArcHeight * Mathf.Lerp(0.8f, 1.25f, Next(rng)));
+            _coronaMat.SetFloat(CoronaProminencesId, rng.Next(3));
+            _coronaMat.SetFloat(CoronaArcHeightId, CoronaArcWorld / half * Mathf.Lerp(0.8f, 1.25f, Next(rng)));
             _corona = NewObject("StarCorona", _root, MeshFactory.GlowQuad(), _coronaMat).transform;
             _corona.localScale = Vector3.one * CoronaSize;
         }
@@ -592,8 +620,9 @@ namespace LongOrbit.Client
         private void EnsureTrailAssets()
         {
             if (_trailMat != null) return;
-            _trailMat = new Material(_app.AdditiveMaterial);
+            _trailMat = new Material(_app.AdditiveMaterial) { renderQueue = TrailQueue };
             _trailMat.SetFloat("_Intensity", TrailIntensity);
+            if (_trailMat.HasProperty(TrailDepthFadeId)) _trailMat.SetVector(TrailDepthFadeId, new Vector4(TrailNearHidden, TrailNearFull, 0f, 0f));
             _trailMat.SetFloat("_Soft", 0f);
             _trailMat.SetFloat("_EdgeSoft", 1f);
             if (_trailMat.HasProperty(TrailMainTexId))
@@ -676,9 +705,11 @@ namespace LongOrbit.Client
             float dt = Time.unscaledDeltaTime;
             if (dt > 0f && dist <= TrailJump) t.Speed = broken ? dist / dt : Mathf.Lerp(t.Speed, dist / dt, 0.1f);
             bool low = Settings.Quality == GraphicsQuality.Low;
-            float length = t.Length * (low ? TrailLowLength : 1f);
+            // Narrower and shorter near the camera (see TrailViewDistance); 1 in the system view.
+            float view = _trailCamKnown ? Mathf.Clamp(Vector3.Distance(tr.transform.position, _trailCamPos) / TrailViewDistance, TrailViewMin, 1f) : 1f;
+            float length = t.Length * (low ? TrailLowLength : 1f) * view;
             tr.time = Mathf.Clamp(length / Mathf.Max(t.Speed, 0.01f), TrailMinTime, TrailMaxTime);
-            tr.widthMultiplier = t.Width * (low ? TrailLowWidth : 1f);
+            tr.widthMultiplier = t.Width * (low ? TrailLowWidth : 1f) * view;
         }
 
         /// <summary>Trail for a system-view ship: from the engine block at the back of its mesh.</summary>

@@ -12,9 +12,10 @@ namespace LongOrbit.Client
     ///    High; otherwise the old seam-grid look runs, and these materials keep their old ambient
     ///    and rim so the fallback looks as it always did (see ApplyHullProfile).
     ///  - Paint. Two colours per colony (from its world's VisualSeed) and per ship (from its id),
-    ///    drawn from a curated desaturated range, set per renderer with a MaterialPropertyBlock
-    ///    together with the ground below (hemisphere ambient), the window boost at night and the
-    ///    construction cut. No fixed global palette.
+    ///    drawn from a curated desaturated range, set on each world's and each ship's own copy of
+    ///    the hull material together with the ground below (hemisphere ambient) and the window
+    ///    boost at night (no property blocks, so the SRP Batcher keeps them; tune 1). A building
+    ///    going up has a block for its construction cut. No fixed global palette.
     ///  - Engines. Per nozzle an additive flare, a stretched streak and (High quality) a crossed-quad
     ///    plume whose length follows the ship's speed.
     ///  - Sites. A slab with a dust apron under every building, a pulsing ring on an empty site,
@@ -64,11 +65,22 @@ namespace LongOrbit.Client
         private const float HullTileSite = 2f, HullTileShip = 2.5f, HullTileStation = 2f;
         private const float WindowCellSite = 0.06f, WindowCellShip = 0.05f, WindowCellStation = 0.05f;
         private const float BuildCutWidth = 0.035f;
-        private static readonly Color BuildCutColor = new Color(0.4f, 1.6f, 1.5f, 1f);
+        // Render queues of the hardware's see-through parts (tune 1). The transparent queue sorts
+        // back to front, so aprons (alpha), rings, headlights and engine glows (additive) were
+        // interleaved with every halo, orbit line and trail, each switch a SetPass call. These
+        // queues sit after the opaque world (2000) and before the transparent queue (2501 and up),
+        // where URP draws them front to back in two runs, one per blend state. The sky is drawn
+        // first (Background) and the camera clears to a colour, so nothing paints over them. They
+        // write no depth, and they all lie on or near the hulls, so drawing them before the
+        // transparent halos (additive too) and lines changes almost nothing on screen.
+        private const int ApronQueue = 2460, GlowQueue = 2470;
+        // The glow band under a construction's reveal: just over the bloom threshold (it covers a
+        // whole slab top at the start of a build, so a brighter one read as a glowing plate).
+        private static readonly Color BuildCutColor = new Color(0.22f, 0.9f, 0.85f, 1f);
         /// <summary>_BuildCut when nothing is being built (the shader clips only from -0.5 up).</summary>
         private const float BuildCutOff = -1f;
-        /// <summary>Window emission multiplier on the night side (1 by day).</summary>
-        private const float WindowBoostNight = 2.5f;
+        /// <summary>Window emission multiplier on the night side (1 by day): the panes are 1.15-1.6 HDR by day (Toon shader), so up to about 2.2 at night.</summary>
+        private const float WindowBoostNight = 1.4f;
         /// <summary>_GroundPos.w: 1 a ship or platform near a world (hemisphere light), 2 a surface part (also the sun's horizon).</summary>
         private const float GroundNear = 1f, GroundSurface = 2f;
         // Hull sky: the built-in sky colour (mean 0.38), and how far the space track's tint, brought
@@ -106,13 +118,23 @@ namespace LongOrbit.Client
         private static readonly Vector3[] HeadlightPoints = { new Vector3(-0.035f, 0.06f, 0.125f), new Vector3(0.035f, 0.06f, 0.125f) };
         private const float HeadlightSize = 0.07f, HeadlightIntensity = 3f;
 
-        // Colony close-up framing.
-        private const float SurfacePitch = 37f;          // degrees above the local ground
+        // Colony close-up framing (tune 1): a three-quarter look down at the cap of the globe that
+        // holds the sites, pulled back so the cluster, the tallest buildings and the limb of the
+        // globe fit in the band the HUD leaves free (Hud.FreeBandPixels). See FitToBand.
+        private const float SurfacePitch = 52f;          // degrees above the local ground
         private const float SurfaceGlobePitch = 80f;     // at the whole-globe end of the pinch
-        private const float SurfaceRingShare = 0.85f;    // share of the screen width the site ring spans
         private const float SunSideAngle = 55f;          // the sun this far to one side of the camera: a 3/4 key light
         private const float SurfaceTargetLift = 0.12f;   // target this many site units above the ground: mid-building
-        private const float SurfaceDefaultLift = 0.3f;   // until the HUD has a layout
+        /// <summary>Height the fit allows for a building, in site units: a tier 3 Extractor with its beacon (1.62 x 0.82).</summary>
+        private const float SurfaceFitHeight = 1.35f;
+        /// <summary>Share of the free band's height, and of the screen's half-width, the fitted points may span.</summary>
+        private const float BandFill = 0.74f, BandWidthFill = 0.8f;
+        /// <summary>The free band until the HUD has a layout, as shares of the screen height from the top (the colony sheet's usual band).</summary>
+        private const float DefaultBandTop = 0.14f, DefaultBandBottom = 0.41f;
+        /// <summary>A reported band thinner than this share of the screen (an overlay) is not used for the fit.</summary>
+        private const float MinBandShare = 0.12f;
+        /// <summary>Seconds after a focus during which the fit follows the band while the HUD settles (unless the player zooms).</summary>
+        private const float RefitSeconds = 2f;
 
         // ------------------------------------------------------------------ state
 
@@ -155,6 +177,13 @@ namespace LongOrbit.Client
         private int _surfaceBody = -1;
         private Vector3 _surfaceDir = Vector3.up;
         private Quaternion _surfaceBasis = Quaternion.identity;
+
+        // The band fit of the focused world (colony close-up or orbital platforms): the distance it
+        // set (a different rig distance means the player zoomed), the band height it was made for,
+        // and the offset that turns the band's centre into the rig's lift. Refit until _fitUntil.
+        private int _fitBody = -1;
+        private float _fitDistance = -1f, _fitBandHeight, _fitOffset, _fitUntil;
+        private readonly List<Vector3> _fitPoints = new List<Vector3>();
 
         // ------------------------------------------------------------------ materials
 
@@ -209,23 +238,21 @@ namespace LongOrbit.Client
             SetLook(_siteMat, hull ? HullAmbientSite : LegacyAmbientSite, hull ? HullRim : LegacyRimSite);
             SetLook(_siteWorkMat, hull ? HullAmbientSite : LegacyAmbientSite, hull ? HullRim : LegacyRimSite);
             SetLook(_siteCutMat, hull ? HullAmbientSite : LegacyAmbientSite, hull ? HullRim : LegacyRimSite);
-            // The fallback reads nothing from the blocks but the construction cut, and a renderer
-            // with a block leaves the SRP Batcher: take them off (the per-frame updates then write
-            // only the cut), and put the station's back when the hull path returns.
-            if (!hull && was == 1) ClearHullBlocks();
-            if (hull && was == 0) ApplyStationBlocks();
-        }
-
-        /// <summary>Removes the property blocks of every hull renderer but the buildings going up (the fallback look).</summary>
-        private void ClearHullBlocks()
-        {
+            SetLook(_megaMat, hull ? MegaAmbient : MegaLegacyAmbient, hull ? HullRim : MegaLegacyRim);
+            // The per-world and per-ship copies follow (their paint and ground light stay: the
+            // fallback reads nothing from them, and they cost nothing there).
+            foreach (var bv in _bodies)
+            {
+                SetLook(bv.HullMat, hull ? HullAmbientSite : LegacyAmbientSite, hull ? HullRim : LegacyRimSite);
+                SetLook(bv.WorkMat, hull ? HullAmbientSite : LegacyAmbientSite, hull ? HullRim : LegacyRimSite);
+            }
+            foreach (var view in _ships.Values)
+                SetLook(view.Mat, hull ? HullAmbientShip : LegacyAmbientShip, hull ? HullRim : LegacyRimShip);
+            if (was < 0) return;
+            // The construction cut's block: the whole look on the hull path, the cut alone on the fallback.
             foreach (var bv in _bodies)
                 foreach (var part in bv.Parts)
-                    if (!part.Building && part.Renderer != null) part.Renderer.SetPropertyBlock(null);
-            foreach (var view in _ships.Values)
-                if (view.Hull != null) view.Hull.SetPropertyBlock(null);
-            if (_station != null)
-                foreach (var r in _station.GetComponentsInChildren<MeshRenderer>(true)) r.SetPropertyBlock(null);
+                    if (part.Building && part.Renderer != null) part.Renderer.SetPropertyBlock(null);
         }
 
         /// <summary>
@@ -260,7 +287,7 @@ namespace LongOrbit.Client
             m.SetFloat(RimStrengthId, rim);
         }
 
-        /// <summary>The station's own material (a copy of the ship material with the station's tiling). Rebuild.</summary>
+        /// <summary>The station's own material (a copy of the ship material with the station's tiling and paint). Rebuild.</summary>
         private Material NewStationMaterial()
         {
             if (_stationMat != null) Destroy(_stationMat);
@@ -269,7 +296,73 @@ namespace LongOrbit.Client
             _stationMat.SetFloat(WindowCellId, WindowCellStation);
             ApplyHullProfile(true);
             PaintFor((ulong)_app.Game.State.UniverseSeed * 31UL + 7UL, out _stationPaintA, out _stationPaintB);
+            // The landmarks wear the station's paint (WorldView.Mega).
+            if (_megaMat != null)
+            {
+                _megaMat.SetColor(PaintAId, _stationPaintA);
+                _megaMat.SetColor(PaintBId, _stationPaintB);
+            }
             return _stationMat;
+        }
+
+        // ------------------------------------------------------------------ per-owner materials (tune 1)
+        //
+        // Paint, ground light and night windows used to go on every hull renderer as a
+        // MaterialPropertyBlock, and a renderer with a block leaves the SRP Batcher: every building,
+        // slab, rover and ship was then drawn on the old path, each change of material between them
+        // a SetPass call. They are all per world, per ship or per station, so each world and each
+        // ship now has its own copy of the shared material with them set on it, and every hull draw
+        // stays in the SRP Batcher (one SetPass call for a run of them, whatever their material).
+        // Only a building going up keeps a block, for its construction cut (LongOrbit/ToonCut).
+
+        /// <summary>This world's copy of the site material (slabs, buildings, scaffolds, platforms, rovers), made on first use.</summary>
+        private Material SiteMat(BodyView bv)
+        {
+            if (bv.HullMat == null) bv.HullMat = new Material(_siteMat) { name = "Sites " + bv.Layout.Name };
+            return bv.HullMat;
+        }
+
+        /// <summary>This world's copy of the working-glow material (producing buildings), made on first use.</summary>
+        private Material SiteWorkMat(BodyView bv)
+        {
+            if (bv.WorkMat == null) bv.WorkMat = new Material(_siteWorkMat) { name = "Sites working " + bv.Layout.Name };
+            return bv.WorkMat;
+        }
+
+        /// <summary>This world's dust apron material, made on first use; its colour follows the world's type and daylight.</summary>
+        private Material WorldApronMat(BodyView bv)
+        {
+            if (bv.ApronMat == null)
+            {
+                bv.ApronMat = new Material(ApronMat(bv.ShownType)) { name = "Aprons " + bv.Layout.Name };
+                bv.ApronDay = -1f;
+            }
+            return bv.ApronMat;
+        }
+
+        /// <summary>Destroys the per-world and per-ship materials (Rebuild: the objects using them go with the old root).</summary>
+        private void ReleaseOwnerMaterials()
+        {
+            foreach (var bv in _bodies)
+            {
+                if (bv.HullMat != null) Destroy(bv.HullMat);
+                if (bv.WorkMat != null) Destroy(bv.WorkMat);
+                if (bv.ApronMat != null) Destroy(bv.ApronMat);
+                bv.HullMat = bv.WorkMat = bv.ApronMat = null;
+            }
+            foreach (var view in _ships.Values)
+                if (view.Mat != null) Destroy(view.Mat);
+        }
+
+        /// <summary>Paint, ground light and night windows on a per-owner hull material.</summary>
+        private static void WriteLook(Material m, Color paintA, Color paintB, Color ground, Vector4 groundPos, float boost)
+        {
+            if (m == null) return;
+            m.SetColor(PaintAId, paintA);
+            m.SetColor(PaintBId, paintB);
+            m.SetColor(GroundColorId, ground);
+            m.SetVector(GroundPosId, groundPos);
+            m.SetFloat(WindowBoostId, boost);
         }
 
         private Material FlareMat(int role)
@@ -293,14 +386,25 @@ namespace LongOrbit.Client
             return _plumeMats[i];
         }
 
-        private Material NewFlareMaterial(Color engine) { return Additive(Color.Lerp(engine, Color.white, 0.55f), FlareIntensity, 2.5f); }
-        private Material NewStreakMaterial(Color engine) { return Additive(Color.Lerp(engine, Color.white, 0.25f), StreakIntensity, 1.4f); }
+        private Material NewFlareMaterial(Color engine) { return Glow(Additive(Color.Lerp(engine, Color.white, 0.55f), FlareIntensity, 2.5f)); }
+        private Material NewStreakMaterial(Color engine) { return Glow(Additive(Color.Lerp(engine, Color.white, 0.25f), StreakIntensity, 1.4f)); }
 
         private Material NewPlumeMaterial(Color engine)
         {
-            var m = Additive(engine, PlumeIntensity, 0f);
+            var m = Glow(Additive(engine, PlumeIntensity, 0f));
             m.SetFloat("_EdgeSoft", 1f);
             m.SetFloat("_Cull", 0f);
+            return m;
+        }
+
+        /// <summary>
+        /// Puts one of the hardware's additive glows (engines, site rings, headlights, the selection
+        /// ring, completion pulses) in <see cref="GlowQueue"/>, so they draw together in one run
+        /// after the opaque world instead of scattered through the transparent queue.
+        /// </summary>
+        private static Material Glow(Material m)
+        {
+            m.renderQueue = GlowQueue;
             return m;
         }
 
@@ -309,6 +413,7 @@ namespace LongOrbit.Client
             var m = new Material(_app.AlphaMaterial);
             m.SetColor(BaseColorId, DustColor(type));
             m.SetFloat("_Cull", 0f);
+            m.renderQueue = ApronQueue;
             return m;
         }
 
@@ -325,7 +430,7 @@ namespace LongOrbit.Client
 
         private Material NewSiteRingMaterial()
         {
-            var m = Additive(RingColor, RingIntensity, 0f);
+            var m = Glow(Additive(RingColor, RingIntensity, 0f));
             m.SetFloat("_Cull", 0f);
             return m;
         }
@@ -336,7 +441,7 @@ namespace LongOrbit.Client
             return _siteRingMat;
         }
 
-        private Material NewHeadlightMaterial() { return Additive(new Color(1f, 0.93f, 0.78f, 1f), HeadlightIntensity, 2.2f); }
+        private Material NewHeadlightMaterial() { return Glow(Additive(new Color(1f, 0.93f, 0.78f, 1f), HeadlightIntensity, 2.2f)); }
 
         private Material HeadlightMat()
         {
@@ -466,16 +571,16 @@ namespace LongOrbit.Client
             bool far = SiteFar(bv);
             if (locked)
             {
-                var stakes = NewObject("Pad", site.Root, MeshFactory.Pad(true, far), _siteMat);
+                var stakes = NewObject("Pad", site.Root, MeshFactory.Pad(true, far), SiteMat(bv));
                 bv.Parts.Add(new HullPart { Renderer = stakes.GetComponent<MeshRenderer>() });
                 return;
             }
             if (hasFacility)
             {
                 site.HasPad = true;
-                var pad = NewObject("Pad", site.Root, MeshFactory.Pad(false, far), _siteMat);
+                var pad = NewObject("Pad", site.Root, MeshFactory.Pad(false, far), SiteMat(bv));
                 bv.Parts.Add(new HullPart { Renderer = pad.GetComponent<MeshRenderer>() });
-                var apron = NewObject("Apron", site.Root, ApronMesh(far), ApronMat(bv.ShownType));
+                var apron = NewObject("Apron", site.Root, ApronMesh(far), WorldApronMat(bv));
                 apron.transform.localPosition = new Vector3(0f, SiteSink + ApronLift, 0f);
                 bv.Aprons.Add(apron.GetComponent<MeshRenderer>());
                 return;
@@ -496,7 +601,7 @@ namespace LongOrbit.Client
             bool building = f.Level == 0;
             var mesh = MeshFactory.Facility(f.Type, building ? 1 : MeshFactory.FacilityTier(f.Level), SiteFar(bv));
             // A building going up draws with LongOrbit/ToonCut (the reveal); the rest never clip.
-            var model = NewObject("Model", site.Root, mesh, building && _siteCutMat != null ? _siteCutMat : _siteMat);
+            var model = NewObject("Model", site.Root, mesh, building && _siteCutMat != null ? _siteCutMat : SiteMat(bv));
             model.transform.localPosition = new Vector3(0f, DeckTop, 0f);
             model.transform.localScale = Vector3.one * 0.82f;
             var renderer = model.GetComponent<MeshRenderer>();
@@ -513,7 +618,7 @@ namespace LongOrbit.Client
             bv.Parts.Add(part);
             if (building || f.UpgradeEndMs > 0)
             {
-                var scaffold = NewObject("Scaffold", model.transform, MeshFactory.UpgradeScaffold(SiteFar(bv)), _siteMat);
+                var scaffold = NewObject("Scaffold", model.transform, MeshFactory.UpgradeScaffold(SiteFar(bv)), SiteMat(bv));
                 bv.Parts.Add(new HullPart { Renderer = scaffold.GetComponent<MeshRenderer>() });
             }
             if (f.Level > 0) site.Model = renderer;
@@ -587,6 +692,8 @@ namespace LongOrbit.Client
             if (bv.Parts.Count == 0) return;
             float sun = SunDot(bv);
             UpdateAprons(bv, sun);
+            // The working glow breathes on this world's copy as on the shared material.
+            if (bv.WorkMat != null) bv.WorkMat.SetFloat(EmissionId, _workEmission);
             if (_hullProfile != 1)
             {
                 foreach (var part in bv.Parts)
@@ -605,8 +712,12 @@ namespace LongOrbit.Client
             ground.a = 1f;
             float night = Smooth(Mathf.InverseLerp(0.15f, -0.25f, sun));
             float boost = Mathf.Lerp(1f, WindowBoostNight, night);
+            // On the world's own materials (no blocks: the SRP Batcher keeps them), and in the
+            // block of a building going up, with its cut.
+            WriteLook(bv.HullMat, bv.PaintA, bv.PaintB, ground, groundPos, boost);
+            WriteLook(bv.WorkMat, bv.PaintA, bv.PaintB, ground, groundPos, boost);
             foreach (var part in bv.Parts)
-                WriteBlock(part.Renderer, bv.PaintA, bv.PaintB, ground, groundPos, boost, part.Building ? BuildCutAt(part, nowMs) : BuildCutOff);
+                if (part.Building) WriteBlock(part.Renderer, bv.PaintA, bv.PaintB, ground, groundPos, boost, BuildCutAt(part, nowMs));
         }
 
         /// <summary>The reveal height of a building going up, from its build progress (WorldView.Progress).</summary>
@@ -622,12 +733,12 @@ namespace LongOrbit.Client
         /// </summary>
         private void UpdateAprons(BodyView bv, float sun)
         {
-            if (bv.Aprons.Count == 0) return;
+            if (bv.Aprons.Count == 0 || bv.ApronMat == null) return;
             float day = Smooth(Mathf.InverseLerp(-0.25f, 0.3f, sun));
             if (bv.ApronDay >= 0f && Mathf.Abs(day - bv.ApronDay) < 0.01f) return;
             bv.ApronDay = day;
-            Color c = ApronColor(bv.ShownType, day);
-            foreach (var r in bv.Aprons) WriteApronBlock(r, c);
+            // On the world's own apron material (a block would take the aprons off the SRP Batcher).
+            bv.ApronMat.SetColor(BaseColorId, ApronColor(bv.ShownType, day));
         }
 
         private static Color ApronColor(BodyType type, float day)
@@ -635,14 +746,6 @@ namespace LongOrbit.Client
             Color c = DustColor(type);
             float k = Mathf.Lerp(ApronNight, 1f, day);
             return new Color(c.r * k, c.g * k, c.b * k, c.a);
-        }
-
-        private void WriteApronBlock(Renderer r, Color c)
-        {
-            if (r == null) return;
-            _block.Clear();
-            _block.SetColor(BaseColorId, c);
-            r.SetPropertyBlock(_block);
         }
 
         /// <summary>Per frame: the empty-site rings breathe (steady under Reduced motion).</summary>
@@ -737,7 +840,7 @@ namespace LongOrbit.Client
         /// <summary>Per frame: a ship's block, with the nearest world below it for the ground light when one is close.</summary>
         private void UpdateShipBlock(ShipView view)
         {
-            if (view.Hull == null || _hullProfile != 1) return;   // the fallback reads nothing from it
+            if (view.Mat == null || _hullProfile != 1) return;   // the fallback reads nothing from it
             Vector3 p = view.Root.position;
             BodyView near = null;
             float best = float.MaxValue;
@@ -756,19 +859,17 @@ namespace LongOrbit.Client
                 Vector3 c = near.Root.position;
                 groundPos = new Vector4(c.x, c.y, c.z, GroundNear);
             }
-            WriteBlock(view.Hull, view.PaintA, view.PaintB, ground, groundPos, 1f, BuildCutOff);
+            // On the ship's own material: a block would take it off the SRP Batcher.
+            WriteLook(view.Mat, view.PaintA, view.PaintB, ground, groundPos, 1f);
         }
 
         /// <summary>
-        /// The station's paint on its model and scaffold (set once per build: it never changes ground
-        /// or night, and again when the hull path comes back). None on the fallback look.
+        /// The station's paint on its material (model and scaffold share it; set once per build: it
+        /// never changes ground or night). The fallback look reads none of it.
         /// </summary>
         private void ApplyStationBlocks()
         {
-            if (_station == null || _hullProfile != 1) return;
-            var ground = new Color(0.08f, 0.07f, 0.06f, 0f);
-            foreach (var r in _station.GetComponentsInChildren<MeshRenderer>(true))
-                WriteBlock(r, _stationPaintA, _stationPaintB, ground, Vector4.zero, 1f, BuildCutOff);
+            WriteLook(_stationMat, _stationPaintA, _stationPaintB, new Color(0.08f, 0.07f, 0.06f, 0f), Vector4.zero, 1f);
         }
 
         /// <summary>Where a ship is drawn and which way it points, for the scripted close-up; false when it is not shown.</summary>
@@ -830,19 +931,186 @@ namespace LongOrbit.Client
         }
 
         /// <summary>
-        /// Camera distance at which the whole ring of sites, pads included, spans
-        /// <see cref="SurfaceRingShare"/> of the screen width (its across-screen extent is its full
-        /// diameter); on a wide screen, also no more than 60% of the height.
+        /// The band the HUD leaves free (Hud.FreeBandPixels) in viewport units: +1 the top of the
+        /// screen, -1 the bottom. A default band until the HUD has a layout, or when what it reports
+        /// is the whole screen or a sliver (an overlay is up).
         /// </summary>
-        private float SurfaceDistance(float radius)
+        private void BandNdc(out float top, out float bottom)
         {
-            float ring = radius * (Mathf.Sin(RingSpread) + 0.5f * SiteScale);
+            float h = Screen.height;
+            var hud = _app.Hud;
+            Vector2 band = hud != null && h > 1f ? hud.FreeBandPixels() : new Vector2(0f, h);
+            bool usable = h > 1f && band.y - band.x >= MinBandShare * h && !(band.x <= 0.5f && band.y >= h - 0.5f);
+            if (!usable) band = new Vector2(DefaultBandTop * h, DefaultBandBottom * h);
+            float hh = Mathf.Max(h, 1f);
+            top = 1f - 2f * band.x / hh;
+            bottom = 1f - 2f * band.y / hh;
+        }
+
+        /// <summary>
+        /// The camera distance at which <paramref name="points"/> (world space), seen from
+        /// <paramref name="target"/> along <paramref name="rot"/> as CameraRig.Apply places the
+        /// camera, span <see cref="BandFill"/> of the band's height and no more than
+        /// <see cref="BandWidthFill"/> of the screen's half-width, and the lift that centres them
+        /// in the band. Iterated on the perspective projection: a few passes converge.
+        /// </summary>
+        private float FitToBand(Vector3 target, Quaternion rot, List<Vector3> points, float start, float bandTop, float bandBottom, out float lift)
+        {
             var cam = _app.Cam;
             float tanHalf = Mathf.Tan((cam != null ? cam.fieldOfView : 50f) * 0.5f * Mathf.Deg2Rad);
             float aspect = cam != null && cam.aspect > 0.01f ? cam.aspect : 0.5625f;
-            float byWidth = ring / (SurfaceRingShare * tanHalf * aspect);
-            float byHeight = 2f * ring * Mathf.Sin(SurfacePitch * Mathf.Deg2Rad) / (0.6f * 2f * tanHalf);
-            return Mathf.Max(byWidth, byHeight);
+            float bandHeight = Mathf.Max(0.05f, bandTop - bandBottom);
+            float bandMid = (bandTop + bandBottom) * 0.5f;
+            // Distance and lift together: the lift moves the camera, not just the picture, so the
+            // perspective (and the span) changes with it.
+            float d = Mathf.Max(start, 0.01f), lo, hi, wide;
+            lift = bandMid;
+            for (int i = 0; i < 10; i++)
+            {
+                BandExtent(target, rot, points, d, lift, tanHalf, aspect, out lo, out hi, out wide);
+                float grow = Mathf.Max((hi - lo) / (BandFill * bandHeight), wide / BandWidthFill);
+                if (float.IsNaN(grow) || float.IsInfinity(grow) || grow <= 0f) break;
+                d *= Mathf.Clamp(grow, 0.5f, 2f);
+                BandExtent(target, rot, points, d, lift, tanHalf, aspect, out lo, out hi, out wide);
+                lift += bandMid - (lo + hi) * 0.5f;
+            }
+            if (float.IsNaN(lift) || float.IsInfinity(lift)) lift = bandMid;
+            return d;
+        }
+
+        /// <summary>Vertical range (viewport units) and widest |x| (share of the half-width) of the points for a camera placed as CameraRig.Apply places it.</summary>
+        private static void BandExtent(Vector3 target, Quaternion rot, List<Vector3> points, float d, float lift, float tanHalf, float aspect,
+                                       out float lo, out float hi, out float wide)
+        {
+            Vector3 f = rot * Vector3.forward, u = rot * Vector3.up, r = rot * Vector3.right;
+            Vector3 eye = target - f * d - u * (d * tanHalf * lift);
+            lo = float.MaxValue; hi = float.MinValue; wide = 0f;
+            foreach (var p in points)
+            {
+                Vector3 v = p - eye;
+                // A point at or behind the camera counts as very large, which pushes the camera back.
+                float z = Mathf.Max(Vector3.Dot(v, f), d * 0.05f);
+                float y = Vector3.Dot(v, u) / (z * tanHalf);
+                lo = Mathf.Min(lo, y);
+                hi = Mathf.Max(hi, y);
+                wide = Mathf.Max(wide, Mathf.Abs(Vector3.Dot(v, r)) / (z * tanHalf * aspect));
+            }
+            if (points.Count == 0) { lo = hi = 0f; }
+        }
+
+        /// <summary>
+        /// Points the colony close-up keeps in the band (world space): every site on the ground and
+        /// at the top of the tallest building, the rims of the pads, and the top of the globe's limb
+        /// as the camera will see it, so its curve shows against space.
+        /// </summary>
+        private void SurfaceFitPoints(BodyView view, int count, Quaternion rot, float distance)
+        {
+            _fitPoints.Clear();
+            float r = ViewRadius(view.Layout);
+            float pad = 0.5f * SiteScale;
+            for (int s = 0; s < count; s++)
+            {
+                Vector3 dir = SlotDir(view.ColonyDir, s);
+                float ground = MeshFactory.SurfaceRadius(view.ShownType, view.Layout.VisualSeed, dir);
+                Vector3 east = Vector3.Cross(Vector3.up, dir);
+                east = east.sqrMagnitude > 1e-6f ? east.normalized : Vector3.right;
+                Vector3 north = Vector3.Cross(dir, east);
+                _fitPoints.Add(view.Globe.TransformPoint(dir * (ground + SurfaceFitHeight * SiteScale)));
+                _fitPoints.Add(view.Globe.TransformPoint(dir * ground + east * pad));
+                _fitPoints.Add(view.Globe.TransformPoint(dir * ground - east * pad));
+                _fitPoints.Add(view.Globe.TransformPoint(dir * ground + north * pad));
+                _fitPoints.Add(view.Globe.TransformPoint(dir * ground - north * pad));
+            }
+            // The limb's highest point from where the camera will stand (orthographic estimate).
+            Vector3 centre = view.Root.position;
+            Vector3 toEye = -(rot * Vector3.forward);
+            Vector3 up = rot * Vector3.up;
+            Vector3 limbDir = up - toEye * Vector3.Dot(up, toEye);
+            if (limbDir.sqrMagnitude > 1e-6f)
+            {
+                float eye = Mathf.Max(distance + r, r * 1.05f);
+                float a = Mathf.Acos(Mathf.Clamp(r / eye, -1f, 1f));
+                _fitPoints.Add(centre + (toEye * Mathf.Cos(a) + limbDir.normalized * Mathf.Sin(a)) * r);
+            }
+        }
+
+        /// <summary>
+        /// Fits the focused world's view to the band: the colony close-up (its sites, building
+        /// heights and the limb) or the orbital platforms (their whole orbit). Sets the rig's
+        /// distance and limits and remembers the fit for <see cref="FollowBand"/>.
+        /// </summary>
+        private void FitView(BodyView view, float bandTop, float bandBottom)
+        {
+            var rig = _app.Rig;
+            float r = ViewRadius(view.Layout);
+            float lift;
+            if (view.Orbital || Game.IsOrbital(_app.Game.FindBody(view.Layout.Id)))
+            {
+                Quaternion rot = Quaternion.Euler(rig.Pitch, rig.Yaw, 0f);
+                PlatformFitPoints(view);
+                _fitDistance = Mathf.Clamp(FitToBand(view.Root.position, rot, _fitPoints, r * 11f, bandTop, bandBottom, out lift), r * 6f, r * 30f);
+                rig.Distance = _fitDistance;
+                rig.MinDistance = Mathf.Min(r * 3.2f, _fitDistance);
+                rig.MaxDistance = Mathf.Max(r * 11f, _fitDistance * 1.4f);
+            }
+            else
+            {
+                var colony = _app.Game.FindColonyOnBody(view.Layout.Id);
+                int count = colony != null ? _app.Game.ColonySites(colony) : 5;
+                float ground = MeshFactory.SurfaceRadius(view.ShownType, view.Layout.VisualSeed, _surfaceDir);
+                Vector3 target = view.Globe.TransformPoint(_surfaceDir * (ground + SurfaceTargetLift * SiteScale));
+                Quaternion rot = view.Globe.rotation * _surfaceBasis * Quaternion.Euler(rig.Pitch, rig.Yaw, 0f);
+                // Two passes: the limb point depends on the distance.
+                float d = r * 4.5f;
+                for (int pass = 0; pass < 2; pass++)
+                {
+                    SurfaceFitPoints(view, count, rot, d);
+                    d = FitToBand(target, rot, _fitPoints, d, bandTop, bandBottom, out lift);
+                }
+                SurfaceFitPoints(view, count, rot, d);
+                _fitDistance = Mathf.Clamp(FitToBand(target, rot, _fitPoints, d, bandTop, bandBottom, out lift), r * 1.6f, r * 12f);
+                // The fitted distance is the close-up: up to it the view is the surface framing.
+                rig.SurfaceDistance = _fitDistance;
+                rig.Distance = _fitDistance;
+                rig.MinDistance = _fitDistance * 0.55f;
+                rig.MaxDistance = Mathf.Max(r * 11f, _fitDistance * 2f);
+            }
+            _fitBody = view.Layout.Id;
+            _fitBandHeight = bandTop - bandBottom;
+            lift = Mathf.Clamp(lift, -0.4f, 0.9f);
+            _fitOffset = (bandTop + bandBottom) * 0.5f - lift;
+            rig.Lift = lift;
+        }
+
+        /// <summary>
+        /// Per frame on a focused world: the lift keeps the fitted view centred in the band as the
+        /// HUD changes (a site menu, a hint, a toast); for <see cref="RefitSeconds"/> after the focus,
+        /// while the player has not zoomed, a band of another height refits the distance too (the
+        /// colony sheet is laid out a frame or two after the focus).
+        /// </summary>
+        private void FollowBand(BodyView view)
+        {
+            var rig = _app.Rig;
+            float top, bottom;
+            BandNdc(out top, out bottom);
+            if (_fitBody != view.Layout.Id) { FitView(view, top, bottom); return; }
+            bool untouched = Mathf.Abs(rig.Distance - _fitDistance) <= 1e-4f * Mathf.Max(1f, _fitDistance);
+            if (untouched && Time.realtimeSinceStartup < _fitUntil && Mathf.Abs((top - bottom) - _fitBandHeight) > 0.01f)
+            {
+                FitView(view, top, bottom);
+                return;
+            }
+            rig.Lift = Mathf.Clamp((top + bottom) * 0.5f - _fitOffset, -0.4f, 0.9f);
+        }
+
+        /// <summary>Starts a new band fit of a world (OnFocusChanged): fitted now and followed for <see cref="RefitSeconds"/>.</summary>
+        private void BeginFit(BodyView view)
+        {
+            _fitBody = -1;
+            _fitUntil = Time.realtimeSinceStartup + RefitSeconds;
+            float top, bottom;
+            BandNdc(out top, out bottom);
+            FitView(view, top, bottom);
         }
 
         /// <summary>
@@ -860,21 +1128,6 @@ namespace LongOrbit.Client
             return sunAzimuth + side * SunSideAngle - 180f;
         }
 
-        /// <summary>
-        /// Lift that centres the target in the band the HUD leaves free (Hud.FreeBandPixels), as a
-        /// share of the half-height. Until the HUD has a layout, the old fixed lift.
-        /// </summary>
-        private float FreeBandLift()
-        {
-            var hud = _app.Hud;
-            float h = Screen.height;
-            if (hud == null || h <= 1f) return SurfaceDefaultLift;
-            Vector2 band = hud.FreeBandPixels();
-            if (band.y - band.x < 1f || (band.x <= 0.5f && band.y >= h - 0.5f)) return SurfaceDefaultLift;
-            float centre = (band.x + band.y) * 0.5f;
-            return Mathf.Clamp(1f - 2f * centre / h, 0f, 0.6f);
-        }
-
         /// <summary>Sets up the surface framing over a colony (OnFocusChanged).</summary>
         private void FrameSurface(BodyView view)
         {
@@ -882,25 +1135,27 @@ namespace LongOrbit.Client
             var game = _app.Game;
             var colony = game.FindColonyOnBody(view.Layout.Id);
             int count = colony != null ? game.ColonySites(colony) : 5;
-            float r = ViewRadius(view.Layout);
             _surfaceBody = view.Layout.Id;
             _surfaceDir = SiteCentroid(view, count);
             _surfaceBasis = SurfaceBasis(_surfaceDir);
-            float close = SurfaceDistance(r);
             rig.Surface = true;
-            rig.SurfaceDistance = close;
             rig.GlobePitch = SurfaceGlobePitch;
-            rig.MinDistance = close * 0.55f;
-            rig.MaxDistance = Mathf.Max(r * 11f, close * 2f);
             rig.MinPitch = 15f; rig.MaxPitch = 75f;
-            rig.Distance = close;
             rig.Pitch = SurfacePitch;
             rig.Yaw = SurfaceYaw(view, _surfaceBasis);
-            UpdateSurfaceCamera(view);
+            PlaceSurfaceTarget(view);
+            BeginFit(view);   // distance, limits and lift from the band the HUD leaves free
         }
 
-        /// <summary>Per frame in the surface framing: target, frame and globe follow the spinning world; lift follows the HUD.</summary>
+        /// <summary>Per frame in the surface framing: target, frame and globe follow the spinning world; distance and lift follow the HUD's band.</summary>
         private void UpdateSurfaceCamera(BodyView view)
+        {
+            PlaceSurfaceTarget(view);
+            FollowBand(view);
+        }
+
+        /// <summary>The surface framing's target, frame and globe centre for this moment of the world's spin.</summary>
+        private void PlaceSurfaceTarget(BodyView view)
         {
             var rig = _app.Rig;
             float ground = MeshFactory.SurfaceRadius(view.ShownType, view.Layout.VisualSeed, _surfaceDir);
@@ -908,7 +1163,6 @@ namespace LongOrbit.Client
             rig.GlobeCentre = view.Root.position;
             rig.SurfaceFrame = view.Globe.rotation * _surfaceBasis;
             rig.FrameYaw = view.Globe.localRotation.eulerAngles.y;
-            rig.Lift = FreeBandLift();
         }
 
         // ------------------------------------------------------------------ meshes
@@ -993,10 +1247,13 @@ namespace LongOrbit.Client
             });
         }
 
-        /// <summary>The ring that marks an empty building site: a soft inner edge and a bright rim.</summary>
+        /// <summary>
+        /// The ring that marks an empty building site: a thin line round where the pad will stand
+        /// (radius 0.4 site units, 0.06 wide, fading in from its inner edge), not a wide band.
+        /// </summary>
         private static Mesh SiteRingMesh()
         {
-            return MeshFactory.Ring(0.3f, 0.4f, new Color(1f, 1f, 1f, 0.15f), Color.white);
+            return MeshFactory.Ring(0.34f, 0.4f, new Color(1f, 1f, 1f, 0f), Color.white);
         }
 
         // ------------------------------------------------------------------ hull mesh pre-bake
@@ -1060,8 +1317,9 @@ namespace LongOrbit.Client
         /// Warm-up objects for the hardware look (called at the end of BeginWarmup): a ship with its
         /// engine flare, streak and plume, buildings with solar panels and window bands, a slab with
         /// its apron and an empty-site ring, a building half revealed by the construction cut, and a
-        /// station. Every hull renderer gets a property block, so the variant drawn without the SRP
-        /// Batcher is compiled too. New materials go into <paramref name="mats"/>, which EndWarmup destroys.
+        /// station, drawn as the game draws them: per-owner material copies, and a property block
+        /// only on the building going up (so its LongOrbit/ToonCut draw off the SRP Batcher is
+        /// compiled too). New materials go into <paramref name="mats"/>, which EndWarmup destroys.
         /// </summary>
         partial void WarmHardware(Transform root, List<Material> mats)
         {
@@ -1071,15 +1329,20 @@ namespace LongOrbit.Client
             var groundPos = new Vector4(root.position.x, root.position.y - 50f, root.position.z, 1f);
             Color paintA, paintB;
             PaintFor(12345UL, out paintA, out paintB);
+            // Per-owner copies as the game makes them (paint and ground light on the material, no block).
+            var shipMat = new Material(_shipMat);
+            var siteMat = new Material(_siteMat);
+            mats.Add(shipMat); mats.Add(siteMat);
+            WriteLook(shipMat, paintA, paintB, ground, groundPos, 1f);
+            WriteLook(siteMat, paintA, paintB, ground, groundPos, WindowBoostNight);
 
             // A ship with every engine effect, plume included whatever the quality.
             var flare = NewFlareMaterial(EngineHauler);
             var streak = NewStreakMaterial(EngineHauler);
             var plume = NewPlumeMaterial(EngineHauler);
             mats.Add(flare); mats.Add(streak); mats.Add(plume);
-            var ship = NewObject("Ship hull", root, MeshFactory.Ship(ShipRole.Hauler), _shipMat).transform;
+            var ship = NewObject("Ship hull", root, MeshFactory.Ship(ShipRole.Hauler), shipMat).transform;
             Place(ship, slot++);
-            WriteBlock(ship.GetComponent<MeshRenderer>(), paintA, paintB, ground, groundPos, 1f, BuildCutOff);
             foreach (var fx in AddEngines(ship, ShipRole.Hauler, flare, streak, plume))
             {
                 fx.Plume.localScale = new Vector3(fx.Radius * PlumeWidth, fx.Radius * PlumeWidth, PlumeMax);
@@ -1090,21 +1353,19 @@ namespace LongOrbit.Client
             // Buildings: solar panels (Generator), window bands (Laboratory, Depot), plating and grilles.
             foreach (var type in new[] { FacilityType.Generator, FacilityType.Laboratory, FacilityType.Depot, FacilityType.Refinery })
             {
-                var building = NewObject("Building " + type, root, MeshFactory.Facility(type, 3), _siteMat).transform;
+                var building = NewObject("Building " + type, root, MeshFactory.Facility(type, 3), siteMat).transform;
                 Place(building, slot++);
-                WriteBlock(building.GetComponent<MeshRenderer>(), paintA, paintB, ground, groundPos, WindowBoostNight, BuildCutOff);
             }
 
             // A slab with its apron, and an empty site's ring.
             var apronMat = NewApronMaterial(BodyType.Rocky);
             var ringMat = NewSiteRingMaterial();
             mats.Add(apronMat); mats.Add(ringMat);
-            var pad = NewObject("Slab", root, MeshFactory.Pad(false), _siteMat).transform;
+            var pad = NewObject("Slab", root, MeshFactory.Pad(false), siteMat).transform;
             Place(pad, slot++);
-            WriteBlock(pad.GetComponent<MeshRenderer>(), paintA, paintB, ground, groundPos, 1f, BuildCutOff);
             var apron = NewObject("Apron", pad, ApronMesh(false), apronMat);
             apron.transform.localPosition = new Vector3(0f, 0.02f, 0f);
-            WriteApronBlock(apron.GetComponent<MeshRenderer>(), ApronColor(BodyType.Rocky, 0.5f));
+            apronMat.SetColor(BaseColorId, ApronColor(BodyType.Rocky, 0.5f));
             NewObject("Ring", pad, SiteRingMesh(), ringMat).transform.localPosition = new Vector3(0f, 0.12f, 0f);
 
             // A building under construction (LongOrbit/ToonCut): the cut halfway up, with its glowing band.
@@ -1112,8 +1373,7 @@ namespace LongOrbit.Client
             var site = NewObject("Construction", root, mesh, _siteCutMat != null ? _siteCutMat : _siteMat).transform;
             Place(site, slot++);
             WriteBlock(site.GetComponent<MeshRenderer>(), paintA, paintB, ground, groundPos, 1f, Mathf.Lerp(mesh.bounds.min.y, mesh.bounds.max.y, 0.5f));
-            var scaffold = NewObject("Scaffold", site, MeshFactory.UpgradeScaffold(), _siteMat);
-            WriteBlock(scaffold.GetComponent<MeshRenderer>(), paintA, paintB, ground, groundPos, 1f, BuildCutOff);
+            NewObject("Scaffold", site, MeshFactory.UpgradeScaffold(), siteMat);
 
             // A station, with its own material copy, and a rover with headlights.
             var stationMat = new Material(_shipMat);
@@ -1121,13 +1381,12 @@ namespace LongOrbit.Client
             var station = NewObject("Station", root, MeshFactory.Station(1), stationMat).transform;
             Place(station, slot++);
             station.localScale *= 0.5f;
-            WriteBlock(station.GetComponent<MeshRenderer>(), paintA, paintB, new Color(0.08f, 0.07f, 0.06f, 0f), Vector4.zero, 1f, BuildCutOff);
+            WriteLook(stationMat, paintA, paintB, new Color(0.08f, 0.07f, 0.06f, 0f), Vector4.zero, 1f);
             var headlight = NewHeadlightMaterial();
             mats.Add(headlight);
-            var rover = NewObject("Rover", root, MeshFactory.Rover(), _siteMat).transform;
+            var rover = NewObject("Rover", root, MeshFactory.Rover(), siteMat).transform;
             Place(rover, slot++);
             rover.localScale *= 3f;
-            WriteBlock(rover.GetComponent<MeshRenderer>(), paintA, paintB, ground, groundPos, 1f, BuildCutOff);
             foreach (var light in AddHeadlights(rover, headlight)) light.rotation = root.rotation;
         }
     }

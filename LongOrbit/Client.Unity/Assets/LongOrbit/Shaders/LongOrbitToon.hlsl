@@ -251,24 +251,28 @@ half3 LongOrbitHull(Varyings i, float slot, float3 dpx, float3 dpy)
     [branch] if (window)
     {
         float2 faceFw = abs(float2(dot(dpx, axU), dot(dpx, axV))) + abs(float2(dot(dpy, axU), dot(dpy, axV)));
-        // Dark hull with a grid of lit panes; about 55% lit, warm white or cyan, HDR 4-8.
-        // The grid starts at the object origin; window bands are sized and placed to whole
-        // rows of 1.4 x _WindowCell (MeshFactory).
+        // Dark hull with a grid of small lit panes: about a third lit, mostly warm, HDR 1.15-1.6
+        // (x _WindowBoost at night), so a pane sits just over the bloom threshold (1.05) and a
+        // band reads as scattered windows, not a bar. The grid starts at the object origin;
+        // window bands are sized and placed to whole rows of 1.4 x _WindowCell (MeshFactory).
         float2 cellSize = max(float2(_WindowCell, _WindowCell * 1.4), 1e-4);   // about 1:1.4 cells
         float2 g = face / cellSize;
         float2 fwG = max(faceFw / cellSize, 1e-4);
-        const float2 paneHalf = float2(0.30, 0.34);
+        const float2 paneHalf = float2(0.22, 0.26);
+        const float litShare = 0.35;
+        const float levelLow = 1.15, levelHigh = 1.6;
         float2 pane2 = saturate((paneHalf - abs(frac(g) - 0.5)) / fwG + 0.5);   // anti-aliased pane edges
         float h1 = LongOrbitHash13(float3(floor(g), dot(w, float3(0.0, 17.0, 34.0)) + hash * 113.0));
         float h2 = frac(h1 * 37.17);
         half3 cyan = half3(0.45, 0.85, 1.0);
-        half3 paneColour = h2 < 0.3 ? cyan : vrgb;
-        half level = (half)(step(h1, 0.55) * lerp(4.0, 8.0, frac(h2 * 7.1)));
+        half3 paneColour = h2 < 0.1 ? cyan : vrgb;
+        half level = (half)(step(h1, litShare) * lerp(levelLow, levelHigh, frac(h2 * 7.1)));
         // A few panes breathe slowly; none at all with reduced motion.
         half flicker = 1.0 - (half)(_LO_MotionScale * step(0.85, h2) * (0.125 + 0.125 * sin(_Time.y * (0.6 + h1 * 1.4) + h2 * 6.283)));
         half3 cellLight = paneColour * ((half)(pane2.x * pane2.y) * level * flicker);
-        // Cells under about 1.5 px fade to the grid's average so the band never shimmers.
-        half3 avgLight = lerp(vrgb, cyan, (half)0.3) * (half)(0.55 * 4.0 * paneHalf.x * paneHalf.y * 6.0);
+        // Cells under about 1.5 px fade to the grid's average (lit share x pane area x mean
+        // level) so the band never shimmers.
+        half3 avgLight = lerp(vrgb, cyan, (half)0.1) * (half)(litShare * 4.0 * paneHalf.x * paneHalf.y * 0.5 * (levelLow + levelHigh));
         half gridFade = (half)saturate((0.7 - max(fwG.x, fwG.y)) * 4.0);
         albedo = half3(0.05, 0.055, 0.065) * tone;
         rough = 0.55;
@@ -348,10 +352,12 @@ half4 frag(Varyings i) : SV_Target
     {
         float3 dpx = ddx(i.positionOS);
         float3 dpy = ddy(i.positionOS);
-        // Lights and nozzles (slots 6-8) are emissive only, HDR. The slot is constant per
-        // triangle (so per 2x2 quad), so this branch is coherent.
+        // Lights and nozzles (slots 6-8) are emissive only, HDR: vertex colour x mask x
+        // _Emission (2-2.8 on the hull materials), so a light is about 1.5-2.5, a small point
+        // that blooms a little, as on the fallback path. The slot is constant per triangle (so
+        // per 2x2 quad), so this branch is coherent.
         [branch] if (slot > 5.5)
-            result = i.color.rgb * (i.color.a * _Emission * 3.0 * LongOrbitBlink(slot, i.data.y));
+            result = i.color.rgb * (i.color.a * _Emission * LongOrbitBlink(slot, i.data.y));
         else
             result = LongOrbitHull(i, slot, dpx, dpy);
     }

@@ -13,6 +13,9 @@ namespace LongOrbit.Client
     /// </summary>
     public sealed partial class WorldView
     {
+        /// <summary>Radius of a surface site's selection and guidance rings, in site units (was 1, twice the pad's).</summary>
+        private const float SiteRingRadius = 0.7f;
+
         /// <summary>Platform size in unit-globe units (surface pads use SiteScale).</summary>
         public const float PlatformScale = 0.4f;
         /// <summary>Seconds for one platform orbit.</summary>
@@ -21,26 +24,40 @@ namespace LongOrbit.Client
         private static readonly Quaternion PlatformTilt = Quaternion.Euler(-6f, 0f, 8f);
         /// <summary>Close-up camera over an orbital colony: a fixed yaw, so the platforms are seen circling.</summary>
         private const float PlatformViewYaw = 24f;
-        /// <summary>
-        /// Raises the planet further up the screen than a surface close-up (0.3): the near half of
-        /// the orbit hangs below the planet and must clear the colony sheet (up to about 60% of a
-        /// portrait screen, tab bar included).
-        /// </summary>
-        private const float PlatformViewLift = 0.32f;   // centres the planet between the contract card and the colony sheet
 
         /// <summary>
-        /// Camera pitch over the platforms: steep enough that the far side of the orbit clears the
-        /// planet's disc, flat enough that the near side stays above the colony sheet. The wider
-        /// orbit outside a ring needs a flatter look.
+        /// Camera pitch over the platforms: steep enough that the near platforms stand clear below
+        /// the planet's disc and the far ones mostly clear above it, flat enough that the whole orbit
+        /// fits the short band between the top HUD and the colony sheet without shrinking the planet
+        /// to a dot. The wider orbit outside a ring needs a flatter look. The distance and lift come
+        /// from the band (WorldView.Hardware FitView), so the near platforms always stay above the sheet.
         /// </summary>
-        private static float PlatformViewPitch(BodyView bv) { return bv.Layout.HasRing ? 30f : 40f; }
+        private static float PlatformViewPitch(BodyView bv) { return bv.Layout.HasRing ? 27f : 34f; }
 
-        /// <summary>
-        /// Camera distance in planet radii. A portrait screen with the 50 degree vertical field of
-        /// view shows about 0.26 distance either side of the centre, which must hold the orbit and a
-        /// platform: 9 radii for the plain orbit, about 12 outside a ring.
-        /// </summary>
-        private static float PlatformViewDistance(BodyView bv) { return Mathf.Max(9f, (PlatformOrbit(bv) + 0.55f) / 0.25f); }
+        // Platform extents for the band fit, in planet radii: the tallest facility (a tier 3
+        // Generator's mast, 1.3 platform units x PlatformScale), the hub under the deck, and the
+        // radiator fins either side.
+        private const float PlatformFitTop = 0.5f, PlatformFitBottom = 0.15f, PlatformFitSide = 0.42f;
+
+        /// <summary>Points the orbital view keeps in the band (world space): the whole platform orbit, with each platform's height and width, at every phase.</summary>
+        private void PlatformFitPoints(BodyView bv)
+        {
+            _fitPoints.Clear();
+            float r = ViewRadius(bv.Layout), orbit = PlatformOrbit(bv);
+            Vector3 centre = bv.Root.position;
+            Vector3 up = PlatformTilt * Vector3.up;
+            const int samples = 24;
+            for (int k = 0; k < samples; k++)
+            {
+                float a = Mathf.PI * 2f * k / samples;
+                Vector3 dir = PlatformTilt * new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
+                Vector3 at = centre + dir * (orbit * r);
+                _fitPoints.Add(at + up * (PlatformFitTop * r));
+                _fitPoints.Add(at - up * (PlatformFitBottom * r));
+                _fitPoints.Add(at + dir * (PlatformFitSide * r));
+                _fitPoints.Add(at - dir * (PlatformFitSide * r));
+            }
+        }
 
         /// <summary>Orbit radius of the platforms in unit-globe units: just outside the halo, or outside the ring.</summary>
         private static float PlatformOrbit(BodyView bv) { return bv.Layout.HasRing ? 2.4f : 1.65f; }
@@ -63,7 +80,7 @@ namespace LongOrbit.Client
                 site.Root.localScale = Vector3.one * PlatformScale;
 
                 bool locked = s >= unlocked;
-                var deck = NewObject("Deck", site.Root, MeshFactory.OrbitalPlatform(locked, SiteFar(bv)), _siteMat);
+                var deck = NewObject("Deck", site.Root, MeshFactory.OrbitalPlatform(locked, SiteFar(bv)), SiteMat(bv));
                 bv.Parts.Add(new HullPart { Renderer = deck.GetComponent<MeshRenderer>() });   // paint and night windows (WorldView.Hardware)
                 var f = game.FindFacility(colony, s);
                 // The facility stands on the deck (top at y = 0.07, as on a surface slab), revealed
@@ -139,7 +156,9 @@ namespace LongOrbit.Client
 
         /// <summary>
         /// Placement of a flat ring round a site (selection, guidance): its centre, the normal it
-        /// lies across, and a radius as big as the pad. <paramref name="lift"/> raises a surface ring off the globe.
+        /// lies across, and a radius a little larger than the pad (a surface pad's base is 0.5 site
+        /// units across, so <see cref="SiteRingRadius"/> clears it without dwarfing the building).
+        /// <paramref name="lift"/> raises a surface ring off the globe.
         /// </summary>
         private void SiteRing(BodyView bv, SiteView site, float lift, out Vector3 pos, out Vector3 up, out float size)
         {
@@ -153,7 +172,7 @@ namespace LongOrbit.Client
             }
             up = bv.Globe.rotation * site.LocalDir;
             pos = bv.Root.position + up * r * lift;
-            size = r * SiteScale;
+            size = r * SiteScale * SiteRingRadius;
         }
     }
 }

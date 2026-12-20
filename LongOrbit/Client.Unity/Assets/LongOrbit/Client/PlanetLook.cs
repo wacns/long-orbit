@@ -25,7 +25,7 @@ namespace LongOrbit.Client
             switch (type)
             {
                 case BodyType.Rocky: return 0.035f;
-                case BodyType.Volcanic: return 0.04f;
+                case BodyType.Volcanic: return 0.028f;   // tune1: 0.04 read as a lumpy potato in close-up
                 case BodyType.Frozen: return 0.022f;
                 case BodyType.Desert: return 0.018f;
                 case BodyType.Unknown: return 0.02f;
@@ -506,7 +506,9 @@ namespace LongOrbit.Client
             long seed = b.Seed;
             m.SetFloat(BakeModeId, type == BodyType.GasGiant ? 1f : 0f);
             m.SetFloat(ReliefStrengthId, ReliefStrength(type));
-            m.SetFloat(AirlessId, type == BodyType.Rocky || type == BodyType.Unknown ? 1f : 0f);
+            // Lommel-Seeliger: half on rocky worlds (tune1: in full it flattened their relief; it
+            // fades out as terraforming brings air), in full on the fogged unknown ones.
+            m.SetFloat(AirlessId, type == BodyType.Rocky ? 0.5f * (1f - Mathf.Clamp01(t.Air)) : type == BodyType.Unknown ? 1f : 0f);
             m.SetFloat(GlintRoughnessId, Mathf.Lerp(0.08f, 0.16f, Hash01(seed, 11)));
             Vector4 lutTemp = BaseLutTemp(type, seed);
             lutTemp.x += HeatShift(type) * t.Heat;
@@ -581,16 +583,20 @@ namespace LongOrbit.Client
 
         // ------------------------------------------------------------------ per-world frame properties
 
-        /// <summary>Strength of the baked height normal: rough worlds 1, dunes half, gas giants none.</summary>
+        /// <summary>
+        /// Strength of the baked height normal (1 = 0.03 radius per unit of baked height). tune1: at 1
+        /// a 0.1 rad crater tilted the light by only about 5 degrees, so the rocky colony ground read
+        /// flat; rocky worlds now take 2, the others a little more than before. Gas giants none.
+        /// </summary>
         private static float ReliefStrength(BodyType type)
         {
             switch (type)
             {
-                case BodyType.Rocky: return 1f;
-                case BodyType.Volcanic: return 1f;
-                case BodyType.Desert: return 0.5f;
-                case BodyType.Ocean: return 1f;   // land only (the frame shader masks the sea)
-                case BodyType.Frozen: return 0.7f;
+                case BodyType.Rocky: return 2f;
+                case BodyType.Volcanic: return 1.4f;
+                case BodyType.Desert: return 0.6f;   // the terrace risers would outline every step
+                case BodyType.Ocean: return 1.3f;   // land only (the frame shader masks the sea)
+                case BodyType.Frozen: return 1f;
                 case BodyType.GasGiant: return 0f;
                 default: return 0.6f;
             }
@@ -731,9 +737,11 @@ namespace LongOrbit.Client
                 Color c = SampleRamp(ramp, pos[i]);
                 float h, s, v;
                 Color.RGBToHSV(c, out h, out s, out v);
-                h = Mathf.Repeat(h + hueShift + (Hash01(seed, salt + 40 + i) - 0.5f) * 0.05f, 1f);
-                s = Mathf.Clamp01(s * satScale * Mathf.Lerp(0.88f, 1.12f, Hash01(seed, salt + 80 + i)));
-                v = Mathf.Clamp01(v * valScale * Mathf.Lerp(0.9f, 1.1f, Hash01(seed, salt + 120 + i)));
+                // Per-anchor jitter kept small (tune1): wider, it put contour stripes of alternating
+                // value across the land (the half-terraformed desert read as a heat map).
+                h = Mathf.Repeat(h + hueShift + (Hash01(seed, salt + 40 + i) - 0.5f) * 0.03f, 1f);
+                s = Mathf.Clamp01(s * satScale * Mathf.Lerp(0.93f, 1.07f, Hash01(seed, salt + 80 + i)));
+                v = Mathf.Clamp01(v * valScale * Mathf.Lerp(0.95f, 1.05f, Hash01(seed, salt + 120 + i)));
                 col[i] = Color.HSVToRGB(h, s, v);
             }
             System.Array.Sort(pos, col);
@@ -774,11 +782,13 @@ namespace LongOrbit.Client
             switch (type)
             {
                 case BodyType.Rocky:
-                    // Rust and tan worlds, now and then a grey, airless-moon one.
+                    // Rust and tan worlds, now and then a grey, airless-moon one. tune1: the low end
+                    // lifted (the first build's colony ground read as near-black grey).
                     return Hash01(seed, 30) < 0.35f
-                        ? Ramp("#3c3a39", "#5f5b57", "#86817a", "#aaa49b", "#cdc8bf")
-                        : Ramp("#4b382f", "#6e4c3a", "#8c6548", "#bb8f66", "#e6c79c");
-                case BodyType.Desert: return Ramp("#9a4421", "#b24d24", "#e4863a", "#f4b657", "#fde2a0");
+                        ? Ramp("#55524f", "#736e69", "#948e86", "#b3ada3", "#d2ccc2")
+                        : Ramp("#604739", "#7f5944", "#9c7052", "#c0946b", "#e4c69d");
+                // tune1: a little less saturated, so the highlands are sand, not yellow paint.
+                case BodyType.Desert: return Ramp("#94472a", "#ad5631", "#d68646", "#e8b06e", "#f6dcaa");
                 case BodyType.Frozen: return Ramp("#8fbfdc", "#b6dcef", "#d3effb", "#eef8fd", "#ffffff");
                 case BodyType.Ocean: return Ramp("#6f6447", "#8d7d55", "#9c8a66", "#8a8478", "#b9b4aa");
                 case BodyType.Volcanic: return Ramp("#1c1518", "#2b1f25", "#3d2c30", "#5e4344", "#6d5a4a");
@@ -899,42 +909,40 @@ namespace LongOrbit.Client
         private const int ShoreTexels = 3;
 
         /// <summary>
-        /// The 256x1 band LUT of a gas giant: its family follows the world's palette variant (the
-        /// halo's colour, see Atmosphere), then every world gets its own hue offset, saturation,
-        /// contrast, accent colour and 8 to 16 bands of seeded value: a continuous palette, not three.
+        /// The 256x1 band LUT of a gas giant: x is the baked band value, dark belts (low) to pale
+        /// zones (high). tune1: the ramp is monotonic in lightness, so a smooth change of band value
+        /// (band edges, streaks, mip blending) stays a smooth change of shade; the old LUT put 8 to
+        /// 16 anchors of random lightness along x, which drew marbled contours across every edge.
+        /// The family follows the world's palette variant (the halo's colour, see Atmosphere); each
+        /// world gets its own hue offset, a slow hue drift from belts to zones, saturation, contrast
+        /// and one narrow accent belt colour.
         /// </summary>
         private static void FillGasLut(Color32[] pixels, long seed)
         {
             Color[] ramp;
             switch (GasGiantVariant(seed))
             {
-                case 1: ramp = Ramp("#1f4e6b", "#3d8ea6", "#9bd6d0", "#eaf7f2"); break;
-                case 2: ramp = Ramp("#4e2a5c", "#9a4f7c", "#dc9fb2", "#f8e4ea"); break;
-                default: ramp = Ramp("#8b4a36", "#cf8d58", "#efd2a2", "#f9eed6"); break;
+                case 1: ramp = Ramp("#143a52", "#1f4e6b", "#3d8ea6", "#9bd6d0", "#eaf7f2"); break;
+                case 2: ramp = Ramp("#3a1e46", "#4e2a5c", "#9a4f7c", "#dc9fb2", "#f8e4ea"); break;
+                default: ramp = Ramp("#5e3022", "#8b4a36", "#c07f52", "#e3c296", "#f7ead2"); break;
             }
             float hueShift = (Hash01(seed, 31) - 0.5f) * 0.10f;
-            float satScale = Mathf.Lerp(0.7f, 1.25f, Hash01(seed, 32));
-            float contrast = Mathf.Lerp(0.7f, 1.2f, Hash01(seed, 33));
-            float accentHue = (Hash01(seed, 34) - 0.5f) * 0.3f;
-            int n = 8 + Mathf.Min(8, (int)(Hash01(seed, 35) * 9f));
-            var pos = new float[n];
-            var col = new Color[n];
-            for (int i = 0; i < n; i++)
-            {
-                pos[i] = i == 0 ? 0f : i == n - 1 ? 1f : Mathf.Clamp01((i + (Hash01(seed, 36 + i) - 0.5f) * 0.8f) / (n - 1));
-                float v = Mathf.Clamp01(0.5f + (Hash01(seed, 300 + i) - 0.5f) * 2f * contrast * 0.55f);
-                Color c = SampleRamp(ramp, v);
-                float h, s, b;
-                Color.RGBToHSV(c, out h, out s, out b);
-                h += hueShift + (Hash01(seed, 340 + i) - 0.5f) * 0.04f;
-                if (Hash01(seed, 380 + i) < 0.3f) h += accentHue;   // an accent belt
-                s = Mathf.Clamp01(s * satScale * Mathf.Lerp(0.85f, 1.15f, Hash01(seed, 420 + i)));
-                col[i] = Color.HSVToRGB(Mathf.Repeat(h, 1f), s, b);
-            }
-            System.Array.Sort(pos, col);
+            float satScale = Mathf.Lerp(0.75f, 1.05f, Hash01(seed, 32));
+            float contrast = Mathf.Lerp(0.8f, 1.1f, Hash01(seed, 33));
+            float accentHue = (Hash01(seed, 34) - 0.5f) * 0.12f;
+            float accentPos = Mathf.Lerp(0.15f, 0.55f, Hash01(seed, 35));
+            float drift = (Hash01(seed, 36) - 0.5f) * 0.06f;
             for (int x = 0; x < LutWidth; x++)
             {
-                Color c = SampleAnchors(pos, col, (x + 0.5f) / LutWidth);
+                float t = (x + 0.5f) / LutWidth;
+                Color c = SampleRamp(ramp, Mathf.Clamp01(0.5f + (t - 0.5f) * contrast));
+                float h, s, b;
+                Color.RGBToHSV(c, out h, out s, out b);
+                float k = (t - accentPos) / 0.07f;
+                float accent = Mathf.Exp(-k * k);
+                h += hueShift + drift * (t - 0.5f) + accentHue * accent;
+                s = Mathf.Clamp01(s * satScale * (1f + 0.25f * accent));
+                c = Color.HSVToRGB(Mathf.Repeat(h, 1f), s, b);
                 c.a = 1f;
                 pixels[x] = c;
             }

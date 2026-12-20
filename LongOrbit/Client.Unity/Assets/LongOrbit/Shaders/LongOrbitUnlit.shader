@@ -7,6 +7,10 @@
 // line as it was. _MainTex (white by default, so it changes
 // nothing) multiplies rgba; _Scroll moves it along uv.x (per second, x _LO_MotionScale), for the
 // tiled engine-trail noise.
+// _DepthFade (view depth in world units, per vertex; all 0 = off, the default): x..y fades a line
+// in from nothing at depth x to full at depth y, so a world-space line or trail that passes right
+// by the camera (an orbit through the close-up's world, a ship skimming the lens) never cuts
+// across the view as a wide band; z..w fades it from full to _FarAlpha with distance.
 Shader "LongOrbit/Unlit"
 {
     Properties
@@ -17,6 +21,8 @@ Shader "LongOrbit/Unlit"
         _EdgeSoft ("Soft Line Edges", Range(0,1)) = 0
         _MainTex ("Texture (rgba multiply)", 2D) = "white" {}
         _Scroll ("Texture Scroll (uv.x per second)", Float) = 0
+        _DepthFade ("Depth Fade (near hidden, near full, far start, far end)", Vector) = (0,0,0,0)
+        _FarAlpha ("Alpha Beyond the Far End", Range(0,1)) = 1
         [Enum(UnityEngine.Rendering.BlendMode)] _SrcBlend ("Src Blend", Float) = 1
         [Enum(UnityEngine.Rendering.BlendMode)] _DstBlend ("Dst Blend", Float) = 0
         [Enum(Off,0,On,1)] _ZWrite ("ZWrite", Float) = 1
@@ -51,6 +57,8 @@ Shader "LongOrbit/Unlit"
                 half _Cull;
                 float4 _MainTex_ST;
                 float _Scroll;
+                float4 _DepthFade;
+                half _FarAlpha;
             CBUFFER_END
 
             TEXTURE2D(_MainTex);
@@ -79,8 +87,15 @@ Shader "LongOrbit/Unlit"
                 Varyings o;
                 UNITY_SETUP_INSTANCE_ID(input);
                 UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
-                o.positionCS = TransformObjectToHClip(input.positionOS.xyz);
+                float3 positionWS = TransformObjectToWorld(input.positionOS.xyz);
+                o.positionCS = TransformWorldToHClip(positionWS);
                 o.color = input.color * _BaseColor;
+                // Depth fade (off unless set): linear along a segment, so per vertex is exact.
+                float depth = -TransformWorldToView(positionWS).z;
+                if (_DepthFade.y > 0.0)
+                    o.color.a *= (half)saturate((depth - _DepthFade.x) / max(_DepthFade.y - _DepthFade.x, 1e-3));
+                if (_DepthFade.w > _DepthFade.z)
+                    o.color.a *= lerp((half)1.0, _FarAlpha, (half)saturate((depth - _DepthFade.z) / (_DepthFade.w - _DepthFade.z)));
                 o.uv = input.uv;
                 // frac keeps the offset small however long the game runs (the texture tiles).
                 o.uvTex = TRANSFORM_TEX(input.uv, _MainTex) + float2(frac(_Scroll * _Time.y * _LO_MotionScale), 0.0);

@@ -402,13 +402,16 @@ namespace LongOrbit.Client
             _step.style.color = contrast ? MutedColorContrast : MutedColor();
             _errorLine.style.color = contrast ? WarnColorContrast : WarnColor;
 
-            // The wordmark's glow: a soft teal halo, or a tight dark edge under high contrast.
+            // The wordmark's glow: a soft teal halo, or a tight dark edge under high contrast. The
+            // shadow is drawn from the glyph's distance field, which reaches only the atlas padding
+            // (9 of 90 sampling points, about a tenth of the font size) past the outline: a wider
+            // blur is cut off there and shows as a hard, stepped teal rim. So the halo stays small.
             _title.style.textShadow = contrast
                 ? new TextShadow { offset = new Vector2(0f, 2f), blurRadius = 2f, color = new Color(0f, 0f, 0f, 0.9f) }
-                : new TextShadow { offset = Vector2.zero, blurRadius = 22f, color = new Color(act.r, act.g, act.b, 0.75f) };
+                : new TextShadow { offset = Vector2.zero, blurRadius = 5f, color = new Color(act.r, act.g, act.b, 0.55f) };
             _percent.style.textShadow = contrast
                 ? new TextShadow { offset = new Vector2(0f, 2f), blurRadius = 2f, color = new Color(0f, 0f, 0f, 0.9f) }
-                : new TextShadow { offset = Vector2.zero, blurRadius = 10f, color = new Color(act.r, act.g, act.b, 0.45f) };
+                : new TextShadow { offset = new Vector2(0f, 1f), blurRadius = 2f, color = new Color(0f, 0f, 0.02f, 0.6f) };
 
             // Track: the raised surface tone (lighter than the sky, so the part still to fill is seen)
             // with a hairline; under high contrast a light track with a solid edge.
@@ -500,20 +503,23 @@ namespace LongOrbit.Client
             next = WriteGlow(mesh, next, new Vector2(r.center.x, r.yMin + r.height * 0.36f), span * 0.42f, new Color(act.r * 0.5f, act.g * 0.5f, act.b * 0.5f, 0.22f));
             next = WriteGlow(mesh, next, new Vector2(r.xMin + r.width * 0.2f, r.yMin + r.height * 0.86f), span * 0.38f, new Color(0.36f, 0.22f, 0.62f, 0.2f));
 
-            // Fixed stars from a small hash, so every launch shows the same sky; dim and tiny.
+            // Fixed stars from a small hash, so every launch shows the same sky; dim and tiny. Each is
+            // a small diamond (a square turned 45 degrees), not an axis-aligned square: at these
+            // sizes a square reads as a dead pixel, a diamond as a point of light.
             for (int i = 0; i < stars; i++)
             {
                 float x = r.xMin + Hash01(i * 3 + 1) * r.width;
                 float y = r.yMin + Hash01(i * 3 + 2) * r.height;
                 float h = Hash01(i * 3 + 3);
-                float size = 1.5f + h * 2.5f;
+                float size = 1.4f + h * 2.2f;   // half the diagonal, in panel units
                 float level = 0.28f + h * 0.3f;   // at most about 150 of 255
                 var c = new Color(level * 0.9f, level * 0.95f, level, 1f);
                 var c32 = (Color32)c;
-                mesh.SetNextVertex(new Vertex { position = new Vector3(x - size, y + size, Vertex.nearZ), tint = c32 });
-                mesh.SetNextVertex(new Vertex { position = new Vector3(x - size, y - size, Vertex.nearZ), tint = c32 });
-                mesh.SetNextVertex(new Vertex { position = new Vector3(x + size, y - size, Vertex.nearZ), tint = c32 });
-                mesh.SetNextVertex(new Vertex { position = new Vector3(x + size, y + size, Vertex.nearZ), tint = c32 });
+                // Same winding as the square it replaces: left, top, right, bottom.
+                mesh.SetNextVertex(new Vertex { position = new Vector3(x - size, y, Vertex.nearZ), tint = c32 });
+                mesh.SetNextVertex(new Vertex { position = new Vector3(x, y - size, Vertex.nearZ), tint = c32 });
+                mesh.SetNextVertex(new Vertex { position = new Vector3(x + size, y, Vertex.nearZ), tint = c32 });
+                mesh.SetNextVertex(new Vertex { position = new Vector3(x, y + size, Vertex.nearZ), tint = c32 });
                 mesh.SetNextIndex(next); mesh.SetNextIndex((ushort)(next + 1)); mesh.SetNextIndex((ushort)(next + 2));
                 mesh.SetNextIndex((ushort)(next + 2)); mesh.SetNextIndex((ushort)(next + 3)); mesh.SetNextIndex(next);
                 next += 4;

@@ -6,11 +6,11 @@
 //   slowly with the star.
 // - Limb darkening I = 1 - _Limb.x (1 - mu) - _Limb.y (1 - mu)^2 with mu = dot(N, V), and a
 //   redder limb.
-// - Output _BaseColor * _Intensity * pattern: an HDR core of 3-6 so bloom makes the glow.
-//   DEVIATION from the luminance budget's sun 3-6 (GameApp.LuminanceBudget.SunResolved*): once
-//   the disc is big on screen (close up) it is held at 0.45 x _Intensity, about 1.6-2.5 HDR, on
-//   ACES's mid-slope so the granulation and limb darkening show (at 3-6 they all tone-map to
-//   near white); still above the bloom threshold. The system-view star keeps the full 3-6.
+// - Output _BaseColor * _Intensity * pattern: an HDR core of 1.8-2.4 (GameApp.LuminanceBudget's
+//   SunCore), just above the bloom threshold, so the disc keeps its colour under ACES (at 3-6 it
+//   tone-mapped to a white blob and bloomed over everything round it) and bloom adds a modest
+//   glow. Once the disc is big on screen (close up) it is held at 0.45 x _Intensity, about
+//   0.8-1.1 (SunResolved), on ACES's mid-slope so the granulation and limb darkening show.
 // Detail fades to its mean by on-screen size (fwidth), so the small system-view star stays calm.
 // Animation is _Phase (seconds, advanced and held by the driver) times _LO_MotionScale.
 // COST per pixel (fxc counts): High about 640 instructions close up (2 x 8-cell Worley, one
@@ -21,7 +21,7 @@ Shader "LongOrbit/Star"
     Properties
     {
         _BaseColor ("Star Color (linear, max channel 1)", Color) = (1,0.82,0.58,1)
-        _Intensity ("HDR Core Intensity (3..6)", Float) = 4
+        _Intensity ("HDR Core Intensity (1.8..2.4)", Float) = 2
         _Seed ("Noise Offset xyz, Sunspot Count w (0..4)", Vector) = (0,0,0,2)
         _Granule ("Granulation Cells per Radius", Float) = 18
         _Phase ("Animation Phase (seconds)", Float) = 0
