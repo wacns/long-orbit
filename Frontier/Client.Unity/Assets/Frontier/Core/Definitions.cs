@@ -424,7 +424,7 @@ namespace Frontier.Core
             // Sector Gate at a mid-game price (was 80 data, 20 alloy, 5 minutes after Deep Storage),
             // so the 12-hour away limit lasts into the second day instead of the first hour
             // (docs/BALANCE.md). Long Watch, which needs it, moved up with it.
-            c.Research.Add(new ResearchDef { Id = 7, Branch = D, Name = "Autonomous Operations", Blurb = "Colonies keep producing for 24 hours while you are away (was 12).", CostData = 150000, CostAlloy = 400, Seconds = 5400, Prereqs = new[] { 20, ResearchSectorGate }, Effect = EffectKind.AccrualHours, Value = 24 });
+            c.Research.Add(new ResearchDef { Id = 7, Branch = D, Name = "Autonomous Operations", Blurb = "Colonies keep producing for 24 hours while you are away (was 12).", CostData = 1200, CostAlloy = 400, Seconds = 5400, Prereqs = new[] { 20, ResearchSectorGate }, Effect = EffectKind.AccrualHours, Value = 24 });
             c.Research.Add(new ResearchDef { Id = 8, Branch = D, Name = "Data Lattice", Blurb = "+40% laboratory output.", CostData = 60, Seconds = 120, Prereqs = new[] { 3 }, Effect = EffectKind.LabPermille, Value = 400 });
 
             // Propulsion: scouts and haulers.
@@ -444,7 +444,7 @@ namespace Frontier.Core
 
             // Development: colonies, the station and time away.
             c.Research.Add(new ResearchDef { Id = 18, Branch = D, Name = "Trade Exchange", Blurb = "Ore and alloy sell for 20% more at the station.", CostData = 120, CostAlloy = 30, Seconds = 600, Prereqs = new[] { 5 }, Effect = EffectKind.MarketPermille, Value = 200 });
-            c.Research.Add(new ResearchDef { Id = 19, Branch = D, Name = "Long Watch", Blurb = "Colonies keep producing for 36 hours while you are away.", CostData = 200000, CostAlloy = 600, Seconds = 5400, Prereqs = new[] { 7 }, Effect = EffectKind.AccrualHours, Value = 36 });
+            c.Research.Add(new ResearchDef { Id = 19, Branch = D, Name = "Long Watch", Blurb = "Colonies keep producing for 36 hours while you are away.", CostData = 1500, CostAlloy = 600, Seconds = 5400, Prereqs = new[] { 7 }, Effect = EffectKind.AccrualHours, Value = 36 });
             c.Research.Add(new ResearchDef { Id = 20, Branch = D, Name = "Colonial Charter", Blurb = "Lets you run a seventh colony.", CostData = 500, CostAlloy = 180, Seconds = 3600, Prereqs = new[] { 8, 18 }, Effect = EffectKind.ColonySlots, Value = 1 });
             // Added in v0.12.0: gas giants become settleable.
             c.Research.Add(new ResearchDef { Id = ResearchOrbitalPlatforms, Branch = D, Name = "Orbital Platforms", Blurb = "Lets you settle gas giants with platforms in orbit. Gas Harvesters there sell atmospheric gases for credits, and generators run 50% stronger.", CostData = 300, CostAlloy = 120, Seconds = 1800, Prereqs = new[] { 5, 14 }, Effect = EffectKind.OrbitalPlatforms, Value = 0 });

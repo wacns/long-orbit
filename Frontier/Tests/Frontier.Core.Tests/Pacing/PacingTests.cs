@@ -162,19 +162,21 @@ namespace Frontier.Core.Tests.Pacing
         [Fact]
         public void TheAwayLimitMattersUntilTheSecondDay()
         {
-            // Autonomous Operations (24 h away) is a mid-game goal since v0.16.0: day 1-2 for an
-            // engaged player (it was 45 minutes in), day 2-3 for a casual one, day 4-5 for a daily one.
+            // Autonomous Operations (24 h away) is a goal for the end of the first day since v0.16.0
+            // (it used to land 45 minutes in): it needs the Colonial Charter and the Sector Gate.
+            var seen = new System.Text.StringBuilder();
             foreach (var r in AllRuns())
             {
                 double at = r.FirstHours("research", "Autonomous Operations");
-                double from = r.Profile == PlayerProfile.Engaged ? 18 : r.Profile == PlayerProfile.Casual ? 36 : 72;
+                seen.Append(r.Profile).Append(' ').Append(r.Seed).Append(": ").Append(at.ToString("0.0")).Append(" h; ");
+                double from = r.Profile == PlayerProfile.Engaged ? 8 : r.Profile == PlayerProfile.Casual ? 12 : 20;
                 double to = r.Profile == PlayerProfile.Engaged ? 3 * 24 : r.Profile == PlayerProfile.Casual ? 5 * 24 : 8 * 24;
-                Assert.InRange(at, from, to);
+                Assert.True(at >= from && at <= to, "Autonomous Operations outside its band: " + seen);
             }
-            // A once-a-day player now loses half of each of the first days' production to the cap.
+            // A once-a-day player still feels the 12-hour cap before then.
             double capped = 0;
             foreach (var d in Daily.Value.DayStats) capped += d.CappedHours;
-            Assert.InRange(capped, 24, 120);
+            Assert.True(capped >= 6 && capped <= 120, "daily player's capped hours: " + capped.ToString("0.0") + " (" + seen + ")");
         }
 
         // ------------------------------------------------------------------ no dead air

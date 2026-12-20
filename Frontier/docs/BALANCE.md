@@ -97,17 +97,21 @@ splitting an interval never changes the result (`ReserveTests`).
 
 | | Before | After |
 |---|---|---|
-| Autonomous Operations (24 h) | 80 data, 20 alloy, 5 min, needs Deep Storage | 150K data, 400 alloy, 90 min, needs Colonial Charter and Sector Gate |
-| Long Watch (36 h) | 300 data, 100 alloy, 40 min | 200K data, 600 alloy, 90 min |
+| Autonomous Operations (24 h) | 80 data, 20 alloy, 5 min, needs Deep Storage | 1,200 data, 400 alloy, 90 min, needs Colonial Charter and Sector Gate |
+| Long Watch (36 h) | 300 data, 100 alloy, 40 min | 1,500 data, 600 alloy, 90 min |
 
 - **Why the time could not grow:** `ResearchTreeTests` pins every project at 90 minutes at most,
   and at least as long and as dear as its prerequisites. That rules out a longer project, and
   Long Watch has to follow.
 - **Why prerequisites alone were not enough:** an engaged player finishes the whole tree on day
   1, so the latest prerequisites (Sector Gate, Colonial Charter) still left it 15 hours in.
-- **Why so much data:** data piles up with nothing to spend it on. A sweep from 1,500 to 300K
-  data showed no effect below about 50K; 150K puts it on day 1-1.2 for an engaged player.
-  Casual and daily players are held back by the prerequisites and their visits, not the data.
+- **Why the price stays in scale:** a sweep from 1,500 to 300K data showed that only a price of
+  150K or so would push an engaged player past the first day (day 1.0-1.2), because data piles
+  up with nothing to spend it on. That price would be out of scale with the rest of the tree
+  (at most 800) and would look broken in the Research tab, for a gain of about 10 hours for one
+  profile. Casual and daily players are held back by the prerequisites and their visits, not by
+  the price: they lose the same hours to the cap either way. So the price is 1,200 data, just
+  above the tree's other late projects, and the prerequisites do the work.
 
 ## Pacing before and after
 
@@ -130,7 +134,7 @@ research order). It reproduces the v0.15.0 report exactly. "After" is v0.16.0 wi
 | First megaproject stage | - → d1.0-d1.2 | - → d1.0-d2.0 | - → d1.5-d3.5 |
 | Megaproject stages / projects done by day 29 | - → 13-19 / 2-3 | - → 24-30 / 4-6 | - → 13-18 / 2-3 |
 | First project complete | - → d13.7-d19.9 | - → d6.9-d10.4 | - → d8.9-d9.9 |
-| Autonomous Operations | 45 min → d1.0-d1.2 | 45 min → d2.6 | 45 min → d4.5 |
+| Autonomous Operations | 45 min → about 15 h | 45 min → d2.6 | 45 min → d4.5 |
 | Production lost to the away limit (30 days) | 0 → 0 h | 0 → 4 h | 0-1 → 60 h |
 | Production income, day 1 / 29 (per hour) | 0.6-1.0M / 0.9-1.1M → 0.8-1.1M / 1.4-1.7M | 0.3-0.6M / 1.0-1.2M → 0.3-0.6M / 1.5-1.8M | 0.3-0.6M / 0.9-1.2M → 0.2-0.3M / 1.4-1.6M |
 | All 16 contracts, station 5 | unchanged (50m-1.3h, 44m-1.1h) | unchanged | unchanged |
@@ -175,8 +179,8 @@ What it shows:
   - Casual: three projects by day 30 and at most 150M banked.
   - Daily: one project by day 30.
 - `TheAwayLimitMattersUntilTheSecondDay`:
-  - Autonomous Operations on day 0.75-3 (Engaged), 1.5-5 (Casual), 3-8 (Daily);
-  - a daily player loses 24-120 hours to the limit.
+  - Autonomous Operations from hour 8 (Engaged), 12 (Casual) or 20 (Daily), and by day 3, 5 or 8;
+  - a daily player loses 6-120 hours to the limit.
 
 **Bands moved**, each because alloy is now sold above a reserve (the bands had been set by alloy
 stalls):
@@ -202,9 +206,9 @@ stalls):
 - **Engaged dead air.** Up to a quarter of late check-ins of an engaged player find nothing to
   buy: a stage is under way and the next jump waits for a scout or credits. Smaller things to
   buy late (for example a scout or hauler upgrade line) would fill them.
-- **Autonomous Operations costs 150K data.** That is out of scale with the rest of the tree
-  (at most 800), because data piles up with no sink until megaprojects. A later pass could
-  rescale data across the board.
+- **Data piles up.** Data has no sink until megaprojects, so data prices in the research tree
+  barely slow anyone. A later pass could rescale data across the board, after which Autonomous
+  Operations could again be held back by price.
 - **Faster mid-game for casual and daily players.** Without the alloy wall, station 10 and
   maxed facilities come one to two weeks earlier for them. That is the point of the reserve,
   but those ladders are now shorter than the v0.14.0 pass intended.
