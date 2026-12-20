@@ -23,7 +23,7 @@ namespace Frontier.Core.Tests.Pacing
         {
             var c = GameConfig.CreateDefault();
             c.UpgradeSteepGrowthPermille = 1000;
-            c.StationCreditGrowthPermille = 1800;
+            c.StationSteepGrowthPermille = 1000;
             c.CommissionMaxSteps = 60;
             return c;
         }
@@ -70,8 +70,9 @@ namespace Frontier.Core.Tests.Pacing
             if (string.IsNullOrEmpty(path)) return;
             var variants = new System.Collections.Generic.List<Tuple<string, Action<GameConfig>>>
             {
-                Tuple.Create<string, Action<GameConfig>>("before", c => { c.UpgradeSteepGrowthPermille = 1000; c.StationCreditGrowthPermille = 1800; c.CommissionMaxSteps = 60; }),
                 Tuple.Create<string, Action<GameConfig>>("current", c => { }),
+                Tuple.Create<string, Action<GameConfig>>("station steep 3000", c => { c.StationSteepGrowthPermille = 3000; }),
+                Tuple.Create<string, Action<GameConfig>>("station steep 3800", c => { c.StationSteepGrowthPermille = 3800; }),
             };
             using (var w = new StreamWriter(path))
             {

@@ -185,7 +185,7 @@ namespace Frontier.Core
         // 5: the command station can be upgraded (v0.8.0).
         // 6: orbital platforms on gas giants and the Gas Harvester (v0.12.0).
         // 7: milestones (v0.13.0).
-        // 8: balance pass (v0.14.0): facility levels 6-10, station levels and commissions (docs/BALANCE.md).
+        // 8: balance pass (v0.14.0): facility levels 6-10, station levels 7-10 and commissions (docs/BALANCE.md).
         public int RulesVersion = 8;
         public int GenVersion = 1;
 
@@ -284,12 +284,14 @@ namespace Frontier.Core
         // Command station upgrades (v0.8.0). The cost of reaching level L (2..StationMaxLevel) grows
         // from the level 2 price by the growth factor for every level after 2; so does the time,
         // from 60 seconds at level 2 to about two hours at level 10 (before research).
-        // Credits grow 3.3x a level since v0.14.0 (1.8x before, when level 10 cost 165K, under
-        // an hour of a built-up economy): level 5 about 54K, level 10 about 21M, a goal for the
-        // second week rather than the first evening.
+        // From level 7 the credits grow by StationSteepGrowthPermille as well (v0.14.0): levels 2-6
+        // keep their first-session prices, level 10 costs about 21M instead of 165K (under ten
+        // minutes of a built-up economy), a goal for the second week rather than the first evening.
         public int StationMaxLevel = 10;
         public long StationBaseCredits = 1500;
-        public int StationCreditGrowthPermille = 3300;
+        public int StationCreditGrowthPermille = 1800;
+        public int StationSteepFromLevel = 6;
+        public int StationSteepGrowthPermille = 3400;
         public long StationBaseAlloy = 40;
         public int StationAlloyGrowthPermille = 1600;
         public int StationBaseSeconds = 60;
@@ -611,7 +613,12 @@ namespace Frontier.Core
         public long JumpCostAlloy(int systems) { return JumpAlloyPerSystem * systems; }
 
         /// <summary>Credits to upgrade the command station to <paramref name="targetLevel"/> (2 or more).</summary>
-        public long StationUpgradeCredits(int targetLevel) { return GrowCeil(StationBaseCredits, StationCreditGrowthPermille, Math.Max(0, targetLevel - 2)); }
+        public long StationUpgradeCredits(int targetLevel)
+        {
+            long cost = GrowCeil(StationBaseCredits, StationCreditGrowthPermille, Math.Max(0, targetLevel - 2));
+            if (targetLevel > StationSteepFromLevel) cost = GrowCeil(cost, StationSteepGrowthPermille, targetLevel - StationSteepFromLevel);
+            return cost;
+        }
 
         /// <summary>Station alloy to upgrade the command station to <paramref name="targetLevel"/> (2 or more).</summary>
         public long StationUpgradeAlloy(int targetLevel) { return GrowCeil(StationBaseAlloy, StationAlloyGrowthPermille, Math.Max(0, targetLevel - 2)); }

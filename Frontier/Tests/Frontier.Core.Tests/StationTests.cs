@@ -102,9 +102,9 @@ namespace Frontier.Core.Tests
         {
             var c = GameConfig.CreateDefault();
             Assert.Equal(10, c.StationMaxLevel);
-            // Index = target level. Credits 1500 x 3.3 per level (1.8 before the v0.14.0 balance pass,
-            // see docs/BALANCE.md), alloy 40 x 1.6, time 60 s x 1.82 (rounded up each step).
-            long[] credits = { 0, 0, 1500, 4950, 16335, 53906, 177890, 587037, 1937223, 6392836, 21096359 };
+            // Index = target level. Credits 1500 x 1.8 per level, and from level 7 x 3.4 more per level
+            // (v0.14.0 balance pass, docs/BALANCE.md), alloy 40 x 1.6, time 60 s x 1.82 (rounded up each step).
+            long[] credits = { 0, 0, 1500, 2700, 4860, 8748, 15747, 96373, 589805, 3609610, 22090861 };
             long[] alloy = { 0, 0, 40, 64, 103, 165, 264, 423, 677, 1084, 1735 };
             long[] seconds = { 0, 0, 60, 110, 201, 366, 667, 1214, 2210, 4023, 7322 };
             for (int level = 2; level <= c.StationMaxLevel; level++)

@@ -586,35 +586,38 @@ namespace Frontier.Core
         private ContractDef MakeCommission(int contractIndex)
         {
             int n = contractIndex - Config.Contracts.Count;
-            int round = Math.Min(n / 4, Config.CommissionMaxSteps);
+            // The round keeps counting (it numbers the title); targets and rewards grow only for
+            // the first CommissionMaxSteps rounds.
+            int round = n / 4;
+            int steps = Math.Min(round, Config.CommissionMaxSteps);
             CommissionKind kind = KindOf(contractIndex);
             long target, credits, data;
             string textKey;
             switch (kind)
             {
                 case CommissionKind.Alloy:
-                    target = GameConfig.GrowCeil(150, Config.CommissionGrowthPermille, round);
+                    target = GameConfig.GrowCeil(150, Config.CommissionGrowthPermille, steps);
                     textKey = "commission.alloy";
                     credits = 1200; data = 40;
                     break;
                 case CommissionKind.Ore:
-                    target = GameConfig.GrowCeil(2500, Config.CommissionGrowthPermille, round);
+                    target = GameConfig.GrowCeil(2500, Config.CommissionGrowthPermille, steps);
                     textKey = "commission.ore";
                     credits = 1000; data = 30;
                     break;
                 case CommissionKind.Credits:
-                    target = GameConfig.GrowCeil(6000, Config.CommissionGrowthPermille, round);
+                    target = GameConfig.GrowCeil(6000, Config.CommissionGrowthPermille, steps);
                     textKey = "commission.credits";
                     credits = 0; data = 80;
                     break;
                 default:
-                    target = GameConfig.GrowCeil(150, Config.CommissionGrowthPermille, round);
+                    target = GameConfig.GrowCeil(150, Config.CommissionGrowthPermille, steps);
                     textKey = "commission.data";
                     credits = 1500; data = 0;
                     break;
             }
-            credits = credits == 0 ? 0 : GameConfig.GrowCeil(credits, Config.CommissionRewardGrowthPermille, round);
-            data = data == 0 ? 0 : GameConfig.GrowCeil(data, Config.CommissionRewardGrowthPermille, round);
+            credits = credits == 0 ? 0 : GameConfig.GrowCeil(credits, Config.CommissionRewardGrowthPermille, steps);
+            data = data == 0 ? 0 : GameConfig.GrowCeil(data, Config.CommissionRewardGrowthPermille, steps);
             var def = new ContractDef
             {
                 Index = contractIndex,

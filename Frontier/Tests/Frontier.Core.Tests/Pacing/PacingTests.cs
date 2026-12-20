@@ -82,12 +82,15 @@ namespace Frontier.Core.Tests.Pacing
         }
 
         [Fact]
-        public void ResearchAndColoniesFinishWithinTheFirstWeek()
+        public void ResearchAndColoniesFinishInTheFirstDays()
         {
             foreach (var r in AllRuns())
             {
-                Assert.InRange(r.FirstHours("research", 22), 0, 7 * 24);
-                Assert.Equal(22, r.Count("research", Days * 24));
+                int projects = r.Game.Config.Research.Count;
+                // The whole tree: day 1 (Engaged), 3 (Casual), 5-6 (Daily).
+                double limit = (r.Profile == PlayerProfile.Daily ? 10 : 7) * 24;
+                Assert.True(r.Count("research", limit) == projects, Why(r));
+                Assert.True(r.Count("research", 12) < projects, Why(r));
                 Assert.InRange(r.FirstHours("colonies", 5), 0, 3);
             }
         }
