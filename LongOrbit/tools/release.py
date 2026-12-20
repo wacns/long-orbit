@@ -39,6 +39,9 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import source_feed  # noqa: E402  (next to this script)
+
 APP_ROOT = Path(__file__).resolve().parent.parent
 REPO_ROOT = APP_ROOT.parent
 PROJECT = APP_ROOT / "Client.Unity"
@@ -333,7 +336,7 @@ def release_notes(version: str, sha: str, assets: list[Path], skipped_ios: bool)
         elif asset.suffix == ".apk":
             rows.append(f"| `{asset.name}` | Android 8.0+ (ARM64) | Signed with the Android debug key: installs directly, not a store build. |")
         elif asset.suffix == ".ipa":
-            rows.append(f"| `{asset.name}` | iOS 16+ (ARM64) | Unsigned. The tool you install it with has to sign it. |")
+            rows.append(f"| `{asset.name}` | iOS 16+ (ARM64) | Ad-hoc signed, not for direct install: the tool you install it with (SideStore, LiveContainer, Sideloadly...) signs it with your own Apple ID. |")
     status = [
         "- **Windows** passes the project's automated checks, including a run of this exact packaged build.",
         "- **Android and iOS** are built and inspected automatically but **have not been run on a device**.",
@@ -347,6 +350,7 @@ def release_notes(version: str, sha: str, assets: list[Path], skipped_ios: bool)
         "## Downloads", "",
         "| File | Platform | Notes |", "|---|---|---|", *rows, "",
         "`SHA256SUMS.txt` lists the checksums.", "",
+        f"iOS installers can follow every release through the source feed: `{source_feed.FEED_URL}`", "",
         "## Status", "", *status, "",
         f"See [CHANGELOG.md](https://github.com/{REPO}/blob/main/CHANGELOG.md) for earlier versions.", "",
     ])
@@ -371,6 +375,27 @@ def publish(tag: str, sha: str, notes: str, assets: list[Path]) -> None:
         if digest != hashlib.sha256(asset.read_bytes()).hexdigest():
             raise ReleaseError(f"downloaded {asset.name} does not match what was built")
     log("anonymous downloads match the published checksums")
+
+
+def update_source_feed(tag: str) -> None:
+    """Regenerates the iOS source feed from the published releases and commits it to main.
+
+    Installers read the feed from the repository (raw URL), so it is pushed straight away. The
+    release itself is already public by now: a failure here is reported but not fatal, and the
+    feed can be refreshed by running source_feed.py --write and committing the result.
+    """
+    try:
+        path = source_feed.write_feed()
+        rel = path.relative_to(REPO_ROOT).as_posix()
+        if not git("status", "--porcelain", "--", rel, check=False):
+            log("source feed unchanged")
+            return
+        git("add", "--", rel)
+        git("commit", "-m", f"Source feed: {tag}", "--", rel)
+        git("push", "origin", "main")
+        log("source feed updated: " + source_feed.FEED_URL)
+    except (RuntimeError, ReleaseError, subprocess.CalledProcessError) as error:
+        log("WARNING: the source feed was not updated: " + str(error))
 
 
 def main() -> int:
@@ -420,6 +445,8 @@ def main() -> int:
             log("dry run: nothing published. Artifacts are in " + str(OUT))
         else:
             publish(tag, sha, notes, assets)
+            if not args.skip_ios:
+                update_source_feed(tag)
         log(f"done in {(time.time() - started) / 60:.0f} minutes")
         return 0
     except ReleaseError as error:

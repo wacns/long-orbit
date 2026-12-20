@@ -1,11 +1,11 @@
-# Compiles the Unity iOS export on a GitHub-hosted Mac and packages an UNSIGNED .ipa.
+# Compiles the Unity iOS export on a GitHub-hosted Mac and packages an ad-hoc signed .ipa.
 #
 # Unity exports the Xcode project on Windows (LongOrbit > Export iOS Xcode Project). That export is
 # zipped and attached to a release; this workflow downloads it, builds it with code signing
-# switched off, and uploads the .ipa as a workflow artifact.
+# switched off, ad-hoc signs the app, and uploads the .ipa as a workflow artifact.
 #
-# An unsigned .ipa cannot be installed as-is. The tool that installs it (for example a sideloading
-# tool using your own Apple ID) has to sign it.
+# An ad-hoc signed .ipa cannot be installed as-is either. The tool that installs it (for example a
+# sideloading tool using your own Apple ID) re-signs it.
 name: iOS unsigned IPA
 
 on:
@@ -59,10 +59,28 @@ jobs:
             build | tee "$RUNNER_TEMP/xcodebuild.log" | grep -E "error:|warning: unable|BUILD |^=== |Ld |CompileC .*Il2Cpp.*0\.cpp" || true
           grep -q "BUILD SUCCEEDED" "$RUNNER_TEMP/xcodebuild.log"
 
+      # Ad-hoc signing (no certificate, no Apple account) gives the app a code signature, as most
+      # sideloadable IPAs have. It does not make the app installable by itself: the installing
+      # tool still re-signs it with the user's own identity. Some installers (LiveContainer among
+      # them) look for an existing signature before offering to install.
+      - name: Ad-hoc sign
+        run: |
+          APP=$(find "$RUNNER_TEMP/derived/Build/Products/Release-iphoneos" -maxdepth 1 -name '*.app' | head -n 1)
+          test -n "$APP"
+          # Inside out: nested frameworks and libraries first, then the app itself.
+          if [ -d "$APP/Frameworks" ]; then
+            find "$APP/Frameworks" -maxdepth 1 \( -name '*.framework' -o -name '*.dylib' \) -print0 |
+              while IFS= read -r -d '' item; do codesign --force --sign - --timestamp=none "$item"; done
+          fi
+          codesign --force --sign - --timestamp=none "$APP"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          codesign -dv "$APP" 2>&1 | grep -E "Identifier|Signature|CodeDirectory" || true
+
       - name: Package the .ipa
         run: |
           APP=$(find "$RUNNER_TEMP/derived/Build/Products/Release-iphoneos" -maxdepth 1 -name '*.app' | head -n 1)
           test -n "$APP"
+          test -d "$APP/_CodeSignature"
           mkdir Payload
           cp -R "$APP" Payload/
           zip -qry LongOrbit-unsigned.ipa Payload

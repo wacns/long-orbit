@@ -3,6 +3,15 @@
 Every release is listed here, newest first. The text under a version heading becomes that
 release's notes on GitHub.
 
+## v0.25.0 - 2026-12-20
+
+Easier to install on iPhone.
+
+### What's Changed
+
+- The iOS download is now ad-hoc signed, like most sideloadable apps; some installers look for a signature before they offer to install. You still install it with your own Apple ID through SideStore, LiveContainer, Sideloadly or a similar tool.
+- Long Orbit has its own source feed for iOS installers: add https://raw.githubusercontent.com/wacns/long-orbit/main/LongOrbit/source/long-orbit.json once in SideStore, AltStore, LiveContainer or Feather, and new versions appear there as they are released.
+
 ## v0.24.0 - 2026-12-20
 
 Keep building while you're away.
