@@ -46,14 +46,54 @@ namespace LongOrbit.Core.Tests
             colony = g.FindColonyOnBody(rocky);
             Assert.Equal(Err.Ok, g.Build(colony.Id, 0, FacilityType.Generator, now));
             Assert.Equal(Err.Ok, g.Build(colony.Id, 1, FacilityType.Extractor, now));
-            now += 60_000; g.Settle(now, true);
+            // 20 s: both built, and the player launches the waiting hauler before the Autopilot would (v0.29.0).
+            now += 20_000; g.Settle(now, true);
             Assert.Equal(Err.Ok, g.ClaimContract(now));
-            int hauler = 0;
-            foreach (var s in g.State.Ships) if (s.Role == ShipRole.Hauler) hauler = s.Id;
-            Assert.Equal(Err.Ok, g.AssignRoute(hauler, colony.Id, 0, Res.Ore, now));
+            Assert.Equal(Err.Ok, g.LaunchFirstHauler(now));
             for (int i = 0; i < 60 && g.State.ContractIndex < 4; i++) { now += 30_000; g.Settle(now, true); g.ClaimContract(now); }
             Assert.Equal(4, g.State.ContractIndex);
             return g;
+        }
+
+        /// <summary>
+        /// Supply Line (v0.29.0): while the starting hauler waits for its first launch, the guide
+        /// opens the Fleet tab and points at the hauler's launch control; once it is launched, it waits
+        /// for the ore. Without a waiting hauler (an older game) it uses the route editor as before.
+        /// </summary>
+        [Fact]
+        public void SupplyLinePointsAtTheLaunchWhileTheHaulerWaits()
+        {
+            long now, extractorEnd; Colony colony;
+            var g = V029.ToPowerUp(null, out now, out colony, out extractorEnd);
+            now = extractorEnd + 1000;
+            g.Settle(now, true);
+            Assert.Equal(Err.Ok, g.ClaimContract(now));   // Power Up
+            Assert.Equal(3, g.State.ContractIndex);
+            Assert.NotNull(g.LaunchableHauler());
+
+            var t = Guide.Next(g, Ui());
+            Assert.Equal("tab-fleet", t.Button);
+            Assert.Equal(Strings.T("guide.launch.open_fleet"), t.Hint);
+            t = Guide.Next(g, Ui(GuideTab.Fleet));
+            Assert.Equal("hauler-launch-1", t.Button);
+            Assert.Equal(Strings.T("guide.launch.hold"), t.Hint);
+
+            Assert.Equal(Err.Ok, g.LaunchFirstHauler(now));
+            t = Guide.Next(g, Ui(GuideTab.Fleet));
+            Assert.Equal(GuideKind.None, t.Kind);
+            Assert.Equal(Strings.T("guide.supply.wait"), t.Hint);
+
+            // The same moment in a game with no launch to wait for: the route editor.
+            var config = GameConfig.CreateDefault();
+            config.AutopilotDelaySeconds = 0;
+            var old = V029.ToPowerUp(config, out now, out colony, out extractorEnd);
+            now = extractorEnd + 1000;
+            old.Settle(now, true);
+            Assert.Equal(Err.Ok, old.ClaimContract(now));
+            Assert.Null(old.LaunchableHauler());
+            Assert.Equal("tab-fleet", Guide.Next(old, Ui()).Button);
+            Assert.Equal(Strings.T("guide.route.open_fleet"), Guide.Next(old, Ui()).Hint);
+            Assert.Equal("route-edit-1", Guide.Next(old, Ui(GuideTab.Fleet)).Button);
         }
 
         [Fact]

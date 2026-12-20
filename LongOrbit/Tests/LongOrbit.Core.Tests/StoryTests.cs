@@ -291,12 +291,11 @@ namespace LongOrbit.Core.Tests
             var colony = g.FindColonyOnBody(rocky);
             Assert.Equal(Err.Ok, g.Build(colony.Id, 0, FacilityType.Generator, now));
             Assert.Equal(Err.Ok, g.Build(colony.Id, 1, FacilityType.Extractor, now));
-            now += 60_000;
+            // 20 s: both built; the player launches the waiting hauler before the Autopilot would (v0.29.0).
+            now += 20_000;
             g.Settle(now, true);
             Assert.Equal(Err.Ok, g.ClaimContract(now));
-            int hauler = 0;
-            foreach (var ship in s.Ships) if (ship.Role == ShipRole.Hauler) hauler = ship.Id;
-            Assert.Equal(Err.Ok, g.AssignRoute(hauler, colony.Id, 0, Res.Ore, now));
+            Assert.Equal(Err.Ok, g.LaunchFirstHauler(now));
             Story.RetireTips(g);
 
             // Supply Line: the first ore is sold on arrival, so the selling note is due.
