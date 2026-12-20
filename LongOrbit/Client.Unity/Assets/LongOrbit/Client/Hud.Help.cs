@@ -40,10 +40,10 @@ namespace LongOrbit.Client
             Text(head, Strings.T("hud.help.title"), "h1");
             Text(content, Strings.T("hud.help.intro"), "sub");
 
-            HelpSection(content, HudIcons.ForRes(Res.Credits), Strings.T("res.credits"), Strings.T("hud.help.credits"));
-            HelpSection(content, HudIcons.ForRes(Res.Ore), Strings.T("res.ore"), Strings.T("hud.help.ore"));
-            HelpSection(content, HudIcons.ForRes(Res.Alloy), Strings.T("res.alloy"), Strings.T("hud.help.alloy"));
-            HelpSection(content, HudIcons.ForRes(Res.Data), Strings.T("res.data"), Strings.T("hud.help.data"));
+            HelpResource(content, Res.Credits, Strings.T("res.credits"), Strings.T("hud.help.credits"));
+            HelpResource(content, Res.Ore, Strings.T("res.ore"), Strings.T("hud.help.ore"));
+            HelpResource(content, Res.Alloy, Strings.T("res.alloy"), Strings.T("hud.help.alloy"));
+            HelpResource(content, Res.Data, Strings.T("res.data"), Strings.T("hud.help.data"));
             HelpSection(content, IconId.Info, Strings.T("hud.help.tabs_title"), Strings.T("hud.help.tabs"));
 
             var away = HelpSection(content, IconId.Timer, Strings.T("hud.command.away"), Strings.F("hud.command.away_text", G.AccrualCapTicks() / 3600));
@@ -91,13 +91,34 @@ namespace LongOrbit.Client
             return section;
         }
 
+        /// <summary>A resource's section, its icon in the resource bar's own colour for it (white under high contrast).</summary>
+        private static void HelpResource(VisualElement parent, Res res, string title, string text)
+        {
+            var section = Add(parent, "inner");
+            Color tone = HelpResColor(res);
+            HelpHeading(section, HudIcons.ForRes(res), title, tone, Color.Lerp(tone, Color.white, 0.45f));
+            Text(section, text, "sub");
+        }
+
+        /// <summary>The resource colours of the resource bar (Hud.BuildResourceBar).</summary>
+        private static Color HelpResColor(Res res)
+        {
+            switch (res)
+            {
+                case Res.Credits: return new Color(1f, 0.84f, 0.42f);
+                case Res.Ore: return new Color(0.96f, 0.65f, 0.14f);
+                case Res.Alloy: return new Color(0.55f, 0.75f, 1f);
+                default: return new Color(0.21f, 0.82f, 0.78f);
+            }
+        }
+
         /// <summary>A section heading led by its icon; the heading wraps beside the icon at large text sizes.</summary>
-        private static void HelpHeading(VisualElement section, IconId icon, string title)
+        private static void HelpHeading(VisualElement section, IconId icon, string title, Color? a = null, Color? b = null)
         {
             var head = Add(section, "row-left");
             head.pickingMode = PickingMode.Ignore;
             head.style.flexWrap = Wrap.NoWrap;
-            OverlayIcon(head, icon, HelpSectionIcon);
+            OverlayIcon(head, icon, HelpSectionIcon, a, b);
             var label = Text(head, title, "h2");
             label.style.flexShrink = 1;
             label.style.whiteSpace = WhiteSpace.Normal;

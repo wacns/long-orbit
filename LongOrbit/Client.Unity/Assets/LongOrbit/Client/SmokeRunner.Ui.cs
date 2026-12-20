@@ -12,7 +12,9 @@ namespace LongOrbit.Client
     /// rest, a colony world's drawer, a building site's build menu, the Command tab, Larger text
     /// with high contrast, and the loading screen drawn over the HUD. Each is a 1080x1920 HiShot,
     /// taken after the HUD's own entrance and counter motions have settled, and each leaves the
-    /// Map tab with nothing selected, the home system in view and the settings as they were.
+    /// Map tab with nothing selected, the star system that was in view when they began, the usual
+    /// system camera and the settings as they were. A world in another system is shown by
+    /// switching to that system first, as the orbital section does.
     /// Checks: the resource bar and every tab carry their icons, no text shows a missing key, the
     /// HUD fits at Larger text with high contrast, and the loading preview is whole and on top.
     /// </summary>
@@ -24,6 +26,9 @@ namespace LongOrbit.Client
         private static readonly string[] UiResIcons = { "res-icon-credits", "res-icon-ore", "res-icon-alloy", "res-icon-data" };
         private static readonly string[] UiTabs = { "map", "colonies", "fleet", "research", "command" };
 
+        /// <summary>The star system in view when the HUD shots began; every shot goes back to it.</summary>
+        private int _uiView = -1;
+
         partial void AddUiShots(List<Func<IEnumerator>> shots)
         {
             shots.Add(UiShotStart);
@@ -34,9 +39,10 @@ namespace LongOrbit.Client
             shots.Add(UiShotLoading);
         }
 
-        /// <summary>Back to the plain map: no galaxy, no close-up, the home system, nothing selected.</summary>
+        /// <summary>Back to the plain map: no galaxy, no close-up, the system the shots began in, nothing selected.</summary>
         private IEnumerator UiPlainMap()
         {
+            if (_uiView < 0) _uiView = _app.ViewSystem;
             if (_app.GalaxyOpen) _app.CloseGalaxy();
             if (_app.FocusedBody >= 0)
             {
@@ -44,7 +50,7 @@ namespace LongOrbit.Client
                 _app.BackToSystem();
             }
             _app.ClearSelection();
-            if (_app.ViewSystem != 0) _app.SwitchSystem(0);
+            if (_app.ViewSystem != _uiView) _app.SwitchSystem(_uiView);
             _app.SetTab(Tab.Map);
             _app.ClearSelection();
             _app.World.OnFocusChanged();   // the usual system camera
@@ -80,6 +86,7 @@ namespace LongOrbit.Client
             int world = UiColonyWorld();
             Check(world >= 0, "a colony world to show in the drawer (" + world + ")");
             if (world < 0) yield break;
+            yield return UiViewSystemOf(world);
             _app.SelectBody(world);
             yield return new WaitForSecondsRealtime(UiSettleSeconds);
             Check(_app.SelectedBody == world && _app.Tab == Tab.Map, "the colony world's drawer is open for its HUD shot");
@@ -99,6 +106,7 @@ namespace LongOrbit.Client
                 Check(true, "build menu shot skipped: no colony of this run has a free building site");
                 yield break;
             }
+            yield return UiViewSystemOf(body);
             _app.FocusBody(body);
             _app.SelectSlot(slot);
             yield return new WaitForSecondsRealtime(1.3f);   // the close-up camera, as in the opening's build shots
@@ -135,7 +143,11 @@ namespace LongOrbit.Client
             bool contrast0 = Settings.HighContrast, markers0 = Settings.StatusMarkers;
             yield return UiPlainMap();
             int world = UiColonyWorld();
-            if (world >= 0) _app.SelectBody(world);
+            if (world >= 0)
+            {
+                yield return UiViewSystemOf(world);
+                _app.SelectBody(world);
+            }
             Settings.TextSize = TextSize.Larger;
             Settings.HighContrast = true;
             Settings.StatusMarkers = true;
@@ -174,9 +186,19 @@ namespace LongOrbit.Client
             yield return UiPlainMap();
         }
 
+        /// <summary>Shows the star system a world belongs to (built and framed) before it is selected or focused.</summary>
+        private IEnumerator UiViewSystemOf(int bodyId)
+        {
+            int system = WorldGenerator.SystemOf(bodyId);
+            if (_app.ViewSystem == system) yield break;
+            _app.SwitchSystem(system);
+            _app.SetTab(Tab.Map);
+            yield return new WaitForSecondsRealtime(1.0f);
+        }
+
         // ------------------------------------------------------------------ finding things to show
 
-        /// <summary>The rocky world's colony (the first one of the run), else any colony in the home system, else any colony; -1 if none.</summary>
+        /// <summary>The rocky world's colony (the first one of the run), else any colony in the system in view, else any colony; -1 if none.</summary>
         private int UiColonyWorld()
         {
             int rocky = BodyOfType(BodyType.Rocky);
@@ -184,21 +206,25 @@ namespace LongOrbit.Client
             int any = -1;
             foreach (var c in G.State.Colonies)
             {
-                if (WorldGenerator.SystemOf(c.BodyId) == 0) return c.BodyId;
+                if (WorldGenerator.SystemOf(c.BodyId) == _app.ViewSystem) return c.BodyId;
                 if (any < 0) any = c.BodyId;
             }
             return any;
         }
 
-        /// <summary>An unlocked, empty building site: on a surface colony if any has one, else on an orbital one.</summary>
+        /// <summary>
+        /// An unlocked, empty building site, preferring the system in view and surface colonies:
+        /// surface here, orbital here, surface elsewhere, orbital elsewhere.
+        /// </summary>
         private void UiEmptySite(out int body, out int slot)
         {
             body = -1;
             slot = -1;
-            for (int pass = 0; pass < 2 && body < 0; pass++)
+            for (int pass = 0; pass < 4 && body < 0; pass++)
                 foreach (var c in G.State.Colonies)
                 {
-                    if (G.IsOrbitalColony(c) != (pass == 1)) continue;
+                    bool here = WorldGenerator.SystemOf(c.BodyId) == _app.ViewSystem;
+                    if (here != (pass < 2) || G.IsOrbitalColony(c) != (pass % 2 == 1)) continue;
                     int open = G.UnlockedSlots(c);
                     for (int s = 0; s < open; s++)
                         if (G.FindFacility(c, s) == null)

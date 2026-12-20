@@ -385,12 +385,15 @@ namespace LongOrbit.Client
             return label;
         }
 
-        /// <summary>A two-tone icon with a gap after it, white under high contrast (set when built, like every inline colour here).</summary>
-        private static VisualElement OverlayIcon(VisualElement parent, IconId id, float px)
+        /// <summary>
+        /// A two-tone icon with a gap after it: the given tones, else gold and teal; white under high
+        /// contrast (set when built, like every inline colour here).
+        /// </summary>
+        private static VisualElement OverlayIcon(VisualElement parent, IconId id, float px, Color? first = null, Color? second = null)
         {
             bool contrast = Settings.HighContrast;
-            Color a = contrast ? Color.white : OverlaySkin(HudSkin.Gold, new Color32(255, 214, 107, 255));
-            Color b = contrast ? Color.white : OverlaySkin(HudSkin.Teal, new Color32(53, 208, 200, 255));
+            Color a = contrast ? Color.white : first ?? OverlaySkin(HudSkin.Gold, new Color32(255, 214, 107, 255));
+            Color b = contrast ? Color.white : second ?? OverlaySkin(HudSkin.Teal, new Color32(53, 208, 200, 255));
             var icon = HudIcons.Make(id, px, a, b);
             icon.style.marginRight = 12f;
             parent.Add(icon);

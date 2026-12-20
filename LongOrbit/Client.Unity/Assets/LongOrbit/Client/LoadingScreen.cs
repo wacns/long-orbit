@@ -410,8 +410,9 @@ namespace LongOrbit.Client
                 ? new TextShadow { offset = new Vector2(0f, 2f), blurRadius = 2f, color = new Color(0f, 0f, 0f, 0.9f) }
                 : new TextShadow { offset = Vector2.zero, blurRadius = 10f, color = new Color(act.r, act.g, act.b, 0.45f) };
 
-            // Track: a recessed near-opaque surface with a hairline; under high contrast a light track with a solid edge.
-            Color surface = SkinColor(HudSkin.Surface0, new Color(0.03f, 0.043f, 0.125f, 0.94f));
+            // Track: the raised surface tone (lighter than the sky, so the part still to fill is seen)
+            // with a hairline; under high contrast a light track with a solid edge.
+            Color surface = SkinColor(HudSkin.Surface2, new Color(0.118f, 0.149f, 0.361f, 0.92f));
             _track.style.backgroundColor = contrast ? new Color(1f, 1f, 1f, 0.28f) : new Color(surface.r, surface.g, surface.b, 1f);
             Border(_track, contrast ? 3f : 1f, contrast ? new Color32(200, 210, 255, 230) : (Color)SkinColor(HudSkin.Border, new Color32(120, 150, 255, 90)));
 
