@@ -302,10 +302,11 @@ namespace Frontier.Client
         /// <summary>Night-side city lights on a world with a colony, wider and brighter with the colony tier.</summary>
         private static void UpdateCityLights(BodyView bv, Colony colony)
         {
-            float want = colony == null ? 0f : colony.Tier >= 3 ? 1.15f : colony.Tier == 2 ? 0.9f : 0.65f;
+            // Tuned after the first on-screen check: a new outpost is a small cluster, not a haze.
+            float want = colony == null ? 0f : colony.Tier >= 3 ? 1.0f : colony.Tier == 2 ? 0.8f : 0.6f;
             if (want == bv.CityShown) return;
             bv.CityShown = want;
-            float spreadDeg = colony == null ? 45f : colony.Tier >= 3 ? 62f : colony.Tier == 2 ? 52f : 42f;
+            float spreadDeg = colony == null ? 20f : colony.Tier >= 3 ? 40f : colony.Tier == 2 ? 28f : 18f;
             Vector3 d = bv.ColonyDir;
             bv.Mat.SetVector(CityDirId, new Vector4(d.x, d.y, d.z, Mathf.Cos(spreadDeg * Mathf.Deg2Rad)));
             bv.Mat.SetFloat(CityLightsId, want);
