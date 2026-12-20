@@ -207,7 +207,10 @@ namespace LongOrbit.Core
         // 11: weekly events (v0.20.0).
         // 12: terraforming (v0.21.0).
         // 13: the build queue for megaproject and terraforming stages (v0.24.0).
-        public int RulesVersion = 13;
+        // 14: the opening that grabs (v0.29.0): a quick first survey, the first hauler's launch with an
+        //     Autopilot fallback, breakpoints at facility levels 5 and 10 and hauler levels 4 and 8,
+        //     and several levels bought at once (docs/BALANCE.md).
+        public int RulesVersion = 14;
         public int GenVersion = 1;
 
         public long StartCredits = 400;
@@ -251,6 +254,12 @@ namespace LongOrbit.Core
         public long DepotAlloyPerLevel = 600;
 
         public int SurveySecondsHome = 20;
+        /// <summary>
+        /// The very first survey of a game, of a home world (v0.29.0): this many seconds before
+        /// research, so the first discovery comes within seconds. 0 turns it off (SurveySecondsHome
+        /// applies, the v0.27 rules, for the pacing report).
+        /// </summary>
+        public int FirstSurveySeconds = 5;
         public int SurveySecondsFar = 60;
         public long SurveyDataHome = 15;
         public long SurveyDataFar = 40;
@@ -286,6 +295,21 @@ namespace LongOrbit.Core
         public int CommissionGrowthPermille = 1350;
         public int CommissionRewardGrowthPermille = 1300;
         public int CommissionMaxSteps = 18;
+
+        // The first launch (v0.29.0, Game.Opening.cs). A new game waits for the player to launch the
+        // starting hauler (hold to launch); if they do not, Autopilot launches it this many seconds
+        // after the first Extractor finishes, so a player who leaves early still earns while away.
+        /// <summary>Seconds from the first finished Extractor to the Autopilot launch. 0 turns the wait and the Autopilot off (the v0.27 rules).</summary>
+        public int AutopilotDelaySeconds = 30;
+
+        // Breakpoints (v0.29.0, Game.Opening.cs): levels at which a facility's output, or a hauler's
+        // capacity, is multiplied by BreakpointPermille on top of its normal growth. A finished
+        // Extractor (ore) or Refinery (alloy) at a breakpoint also multiplies the cargo of every
+        // hauler on a route from its colony, so both links of the supply line grow together.
+        // Depots have none. An empty list turns them off (the v0.27 rules, for the pacing report).
+        public int[] FacilityBreakpoints = { 5, 10 };
+        public int[] HaulerBreakpoints = { 4, 8 };
+        public int BreakpointPermille = 2000;
 
         public long HaulerBaseCapacity = 60;
         public int HaulerCapacityGrowthPermille = 300;
@@ -576,7 +600,7 @@ namespace LongOrbit.Core
             c.Contracts.Add(new ContractDef { Index = i++, Title = "First Light", Goal = "Send your scout to survey an unknown world.", RewardCredits = 100, Progress = g => new[] { g.State.Stats.Surveys, 1L } });
             c.Contracts.Add(new ContractDef { Index = i++, Title = "Foothold", Goal = "Establish an outpost on a surveyed world.", RewardCredits = 150, Progress = g => new[] { (long)g.State.Colonies.Count, 1L } });
             c.Contracts.Add(new ContractDef { Index = i++, Title = "Power Up", Goal = "Build a Generator and an Extractor at your outpost.", RewardCredits = 150, Progress = g => new[] { g.CountBuiltKinds(FacilityType.Generator, FacilityType.Extractor), 2L } });
-            c.Contracts.Add(new ContractDef { Index = i++, Title = "Supply Line", Goal = "Assign your hauler to a route and deliver 100 ore to the station.", RewardCredits = 250, RewardData = 10, Progress = g => new[] { g.State.Stats.OreDelivered / Units.Ore, 100L } });
+            c.Contracts.Add(new ContractDef { Index = i++, Title = "Supply Line", Goal = "Launch your hauler and deliver 100 ore to the station.", RewardCredits = 250, RewardData = 10, Progress = g => new[] { g.State.Stats.OreDelivered / Units.Ore, 100L } });
             c.Contracts.Add(new ContractDef { Index = i++, Title = "Heavy Industry", Goal = "Build a Refinery and produce 25 alloy.", RewardCredits = 300, RewardData = 20, Progress = g => new[] { g.State.Stats.AlloyProduced / Units.Alloy, 25L } });
             c.Contracts.Add(new ContractDef { Index = i++, Title = "Bring It Home", Goal = "Haul 25 alloy to the station.", RewardCredits = 300, Progress = g => new[] { g.State.Stats.AlloyDelivered / Units.Alloy, 25L } });
             c.Contracts.Add(new ContractDef { Index = i++, Title = "Curiosity", Goal = "Complete any research project.", RewardCredits = 400, Progress = g => new[] { g.CountResearchDone(), 1L } });
@@ -715,11 +739,51 @@ namespace LongOrbit.Core
 
         public long BuildMs(FacilityDef d, int targetLevel) { return GrowCeil(d.BuildSeconds, 1400, targetLevel - 1) * 1000; }
 
-        /// <summary>base_output(level) = base_rate * [1 + growth * (level - 1)].</summary>
+        /// <summary>
+        /// base_output(level) = base_rate * [1 + growth * (level - 1)], times BreakpointPermille for
+        /// every facility breakpoint reached (v0.29.0; never for a Depot).
+        /// </summary>
         public long Output(FacilityDef d, int level)
         {
             if (level <= 0) return 0;
-            return checked(d.BaseRate * (1000 + (long)d.OutputGrowthPermille * (level - 1)) / 1000);
+            long output = checked(d.BaseRate * (1000 + (long)d.OutputGrowthPermille * (level - 1)) / 1000);
+            return HasBreakpoints(d.Type) ? ApplyBreakpoints(output, FacilityBreakpoints, level) : output;
+        }
+
+        /// <summary>True for the facility types that have breakpoints: every producer, not the Depot.</summary>
+        public static bool HasBreakpoints(FacilityType type)
+        {
+            switch (type)
+            {
+                case FacilityType.Generator:
+                case FacilityType.Extractor:
+                case FacilityType.Refinery:
+                case FacilityType.Laboratory:
+                case FacilityType.Harvester:
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        /// <summary>How many of <paramref name="breakpoints"/> are at or below <paramref name="level"/>.</summary>
+        public static int BreakpointsReached(int[] breakpoints, int level)
+        {
+            if (breakpoints == null) return 0;
+            int n = 0;
+            foreach (int b in breakpoints) if (b > 0 && b <= level) n++;
+            return n;
+        }
+
+        /// <summary>An amount times BreakpointPermille for every breakpoint reached at a level.</summary>
+        public long ApplyBreakpoints(long amount, int[] breakpoints, int level)
+        {
+            int n = BreakpointsReached(breakpoints, level);
+            checked
+            {
+                for (int i = 0; i < n; i++) amount = amount * BreakpointPermille / 1000;
+            }
+            return amount;
         }
 
         public long Power(FacilityDef d, int level)
@@ -728,7 +792,12 @@ namespace LongOrbit.Core
             return checked(d.PowerUse * (1000 + 250L * (level - 1)) / 1000);
         }
 
-        public long HaulerCapacity(int level) { return HaulerBaseCapacity * (1000 + (long)HaulerCapacityGrowthPermille * (level - 1)) / 1000; }
+        /// <summary>Cargo per round trip in whole units, times BreakpointPermille for every hauler breakpoint reached (v0.29.0).</summary>
+        public long HaulerCapacity(int level)
+        {
+            long capacity = HaulerBaseCapacity * (1000 + (long)HaulerCapacityGrowthPermille * (level - 1)) / 1000;
+            return ApplyBreakpoints(capacity, HaulerBreakpoints, level);
+        }
 
         public long HaulerUpgradeCredits(int targetLevel) { return GrowCeil(HaulerUpgradeBaseCost, 1700, targetLevel - 2); }
 

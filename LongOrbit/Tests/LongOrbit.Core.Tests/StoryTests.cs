@@ -231,8 +231,10 @@ namespace LongOrbit.Core.Tests
             Assert.True(g.IsTipSeen(Story.TipPower));
             Assert.Equal(0, Story.TipFor(g, TipPlace.Colony));
 
-            // Note 3 (fleet) at Supply Line with no route; retired by the first route.
-            now += 60_000;
+            // Note 3 (fleet) at Supply Line with no route; retired by the first route. Only 20 s on,
+            // before the Autopilot (v0.29.0) would launch the hauler by itself (38 s: the Extractor's
+            // 8 s and 30 s).
+            now += 20_000;
             g.Settle(now, true);
             Assert.Equal(Err.Ok, g.ClaimContract(now));
             Assert.Equal(3, s.ContractIndex);
