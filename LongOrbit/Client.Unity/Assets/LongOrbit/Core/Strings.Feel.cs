@@ -15,7 +15,9 @@ namespace LongOrbit.Core
             t.Add("fmt.per_second", "{0}/s")
              .Add("income.rate", "+{0}/s")
              // Under the alloy balance: alloy reaching the station's stock, per minute ({0} is Format.Compact at the alloy scale).
-             .Add("income.rate_min", "+{0}/min");
+             .Add("income.rate_min", "+{0}/min")
+             // Under the alloy balance while no alloy reaches the station yet: what the refineries make.
+             .Add("income.made_min", "{0}/min made");
 
             // The Next strip: three slots (Now, Soon, Horizon), each a small-caps eyebrow, a short
             // title (verb and object) and an ETA line, which also carries the place and the progress.
@@ -32,6 +34,7 @@ namespace LongOrbit.Core
              .Add("next.eta.progress", "{0} of {1}")
              .Add("next.eta.progress_in", "{0} of {1}, in {2}")
              .Add("next.eta.claim", "Ready: tap for {0}")
+             .Add("next.eta.after", "After {0}")
              .Add("next.celebrate", "Done: {0}")
              .Add("next.empty", "All caught up")
              .Add("next.goal.claim", "Claim {0}")

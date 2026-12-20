@@ -267,6 +267,24 @@ namespace LongOrbit.Core.Tests
         }
 
         [Fact]
+        public void ARefineryWithNoAlloyRouteYetShowsWhatItMakes()
+        {
+            // Review of v0.28.0: between building the Refinery and hauling its alloy home, credits per
+            // second fall and no alloy reaches the station; what the refinery makes is measured.
+            long now; Colony colony;
+            var g = WithFirstRoute(out now, out colony);
+            long before = IncomeView.CreditsPerSecond(g);
+            Assert.Equal(0, IncomeView.Measure(g).AlloyProducedPerSecond);
+            g.State.Colonies[0].Facilities.Add(new Facility { Slot = 2, Type = FacilityType.Refinery, Level = 1 });
+            g = Game.FromState(g.Config, g.State);
+            now += 2_000; g.Settle(now, true);
+            var rates = IncomeView.Measure(g);
+            Assert.True(rates.CreditsPerSecond <= before);
+            Assert.Equal(0, rates.AlloyPerSecond);
+            Assert.True(rates.AlloyProducedPerSecond > 0, "the refinery's work is measured before any alloy is hauled");
+        }
+
+        [Fact]
         public void ShortWithNoIncomeNamesWhatIsMissing()
         {
             long now; Colony colony;

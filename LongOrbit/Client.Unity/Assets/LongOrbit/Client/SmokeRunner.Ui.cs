@@ -259,19 +259,16 @@ namespace LongOrbit.Client
         /// <summary>
         /// v0.28.0 review: during the commissions the quest pill steps aside and the Next strip's Soon
         /// slot is the only way to claim a commission, so it is pressed here. The current commission is
-        /// made ready by playing on (up to 8 hours of game time; only if that is not enough, a test grant
-        /// of the one counter it counts), then: the slot says in words that a tap claims it, the peek
+        /// made ready by playing on (up to an hour of game time, so the later steps see much the same
+        /// game; only if that is not enough, a test grant of the one counter it counts), then: the slot
+        /// says in words that a tap claims it, the peek
         /// strip and the whole HUD still fit, and a tap on the slot claims it.
         /// </summary>
         private IEnumerator CheckCommissionClaim(string when)
         {
             var hud = _app.Hud;
             if (!G.InCommissions) { Check(false, "a commission to claim " + when); yield break; }
-            for (int i = 0; i < 48 && !G.ContractReady(); i++)
-            {
-                Advance(10 * 60_000);
-                if (i % 6 == 5) yield return null;
-            }
+            for (int i = 0; i < 6 && !G.ContractReady(); i++) Advance(10 * 60_000);
             bool granted = false;
             var c = G.CurrentContract();
             if (!G.ContractReady() && c != null)

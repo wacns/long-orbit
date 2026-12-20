@@ -19,6 +19,12 @@ namespace LongOrbit.Core
         public long AlloyPerSecond;
         /// <summary>Alloy per second delivered to the station, sold or kept (what an alloy commission counts).</summary>
         public long AlloyDeliveredPerSecond;
+        /// <summary>
+        /// Alloy per second the refineries make, in the last tick (a refinery whose output store is
+        /// full makes none), whether or not it is hauled home yet: with no alloy route the refinery's
+        /// work is visible before any alloy reaches the station.
+        /// </summary>
+        public long AlloyProducedPerSecond;
         /// <summary>Ore per second extracted on every colony in the last tick (what an ore commission counts).</summary>
         public long OrePerSecond;
         /// <summary>Research data per second from every laboratory.</summary>
@@ -93,6 +99,7 @@ namespace LongOrbit.Core
                 rates.AlloyRoutePerSecond = null;
                 rates.AlloyRouteKeepsTo = null;
                 rates.AlloyDeliveredPerSecond = 0;
+                rates.AlloyProducedPerSecond = 0;
                 rates.OrePerSecond = 0;
             }
             return rates;
@@ -247,9 +254,14 @@ namespace LongOrbit.Core
                 rates.AlloyDeliveredPerSecond = Math.Max(0, (v[EconomyPlan.VStatAlloyDelivered] - alloyDelivered) / MeasureSeconds);
             }
             // Extraction as it really runs now (a full store holds it back), from the last tick.
-            long extracted = 0;
-            foreach (var cp in src.Colonies) extracted = Add(extracted, Math.Max(0, cp.LastExtract));
+            long extracted = 0, refined = 0;
+            foreach (var cp in src.Colonies)
+            {
+                extracted = Add(extracted, Math.Max(0, cp.LastExtract));
+                refined = Add(refined, Math.Max(0, cp.LastRefineOut));
+            }
             rates.OrePerSecond = PerSecond(extracted);
+            rates.AlloyProducedPerSecond = PerSecond(refined);
         }
 
         /// <summary>

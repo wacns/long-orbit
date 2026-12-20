@@ -69,6 +69,8 @@ namespace LongOrbit.Client
         private NextGoalSet _stripGoals;
         private IncomeRates _stripRates;
         private long _stripAlloyShown;
+        /// <summary>The alloy readout shows what the refineries make (no alloy reaching the station yet) rather than what is kept.</summary>
+        private bool _stripAlloyMade;
 
         // Income: the measured target, the smoothed value and what the rollers show.
         private long _stripIncomeTarget = -1;
@@ -158,7 +160,7 @@ namespace LongOrbit.Client
             if (alloy != _stripAlloyRate)
             {
                 _stripAlloyRate = alloy;
-                _stripAlloyRateRoll = alloy != null ? HudMotion.Roll(alloy, () => _stripAlloyShown, StripAlloyText) : null;
+                _stripAlloyRateRoll = alloy != null ? HudMotion.Roll(alloy, () => _stripAlloyShown, v => StripAlloyText(v, _stripAlloyMade)) : null;
             }
             var peek = _root.Q<Label>("peek-income");
             if (peek != _stripPeekIncome)
@@ -179,11 +181,14 @@ namespace LongOrbit.Client
             return Strings.F("income.rate", Format.Compact(perSecondInternal, Units.Credits));
         }
 
-        /// <summary>Internal alloy per second, shown per minute ("+12/min"): alloy comes in slowly.</summary>
-        private static string StripAlloyText(long perSecondInternal)
+        /// <summary>
+        /// Internal alloy per second, shown per minute: "+12/min" for alloy kept at the station, or
+        /// "12/min made" for what the refineries make while none reaches the station yet.
+        /// </summary>
+        private static string StripAlloyText(long perSecondInternal, bool made)
         {
             long perMinute = perSecondInternal > long.MaxValue / 60 ? long.MaxValue : perSecondInternal * 60;
-            return Strings.F("income.rate_min", Format.Compact(perMinute, Units.Alloy));
+            return Strings.F(made ? "income.made_min" : "income.rate_min", Format.Compact(perMinute, Units.Alloy));
         }
 
         /// <summary>The three slot buttons inside next-host, each with its caption, title and ETA lines.</summary>
@@ -283,12 +288,14 @@ namespace LongOrbit.Client
         ///     what a tap claims ("Ready: tap for +500 credits");
         ///   - any other goal: "Ready", "in 4m 10s", or for a price nothing is earning towards what is
         ///     missing ("Waiting on income", "Needs a working Laboratory", "Needs alloy deliveries");
+        ///   - a preview of the step after the current contract: "After First Light";
         /// after the place the goal is about, when it has one ("Ellun, Ready").
         /// </summary>
         private static string StripEtaText(NextGoal goal)
         {
             string eta;
-            if (goal.Kind == NextGoalKind.Contract || goal.Kind == NextGoalKind.Commission)
+            if (goal.After != null) eta = Strings.F("next.eta.after", goal.After);
+            else if (goal.Kind == NextGoalKind.Contract || goal.Kind == NextGoalKind.Commission)
             {
                 if (goal.Ready) eta = StripRewardText(goal);
                 else
@@ -474,7 +481,18 @@ namespace LongOrbit.Client
 
             ShowStripIncome(_stripIncomeRate, _stripIncomeRateRoll, _stripIncomeTarget > 0);
             ShowStripIncome(_stripPeekIncome, _stripPeekIncomeRoll, _stripIncomeTarget > 0);
-            _stripAlloyShown = _stripRates != null ? _stripRates.AlloyPerSecond : 0;
+            // Alloy kept at the station; before any reaches it, what the refineries make, so a new
+            // refinery reads as a trade (credits for alloy) from the moment it works.
+            long kept = _stripRates != null ? _stripRates.AlloyPerSecond : 0, made = _stripRates != null ? _stripRates.AlloyProducedPerSecond : 0;
+            bool showMade = kept <= 0 && made > 0;
+            if (showMade != _stripAlloyMade && _stripAlloyRate != null)
+            {
+                // A different line: snap to it rather than roll from the other number.
+                _stripAlloyMade = showMade;
+                _stripAlloyRate.text = StripAlloyText(showMade ? made : kept, showMade);
+            }
+            _stripAlloyMade = showMade;
+            _stripAlloyShown = showMade ? made : kept;
             ShowStripIncome(_stripAlloyRate, _stripAlloyRateRoll, _stripAlloyShown > 0);
         }
 
