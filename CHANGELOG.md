@@ -3,6 +3,17 @@
 Every release is listed here, newest first. The text under a version heading becomes that
 release's notes on GitHub.
 
+## v0.27.1 - 2026-12-20
+
+Built in the cloud.
+
+### What's Changed
+
+- Releases are now built on GitHub's machines, with Windows, Android and iOS built at the same time, so new versions come out sooner after they are ready. The game itself is unchanged from v0.27.0.
+- Android updates keep installing over earlier versions: every download is still signed with the same key, and each release checks it.
+- The Windows download no longer contains an empty leftover folder from earlier builds.
+- Windows and Android are now built on Linux machines, which skip one optional set of engine optimisations (Burst). The game's own code does not use them.
+
 ## v0.27.0 - 2026-12-20
 
 A new look, from orbit to the HUD.
