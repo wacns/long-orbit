@@ -262,14 +262,15 @@ Shader "LongOrbit/Planet"
             //
             // FETCH BUDGET, worst path per pixel (limits: 14 close up, 6 on system-view globes):
             //   terrain: cube 1 + relief taps 2 + biome LUT 1 ..................................... 4
-            //     + lava ramp (worlds with a glow level: volcanic) .............................. +1
+            //     + lava ramp (volcanic: _EmitStrength > 0) ...................................... +1
             //     + cloud 1 (worlds with clouds) ................................................ +1
-            //     + only on discs wider than ~300 px: sun shadow tap (High, near the
-            //       terminator), cloud shadow tap ............................................... +2
+            //     + hero cubes only (_PlanetCubeSize > 200: 512 or 256), on discs wider than
+            //       ~300 px: sun shadow tap (High, near the terminator), cloud shadow tap ......... +2
             //     + close-up detail: layers A and B x 2 planes 4, snow x 2 planes 2 (polar caps
-            //       only), second frequency 1 (High only) ......................................... +7
+            //       only), coarse second frequency 1 (High only) ................................. +7
             //   Worst close up: Ocean / Frozen 4+1+2+7 = 14; Volcanic (no caps) 4+1+1+2+5 = 13.
-            //   System view (no detail, no shadow taps): Volcanic 6, Ocean / Frozen / Desert 5, Rocky 4.
+            //   System view (128 / 64 cubes, so no shadow taps; no detail): Volcanic 6,
+            //   Ocean / Frozen / Desert 5, Rocky 4.
             //   gas giant: cube 2 (looping shear; 1 when _GasWind.y = 0) + LUT 1 ................... 3
             // ALU, measured as fxc ps_5_0 instruction slots of FragBaked on its longest path (every
             // dynamic branch taken, even ones that exclude each other, such as land detail and sea
@@ -371,8 +372,9 @@ Shader "LongOrbit/Planet"
                 float lod = max(log2(dirPx * _PlanetCubeSize * 0.4), 0.0);
                 // Analytic limb: 0 on the silhouette, 1 a pixel and a half inside it.
                 float limbK = saturate(ndvMesh / max(ndvPx * 1.5, 1e-4));
-                // 1 on discs wider than about 300 px: only they get the two shadow taps.
-                float nearK = 1.0 - smoothstep(0.006, 0.01, dirPx);
+                // 1 on hero globes wider than about 300 px: only they get the two shadow taps. The
+                // cube size test is uniform, so system-view globes (small cubes) never take them.
+                float nearK = (1.0 - smoothstep(0.006, 0.01, dirPx)) * step(200.0, _PlanetCubeSize);
                 float t = _Time.y * _LO_MotionScale;
                 float3 sunT = L - dir * ndlS;                  // toward the sun along the surface
                 sunT *= rsqrt(max(dot(sunT, sunT), 1e-8));
@@ -433,9 +435,10 @@ Shader "LongOrbit/Planet"
                     // _SeaLevel hold the sea colours, deep to shallow.
                     float temp = saturate(_LutTemp.x + (1.0 - abs(dir.y)) * _LutTemp.y + (G - 0.5) * _LutTemp.z);
                     col = LOLut(R, temp, 16.0);
-                    [branch] if (_EmitLevel > 0.001)
+                    [branch] if (_EmitStrength > 0.001)
                     {
-                        // Volcanic (only lava worlds get a glow level from PlanetLook): B is heat.
+                        // Volcanic (only lava worlds glow: PlanetLook.Apply sets _EmitStrength 0 on
+                        // every other type): B is heat.
                         emit = (half3)(SAMPLE_TEXTURE2D_LOD(_BlackbodyLut, sampler_linear_clamp, float2(s.b * (255.0 / 256.0) + 0.5 / 256.0, 0.5), 0).rgb * _EmitStrength);
                     }
                     else
@@ -494,15 +497,16 @@ Shader "LongOrbit/Planet"
                             p0 = p0 * sw.x + s0 * sw.y;
                             p1 = p1 * sw.x + s1 * sw.y;
                         }
-                        // Second frequency, four times finer (High only): the dominant layer on the
+                        // Second frequency, four times coarser (High only), so the texture still reads
+                        // where the main tiles are only a few pixels wide: the dominant layer on the
                         // major plane, faded out wherever either choice would switch.
-                        float f2 = LongOrbitResolve(tiling * 2.0, dirPx) * step(0.5, _LO_Quality);
+                        float f2 = LongOrbitResolve(tiling * 0.125, dirPx) * step(0.5, _LO_Quality);
                         [branch] if (f2 > 0.01)
                         {
                             float layer = pole > 0.5 ? 3.0 : floor((bw.x >= bw.y ? _DetailLayers.x : _DetailLayers.y) + 0.5);
                             float dom = pole > 0.5 ? saturate(pole * 2.0 - 1.0) : abs(bw.x - bw.y) * saturate(1.0 - pole * 2.0);
                             float k2 = f2 * dom * saturate((bp.w.x - bp.w.y) * 3.0);
-                            float4 d2 = SAMPLE_TEXTURE2D_ARRAY_GRAD(_LO_TerrainArr, sampler_trilinear_repeat, bp.uv0 * 4.0, layer, bp.dx0 * 4.0, bp.dy0 * 4.0);
+                            float4 d2 = SAMPLE_TEXTURE2D_ARRAY_GRAD(_LO_TerrainArr, sampler_trilinear_repeat, bp.uv0 * 0.25, layer, bp.dx0 * 0.25, bp.dy0 * 0.25);
                             p0.rg += (d2.rg - 0.5) * (0.5 * k2);
                             p0.b += (d2.b - 0.5) * (0.6 * k2);
                             p0.a *= lerp(1.0, d2.a, 0.5 * k2);
