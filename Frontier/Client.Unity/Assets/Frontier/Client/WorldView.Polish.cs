@@ -106,6 +106,12 @@ namespace Frontier.Client
             _skyMat.SetVector("_CoreA", SkyCore(rng, 0.7f, 0.9f));
             _skyMat.SetVector("_CoreB", SkyCore(rng, 0.45f, 0.65f));
             _skyMat.SetVector("_CoreC", SkyCore(rng, 0.3f, 0.5f));
+            // Tuned after the first on-screen check: the defaults left the nebula barely visible.
+            // Still far below the planets and the bloom threshold.
+            _skyMat.SetFloat("_Nebula", 1.8f);
+            _skyMat.SetColor("_TealColor", new Color(0.045f, 0.20f, 0.24f, 1f));
+            _skyMat.SetColor("_VioletColor", new Color(0.22f, 0.065f, 0.28f, 1f));
+            _skyMat.SetColor("_CoreColor", new Color(0.26f, 0.21f, 0.32f, 1f));
         }
 
         /// <summary>A core direction below the horizon (y -0.8..-0.2, where the camera looks) and its strength.</summary>
