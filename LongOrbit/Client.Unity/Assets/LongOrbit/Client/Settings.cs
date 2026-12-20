@@ -9,7 +9,7 @@ namespace LongOrbit.Client
     public enum TextSize { Normal = 0, Large = 1, Larger = 2 }
 
     /// <summary>
-    /// Device preferences (sound, motion, graphics, guidance, text size, contrast, status markers), kept in PlayerPrefs. These belong to the
+    /// Device preferences (sound, motion, graphics, guidance, text size, contrast, status markers, calm mode), kept in PlayerPrefs. These belong to the
     /// device, not to the game: they are never part of the save and survive "Start over".
     /// Read freely every frame; every change is written at once and raises <see cref="Changed"/>.
     /// </summary>
@@ -24,6 +24,7 @@ namespace LongOrbit.Client
         private const string KeyTextSize = "longorbit.textSize";
         private const string KeyHighContrast = "longorbit.highContrast";
         private const string KeyStatusMarkers = "longorbit.statusMarkers";
+        private const string KeyCalmMode = "longorbit.calmMode";
 
         public const bool DefaultSound = true;
         public const int DefaultEffectsVolume = 80;
@@ -33,7 +34,12 @@ namespace LongOrbit.Client
         public const bool DefaultGuidance = true;
         public const TextSize DefaultTextSize = TextSize.Normal;
         public const bool DefaultHighContrast = false;
-        public const bool DefaultStatusMarkers = true;
+        /// <summary>
+        /// Off since v0.28.0: the world labels and rated values carry icons, so status is never told by
+        /// colour alone; the text marks and the "high"/"low" words are an opt-in accessibility setting.
+        /// </summary>
+        public const bool DefaultStatusMarkers = false;
+        public const bool DefaultCalmMode = false;
         /// <summary>Step of the +/- volume buttons, in percent.</summary>
         public const int VolumeStep = 10;
 
@@ -45,6 +51,7 @@ namespace LongOrbit.Client
         private static TextSize _textSize = DefaultTextSize;
         private static bool _highContrast = DefaultHighContrast;
         private static bool _statusMarkers = DefaultStatusMarkers;
+        private static bool _calmMode = DefaultCalmMode;
 
         /// <summary>Raised after any setting changes (already saved).</summary>
         public static event Action Changed;
@@ -80,6 +87,13 @@ namespace LongOrbit.Client
         /// </summary>
         public static bool StatusMarkers { get { return _statusMarkers; } set { if (_statusMarkers == value) return; _statusMarkers = value; Store(KeyStatusMarkers, value ? 1 : 0); } }
 
+        /// <summary>
+        /// Calm mode (v0.28.0 groundwork): fewer and softer celebrations. In v0.28.0 it flattens the
+        /// docking chime (no rising ladder), keeps docking pops plain and quieter (no merged burst) and
+        /// shortens the survey name plate. v0.29.0 extends it to Transients.
+        /// </summary>
+        public static bool CalmMode { get { return _calmMode; } set { if (_calmMode == value) return; _calmMode = value; Store(KeyCalmMode, value ? 1 : 0); } }
+
         /// <summary>Panel scale for a text size: 1, 1.15 or 1.3.</summary>
         public static float TextScale(TextSize size) { return size == TextSize.Larger ? 1.3f : size == TextSize.Large ? 1.15f : 1f; }
 
@@ -98,6 +112,7 @@ namespace LongOrbit.Client
             _textSize = (TextSize)Mathf.Clamp(Read(KeyTextSize, (int)DefaultTextSize), (int)TextSize.Normal, (int)TextSize.Larger);
             _highContrast = Read(KeyHighContrast, DefaultHighContrast ? 1 : 0) != 0;
             _statusMarkers = Read(KeyStatusMarkers, DefaultStatusMarkers ? 1 : 0) != 0;
+            _calmMode = Read(KeyCalmMode, DefaultCalmMode ? 1 : 0) != 0;
             Loaded = true;
         }
 

@@ -425,6 +425,7 @@ namespace LongOrbit.Client
             var cam = _app.Cam;
             double seconds = SystemSeconds();
             Labels.Clear();
+            FeelBeginFrame(force);   // WorldView.Feel: is this frame a close follow-on of the last?
             // The galaxy map moves the light, so set the system's star light every frame.
             Shader.SetGlobalVector("_LongOrbitSunPos", Vector4.zero);
             Shader.SetGlobalColor("_LongOrbitSunColor", _sunColor);
@@ -456,11 +457,13 @@ namespace LongOrbit.Client
                 BodyType type = state != null && state.Surveyed ? state.Type : BodyType.Unknown;
                 if (type != bv.ShownType || force)
                 {
+                    bool surveyed = !force && bv.ShownType == BodyType.Unknown && type != BodyType.Unknown;
                     bv.ShownType = type;
                     ApplyBodyLook(bv, type);   // WorldView.Planets
                     bv.SiteSignature = null;   // the surface height changes with the type, so re-seat the sites
                     bv.CityShown = -1f;        // Apply switched the city lights off
                     bv.TerraKnown = false;     // and reset the terraformed look
+                    if (surveyed) FeelBodyRevealed(bv);   // WorldView.Feel: the survey reveal
                 }
                 UpdateTerraformLook(bv, game, state, allowFlash);   // WorldView.Terraform
 
@@ -510,6 +513,7 @@ namespace LongOrbit.Client
             UpdateSelection(cam);
             UpdateGuideRing(cam);
             UpdateCamera(seconds);
+            FeelEndFrame();   // WorldView.Feel: snap after a skip in a close-up, the Fleet framing, reveals
         }
 
         /// <summary>Swaps the station model when its level reaches a new look, and shows the scaffold while it upgrades.</summary>
@@ -1052,6 +1056,7 @@ namespace LongOrbit.Client
                     else
                     {
                         int trip = game.TravelSeconds(route.FromLoc, route.ToLoc);
+                        FeelTrackDock(ship, route, trip);   // WorldView.Feel: dockings at the station
                         double phase = ((_app.NowMs - route.StartedMs) / 1000.0 % trip) / trip;
                         float p = phase < 0.5 ? (float)(phase * 2.0) : (float)(2.0 - phase * 2.0);
                         p = p * p * (3f - 2f * p);
@@ -1141,6 +1146,7 @@ namespace LongOrbit.Client
             // the introduction and the scripted shots write them directly).
             _app.Rig.Surface = false;
             _surfaceBody = -1;
+            FeelFocusChanged();   // WorldView.Feel: the Fleet framing starts again from this one
             if (_app.GalaxyOpen)
             {
                 UpdateViewMode();
