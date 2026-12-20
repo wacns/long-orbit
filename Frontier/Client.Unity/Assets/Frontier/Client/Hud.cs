@@ -12,7 +12,7 @@ namespace Frontier.Client
     /// current every frame by small updater callbacks, so buttons never vanish mid-press.
     /// Text is English only in this slice; Arabic and mirrored layout are milestone M7.
     /// </summary>
-    public sealed class Hud : MonoBehaviour
+    public sealed partial class Hud : MonoBehaviour
     {
         private sealed class LabelView
         {
@@ -79,6 +79,7 @@ namespace Frontier.Client
             top.pickingMode = PickingMode.Ignore;
             BuildResourceBar(top);
             _contractHost = Add(top, null);
+            _guideHint = GuideHintLine(top);
             _toastHost = Add(top, "toasts");
             _toastHost.pickingMode = PickingMode.Ignore;
 
@@ -230,6 +231,7 @@ namespace Frontier.Client
                 _builtVersion = _app.StructureVersion;
                 Rebuild();
             }
+            UpdateGuide();
             foreach (var a in _always) a();
             foreach (var a in _live) a();
             UpdateToasts();
@@ -1145,6 +1147,7 @@ namespace Frontier.Client
                 refresh();
             });
             var qualityNote = Text(card, "", "sub");
+            GuidanceToggle(card);
 
             refresh = () =>
             {
@@ -1254,10 +1257,12 @@ namespace Frontier.Client
                     view.Root.style.top = p.y - wl.Lift;
                     if (view.Title.text != wl.Title) view.Title.text = wl.Title ?? "";
                     string sub = wl.Sub ?? "";
+                    int tone = wl.Tone;
+                    GuideLabel(wl.Id, ref sub, ref tone);
                     if (view.Sub.text != sub) view.Sub.text = sub;
                     view.Sub.style.display = sub.Length == 0 ? DisplayStyle.None : DisplayStyle.Flex;
-                    SetTone(view.Title, sub.Length == 0 ? wl.Tone : 0);
-                    SetTone(view.Sub, wl.Tone);
+                    SetTone(view.Title, sub.Length == 0 ? tone : 0);
+                    SetTone(view.Sub, tone);
                 }
             }
             foreach (var kv in _labels)

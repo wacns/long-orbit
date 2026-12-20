@@ -445,6 +445,7 @@ namespace Frontier.Client
 
             UpdateShips(game, seconds);
             UpdateSelection(cam);
+            UpdateGuideRing(cam);
             UpdateCamera(seconds);
         }
 

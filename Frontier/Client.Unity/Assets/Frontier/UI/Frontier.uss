@@ -296,3 +296,39 @@
     border-bottom-width: 1px;
     border-color: rgba(255, 255, 255, 0.08);
 }
+
+/* ---------- first-session guidance (Hud.Guide). Kept last so it wins over the button rules. */
+
+.guide-hint {
+    align-self: center;
+    background-color: rgba(12, 16, 44, 0.86);
+    border-radius: 22px;
+    padding: 8px 22px;
+    margin-top: 10px;
+    border-width: 2px;
+    border-color: rgba(255, 214, 107, 0.4);
+    font-size: 24px;
+    color: rgb(255, 214, 107);
+    white-space: normal;
+    -unity-text-align: middle-center;
+}
+
+/* A ring drawn inside the target button, so the layout never shifts and scroll views never clip it.
+   It breathes by fading between full and dim; with reduced motion the class is never toggled. */
+.root .guide-ring {
+    position: absolute;
+    left: 0; top: 0; right: 0; bottom: 0;
+    border-width: 4px;
+    border-color: rgb(255, 214, 107);
+    border-radius: 20px;
+    background-color: rgba(255, 214, 107, 0.08);
+    opacity: 1;
+    transition-property: opacity;
+    transition-duration: 0.5s;
+    transition-timing-function: ease-in-out;
+}
+
+.root .guide-ring-dim { opacity: 0.25; }
+
+/* Gold on a gold button would vanish: the claim button gets a white ring. */
+.root .btn-gold > .guide-ring { border-color: rgb(255, 255, 255); background-color: rgba(255, 255, 255, 0.12); }

@@ -208,6 +208,7 @@ namespace Frontier.Client
             AddSectorLabels(game);
             UpdateJumpShips(game);
             UpdateGalaxySelection(cam);
+            UpdateGuideRing(cam);
         }
 
         /// <summary>

@@ -216,8 +216,10 @@ namespace Frontier.Client
         {
             var hud = _app.Hud;
             int rocky = BodyOfType(BodyType.Rocky), desert = BodyOfType(BodyType.Desert);
+            TakeGuidance();
             yield return Prepare();
             yield return Shot("01_start");
+            CheckGuideAtStart(rocky);
             _hudStart = hud.Diagnostics();
             Check(hud.LayoutLooksValid(), "HUD has a valid layout at start");
             CheckInputWiring();
@@ -254,6 +256,9 @@ namespace Frontier.Client
             Check(hud.Click("act-claim-survey"), "Collect survey button works");
             Check(G.FindBody(rocky).Surveyed, "world is surveyed");
             yield return Frames(2);
+            var claimGuide = hud.GuideNow;
+            Check(claimGuide.Kind == GuideKind.Button && claimGuide.Button == "contract-claim" && hud.GuideHighlights("contract-claim"),
+                  "guide highlights the claim button once the survey is in (" + claimGuide + ")");
             Check(hud.Click("contract-claim"), "contract 1 claimed from the HUD");
             yield return Shot("04_surveyed_world");
 
@@ -271,11 +276,19 @@ namespace Frontier.Client
             Check(_app.FocusedBody == rocky, "a second tap on a colony world opens its close-up");
             yield return new WaitForSecondsRealtime(1.3f);
             yield return Shot("05_colony_empty");
+            var siteGuide = hud.GuideNow;
+            Check(G.State.ContractIndex == 2 && ((siteGuide.Kind == GuideKind.Site && siteGuide.Id == rocky && siteGuide.Slot >= 0)
+                  || (siteGuide.Kind == GuideKind.Button && siteGuide.Button.StartsWith("build-"))),
+                  "during Power Up the guide points at a building site or a build button (" + siteGuide + ")");
+            Check(siteGuide.Kind != GuideKind.Site || _app.World.GuideShown, "the guided site has a ring");
+            yield return CheckGuidanceOff();
 
             // --- build
             Tap(_app.World.SitePosition(rocky, 0));
             Check(_app.SelectedSlot == 0, "tapping a building site selects it");
             yield return Shot("06_build_menu");
+            Check(hud.GuideNow.Kind == GuideKind.Button && hud.GuideNow.Button == "build-Generator" && hud.GuideHighlights("build-Generator"),
+                  "with an empty site open the guide highlights the Generator (" + hud.GuideNow + ")");
             Check(!hud.Click("build-Refinery"), "Refinery is locked during the opening");
             Check(hud.Click("build-Generator"), "Generator can be built from the menu");
             Tap(_app.World.SitePosition(rocky, 1));
@@ -549,6 +562,10 @@ namespace Frontier.Client
             yield return Frames(3);
             Check(hud.Click("set-motion") && Settings.ReducedMotion == _motion0, "a second press on Reduced motion restores it");
 
+            bool guidance0 = Settings.Guidance;
+            Check(hud.Click("set-guidance") && Settings.Guidance != guidance0, "Guidance button toggles guidance");
+            Check(hud.Click("set-guidance") && Settings.Guidance == guidance0, "a second press on Guidance restores it");
+
             Check(_effects0 < 100 ? hud.Click("set-fx-up") && Settings.EffectsVolume > _effects0
                                   : hud.Click("set-fx-down") && Settings.EffectsVolume < _effects0, "effects volume buttons change the volume");
             Check(_ambience0 < 100 ? hud.Click("set-amb-up") && Settings.AmbienceVolume > _ambience0
@@ -559,6 +576,47 @@ namespace Frontier.Client
                   && Settings.ReducedMotion == _motion0 && Settings.Quality == _quality0, "device settings are back as they were");
             _app.StructureVersion++;   // the card shows the restored values
             yield return Frames(2);
+        }
+
+        // ------------------------------------------------------------------ guidance
+
+        private bool _guidanceTaken, _guidance0;
+
+        /// <summary>Guidance is a device preference: remember it, switch it on for the run, and put it back in Finish.</summary>
+        private void TakeGuidance()
+        {
+            _guidance0 = Settings.Guidance;
+            _guidanceTaken = true;
+            Settings.Guidance = true;
+        }
+
+        private void RestoreGuidance()
+        {
+            if (_guidanceTaken) Settings.Guidance = _guidance0;
+        }
+
+        /// <summary>At the very start the guide sends the scout to the guaranteed rocky world.</summary>
+        private void CheckGuideAtStart(int rocky)
+        {
+            var hud = _app.Hud;
+            var t = hud.GuideNow;
+            bool onRocky = (t.Kind == GuideKind.Body && t.Id == rocky) || (t.Kind == GuideKind.Button && t.Button == "act-survey");
+            Check(onRocky, "at the start the guide points at the rocky world or the survey button (" + t + ")");
+            Check(t.Hint != null && t.Hint.IndexOf("scout", StringComparison.OrdinalIgnoreCase) >= 0, "the first hint mentions the scout");
+            Check(hud.GuideHintShown(), "the hint line is shown under the contract card");
+            Check(t.Kind != GuideKind.Body || _app.World.GuideShown, "the guided world has a ring");
+        }
+
+        /// <summary>With Guidance off nothing is highlighted; switching it back on restores the guide.</summary>
+        private IEnumerator CheckGuidanceOff()
+        {
+            var hud = _app.Hud;
+            Settings.Guidance = false;
+            yield return Frames(3);
+            Check(hud.GuideNow.Kind == GuideKind.None && !hud.GuideShown(), "with Guidance off no highlight, ring or hint is shown");
+            Settings.Guidance = true;
+            yield return Frames(3);
+            Check(hud.GuideShown(), "switching Guidance back on brings the guide back");
         }
 
         private void TakeSettings()
@@ -706,6 +764,7 @@ namespace Frontier.Client
         {
             Application.logMessageReceived -= OnLog;
             RestoreSettings();
+            RestoreGuidance();
             float avgMs = _frames > 0 ? _frameTime / _frames * 1000f : 0f;
             bool passed = _failed == 0 && _errors.Count == 0;
             var inv = System.Globalization.CultureInfo.InvariantCulture;

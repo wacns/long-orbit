@@ -6,7 +6,7 @@ namespace Frontier.Client
     public enum GraphicsQuality { Low = 0, High = 1 }
 
     /// <summary>
-    /// Device preferences (sound, motion, graphics), kept in PlayerPrefs. These belong to the
+    /// Device preferences (sound, motion, graphics, guidance), kept in PlayerPrefs. These belong to the
     /// device, not to the game: they are never part of the save and survive "Start over".
     /// Read freely every frame; every change is written at once and raises <see cref="Changed"/>.
     /// </summary>
@@ -17,12 +17,14 @@ namespace Frontier.Client
         private const string KeyAmbience = "frontier.ambienceVolume";
         private const string KeyMotion = "frontier.reducedMotion";
         private const string KeyQuality = "frontier.graphicsQuality";
+        private const string KeyGuidance = "frontier.guidance";
 
         public const bool DefaultSound = true;
         public const int DefaultEffectsVolume = 80;
         public const int DefaultAmbienceVolume = 50;
         public const bool DefaultReducedMotion = false;
         public const GraphicsQuality DefaultQuality = GraphicsQuality.High;
+        public const bool DefaultGuidance = true;
         /// <summary>Step of the +/- volume buttons, in percent.</summary>
         public const int VolumeStep = 10;
 
@@ -30,6 +32,7 @@ namespace Frontier.Client
         private static int _effects = DefaultEffectsVolume, _ambience = DefaultAmbienceVolume;
         private static bool _reducedMotion = DefaultReducedMotion;
         private static GraphicsQuality _quality = DefaultQuality;
+        private static bool _guidance = DefaultGuidance;
 
         /// <summary>Raised after any setting changes (already saved).</summary>
         public static event Action Changed;
@@ -50,6 +53,9 @@ namespace Frontier.Client
 
         public static GraphicsQuality Quality { get { return _quality; } set { if (_quality == value) return; _quality = value; Store(KeyQuality, (int)value); } }
 
+        /// <summary>First-session guidance: highlights the next tap of the opening contracts and shows a hint line.</summary>
+        public static bool Guidance { get { return _guidance; } set { if (_guidance == value) return; _guidance = value; Store(KeyGuidance, value ? 1 : 0); } }
+
         public static float EffectsLevel { get { return _sound ? _effects / 100f : 0f; } }
         public static float AmbienceLevel { get { return _sound ? _ambience / 100f : 0f; } }
 
@@ -61,6 +67,7 @@ namespace Frontier.Client
             _ambience = Mathf.Clamp(PlayerPrefs.GetInt(KeyAmbience, DefaultAmbienceVolume), 0, 100);
             _reducedMotion = PlayerPrefs.GetInt(KeyMotion, DefaultReducedMotion ? 1 : 0) != 0;
             _quality = PlayerPrefs.GetInt(KeyQuality, (int)DefaultQuality) == (int)GraphicsQuality.Low ? GraphicsQuality.Low : GraphicsQuality.High;
+            _guidance = PlayerPrefs.GetInt(KeyGuidance, DefaultGuidance ? 1 : 0) != 0;
             Loaded = true;
         }
 
