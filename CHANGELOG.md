@@ -3,6 +3,17 @@
 Every release is listed here, newest first. The text under a version heading becomes that
 release's notes on GitHub.
 
+## v0.6.0 - 2026-12-20
+
+Sound, and settings to suit your device.
+
+### What's Changed
+
+- The game has sound: soft taps, confirmations, completion chimes, reward flourishes, launch whooshes and a quiet ambient space backdrop. Every sound is synthesised by the game itself.
+- New Settings card on the Command tab: sound on or off, effects and ambience volume, reduced motion, and graphics quality.
+- Reduced motion turns off the completion pulse, the building glow and rover driving, and makes the camera move instantly.
+- Low graphics quality turns off bloom and vignette, lowers the render resolution and caps the frame rate at 30 to save battery.
+
 ## v0.5.0 - 2026-12-20
 
 A research tree worth planning around.

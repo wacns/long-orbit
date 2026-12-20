@@ -402,10 +402,12 @@ namespace Frontier.Client
             // A long gap since the last frame (resume, time skip, back from the galaxy map) would flash
             // every job that finished meanwhile at once, so such frames only re-read the state.
             long nowMs = _app.NowMs;
-            bool allowFlash = !force && nowMs >= _lastWorldMs && nowMs - _lastWorldMs < 2000;
+            // Reduced motion: no completion flashes (the state is still tracked).
+            bool allowFlash = !force && !Settings.ReducedMotion && nowMs >= _lastWorldMs && nowMs - _lastWorldMs < 2000;
             _lastWorldMs = nowMs;
             double workPhase = (nowMs % (long)(WorkPulseSeconds * 1000f)) / (WorkPulseSeconds * 1000.0);
-            _siteWorkMat.SetFloat(EmissionId, WorkEmissionBase + WorkEmissionSwing * Mathf.Sin((float)(workPhase * System.Math.PI * 2.0)));
+            float swing = Settings.ReducedMotion ? 0f : WorkEmissionSwing * Mathf.Sin((float)(workPhase * System.Math.PI * 2.0));   // reduced motion: steady glow
+            _siteWorkMat.SetFloat(EmissionId, WorkEmissionBase + swing);
 
             foreach (var bv in _bodies)
             {
@@ -692,7 +694,8 @@ namespace Frontier.Client
                 site.Model.sharedMaterial = working ? _siteWorkMat : _siteMat;
             }
 
-            foreach (var rv in bv.Rovers) PlaceRover(bv, rv, producing, nowMs);
+            // Reduced motion: rovers stay parked.
+            foreach (var rv in bv.Rovers) PlaceRover(bv, rv, producing && !Settings.ReducedMotion, nowMs);
         }
 
         /// <summary>

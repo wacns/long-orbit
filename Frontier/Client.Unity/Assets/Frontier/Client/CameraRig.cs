@@ -61,7 +61,8 @@ namespace Frontier.Client
         private void LateUpdate()
         {
             if (!_snapped) { Snap(); return; }
-            float t = 1f - Mathf.Exp(-10f * Time.unscaledDeltaTime);
+            // Reduced motion: jump straight to the new view instead of easing.
+            float t = Settings.ReducedMotion ? 1f : 1f - Mathf.Exp(-10f * Time.unscaledDeltaTime);
             _target = Vector3.Lerp(_target, Target, t);
             _yaw = Mathf.LerpAngle(_yaw, Yaw, t);
             _pitch = Mathf.Lerp(_pitch, Pitch, t);

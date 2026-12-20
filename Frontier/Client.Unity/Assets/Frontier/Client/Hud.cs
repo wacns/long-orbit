@@ -123,7 +123,7 @@ namespace Frontier.Client
 
         private Button Btn(VisualElement parent, string name, string text, string classes, Action onClick)
         {
-            var b = new Button(() => { onClick(); }) { text = text, name = name };
+            var b = new Button(() => { AudioDirector.Fx(Sfx.Tap); onClick(); }) { text = text, name = name };
             b.AddToClassList("btn");
             AddClasses(b, classes);
             parent.Add(b);
@@ -309,6 +309,9 @@ namespace Frontier.Client
             return _root.panel != null && root.width > 100 && root.height > 100 && tabs.height > 20 && tabs.yMax <= root.yMax + 2 && !float.IsNaN(tabs.y);
         }
 
+        /// <summary>True if an element with this name is in the HUD. Used by the scripted smoke run.</summary>
+        public bool Has(string name) { return _root.Q(name) != null; }
+
         /// <summary>Presses a named button the same way a tap would. Used by the scripted smoke run.</summary>
         public bool Click(string name)
         {
@@ -350,7 +353,7 @@ namespace Frontier.Client
             count.style.marginLeft = 14;
             Live(count, () => { var p = contract.Progress(G); return Math.Min(p[0], p[1]) + " / " + p[1]; });
 
-            var claim = Btn(card, "contract-claim", "Claim reward", "btn-gold", () => _app.Run(G.ClaimContract(Now)));
+            var claim = Btn(card, "contract-claim", "Claim reward", "btn-gold", () => _app.Run(G.ClaimContract(Now), Sfx.Reward));
             _live.Add(() =>
             {
                 var show = G.ContractReady() ? DisplayStyle.Flex : DisplayStyle.None;
@@ -372,7 +375,7 @@ namespace Frontier.Client
 
         private void TabButton(Tab tab, string text)
         {
-            var b = new Button(() => _app.SetTab(tab)) { text = text, name = "tab-" + text.ToLowerInvariant() };
+            var b = new Button(() => { AudioDirector.Fx(Sfx.Tap); _app.SetTab(tab); }) { text = text, name = "tab-" + text.ToLowerInvariant() };
             b.AddToClassList("tab");
             if (_app.Tab == tab) b.AddToClassList("tab-on");
             _tabbar.Add(b);
@@ -502,7 +505,7 @@ namespace Frontier.Client
             long credits = G.JumpCostCredits(), alloy = G.JumpCostAlloy();
             Text(sheet, "A jump expedition opens this system so your scouts can survey its worlds. It also brings back research data.", "sub");
             var jump = Btn(sheet, "act-jump", "Send jump expedition  -  " + Cost(credits, alloy, 0) + "  -  " + Format.Duration(G.JumpSeconds(index) * 1000L), "btn-primary",
-                () => _app.Run(G.StartJump(index, Now)));
+                () => _app.Run(G.StartJump(index, Now), Sfx.Launch));
             var reason = Text(sheet, "", "sub warn");
             _live.Add(() =>
             {
@@ -549,7 +552,7 @@ namespace Frontier.Client
                 if (mission == null)
                 {
                     Text(sheet, "Nothing is known about this world yet. A scout survey reveals its deposits, sunlight and building sites, and brings back research data.", "sub");
-                    var send = Btn(sheet, "act-survey", "Send scout  -  " + G.SurveySeconds(bodyId) + "s", "btn-primary", () => _app.Run(G.StartSurvey(bodyId, Now)));
+                    var send = Btn(sheet, "act-survey", "Send scout  -  " + G.SurveySeconds(bodyId) + "s", "btn-primary", () => _app.Run(G.StartSurvey(bodyId, Now), Sfx.Launch));
                     EnableWhen(send, () => G.IdleScout() != null);
                     var busy = Text(sheet, "", "sub warn");
                     Live(busy, () => G.IdleScout() == null ? "All your scouts are busy." : "");
@@ -1077,6 +1080,8 @@ namespace Frontier.Client
                 }
             }
 
+            BuildSettings(sheet);
+
             var about = Add(sheet, "inner");
             Text(about, "About", "h2");
             Text(about, "Project Frontier " + Application.version + ". Progress is saved on this device only and is not backed up online.", "sub");
@@ -1094,6 +1099,70 @@ namespace Frontier.Client
                 Btn(debug, "debug-1h", "Pretend I was away for 1 hour", "btn-ghost btn-small", () => _app.DebugSkipAway(3600_000));
                 Btn(debug, "debug-8h", "Pretend I was away for 8 hours", "btn-ghost btn-small", () => _app.DebugSkipAway(8 * 3600_000L));
             }
+        }
+
+        /// <summary>
+        /// Device settings card (sound, motion, graphics). Pressing a setting updates the card in place
+        /// instead of rebuilding the sheet, so the scroll position stays where it is.
+        /// </summary>
+        private void BuildSettings(VisualElement sheet)
+        {
+            var card = Add(sheet, "inner");
+            card.name = "settings-card";
+            Text(card, "Settings", "h2");
+            Text(card, "Kept on this device, separately from your progress.", "sub");
+
+            Action refresh = null;
+            // The press that turns sound on was silent (Tap plays before the handler), so tap again after it.
+            var sound = Btn(card, "set-sound", "", "btn-small", () => { Settings.Sound = !Settings.Sound; AudioDirector.Fx(Sfx.Tap); refresh(); });
+            Label fxText, ambText;
+            Button fxDown, fxUp, ambDown, ambUp;
+            VolumeRow(card, "set-fx", out fxText, out fxDown, out fxUp,
+                () => { Settings.EffectsVolume -= Settings.VolumeStep; refresh(); },
+                () => { Settings.EffectsVolume += Settings.VolumeStep; refresh(); });
+            VolumeRow(card, "set-amb", out ambText, out ambDown, out ambUp,
+                () => { Settings.AmbienceVolume -= Settings.VolumeStep; refresh(); },
+                () => { Settings.AmbienceVolume += Settings.VolumeStep; refresh(); });
+            var motion = Btn(card, "set-motion", "", "btn-small", () => { Settings.ReducedMotion = !Settings.ReducedMotion; refresh(); });
+            var quality = Btn(card, "set-quality", "", "btn-small", () =>
+            {
+                Settings.Quality = Settings.Quality == GraphicsQuality.High ? GraphicsQuality.Low : GraphicsQuality.High;
+                refresh();
+            });
+            var qualityNote = Text(card, "", "sub");
+
+            refresh = () =>
+            {
+                SetToggle(sound, "Sound: " + (Settings.Sound ? "ON" : "OFF"), Settings.Sound);
+                fxText.text = "Effects volume  " + Settings.EffectsVolume + "%";
+                ambText.text = "Ambience volume  " + Settings.AmbienceVolume + "%";
+                fxDown.SetEnabled(Settings.EffectsVolume > 0);
+                fxUp.SetEnabled(Settings.EffectsVolume < 100);
+                ambDown.SetEnabled(Settings.AmbienceVolume > 0);
+                ambUp.SetEnabled(Settings.AmbienceVolume < 100);
+                SetToggle(motion, "Reduced motion: " + (Settings.ReducedMotion ? "ON" : "OFF"), Settings.ReducedMotion);
+                bool high = Settings.Quality == GraphicsQuality.High;
+                SetToggle(quality, "Graphics quality: " + (high ? "High" : "Low"), high);
+                qualityNote.text = high ? "Glow effects at full resolution." : "No glow effects, lower resolution, 30 fps. Saves battery.";
+            };
+            refresh();
+        }
+
+        private void VolumeRow(VisualElement card, string name, out Label text, out Button down, out Button up, Action onDown, Action onUp)
+        {
+            var row = Add(card, "row");
+            text = Text(row, "", "body grow");
+            down = Btn(row, name + "-down", "-", "btn-small btn-ghost btn-inline", onDown);
+            up = Btn(row, name + "-up", "+", "btn-small btn-ghost btn-inline", onUp);
+            down.style.minWidth = 84;
+            up.style.minWidth = 84;
+        }
+
+        private static void SetToggle(Button b, string text, bool on)
+        {
+            b.text = text;
+            b.EnableInClassList("btn-on", on);
+            b.EnableInClassList("btn-ghost", !on);
         }
 
         private void StockLine(VisualElement parent, string name, Res res, string barClass)
