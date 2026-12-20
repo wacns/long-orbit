@@ -54,9 +54,13 @@ namespace LongOrbit.Core.Tests
             Assert.False(g.FindBody(survey.BodyId).Surveyed);
             Assert.Equal(survey.Title, set.Now.Title);
             Assert.Equal(Strings.ContractTitle(g.CurrentContract()), set.Now.Name);
-            // Soon: the survey is not offered twice, and nothing else can be done yet.
+            // Soon: the survey is not offered twice; nothing else can be done yet, so Soon previews the
+            // step after First Light, the outpost on that world (never Ready, "After First Light").
             Assert.NotEqual(NextGoalKind.Survey, set.Soon.Kind);
-            Assert.Equal(NextGoalKind.None, set.Soon.Kind);
+            Assert.Equal(NextGoalKind.Outpost, set.Soon.Kind);
+            Assert.Equal(survey.BodyId, set.Soon.BodyId);
+            Assert.False(set.Soon.Ready);
+            Assert.Equal(Strings.ContractTitle(g.CurrentContract()), set.Soon.After);
             // Horizon: the Jump Drive, priced for the whole way there (its prerequisites included).
             Assert.Equal(NextGoalKind.JumpDrive, set.Horizon.Kind);
             Assert.Equal(GameConfig.ResearchJumpDrive, set.Horizon.ResearchId);
@@ -131,8 +135,12 @@ namespace LongOrbit.Core.Tests
             var flying = NextGoals.Pick(g);
             Assert.Equal(NextGoalKind.Contract, flying.Now.Kind);
             Assert.Equal(Strings.ContractTitle(g.CurrentContract()), flying.Now.Title);
-            // Review: no second scout is suggested during the first flight (no colony earns yet).
+            // Review: no second scout is suggested during the first flight (no colony earns yet);
+            // Soon previews the outpost on the world being surveyed instead.
             Assert.DoesNotContain(NextGoals.All(g, IncomeView.Measure(g), null), x => x.Kind == NextGoalKind.Scout);
+            Assert.Equal(NextGoalKind.Outpost, flying.Soon.Kind);
+            Assert.Equal(rocky, flying.Soon.BodyId);
+            Assert.NotNull(flying.Soon.After);
             // In: the contract is ready, and Now says to claim it, by name.
             long now = T0 + g.SurveySeconds(rocky) * 1000L + 1000;
             g.Settle(now, true);

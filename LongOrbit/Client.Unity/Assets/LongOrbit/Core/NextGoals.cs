@@ -72,6 +72,11 @@ namespace LongOrbit.Core
         public long RewardCredits, RewardData;
         /// <summary>The world the goal is about ("Ellun"), shown on the ETA line so the title stays short; null when none.</summary>
         public string Place;
+        /// <summary>
+        /// A preview: the step after the current contract (the contract's title), shown on the ETA line
+        /// ("After First Light") in place of an ETA; such a goal is never Ready. Null for a goal open now.
+        /// </summary>
+        public string After;
         /// <summary>For a contract or commission: its bare title, for "Done: First Light". Null for the other goals (the title is used).</summary>
         public string Name;
         /// <summary>
@@ -190,9 +195,12 @@ namespace LongOrbit.Core
             else set.Now = PickNow(actions, used) ?? Empty();
             used.Add(set.Now.Key);
 
-            // Soon.
+            // Soon. In the guided contracts, with nothing else to do yet, a look at what comes after the
+            // current contract (the outpost while the first survey flies), rather than an empty slot.
             if (g.InCommissions) set.Soon = ContractGoal(g, rates);
-            else set.Soon = PickSoon(actions, used) ?? Empty();
+            else set.Soon = PickSoon(actions, used)
+                            ?? (g.State.ContractIndex < GuidedContracts ? Preview(g, rates, tabShown, actions, used) : null)
+                            ?? Empty();
             used.Add(set.Soon.Key);
 
             // Horizon.
@@ -634,8 +642,44 @@ namespace LongOrbit.Core
         /// </summary>
         private static NextGoal GuidedStep(Game g, IncomeRates rates, Predicate<string> tabShown, List<Candidate> actions)
         {
+            return GuidedStepAt(g, rates, tabShown, actions, g.State.ContractIndex);
+        }
+
+        /// <summary>
+        /// The step after the current guided contract, as a preview: not Ready, with the current
+        /// contract's title in <see cref="NextGoal.After"/>. During First Light that is the outpost on
+        /// the world being surveyed (or about to be). Null when there is none, or it is already taken.
+        /// </summary>
+        private static NextGoal Preview(Game g, IncomeRates rates, Predicate<string> tabShown, List<Candidate> actions, HashSet<string> used)
+        {
+            var current = g.CurrentContract();
+            if (current == null || current.IsCommission) return null;
+            NextGoal next;
+            if (g.State.ContractIndex == 0)
+            {
+                int body = -1;
+                foreach (var m in g.State.Missions)
+                    if (m.Kind == MissionKind.Survey && body < 0) body = m.TargetBodyId;
+                if (body < 0) body = UnsurveyedBody(g);
+                var b = body >= 0 ? g.FindBody(body) : null;
+                next = b == null || g.FindColonyOnBody(body) != null || (b.Surveyed && !g.CanSettle(b)) || g.State.Colonies.Count >= g.MaxColonies() ? null
+                     : Priced(g, rates, new NextGoal
+                     {
+                         Kind = NextGoalKind.Outpost, Title = Strings.F("next.goal.outpost", g.BodyName(body)), Tab = TabMap, BodyId = body,
+                         Credits = g.Config.OutpostCostCredits(g.State.Colonies.Count), Alloy = g.Config.OutpostCostAlloy(g.State.Colonies.Count),
+                     });
+            }
+            else next = GuidedStepAt(g, rates, tabShown, actions, g.State.ContractIndex + 1);
+            if (next == null || used.Contains(next.Key) || !Shown(tabShown, next.Tab)) return null;
+            next.After = Strings.ContractTitle(current);
+            next.Ready = false;
+            return next;
+        }
+
+        private static NextGoal GuidedStepAt(Game g, IncomeRates rates, Predicate<string> tabShown, List<Candidate> actions, int index)
+        {
             NextGoal step;
-            switch (g.State.ContractIndex)
+            switch (index)
             {
                 case 0: step = Find(actions, NextGoalKind.Survey); break;
                 case 1: step = Find(actions, NextGoalKind.Outpost); break;
