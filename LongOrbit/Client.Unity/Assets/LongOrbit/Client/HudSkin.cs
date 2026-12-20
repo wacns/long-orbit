@@ -1,0 +1,405 @@
+using System;
+using UnityEngine;
+using UnityEngine.UIElements;
+
+namespace LongOrbit.Client
+{
+    /// <summary>The generated HUD panel textures (see <see cref="HudSkin"/>). Order is part of the contract.</summary>
+    public enum SkinPart { Frame, Shadow, GradientSurface, GradientTeal, GradientGold, BarFill, BarTip, Shimmer }
+
+    /// <summary>
+    /// The HUD's panel material: the palette and a handful of small textures generated in code
+    /// (no files): a bevelled 9-slice frame, a soft drop shadow, vertical gradient strips, a bar
+    /// fill with a glowing tip, a shimmer streak and a radial flare (for HudMotion.Flare).
+    ///
+    /// Every texture is white (or a white-to-grey ramp) with alpha, so one texture serves every
+    /// colour through the background tint. They are sRGB textures holding gamma-encoded values:
+    /// the project renders in Linear and the panel does not force gamma, so this is what makes a
+    /// texel look the same as the USS colour with the same numbers (and keeps them eligible for
+    /// the panel's dynamic atlas). Clamp, bilinear, no mips, readable. About 150 KB in all.
+    ///
+    /// Decorations are children with the classes "skin skin-&lt;part&gt;", inserted first in their
+    /// host so content draws over them. They never set style.display: the HUD style sheet hides
+    /// every .skin in high contrast (.root.hc .skin), leaving the opaque high-contrast surfaces.
+    /// </summary>
+    public static class HudSkin
+    {
+        // ------------------------------------------------------------------ palette
+
+        /// <summary>Deepest surface: sheets, the tab bar, modal backdrops.</summary>
+        public static readonly Color Surface0 = new Color32(8, 11, 32, 240);
+        /// <summary>Raised surface: cards.</summary>
+        public static readonly Color Surface1 = new Color32(20, 26, 68, 235);
+        /// <summary>Highlighted surface: inner boxes, selected rows.</summary>
+        public static readonly Color Surface2 = new Color32(30, 38, 92, 235);
+        /// <summary>Hairline borders and the frame tint.</summary>
+        public static readonly Color Border = new Color32(120, 150, 255, 89);
+        /// <summary>Act: primary buttons, progress, good state.</summary>
+        public static readonly Color Teal = new Color32(53, 208, 200, 255);
+        /// <summary>Reward only.</summary>
+        public static readonly Color Gold = new Color32(255, 214, 107, 255);
+        /// <summary>A problem that needs attention (always with an icon).</summary>
+        public static readonly Color Amber = new Color32(245, 165, 36, 255);
+        /// <summary>A blocking problem (always with an icon).</summary>
+        public static readonly Color Red = new Color32(240, 84, 84, 255);
+        /// <summary>Primary text and the resource values: pure white.</summary>
+        public static readonly Color TextHi = new Color32(255, 255, 255, 255);
+        /// <summary>Secondary text.</summary>
+        public static readonly Color TextMid = new Color32(190, 198, 240, 255);
+        /// <summary>Fill of a disabled button (replaces the old opacity 0.4).</summary>
+        public static readonly Color DisabledFill = new Color32(40, 44, 70, 255);
+        /// <summary>Text of a disabled button: 4.5:1 or better on <see cref="DisabledFill"/>.</summary>
+        public static readonly Color DisabledText = new Color32(150, 156, 190, 255);
+
+        /// <summary>Class of every decoration child (and of HudMotion's flare and shimmer).</summary>
+        public const string SkinClass = "skin";
+
+        // ------------------------------------------------------------------ geometry of the textures
+
+        /// <summary>Size of the frame's corner notch, in texels (inside its 16-texel slice).</summary>
+        private const int FrameSlice = 16;
+        private const int FrameNotch = 9;
+        /// <summary>How far the shadow reaches outside its host, in panel units, and its 9-slice size.</summary>
+        private const int ShadowReach = 20;
+        private const int ShadowSlice = 24;
+        /// <summary>How far the shadow is pushed down, in panel units.</summary>
+        private const int ShadowDrop = 4;
+        private const int BarSlice = 8;
+        /// <summary>The glowing tip: its size and how far it hangs out past the end and edges of the fill.</summary>
+        private const float TipWidth = 28f, TipOverhangY = 8f;
+
+        private static readonly string[] PartClasses =
+        {
+            "skin-frame", "skin-shadow", "skin-gradientsurface", "skin-gradientteal", "skin-gradientgold", "skin-barfill", "skin-bartip", "skin-shimmer",
+        };
+
+        private static readonly Texture2D[] Textures = new Texture2D[PartClasses.Length];
+        private static Texture2D _flare;
+        private static bool _inited;
+        private static readonly EventCallback<GeometryChangedEvent> MatchRadiusCallback = MatchHostRadius;
+
+        /// <summary>
+        /// Builds every texture once. Idempotent and lazy (Get and Decorate call it); safe to call
+        /// again after <see cref="Release"/>. Releases itself when the application quits.
+        /// </summary>
+        public static void Init()
+        {
+            if (_inited && Textures[0] != null) return;
+            _inited = true;
+            Textures[(int)SkinPart.Frame] = Build("LO_SkinFrame", 64, 64, FramePixel);
+            Textures[(int)SkinPart.Shadow] = Build("LO_SkinShadow", 64, 64, ShadowPixel);
+            Textures[(int)SkinPart.GradientSurface] = Build("LO_SkinGradientSurface", 1, 256, SurfacePixel);
+            Textures[(int)SkinPart.GradientTeal] = Build("LO_SkinGradientTeal", 1, 256, GlossPixel);
+            Textures[(int)SkinPart.GradientGold] = Build("LO_SkinGradientGold", 1, 256, GoldPixel);
+            Textures[(int)SkinPart.BarFill] = Build("LO_SkinBarFill", 256, 32, BarPixel);
+            Textures[(int)SkinPart.BarTip] = Build("LO_SkinBarTip", 32, 32, TipPixel);
+            Textures[(int)SkinPart.Shimmer] = Build("LO_SkinShimmer", 64, 256, ShimmerPixel);
+            _flare = Build("LO_SkinFlare", 64, 64, FlarePixel);
+            Application.quitting -= Release;
+            Application.quitting += Release;
+        }
+
+        /// <summary>The texture of a part (built on first use).</summary>
+        public static Texture2D Get(SkinPart part)
+        {
+            Init();
+            int i = (int)part;
+            return i >= 0 && i < Textures.Length ? Textures[i] : null;
+        }
+
+        /// <summary>The radial flare HudMotion.Flare draws (white, soft edge).</summary>
+        public static Texture2D FlareTexture()
+        {
+            Init();
+            return _flare;
+        }
+
+        /// <summary>The USS class of a part's decoration: "skin-frame", "skin-shadow" and so on.</summary>
+        public static string PartClass(SkinPart part)
+        {
+            int i = (int)part;
+            return i >= 0 && i < PartClasses.Length ? PartClasses[i] : "skin-unknown";
+        }
+
+        /// <summary>
+        /// Adds a decoration to a host: an absolute, unpickable child inserted at index 0 (so the
+        /// host's content draws over it), with the classes "skin skin-&lt;part&gt;", the part's texture,
+        /// its 9-slice margins and the tint. Placement per part:
+        /// - Frame: fills the host (9-slice, 16 texels: hairline, bright top inner edge, notched corners).
+        /// - Shadow: reaches 20 units outside the host and 4 down (9-slice, 24 texels). Tint it dark.
+        /// - GradientSurface / GradientTeal / GradientGold: fill the host and follow its corner radii.
+        ///   These are neutral ramps coloured by the tint (Surface1, Teal, Gold); a white tint on
+        ///   GradientTeal or GradientGold means the palette colour of that part.
+        /// - BarFill: fills the host (put it in the bar's fill element; 9-slice ends, 8 texels).
+        /// - BarTip: a 28-unit glow hanging over the right end of the host.
+        /// - Shimmer: a static diagonal streak over the whole host (HudMotion.Shimmer animates one).
+        /// The returned element can be restyled further. Never sets style.display.
+        /// </summary>
+        public static VisualElement Decorate(VisualElement host, SkinPart part, Color tint)
+        {
+            Init();
+            var d = new VisualElement { pickingMode = PickingMode.Ignore };
+            d.AddToClassList(SkinClass);
+            d.AddToClassList(PartClass(part));
+            var s = d.style;
+            s.position = Position.Absolute;
+            s.flexShrink = 0;
+            s.backgroundImage = new StyleBackground(Get(part));
+            if (tint == Color.white && part == SkinPart.GradientTeal) tint = Teal;
+            if (tint == Color.white && part == SkinPart.GradientGold) tint = Gold;
+            s.unityBackgroundImageTintColor = tint;
+            switch (part)
+            {
+                case SkinPart.Frame:
+                    Inset(s, 0f, 0f, 0f, 0f);
+                    Slice(s, FrameSlice, FrameSlice, FrameSlice, FrameSlice);
+                    break;
+                case SkinPart.Shadow:
+                    Inset(s, -ShadowReach, -ShadowReach + ShadowDrop, -ShadowReach, -ShadowReach - ShadowDrop);
+                    Slice(s, ShadowSlice, ShadowSlice, ShadowSlice, ShadowSlice);
+                    break;
+                case SkinPart.BarFill:
+                    Inset(s, 0f, 0f, 0f, 0f);
+                    Slice(s, BarSlice, 0, BarSlice, 0);
+                    d.RegisterCallback(MatchRadiusCallback);
+                    break;
+                case SkinPart.BarTip:
+                    s.right = -TipWidth * 0.5f;
+                    s.width = TipWidth;
+                    s.top = -TipOverhangY;
+                    s.bottom = -TipOverhangY;
+                    break;
+                default:
+                    Inset(s, 0f, 0f, 0f, 0f);
+                    if (part != SkinPart.Shimmer) d.RegisterCallback(MatchRadiusCallback);
+                    break;
+            }
+            if (host != null) host.Insert(0, d);
+            return d;
+        }
+
+        /// <summary>Memory of the generated textures, in bytes (1 MB or less by design).</summary>
+        public static long TextureBytes()
+        {
+            long total = 0;
+            for (int i = 0; i < Textures.Length; i++) total += Bytes(Textures[i]);
+            return total + Bytes(_flare);
+        }
+
+        /// <summary>Destroys the textures. The next Get or Decorate builds them again.</summary>
+        public static void Release()
+        {
+            Application.quitting -= Release;
+            for (int i = 0; i < Textures.Length; i++)
+            {
+                DestroyObject(Textures[i]);
+                Textures[i] = null;
+            }
+            DestroyObject(_flare);
+            _flare = null;
+            _inited = false;
+        }
+
+        // ------------------------------------------------------------------ helpers
+
+        private static void Inset(IStyle s, float left, float top, float right, float bottom)
+        {
+            s.left = left;
+            s.top = top;
+            s.right = right;
+            s.bottom = bottom;
+        }
+
+        private static void Slice(IStyle s, int left, int top, int right, int bottom)
+        {
+            s.unitySliceLeft = left;
+            s.unitySliceTop = top;
+            s.unitySliceRight = right;
+            s.unitySliceBottom = bottom;
+            s.unitySliceScale = 1f;
+        }
+
+        /// <summary>Gives a fill decoration its host's rounded corners (a child is not clipped by them).</summary>
+        private static void MatchHostRadius(GeometryChangedEvent evt)
+        {
+            var d = evt.currentTarget as VisualElement;
+            var host = d != null ? d.parent : null;
+            if (host == null) return;
+            var h = host.resolvedStyle;
+            var r = d.resolvedStyle;
+            if (r.borderTopLeftRadius != h.borderTopLeftRadius) d.style.borderTopLeftRadius = h.borderTopLeftRadius;
+            if (r.borderTopRightRadius != h.borderTopRightRadius) d.style.borderTopRightRadius = h.borderTopRightRadius;
+            if (r.borderBottomLeftRadius != h.borderBottomLeftRadius) d.style.borderBottomLeftRadius = h.borderBottomLeftRadius;
+            if (r.borderBottomRightRadius != h.borderBottomRightRadius) d.style.borderBottomRightRadius = h.borderBottomRightRadius;
+        }
+
+        private static long Bytes(Texture2D t)
+        {
+            return t == null ? 0 : (long)t.width * t.height * 4;
+        }
+
+        private static void DestroyObject(UnityEngine.Object o)
+        {
+            if (o == null) return;
+            if (Application.isPlaying) UnityEngine.Object.Destroy(o);
+            else UnityEngine.Object.DestroyImmediate(o);
+        }
+
+        /// <summary>Returns (gamma luminance, alpha) for texel (x, y) counted from the TOP-left corner.</summary>
+        private delegate Vector2 PixelFunc(int x, int y, int w, int h);
+
+        private static Texture2D Build(string name, int w, int h, PixelFunc f)
+        {
+            var tex = new Texture2D(w, h, TextureFormat.RGBA32, false, false)
+            {
+                name = name,
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear,
+                hideFlags = HideFlags.DontSave,
+            };
+            var px = new Color32[w * h];
+            for (int y = 0; y < h; y++)
+            {
+                // Texture rows run bottom-up; the functions think top-down.
+                int row = (h - 1 - y) * w;
+                for (int x = 0; x < w; x++)
+                {
+                    Vector2 la = f(x, y, w, h);
+                    byte l = (byte)Mathf.RoundToInt(Mathf.Clamp01(la.x) * 255f);
+                    byte a = (byte)Mathf.RoundToInt(Mathf.Clamp01(la.y) * 255f);
+                    px[row + x] = new Color32(l, l, l, a);
+                }
+            }
+            tex.SetPixels32(px);
+            tex.Apply(false, false);   // stays readable: the dynamic atlas copies from it
+            return tex;
+        }
+
+        private static float Coverage(float signedDistance)
+        {
+            return Mathf.Clamp01(0.5f - signedDistance);
+        }
+
+        /// <summary>
+        /// Signed distance (negative inside) to a w x h box with its top-left and bottom-right
+        /// corners cut at 45 degrees by <paramref name="notch"/> texels. Pixel centres.
+        /// </summary>
+        private static float NotchedBox(float px, float py, float w, float h, float notch)
+        {
+            float d = Mathf.Max(Mathf.Max(-px, px - w), Mathf.Max(-py, py - h));
+            const float invSqrt2 = 0.70710678f;
+            float topLeft = (notch - px - py) * invSqrt2;
+            float bottomRight = (px + py - (w + h - notch)) * invSqrt2;
+            return Mathf.Max(d, Mathf.Max(topLeft, bottomRight));
+        }
+
+        // The frame: a 2-texel hairline along the notched outline, a bright 1-texel line just inside
+        // the top edge and a faint inner glow under it. Transparent elsewhere.
+        private static Vector2 FramePixel(int x, int y, int w, int h)
+        {
+            float px = x + 0.5f, py = y + 0.5f;
+            float sd = NotchedBox(px, py, w, h, FrameNotch);
+            float inside = Coverage(sd);
+            float inner = Coverage(sd + 2f);
+            float hairline = inside - inner;
+            float alpha = hairline * 0.75f;
+            // Bright top inner edge: the row right under the hairline, inside the notched outline.
+            if (y == 2) alpha = Mathf.Max(alpha, Coverage(sd + 2.5f) * 1f);
+            // Soft inner glow fading down from the top edge.
+            else if (y > 2 && y < 12) alpha = Mathf.Max(alpha, inner * 0.1f * (1f - (y - 3) / 9f));
+            return new Vector2(1f, alpha);
+        }
+
+        // The shadow: a soft falloff around a 24 x 24 core (the host) with 6-texel rounded corners.
+        private static Vector2 ShadowPixel(int x, int y, int w, int h)
+        {
+            float px = x + 0.5f, py = y + 0.5f;
+            const float core0 = ShadowReach, radius = 6f;
+            float core1 = w - ShadowReach;
+            float qx = Mathf.Max(Mathf.Max(core0 + radius - px, px - (core1 - radius)), 0f);
+            float qy = Mathf.Max(Mathf.Max(core0 + radius - py, py - (h - ShadowReach - radius)), 0f);
+            float outside = Mathf.Sqrt(qx * qx + qy * qy) - radius;
+            float t = Mathf.Clamp01(outside / ShadowReach);
+            float fall = 1f - t * t * (3f - 2f * t);
+            return new Vector2(0f, 0.6f * fall * fall);
+        }
+
+        // Neutral panel ramp: lighter at the top, a 1-texel sheen line, darker towards the bottom.
+        private static Vector2 SurfacePixel(int x, int y, int w, int h)
+        {
+            float t = y / (float)(h - 1);
+            float l = Mathf.Lerp(1f, 0.62f, Mathf.Sqrt(t));
+            if (y < 2) l = 1f;
+            return new Vector2(l, 1f);
+        }
+
+        // Glossy button ramp: a bright top band, a soft step at the middle and a deeper base.
+        private static Vector2 GlossPixel(int x, int y, int w, int h)
+        {
+            float t = y / (float)(h - 1);
+            float l = t < 0.5f ? Mathf.Lerp(1f, 0.9f, t * 2f) : Mathf.Lerp(0.82f, 0.66f, (t - 0.5f) * 2f);
+            if (y < 3) l = 1f;
+            return new Vector2(l, 1f);
+        }
+
+        // Reward ramp: like the gloss but brighter overall, so gold stays warm rather than brown.
+        private static Vector2 GoldPixel(int x, int y, int w, int h)
+        {
+            float t = y / (float)(h - 1);
+            float l = t < 0.45f ? Mathf.Lerp(1f, 0.95f, t / 0.45f) : Mathf.Lerp(0.88f, 0.74f, (t - 0.45f) / 0.55f);
+            if (y < 3) l = 1f;
+            return new Vector2(l, 1f);
+        }
+
+        // Bar fill: a bright core line above the middle, darker lower edge, rounded 8-texel ends,
+        // and a gentle brightening towards the leading (right) end.
+        private static Vector2 BarPixel(int x, int y, int w, int h)
+        {
+            float v = (y + 0.5f) / h;
+            float core = Mathf.Exp(-Mathf.Pow((v - 0.32f) / 0.16f, 2f));
+            float l = Mathf.Lerp(0.72f, 0.9f, 1f - v) + 0.12f * core;
+            l *= Mathf.Lerp(0.88f, 1f, x / (float)(w - 1));
+            if (y == 0) l = Mathf.Min(1f, l + 0.15f);
+            // Rounded ends (radius = the slice), so a short fill still reads as a pill.
+            float r = BarSlice;
+            float cx = x + 0.5f < r ? r : (x + 0.5f > w - r ? w - r : x + 0.5f);
+            float cy = Mathf.Clamp(y + 0.5f, r, h - r);
+            float dx = x + 0.5f - cx, dy = y + 0.5f - cy;
+            float alpha = Coverage(Mathf.Sqrt(dx * dx + dy * dy) - r);
+            return new Vector2(Mathf.Clamp01(l), alpha);
+        }
+
+        // The tip: a white-hot core in a soft round glow.
+        private static Vector2 TipPixel(int x, int y, int w, int h)
+        {
+            float dx = (x + 0.5f) / w * 2f - 1f, dy = (y + 0.5f) / h * 2f - 1f;
+            float r = Mathf.Sqrt(dx * dx + dy * dy);
+            float glow = Mathf.Clamp01(1f - r);
+            glow = glow * glow;
+            float core = Mathf.Clamp01(1f - r / 0.3f);
+            return new Vector2(1f, Mathf.Clamp01(glow * 0.85f + core));
+        }
+
+        // The shimmer: a soft diagonal streak, strongest in the middle, fading at both ends.
+        private static Vector2 ShimmerPixel(int x, int y, int w, int h)
+        {
+            float centre = w * 0.5f + (y - h * 0.5f) * 0.18f;
+            float d = (x + 0.5f - centre) / (w * 0.16f);
+            float streak = Mathf.Exp(-d * d);
+            float v = (y + 0.5f) / h;
+            float ends = Mathf.Sin(v * Mathf.PI);
+            return new Vector2(1f, 0.55f * streak * ends);
+        }
+
+        // The flare: a bright ring with a soft inner glow.
+        private static Vector2 FlarePixel(int x, int y, int w, int h)
+        {
+            float dx = (x + 0.5f) / w * 2f - 1f, dy = (y + 0.5f) / h * 2f - 1f;
+            float r = Mathf.Sqrt(dx * dx + dy * dy);
+            float ring = Mathf.Exp(-Mathf.Pow((r - 0.72f) / 0.12f, 2f));
+            float fill = Mathf.Clamp01(1f - r) * 0.45f;
+            float edge = Mathf.Clamp01((1f - r) * 8f);
+            return new Vector2(1f, Mathf.Clamp01(ring + fill) * edge);
+        }
+    }
+}
