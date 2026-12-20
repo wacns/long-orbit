@@ -356,7 +356,8 @@ namespace Frontier.Client
                 {
                     StructureVersion++;
                     foreach (string line in report.Completed) Hud.Toast(line);
-                    AudioDirector.Fx(Sfx.Complete);   // one chime however many finished together
+                    // One chime however many finished together; a reached milestone gets the reward sound.
+                    AudioDirector.Fx(report.Milestones.Count > 0 ? Sfx.Reward : Sfx.Complete);
                 }
             }
 

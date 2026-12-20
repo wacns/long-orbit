@@ -117,6 +117,23 @@ namespace Frontier.Core
         public long Surveys;
         public long FarSurveys;
         public long Jumps;
+
+        // Added in v0.13.0 for the empire overview and milestones. Saves written before then start
+        // these at 0; the milestone checks also read what the state itself shows (facility levels,
+        // finished research, ContractIndex), so earlier progress still counts.
+        /// <summary>Facilities whose first construction finished (level 0 to 1).</summary>
+        public long FacilitiesBuilt;
+        /// <summary>Facility upgrades that finished (level 2 and above).</summary>
+        public long UpgradesCompleted;
+        /// <summary>Highest level any facility has reached.</summary>
+        public long HighestFacilityLevel;
+        public long ResearchCompleted;
+        public long ColoniesFounded;
+        /// <summary>Contracts claimed, commissions included.</summary>
+        public long ContractsCompleted;
+        public long CommissionsCompleted;
+        /// <summary>Credits paid out by contract, commission and milestone rewards (internal units). Sales are CreditsIncome.</summary>
+        public long CreditsRewarded;
     }
 
     [Serializable]
@@ -166,6 +183,14 @@ namespace Frontier.Core
         public List<Route> Routes = new List<Route>();
         public List<Mission> Missions = new List<Mission>();
         public List<ResearchState> Research = new List<ResearchState>();
+
+        /// <summary>
+        /// Milestone ids reached (v0.13.0), kept sorted ascending so the state does not depend on
+        /// the order they were reached in. Empty in older saves; see Milestones.cs.
+        /// </summary>
+        public List<int> MilestonesUnlocked = new List<int>();
+        /// <summary>Milestone ids whose reward was claimed, sorted ascending. Always a subset of MilestonesUnlocked.</summary>
+        public List<int> MilestonesClaimed = new List<int>();
     }
 
     /// <summary>What a settlement produced, for the return summary screen.</summary>
@@ -182,5 +207,7 @@ namespace Frontier.Core
         public long CreditsEarned;
         public long DataProduced;
         public List<string> Completed = new List<string>();
+        /// <summary>Ids of the milestones announced in Completed ("Milestone reached: ..."), in the order announced.</summary>
+        public List<int> Milestones = new List<int>();
     }
 }

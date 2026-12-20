@@ -30,6 +30,12 @@ prototype for testing whether the loop is fun. It is not a release candidate.
   (exact for ore; alloy's price is whole internal units, so it rises in 10% steps); levels 3, 6
   and 9 each add a hauler bay. The station model grows at levels 4 and 7.
 - **Contracts:** ten goals that walk a new player through the loop without outside instructions.
+- **Empire and milestones:** an Empire card on the Command tab with headline figures (systems
+  open, colonies, worlds surveyed, credits earned, time since founding) and 33 permanent
+  milestones in three tiers (surveys, systems, sectors, colonies, facilities, the station,
+  credits, ore, alloy, contracts, commissions, research). Each is reached once, announced with a
+  toast, and pays a small credits and data reward when claimed. Older saves unlock what they
+  already meet when loaded.
 - **Idle:** colonies and haulers keep working while the game is closed, up to 12 hours (24, then 36
   after research). Timers always finish. A "welcome back" summary shows what happened.
 

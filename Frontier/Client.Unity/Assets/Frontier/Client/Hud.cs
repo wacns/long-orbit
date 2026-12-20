@@ -1086,6 +1086,7 @@ namespace Frontier.Client
             Text(sheet, Strings.T("hud.command.intro"), "sub");
 
             BuildStationCard(sheet);
+            BuildEmpireCard(sheet);
 
             var stock = Add(sheet, "inner");
             StockLine(stock, Strings.T("res.ore"), Res.Ore, "bar-amber");

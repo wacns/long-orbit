@@ -1,0 +1,118 @@
+using System;
+using System.Collections.Generic;
+using Frontier.Core;
+using UnityEngine.UIElements;
+
+namespace Frontier.Client
+{
+    /// <summary>
+    /// The Empire card on the Command tab (v0.13.0): a few headline figures for the whole game and
+    /// the milestones, with reached ones waiting to be claimed first and then the nearest few still
+    /// ahead, each with a progress bar.
+    /// </summary>
+    public sealed partial class Hud
+    {
+        /// <summary>How many milestones still ahead are listed under "Next up".</summary>
+        private const int MilestonesAheadShown = 3;
+
+        private void BuildEmpireCard(VisualElement sheet)
+        {
+            var card = Add(sheet, "inner");
+            card.name = "empire-card";
+            Text(card, Strings.T("hud.empire.title"), "h2");
+
+            LiveStatRow(card, Strings.T("hud.empire.systems"), () => Format.Compact(G.State.Systems.Count, 1));
+            if (G.FurthestSector() > 1) LiveStatRow(card, Strings.T("hud.empire.sector"), () => Format.Compact(G.FurthestSector(), 1));
+            LiveStatRow(card, Strings.T("hud.empire.colonies"), () => Strings.F("hud.empire.colonies_value", G.State.Colonies.Count, G.MaxColonies()));
+            LiveStatRow(card, Strings.T("hud.empire.surveyed"), () => Format.Compact(G.State.Stats.Surveys, 1));
+            LiveStatRow(card, Strings.T("hud.empire.credits"), () => Format.Amount(G.CreditsEarnedTotal(), Res.Credits));
+            LiveStatRow(card, Strings.T("hud.empire.age"), () => Format.Duration(Now - G.State.CreatedMs));
+
+            var head = Add(card, "row");
+            Text(head, Strings.T("hud.empire.milestones"), "eyebrow");
+            Text(head, Strings.F("hud.empire.count", G.State.MilestonesUnlocked.Count, Milestones.All.Count), "sub");
+
+            // Reached and waiting first, in catalogue order.
+            foreach (var def in Milestones.All)
+                if (G.MilestoneClaimable(def.Id)) BuildMilestoneClaim(card, def);
+
+            // Then the few still ahead that are closest to done.
+            var ahead = new List<MilestoneDef>();
+            foreach (var def in Milestones.All) if (!G.IsMilestoneUnlocked(def.Id)) ahead.Add(def);
+            if (ahead.Count == 0)
+            {
+                if (G.CountClaimableMilestones() == 0) Text(card, Strings.T("hud.empire.all_done"), "sub good");
+                return;
+            }
+            ahead.Sort((a, b) =>
+            {
+                int byShare = MilestoneShare(b).CompareTo(MilestoneShare(a));
+                return byShare != 0 ? byShare : a.Id.CompareTo(b.Id);
+            });
+            Text(card, Strings.T("hud.empire.next"), "sub");
+            for (int i = 0; i < ahead.Count && i < MilestonesAheadShown; i++) BuildMilestoneAhead(card, ahead[i]);
+        }
+
+        /// <summary>A reached milestone with its reward and a Claim button ("milestone-claim-ID").</summary>
+        private void BuildMilestoneClaim(VisualElement card, MilestoneDef def)
+        {
+            int id = def.Id;
+            var item = Add(card, "inner");
+            var head = Add(item, "row");
+            var left = Add(head, "row-left grow");
+            Text(left, Strings.MilestoneName(id), "body");
+            Text(left, Strings.T("hud.empire.tier." + def.Tier), "chip");
+            Btn(head, "milestone-claim-" + id, Strings.T("hud.empire.claim"), "btn-gold btn-small btn-inline", () => _app.Run(G.ClaimMilestone(id, Now), Sfx.Reward));
+            Text(item, Strings.MilestoneGoal(def), "sub");
+            Text(item, Strings.F("hud.empire.reward", Cost(def.RewardCredits, 0, def.RewardData)), "sub gold");
+        }
+
+        /// <summary>A milestone still ahead: name, goal, "12 / 25" and a bar, kept current every frame.</summary>
+        private void BuildMilestoneAhead(VisualElement card, MilestoneDef def)
+        {
+            var item = Add(card, null);
+            item.style.marginTop = 8;
+            var head = Add(item, "row");
+            var left = Add(head, "row-left grow");
+            Text(left, Strings.MilestoneName(def.Id), "body");
+            Text(left, Strings.T("hud.empire.tier." + def.Tier), "chip");
+            var row = Add(item, "row");
+            Text(row, Strings.MilestoneGoal(def), "sub grow");
+            var count = Text(row, "", "sub");
+            count.style.marginLeft = 14;
+            Live(count, () =>
+            {
+                var p = G.MilestoneProgress(def);
+                return Strings.F("hud.empire.progress", Format.Compact(Math.Min(p[0], p[1]), 1), Format.Compact(p[1], 1));
+            });
+            Bar(item, "bar-gold", () => MilestoneShare(def) / 1000f);
+        }
+
+        /// <summary>How far along a milestone is, in permille (0 to 1000).</summary>
+        private long MilestoneShare(MilestoneDef def)
+        {
+            var p = G.MilestoneProgress(def);
+            if (p[1] <= 0) return 1000;
+            return Math.Min(1000, Math.Max(0, p[0]) * 1000 / p[1]);
+        }
+
+        /// <summary>A name and value row whose value is kept current every frame.</summary>
+        private void LiveStatRow(VisualElement parent, string name, Func<string> value)
+        {
+            var row = Add(parent, "stat-row");
+            Text(row, name, "sub");
+            var label = Text(row, value(), "body");
+            Live(label, value);
+        }
+
+        /// <summary>Scrolls the open sheet so the named element is in view. Used by the scripted smoke run.</summary>
+        public bool ScrollTo(string name)
+        {
+            var element = _root.Q(name);
+            var scroll = element != null ? element.GetFirstAncestorOfType<ScrollView>() : null;
+            if (scroll == null) return false;
+            scroll.ScrollTo(element);
+            return true;
+        }
+    }
+}

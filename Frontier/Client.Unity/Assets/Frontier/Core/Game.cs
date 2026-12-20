@@ -11,7 +11,7 @@ namespace Frontier.Core
     /// PROTOTYPE STUB: time comes from the caller. In this local slice that is the device clock,
     /// which a player can change. The M5 backend must pass trusted server time instead.
     /// </summary>
-    public sealed class Game
+    public sealed partial class Game
     {
         public readonly GameConfig Config;
         public GameState State { get; private set; }
@@ -67,6 +67,7 @@ namespace Frontier.Core
             }
             var game = new Game(config, state);
             game.EnsureCommissionBase();
+            game.LoadMilestones();
             return game;
         }
 
@@ -819,6 +820,7 @@ namespace Frontier.Core
             if (ApplyDueJobs(State.LastSettledMs, report)) RebuildPlan();
             if (present) State.AccrualBudgetTicks = AccrualCapTicks();
             EnsureCommissionBase();
+            ReportMilestones(report);
             return report;
         }
 
@@ -848,6 +850,7 @@ namespace Frontier.Core
                     {
                         f.Level++;
                         f.UpgradeEndMs = 0;
+                        NoteFacilityReady(f);
                         changed = true;
                         report.Completed.Add(Strings.F("job.facility_ready", Strings.FacilityName(f.Type), f.Level, BodyName(c.BodyId)));
                     }
@@ -859,6 +862,7 @@ namespace Frontier.Core
                 {
                     r.Status = ResearchStatus.Done;
                     r.EndMs = 0;
+                    State.Stats.ResearchCompleted++;
                     changed = true;
                     report.Completed.Add(Strings.F("job.research_complete", Strings.ResearchName(r.Id)));
                 }
@@ -896,10 +900,17 @@ namespace Frontier.Core
 
         // ------------------------------------------------------------------ commands
 
-        private void Begin(long nowMs) { Settle(nowMs, true); }
+        private void Begin(long nowMs)
+        {
+            // A command has no report: milestones reached in its settlement wait for the next Settle report.
+            _quietSettle = true;
+            try { Settle(nowMs, true); }
+            finally { _quietSettle = false; }
+        }
 
         private Err Done()
         {
+            UnlockMilestones(true);
             State.Revision++;
             RebuildPlan();
             return Err.Ok;
@@ -1186,6 +1197,7 @@ namespace Frontier.Core
 
             Spend(credits, alloy, 0);
             State.Colonies.Add(new Colony { Id = State.NextId++, BodyId = bodyId });
+            State.Stats.ColoniesFounded++;
             return Done();
         }
 
@@ -1411,6 +1423,7 @@ namespace Frontier.Core
 
             State.Credits = checked(State.Credits + c.RewardCredits * Units.Credits);
             State.ResearchData = checked(State.ResearchData + c.RewardData * Units.Data);
+            NoteContractClaimed(c);
             State.ContractIndex++;
             EnsureCommissionBase();
             return Done();

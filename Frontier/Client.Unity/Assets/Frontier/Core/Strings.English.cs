@@ -16,6 +16,7 @@ namespace Frontier.Core
             AddHud(t);
             AddWorld(t);
             AddGuide(t);
+            AddMilestones(t);
             return t;
         }
 

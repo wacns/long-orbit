@@ -572,6 +572,36 @@ namespace Frontier.Client
             _app.World.OnFocusChanged();   // back to the usual system camera
             yield return Frames(3);
 
+            // --- empire overview and milestones on the Command tab
+            Check(hud.Click("tab-command"), "Command tab opens for the Empire card");
+            yield return Frames(2);   // the HUD builds the new tab's panel on the next frame
+            Check(hud.Has("empire-card"), "Empire card is on the Command tab");
+            Check(G.State.MilestonesUnlocked.Count > 0, "milestones were reached during the run (" + G.State.MilestonesUnlocked.Count + " of " + Milestones.All.Count + ")");
+            int milestone = -1;
+            foreach (var def in Milestones.All) if (milestone < 0 && G.MilestoneClaimable(def.Id)) milestone = def.Id;
+            Check(milestone >= 0, "at least one milestone is ready to claim (" + G.CountClaimableMilestones() + ")");
+            if (milestone >= 0)
+            {
+                var reward = Milestones.Find(milestone);
+                string claimButton = "milestone-claim-" + milestone;
+                long credits0 = G.State.Credits, data0 = G.State.ResearchData;
+                Check(hud.Has(claimButton), "the reached milestone has a Claim button (" + claimButton + ")");
+                Check(hud.Click(claimButton), "Claim button claims milestone " + milestone + " (" + Strings.MilestoneName(milestone) + ")");
+                Check(G.IsMilestoneClaimed(milestone), "milestone " + milestone + " is claimed");
+                // Claiming settles first, so income may arrive too: at least the reward.
+                Check(G.State.Credits >= credits0 + reward.RewardCredits * Units.Credits && G.State.ResearchData >= data0 + reward.RewardData * Units.Data,
+                      "the milestone reward was granted");
+                yield return Frames(2);
+                Check(!hud.Has(claimButton), "the Claim button is gone after claiming");
+                Check(G.ClaimMilestone(milestone, _app.NowMs) == Err.AlreadyDone, "a milestone cannot be claimed twice");
+            }
+            hud.ScrollTo("empire-card");
+            yield return Shot("24_empire_milestones");
+            var empireMissing = hud.FindMissingKeys();
+            Check(empireMissing.Count == 0, "no missing string keys on the Empire card" + (empireMissing.Count > 0 ? " (" + string.Join(", ", empireMissing) + ")" : ""));
+            _app.SetTab(Tab.Map);
+            yield return Frames(3);
+
             _hudEnd = hud.Diagnostics();
             Check(hud.LayoutLooksValid(), "HUD has a valid layout at the end");
             yield return MeasureText();
