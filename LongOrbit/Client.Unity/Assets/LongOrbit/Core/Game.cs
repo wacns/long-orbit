@@ -40,6 +40,8 @@ namespace LongOrbit.Core
                 LastSettledMs = nowMs,
                 Credits = config.StartCredits * Units.Credits,
                 StationLevel = 1,
+                // The introduction and story beats apply to this game from its start (Story.cs).
+                StoryVersion = Story.CurrentVersion,
             };
             s.Ships.Add(new Ship { Id = s.NextId++, Role = ShipRole.Scout });
             s.Ships.Add(new Ship { Id = s.NextId++, Role = ShipRole.Hauler });
@@ -75,6 +77,7 @@ namespace LongOrbit.Core
             game.LoadMegaprojects();
             game.LoadBuildQueue();
             game.LoadEvents();
+            game.LoadStory();
             return game;
         }
 

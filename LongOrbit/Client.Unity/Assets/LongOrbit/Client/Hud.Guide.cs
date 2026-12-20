@@ -95,7 +95,8 @@ namespace LongOrbit.Client
                 SelectedSlot = _app.SelectedSlot,
                 GalaxyOpen = _app.GalaxyOpen,
                 SelectedStar = _app.SelectedStar,
-                ModalOpen = _app.OfflineReport != null,
+                // Any overlay (introduction, welcome-back summary, story card, Handbook) covers the HUD.
+                ModalOpen = OverlayOpen,
                 RouteShip = _routeShip,
                 RouteFrom = _routeFrom,
                 RouteTo = _routeTo,

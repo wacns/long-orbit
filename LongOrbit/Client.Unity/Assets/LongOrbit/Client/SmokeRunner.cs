@@ -27,7 +27,7 @@ namespace LongOrbit.Client
     /// The runs work with the screen off or the session locked: when Windows reports no display
     /// the HUD is drawn through a texture. See EnableHeadlessHud.
     /// </summary>
-    public sealed class SmokeRunner : MonoBehaviour
+    public sealed partial class SmokeRunner : MonoBehaviour
     {
         public string OutputDir;
 
@@ -454,6 +454,10 @@ namespace LongOrbit.Client
             Tap(_app.World.SitePosition(rocky, 1));
             Check(_app.SelectedSlot == 1, "tapping another site moves the selection");
             yield return Frames(2);
+            // Two free sites for the Extractor and the Refinery still to come: a second Generator is held back, and the menu says why.
+            Check(hud.ShowsText(Strings.F("hud.build.reserved", Strings.FacilityWithArticle(FacilityType.Extractor))),
+                  "the second site explains that it is kept for the Extractor");
+            yield return Shot("06b_second_site");
             Check(hud.Click("build-Extractor"), "Extractor can be built from the menu");
             yield return Shot("07_under_construction");
             Advance(12000);
@@ -773,7 +777,9 @@ namespace LongOrbit.Client
             yield return RunWeeklyEvent();
             yield return RunTerraforming();
             yield return RunBuildQueue();
+            yield return RunStoryCards();   // SmokeRunner.Story: last, so every pinned check above sees the screens it always did
 
+            // The closing checks look at the fixed-seed late game, before the story's Start over replaces it.
             _hudEnd = hud.Diagnostics();
             Check(hud.LayoutLooksValid(), "HUD has a valid layout at the end");
             yield return MeasureText();
@@ -781,6 +787,8 @@ namespace LongOrbit.Client
             // Every text on the final screen came from the string table: none shows a missing key as "[key]".
             var missingKeys = hud.FindMissingKeys();
             Check(missingKeys.Count == 0, "no missing string keys on the final screen" + (missingKeys.Count > 0 ? " (" + string.Join(", ", missingKeys) + ")" : ""));
+
+            yield return RunStoryOpening();   // SmokeRunner.Story: Start over and the introduction, on a new game
             _summary = "loop finished in " + Format.Duration(loopMs) + " of game time";
         }
 
@@ -1847,6 +1855,9 @@ namespace LongOrbit.Client
             Advance(120_000);
             G.ClaimContract(_app.NowMs);
 
+            // Story state away from its defaults, so the save and load fingerprints cover it through JsonUtility.
+            G.MarkStory(Story.Outpost);
+            G.MarkTip(Story.TipData);
             // Leave work in flight so the relaunch has timers to finish.
             Check(G.Upgrade(colony.Id, 1, _app.NowMs) == Err.Ok, "extractor upgrade left running");
             Check(G.StartSurvey(desert, _app.NowMs) == Err.Ok, "second survey left in flight");

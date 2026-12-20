@@ -58,6 +58,8 @@ namespace LongOrbit.Client
         public void Init(GameApp app)
         {
             _app = app;
+            // The scripted checks pin their screens: no introduction, story card or note appears by itself there.
+            StoryAuto = !app.SmokeMode;
             _root = app.Document.rootVisualElement;
             _root.Clear();
             if (app.Style != null) _root.styleSheets.Add(app.Style);
@@ -91,7 +93,7 @@ namespace LongOrbit.Client
             var spacer = Add(_root, "spacer");
             spacer.pickingMode = PickingMode.Ignore;
 
-            _sheetHost = Add(_root, null);
+            _sheetHost = Add(_root, "sheet-host");
             _sheetHost.pickingMode = PickingMode.Ignore;
             // The limit lives on the host (a child of the full-height root) so the percentage resolves.
             _sheetHost.style.maxHeight = Length.Percent(52);
@@ -227,16 +229,20 @@ namespace LongOrbit.Client
             _appliedScreen = screen;
             _appliedPanelWidth = panelWidth;
             float k = panelWidth / screen.x;   // screen pixels to panel units
-            _root.style.paddingLeft = Mathf.Max(0, safe.xMin) * k;
-            _root.style.paddingRight = Mathf.Max(0, screen.x - safe.xMax) * k;
-            _root.style.paddingTop = Mathf.Max(0, screen.y - safe.yMax) * k;
-            _root.style.paddingBottom = Mathf.Max(0, safe.yMin) * k;
+            _safeInsets = new Vector4(Mathf.Max(0, safe.xMin) * k, Mathf.Max(0, screen.y - safe.yMax) * k,
+                                      Mathf.Max(0, screen.x - safe.xMax) * k, Mathf.Max(0, safe.yMin) * k);
+            _root.style.paddingLeft = _safeInsets.x;
+            _root.style.paddingRight = _safeInsets.z;
+            _root.style.paddingTop = _safeInsets.y;
+            _root.style.paddingBottom = _safeInsets.w;
+            ApplyOverlayInsets();   // Hud.Story: the full-screen overlays are not inside the root's padding
         }
 
         private void Update()
         {
             if (_app == null || _root == null) return;
             ApplySafeArea();
+            UpdateStory();   // Hud.Story: the introduction, its camera, story cards and briefing notes
             if (_builtVersion != _app.StructureVersion)
             {
                 _builtVersion = _app.StructureVersion;
@@ -270,6 +276,9 @@ namespace LongOrbit.Client
 
         private void UpdateToasts()
         {
+            // Messages wait while an overlay covers the HUD (the introduction hides the top area),
+            // so a save-recovery message or a finished job is still seen once it closes.
+            if (OverlayOpen) { ExpireToasts(); return; }
             foreach (string message in _pendingToasts)
             {
                 var t = new ToastView { Root = Add(_toastHost, "toast"), Until = Time.unscaledTime + 3.2f };
@@ -283,6 +292,11 @@ namespace LongOrbit.Client
                 }
             }
             _pendingToasts.Clear();
+            ExpireToasts();
+        }
+
+        private void ExpireToasts()
+        {
             for (int i = _toasts.Count - 1; i >= 0; i--)
             {
                 if (Time.unscaledTime < _toasts[i].Until) continue;
@@ -414,6 +428,7 @@ namespace LongOrbit.Client
         private void BuildSheet()
         {
             _sheetHost.Clear();
+            _tipBuilt = 0;
             switch (_app.Tab)
             {
                 case Tab.Colonies: BuildColonies(Sheet()); break;
@@ -442,6 +457,7 @@ namespace LongOrbit.Client
             scroll.verticalScrollerVisibility = ScrollerVisibility.Hidden;
             scroll.style.flexShrink = 1;
             sheet.Add(scroll);
+            BuildTip(scroll.contentContainer);   // Hud.Tips: a briefing note, when one is due here
             return scroll.contentContainer;
         }
 
@@ -793,6 +809,10 @@ namespace LongOrbit.Client
             {
                 Text(sheet, Strings.F(orbital ? "hud.slot.platform" : "hud.slot.choose", slot + 1), "h2");
                 var prices = new List<long>();   // credits, alloy of each priced choice, for the reason line
+                var missing = OpeningKindsMissing(colony, orbital);
+                bool reserve = missing.Count > 0 && FreeSites(colony) <= missing.Count;
+                FacilityType suggested = missing.Count > 0 ? missing[0] : (orbital ? FacilityType.Harvester : FacilityType.Laboratory);
+                bool held = false;
                 foreach (var type in BuildOptions(orbital))
                 {
                     var def = G.Config.Facilities[type];
@@ -811,11 +831,24 @@ namespace LongOrbit.Client
                         locked.SetEnabled(false);
                         continue;
                     }
+                    if (reserve && !missing.Contains(type))
+                    {
+                        // The opening's contracts still need this site for a building no colony has yet.
+                        var kept = Option(sheet, "build-" + type, Strings.F("hud.slot.option", name, Cost(credits, alloy, 0), Format.Duration(G.BuildMs(def, 1))), detail, "btn-ghost", () => { });
+                        kept.SetEnabled(false);
+                        held = true;
+                        continue;
+                    }
                     var b = Option(sheet, "build-" + type, Strings.F("hud.slot.option", name, Cost(credits, alloy, 0), Format.Duration(G.BuildMs(def, 1))), detail,
-                        type == (orbital ? FacilityType.Harvester : FacilityType.Laboratory) ? "btn-primary" : "", () => _app.Run(G.Build(colonyId, slot, kind, Now)));
+                        type == suggested ? "btn-primary" : "", () => _app.Run(G.Build(colonyId, slot, kind, Now)));
                     EnableWhen(b, () => CanPay(credits, alloy, 0));
                     prices.Add(credits);
                     prices.Add(alloy);
+                }
+                if (held)
+                {
+                    var why = Text(sheet, Strings.F("hud.build.reserved", Strings.FacilityWithArticle(missing[0])), "sub warn");
+                    why.AddToClassList("reason");
                 }
                 BuildMenuReason(sheet, prices);
                 return;
@@ -861,6 +894,35 @@ namespace LongOrbit.Client
             {
                 Btn(sheet, "act-demolish", Strings.T("hud.slot.demolish"), "btn-ghost btn-small", () => { _confirmDemolishSlot = slot; _app.StructureVersion++; });
             }
+        }
+
+        /// <summary>
+        /// The opening keeps the first colony's last sites for the buildings its contracts need:
+        /// while contracts up to Heavy Industry are open, the kinds among Generator, Extractor and
+        /// Refinery that no colony has yet (built or under construction), in that order. Empty
+        /// otherwise, and always for any other colony.
+        /// </summary>
+        private List<FacilityType> OpeningKindsMissing(Colony colony, bool orbital)
+        {
+            var missing = new List<FacilityType>();
+            if (orbital || G.State.ContractIndex > 4 || G.State.Colonies.Count == 0 || G.State.Colonies[0] != colony) return missing;
+            foreach (var kind in new[] { FacilityType.Generator, FacilityType.Extractor, FacilityType.Refinery })
+            {
+                bool had = false;
+                foreach (var c in G.State.Colonies)
+                    foreach (var f in c.Facilities)
+                        if (f.Type == kind) had = true;
+                if (!had) missing.Add(kind);
+            }
+            return missing;
+        }
+
+        /// <summary>Open building sites of a colony with nothing on them.</summary>
+        private int FreeSites(Colony colony)
+        {
+            int unlocked = G.UnlockedSlots(colony), n = 0;
+            for (int s = 0; s < unlocked; s++) if (G.FindFacility(colony, s) == null) n++;
+            return n;
         }
 
         // ---------- colonies tab
@@ -1001,7 +1063,7 @@ namespace LongOrbit.Client
                     {
                         long credits = G.Config.HaulerUpgradeCredits(ship.Level + 1), alloy = G.Config.HaulerUpgradeAlloy(ship.Level + 1);
                         var up = Btn(buttons, "hauler-upgrade-" + haulerNumber, Strings.F("hud.fleet.upgrade", Cost(credits, alloy, 0)), "btn-amber btn-small btn-flex", () => _app.Run(G.UpgradeHauler(shipId, Now)));
-                        EnableWhen(up, () => CanPay(credits, alloy, 0));
+                        EnableWhen(up, () => HasColony() && CanPay(credits, alloy, 0));
                         PayReason(card, credits, alloy, 0);
                     }
                 }
@@ -1012,7 +1074,7 @@ namespace LongOrbit.Client
             {
                 long credits = G.ScoutBuyCredits(), alloy = G.ScoutBuyAlloy();
                 var buyScout = Btn(sheet, "scout-buy", Strings.F("hud.fleet.buy_scout", Cost(credits, alloy, 0)), "btn-amber", () => _app.Run(G.BuyScout(Now)));
-                EnableWhen(buyScout, () => CanPay(credits, alloy, 0));
+                EnableWhen(buyScout, () => HasColony() && CanPay(credits, alloy, 0));
                 PayReason(sheet, credits, alloy, 0);
             }
 
@@ -1021,13 +1083,17 @@ namespace LongOrbit.Client
             {
                 long credits = G.Config.HaulerBuyCredits(owned), alloy = G.Config.HaulerBuyAlloy(owned);
                 var buy = Btn(sheet, "hauler-buy", Strings.F("hud.fleet.buy_hauler", Cost(credits, alloy, 0)), "btn-amber", () => _app.Run(G.BuyHauler(Now)));
-                EnableWhen(buy, () => CanPay(credits, alloy, 0));
+                EnableWhen(buy, () => HasColony() && CanPay(credits, alloy, 0));
                 PayReason(sheet, credits, alloy, 0);
             }
+            // Before the first outpost a ship has nothing to do, and the credits are needed to found it.
+            ReasonLine(sheet, () => HasColony() ? "" : Strings.T("hud.fleet.too_early"));
 
             BuildVesselBuy(sheet);     // Hud.Anomaly
             BuildDiscoveries(sheet);
         }
+
+        private bool HasColony() { return G.State.Colonies.Count > 0; }
 
         private void BuildRouteEditor(VisualElement card, Ship ship)
         {
@@ -1127,6 +1193,7 @@ namespace LongOrbit.Client
         {
             Text(sheet, Strings.T("hud.command.title"), "h1");
             Text(sheet, Strings.T("hud.command.intro"), "sub");
+            HandbookButton(sheet);   // Hud.Help
 
             BuildEventCard(sheet);   // Hud.Event: this week's event first
             BuildStationCard(sheet);
@@ -1288,6 +1355,7 @@ namespace LongOrbit.Client
             });
             var qualityNote = Text(card, "", "sub");
             GuidanceToggle(card);
+            Btn(card, "intro-replay", Strings.T("hud.settings.replay_intro"), "btn-small btn-ghost", ReplayIntro);   // Hud.Story
             AccessibilityButtons(card);
 
             refresh = () =>
@@ -1337,16 +1405,26 @@ namespace LongOrbit.Client
             Bar(parent, barClass, () => Ratio(G.State.Station.Get(res), G.LocCap(0, res)));
         }
 
-        // ------------------------------------------------------------------ offline summary
+        // ------------------------------------------------------------------ overlay slot
 
+        /// <summary>
+        /// The one overlay slot. When several want it: the introduction, then the welcome-back
+        /// summary, then a story card, then the Handbook (Hud.Story, Hud.Help).
+        /// </summary>
         private void BuildModal()
         {
             _modalHost.Clear();
-            var report = _app.OfflineReport;
-            _modalHost.pickingMode = report == null ? PickingMode.Ignore : PickingMode.Position;
-            if (report == null) return;
+            _modalHost.pickingMode = OverlayOpen ? PickingMode.Position : PickingMode.Ignore;
+            if (_introPage >= 0) BuildIntro();
+            else if (_app.OfflineReport != null) BuildAway(_app.OfflineReport);
+            else if (_storyCard >= 0) BuildStoryCard(_storyCard);
+            else if (_helpOpen) BuildHelp();
+        }
 
+        private void BuildAway(SettleReport report)
+        {
             var bg = Add(_modalHost, "modal-bg");
+            PadSafe(bg, 0f);
             var modal = Add(bg, "modal");
             Text(modal, Strings.T("hud.away.eyebrow"), "eyebrow");
             Text(modal, Strings.F("hud.away.title", Format.Duration(report.ElapsedMs)), "h1");
@@ -1371,8 +1449,17 @@ namespace LongOrbit.Client
             }
             if (report.CapReached)
                 Text(modal, Strings.F("hud.away.cap", Format.Duration(report.ProductionTicks * Units.TickMs)), "sub warn");
+            // Once, on the first return where production did not pause (story beat 10).
+            bool awayLine = StoryAuto && Story.AwayLineDue(G, report);
+            if (awayLine) Text(modal, Strings.T("story.away"), "sub good");
 
-            Btn(modal, "offline-ok", Strings.T("hud.away.continue"), "btn-primary", () => { _app.OfflineReport = null; _app.StructureVersion++; });
+            Btn(modal, "offline-ok", Strings.T("hud.away.continue"), "btn-primary", () =>
+            {
+                if (awayLine) G.MarkStory(Story.Away);
+                _app.OfflineReport = null;
+                _overlayClosedAt = Time.unscaledTime;
+                _app.StructureVersion++;
+            });
         }
 
         // ------------------------------------------------------------------ world labels

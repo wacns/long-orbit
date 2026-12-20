@@ -3,6 +3,22 @@
 Every release is listed here, newest first. The text under a version heading becomes that
 release's notes on GitHub.
 
+## v0.26.0 - 2026-12-20
+
+A proper welcome.
+
+### What's Changed
+
+- A short introduction greets a new game: three cards over the live view of your star, your station and your first world, with the camera moving to each. You set the pace: nothing moves on until you tap, Skip is on the first two cards, and Settings has Replay the introduction. With Reduced motion each card is a still picture.
+- A story to go with it: you command the Long Orbit Expedition, sent out by the Charter Office. A few short story cards mark your firsts (your first outpost, a working supply line, a second sun and more), one at a time, never over the welcome-back summary, the route editor or a confirmation.
+- Briefing notes explain the opening while you wait: what surveys and data are for, why buildings need power, how haulers turn ore into credits, and what alloy and research do. They sit at the top of the bottom panel, never block anything, and go away once you have done what they describe. Guidance off hides them.
+- The hints under the contract card now say why you are waiting, not only that you are.
+- The Handbook, at the top of the Command tab, explains credits, ore, alloy, data and the five tabs, and keeps a log of the expedition's firsts.
+- A loading screen with a real progress bar now replaces the frozen pause after the Unity logo.
+- Fixed three places where a new player could get stuck: the first colony now keeps its last building site for the Refinery the next contract needs, ships can no longer be bought before the first outpost (the credits are needed for it), and the guide keeps pointing somewhere when every site is full or research data runs short.
+- The weekly event, empire and megaproject cards now appear on the Command tab once the first six contracts are done, so the opening shows the station and the market first.
+- Saves from earlier versions load as they are: a game already under way is not shown the introduction or the story cards it has passed, and gets one line about its time away on the next welcome back. Use Replay the introduction in Settings to see it.
+
 ## v0.25.0 - 2026-12-20
 
 Easier to install on iPhone.

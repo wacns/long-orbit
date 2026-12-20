@@ -376,6 +376,18 @@ namespace LongOrbit.Core
         /// for the stage ahead of it of its own kind. Empty in older saves.
         /// </summary>
         public List<QueuedBuild> BuildQueue = new List<QueuedBuild>();
+
+        /// <summary>
+        /// Story and briefing rules this state was set up with (v0.26.0, Story.cs). Deliberately no
+        /// initializer: JsonUtility keeps an initializer's value for a key the file does not have, so
+        /// one would make an older save look new. 0 means an older save; loading it records what it
+        /// has already done (Game.LoadStory). Game.NewGame sets 1.
+        /// </summary>
+        public int StoryVersion;
+        /// <summary>Story beats already shown (Story ids, append-only), sorted ascending, no duplicates.</summary>
+        public List<int> StoryShown = new List<int>();
+        /// <summary>Briefing notes already read or no longer needed: bit (1 &lt;&lt; note id).</summary>
+        public int TipsSeen;
     }
 
     /// <summary>What a settlement produced, for the return summary screen.</summary>

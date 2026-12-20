@@ -3,6 +3,8 @@
 What the pacing simulator found when it played 30 days of Long Orbit, what was changed,
 and what is still open. All numbers are prototype tuning (spec section 2).
 
+- **v0.26.0 (no rules change): the opening's three stalls.** HUD and guide only; prices,
+  rewards and the rules version are unchanged. See the next section.
 - **v0.24.0 (rules version 13): the build queue.** Megaproject and terraforming stages can be
   queued behind the one under way, so a player who looks in once a day keeps both building. See
   the next section.
@@ -16,6 +18,32 @@ and what is still open. All numbers are prototype tuning (spec section 2).
   Autonomous Operations moved deeper. See "The late game, v0.16.0" below.
 - **v0.14.0 (rules version 8): the balance pass.** Long-term ladders priced for a built-up
   economy. See "Balance pass, v0.14.0" below.
+
+# The opening's stalls, v0.26.0
+
+Three places where a new player could stop with nothing to do, found by reading the contract
+order against the HUD. Nothing in `Core` changed price, reward or timing, so the pacing tests
+and the simulator's numbers are unchanged; the bots call the rules directly and never meet these.
+
+- **The Refinery site.** A first colony has three sites. Generator and Extractor take two, and
+  Heavy Industry (contract 5) needs a Refinery. A player who put a Laboratory or Depot on the
+  third site after Power Up had no site left, and the guide went silent. Now, until Heavy Industry
+  is claimed, the first colony's build menu holds back every other building while its free sites
+  are no more than the opening buildings still missing, and says why. If every site is full
+  anyway, the guide points at settling another world (surveying one first), or says there is no
+  free site.
+- **Ships before the first outpost.** The start's 400 credits buy exactly a second hauler (400),
+  which left nothing for the 150-credit outpost and its 60- and 90-credit first buildings.
+  Buying and upgrading ships is disabled until the first outpost stands. The rules still allow it.
+- **The data wall before the Jump Drive.** The Jump Drive path (Cargo Pods 25, Fusion Cells 30,
+  Jump Drive 90: 145 data) is paid mostly by laboratories, and one level-1 laboratory makes
+  6 data a minute. Three guide changes, estimated from the definitions and not measured in play:
+  Curiosity (contract 7) now suggests the first project on the Jump Drive path when it can be
+  paid, so that project also counts towards contract 9; an empty second outpost is offered
+  Science while no colony has a laboratory; and while data is short with a laboratory running,
+  the guide sends the idle scout to survey a home world. Each home survey brings 15 data in
+  20 seconds, which is 2.5 minutes of one laboratory, so the two or three home worlds usually
+  left unsurveyed cut the wait from about 9 to 15 minutes to a few minutes.
 
 # The build queue, v0.24.0
 
