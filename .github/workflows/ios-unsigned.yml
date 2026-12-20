@@ -1,6 +1,6 @@
 # Compiles the Unity iOS export on a GitHub-hosted Mac and packages an UNSIGNED .ipa.
 #
-# Unity exports the Xcode project on Windows (Frontier > Export iOS Xcode Project). That export is
+# Unity exports the Xcode project on Windows (LongOrbit > Export iOS Xcode Project). That export is
 # zipped and attached to a release; this workflow downloads it, builds it with code signing
 # switched off, and uploads the .ipa as a workflow artifact.
 #
@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       export_tag:
-        description: Release tag that holds FrontierXcode.zip
+        description: Release tag that holds LongOrbitXcode.zip
         required: true
         default: ios-export
 
@@ -34,9 +34,9 @@ jobs:
 
       - name: Download the Xcode export
         run: |
-          gh release download "$EXPORT_TAG" --repo "$GITHUB_REPOSITORY" --pattern 'FrontierXcode.zip'
+          gh release download "$EXPORT_TAG" --repo "$GITHUB_REPOSITORY" --pattern 'LongOrbitXcode.zip'
           mkdir xcode
-          unzip -q FrontierXcode.zip -d xcode
+          unzip -q LongOrbitXcode.zip -d xcode
           ls xcode
           # The export was made on Windows, which has no executable bit. Restore it for the
           # scripts and the IL2CPP tools that Xcode runs during the build.

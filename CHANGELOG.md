@@ -3,6 +3,17 @@
 Every release is listed here, newest first. The text under a version heading becomes that
 release's notes on GitHub.
 
+## v0.23.0 - 2026-12-20
+
+Long Orbit, all the way through.
+
+### What's Changed
+
+- The weekly exploration event is now called Star Survey, and the third sector milestone is now Far Reach.
+- The working title is gone from the game, its files and the project: the save file, settings and everything else now carry the Long Orbit name. Your progress and settings come with you automatically, including a save from v0.22.0.
+- The project's home on GitHub is now github.com/wacns/long-orbit. Old links still lead there.
+- The Android and iOS app id is now final: com.wacns.longorbit. It changed from v0.22.0, so this version installs as a new app on phones; earlier builds were never in a store.
+
 ## v0.22.0 - 2026-12-20
 
 Project Frontier is now Long Orbit.
@@ -35,7 +46,7 @@ Something new every week.
 
 ### What's Changed
 
-- Weekly events: every week, Monday to Monday (UTC), brings one of four events in turn: Frontier Survey (survey worlds, open star systems, analyse anomalies), Industrial Initiative (deliver alloy to the station), Scientific Breakthrough (research data, plus every research project and analysis you finish) and Colony Development (invest credits in colonies, facilities, ships, the station, megaprojects and jumps).
+- Weekly events: every week, Monday to Monday (UTC), brings one of four events in turn: Star Survey (survey worlds, open star systems, analyse anomalies), Industrial Initiative (deliver alloy to the station), Scientific Breakthrough (research data, plus every research project and analysis you finish) and Colony Development (invest credits in colonies, facilities, ships, the station, megaprojects and jumps).
 - Each event has three tiers. Their goals are set from your own empire when the week starts, so they fit a new colony and a sprawling one alike.
 - Rewards are credits, alloy and research data worth a few hours of your empire's output. The third tier also earns a commendation, shown on the Empire card. They are a bonus, not power: nothing in them is only available that week.
 - Everything counts while the game is closed too, and nothing is lost by being away: rewards stay claimable for a week after an event ends, then they are added for you.
@@ -77,7 +88,7 @@ A face for the home screen.
 
 ### What's Changed
 
-- Frontier has its own app icon: a ringed gas giant with a scout in orbit on the deep-indigo nebula, rendered from the game's own planets and ships.
+- LongOrbit has its own app icon: a ringed gas giant with a scout in orbit on the deep-indigo nebula, rendered from the game's own planets and ships.
 - On Android the icon is an adaptive icon, so it fits your launcher's shape and moves with it.
 - The splash screen shows the same planet on the game's indigo before the game opens.
 

@@ -1,0 +1,371 @@
+using System;
+using System.Collections.Generic;
+
+namespace LongOrbit.Core
+{
+    // Persistent state. Plain serializable classes with public fields only, so both Unity's
+    // JsonUtility and System.Text.Json can round-trip them. No dictionaries, no properties.
+
+    [Serializable]
+    public class Inventory
+    {
+        public long Ore;
+        public long Alloy;
+
+        public long Get(Res r) { return r == Res.Ore ? Ore : Alloy; }
+        public void Add(Res r, long v) { if (r == Res.Ore) Ore = checked(Ore + v); else Alloy = checked(Alloy + v); }
+    }
+
+    [Serializable]
+    public class BodyState
+    {
+        public int Id;
+        public bool Surveyed;
+        // Revealed, economically relevant traits. Persisted at survey time together with the
+        // generation version so a later generator change cannot alter a discovered world.
+        public int GenVersion;
+        public BodyType Type;
+        public bool Colonizable;
+        public int OreRichness;   // permille
+        public int Solar;         // permille
+        public int RefineBonus;   // permille
+        public int LabBonus;      // permille
+        public int PowerUpkeep;   // permille
+        public int Slots;
+    }
+
+    [Serializable]
+    public class SystemState
+    {
+        public int Index;
+        public int GenVersion;
+        public List<BodyState> Bodies = new List<BodyState>();
+    }
+
+    [Serializable]
+    public class Facility
+    {
+        public int Slot;
+        public FacilityType Type;
+        public int Level;          // 0 while the first construction is still running
+        public long UpgradeEndMs;  // 0 when no build/upgrade is in progress
+    }
+
+    [Serializable]
+    public class Colony
+    {
+        public int Id;
+        public int BodyId;
+        public int Tier = 1;
+        public Focus Focus;
+        public Inventory Inv = new Inventory();
+        public List<Facility> Facilities = new List<Facility>();
+    }
+
+    [Serializable]
+    public class Ship
+    {
+        public int Id;
+        public ShipRole Role;
+        public int Level = 1;
+    }
+
+    [Serializable]
+    public class Route
+    {
+        public int Id;
+        public int ShipId;
+        public int FromLoc;   // 0 = home station, otherwise a colony id
+        public int ToLoc;
+        public Res Resource;
+        public long StartedMs;
+    }
+
+    [Serializable]
+    public class Mission
+    {
+        public int Id;
+        public int ShipId;
+        /// <summary>The body being surveyed; -1 for a jump.</summary>
+        public int TargetBodyId;
+        public long StartMs;
+        public long EndMs;
+        public MissionState State;
+        /// <summary>Survey (the default, and every mission in a v0.1.x save) or Jump.</summary>
+        public MissionKind Kind;
+        /// <summary>For a jump: the star system being opened. Unused for a survey.</summary>
+        public int TargetSystem;
+    }
+
+    [Serializable]
+    public class ResearchState
+    {
+        public int Id;
+        public ResearchStatus Status;
+        public long EndMs;
+    }
+
+    /// <summary>
+    /// One megaproject's progress (v0.16.0). An entry exists once its first stage was started.
+    /// </summary>
+    [Serializable]
+    public class MegaprojectState
+    {
+        public int Id;
+        /// <summary>Stages finished, 0 to the project's stage count.</summary>
+        public int Stages;
+        /// <summary>When the stage under way finishes; 0 when none is being built.</summary>
+        public long EndMs;
+    }
+
+    /// <summary>
+    /// One world's terraforming (v0.21.0, Terraforming.cs). An entry exists once its first stage
+    /// was started; a world with no entry is untouched, as every world in an older save is.
+    /// </summary>
+    [Serializable]
+    public class TerraformState
+    {
+        /// <summary>The world being terraformed (not the colony: the project belongs to the planet).</summary>
+        public int BodyId;
+        /// <summary>Stages finished, 0 to TerraformCatalog.StageCount.</summary>
+        public int Stages;
+        /// <summary>When the stage under way started; 0 when none is.</summary>
+        public long StartMs;
+        /// <summary>When the stage under way finishes; 0 when none is.</summary>
+        public long EndMs;
+    }
+
+    /// <summary>
+    /// An anomaly a research vessel has been sent to (v0.19.0). Anomalies themselves come from the
+    /// universe seed (AnomalyGenerator) and show once a scout has surveyed the world they are near;
+    /// an entry exists from the moment an analysis starts. What the generator said is copied here,
+    /// so a later generator can never change an anomaly the player has worked on.
+    /// </summary>
+    [Serializable]
+    public class AnomalyState
+    {
+        /// <summary>The generated id: star system * AnomalyGenerator.IdStride + 1 + its index there.</summary>
+        public int Id;
+        public int GenVersion;
+        public AnomalyKind Kind;
+        /// <summary>The world the anomaly is near.</summary>
+        public int BodyId;
+        /// <summary>Its lump rewards in permille of the sector's base (900 to 1100).</summary>
+        public int Roll;
+        public AnomalyStatus Status;
+        /// <summary>The research vessel that analysed it.</summary>
+        public int ShipId;
+        public long StartMs;
+        /// <summary>When the analysis finishes (or finished).</summary>
+        public long EndMs;
+        /// <summary>The result chosen; None until then.</summary>
+        public AnomalyOutcome Outcome;
+        /// <summary>For saved coordinates: true once a jump has used them.</summary>
+        public bool CoordinatesUsed;
+    }
+
+    [Serializable]
+    public class Stats
+    {
+        public long OreExtracted;
+        public long AlloyProduced;
+        public long OreDelivered;
+        public long AlloyDelivered;
+        public long CreditsIncome;
+        public long DataProduced;
+        public long Surveys;
+        public long FarSurveys;
+        public long Jumps;
+
+        // Added in v0.13.0 for the empire overview and milestones. Saves written before then start
+        // these at 0; the milestone checks also read what the state itself shows (facility levels,
+        // finished research, ContractIndex), so earlier progress still counts.
+        /// <summary>Facilities whose first construction finished (level 0 to 1).</summary>
+        public long FacilitiesBuilt;
+        /// <summary>Facility upgrades that finished (level 2 and above).</summary>
+        public long UpgradesCompleted;
+        /// <summary>Highest level any facility has reached.</summary>
+        public long HighestFacilityLevel;
+        public long ResearchCompleted;
+        public long ColoniesFounded;
+        /// <summary>Contracts claimed, commissions included.</summary>
+        public long ContractsCompleted;
+        public long CommissionsCompleted;
+        /// <summary>Credits paid out by contract, commission and milestone rewards (internal units). Sales are CreditsIncome.</summary>
+        public long CreditsRewarded;
+
+        // Added in v0.19.0. Older saves start at 0; loading counts the anomalies they already show.
+        /// <summary>Anomalies revealed by scout surveys.</summary>
+        public long AnomaliesFound;
+        /// <summary>Anomaly analyses that finished.</summary>
+        public long AnomaliesAnalysed;
+
+        // Added in v0.20.0 for the weekly events (Events.cs). Older saves start at 0.
+        /// <summary>
+        /// Research data a finished research project or anomaly analysis cost (internal units),
+        /// counted when it finishes. Scientific Breakthrough weeks score it with laboratory output.
+        /// </summary>
+        public long BreakthroughData;
+        /// <summary>
+        /// Credits paid for colonies, facilities, colony tiers, ships, station levels, megaproject
+        /// stages, terraforming stages (v0.21.0) and jumps (internal units). Colony Development weeks score it.
+        /// </summary>
+        public long CreditsInvested;
+        /// <summary>Weekly events in which at least the first tier was reached.</summary>
+        public long EventsEntered;
+        /// <summary>Weekly event tiers reached in total.</summary>
+        public long EventTiers;
+        /// <summary>Commendations: one for each weekly event whose third tier reward was received.</summary>
+        public long Commendations;
+
+        // Added in v0.21.0 for terraforming. Older saves start at 0.
+        /// <summary>Terraforming stages finished, on every world.</summary>
+        public long TerraformStages;
+        /// <summary>Worlds whose terraforming is complete.</summary>
+        public long WorldsTerraformed;
+    }
+
+    /// <summary>
+    /// One player's weekly event (v0.20.0, Events.cs). Two of these live in the state: the event
+    /// running now and the one before it while its rewards can still be claimed. Everything the
+    /// event needs is copied in when it starts (kind, goals, rewards), so a later rules change can
+    /// never alter an event in flight. Week 0 means the slot is empty.
+    /// </summary>
+    [Serializable]
+    public class WeeklyEventState
+    {
+        /// <summary>The UTC week (WeeklyEvents.WeekOf) plus one; 0 for an empty slot.</summary>
+        public int WeekPlus1;
+        public WeeklyEventKind Kind;
+        /// <summary>Scoring rules the event was set up with (WeeklyEvents.ScoringVersion).</summary>
+        public int Version;
+        /// <summary>When it started for this player (the week's start, or later when the player joined mid-week).</summary>
+        public long StartMs;
+        /// <summary>When it ends: the next Monday 00:00 UTC.</summary>
+        public long EndMs;
+        /// <summary>The scored counter (WeeklyEvents.Score) when it started.</summary>
+        public long Base;
+        /// <summary>Progress when it ended (internal units of the counter); 0 while it runs.</summary>
+        public long Final;
+        public bool Ended;
+        /// <summary>Goal of tier 1, 2 and 3 in internal units of the counter.</summary>
+        public long Goal1, Goal2, Goal3;
+        /// <summary>Rewards of tier 1, 2 and 3 in whole credits, alloy and research data.</summary>
+        public long Credits1, Credits2, Credits3;
+        public long Alloy1, Alloy2, Alloy3;
+        public long Data1, Data2, Data3;
+        /// <summary>Tiers reached (bit 0 = tier 1) and tiers whose reward was received.</summary>
+        public int Reached;
+        public int Claimed;
+    }
+
+    [Serializable]
+    public class GameState
+    {
+        public int SaveVersion = 1;
+        public int RulesVersion = 1;
+        public long UniverseSeed;
+        /// <summary>Galaxy sector generation version. 0 (saves from v0.1.x) means version 1.</summary>
+        public int GalaxyVersion;
+
+        /// <summary>
+        /// Commissions (the endless goals after the last contract) measure progress from a snapshot
+        /// taken when each one starts. CommissionFor holds ContractIndex + 1 for the commission the
+        /// snapshot belongs to; 0 (the default in older saves) means no snapshot yet.
+        /// </summary>
+        public int CommissionFor;
+        public long CommissionBase;
+        public long CreatedMs;
+
+        /// <summary>Economy checkpoint. Only ever moves forward, in whole ticks.</summary>
+        public long LastSettledMs;
+        /// <summary>Production ticks still allowed in the current absence.</summary>
+        public long AccrualBudgetTicks;
+        public long Revision;
+        public int NextId = 1;
+
+        public long Credits;
+        public long ResearchData;
+        public Inventory Station = new Inventory();
+        /// <summary>
+        /// Command station level, 1 to GameConfig.StationMaxLevel. 0 (saves from before v0.8.0)
+        /// means level 1; read it through Game.StationLevel().
+        /// </summary>
+        public int StationLevel;
+        /// <summary>When the station upgrade under way finishes; 0 when none is running.</summary>
+        public long StationUpgradeEndMs;
+        /// <summary>False: every delivery of ore to the station is kept ("keep everything").</summary>
+        public bool AutoSellOre = true;
+        /// <summary>False: every delivery of alloy to the station is kept ("keep everything").</summary>
+        public bool AutoSellAlloy;
+        /// <summary>
+        /// While auto-sell is on, deliveries are kept until the station holds this much (whole
+        /// units) and sold beyond it (v0.16.0). 0, the value in older saves, sells everything, as
+        /// auto-sell always did. Read it through Game.SellReserve.
+        /// </summary>
+        public long OreReserve;
+        public long AlloyReserve;
+
+        public int ContractIndex;
+        public Stats Stats = new Stats();
+
+        public List<SystemState> Systems = new List<SystemState>();
+        public List<Colony> Colonies = new List<Colony>();
+        public List<Ship> Ships = new List<Ship>();
+        public List<Route> Routes = new List<Route>();
+        public List<Mission> Missions = new List<Mission>();
+        public List<ResearchState> Research = new List<ResearchState>();
+
+        /// <summary>
+        /// Milestone ids reached (v0.13.0), kept sorted ascending so the state does not depend on
+        /// the order they were reached in. Empty in older saves; see Milestones.cs.
+        /// </summary>
+        public List<int> MilestonesUnlocked = new List<int>();
+        /// <summary>Milestone ids whose reward was claimed, sorted ascending. Always a subset of MilestonesUnlocked.</summary>
+        public List<int> MilestonesClaimed = new List<int>();
+
+        /// <summary>
+        /// Megaproject progress (v0.16.0), sorted by id; a project appears once its first stage is
+        /// started. Empty in older saves. At most one entry has a stage under way.
+        /// </summary>
+        public List<MegaprojectState> Megaprojects = new List<MegaprojectState>();
+
+        /// <summary>
+        /// Anomalies analysed or being analysed (v0.19.0), sorted by id. Empty in older saves;
+        /// anomalies only found are not stored (they follow from the seed and the surveys).
+        /// </summary>
+        public List<AnomalyState> Anomalies = new List<AnomalyState>();
+
+        /// <summary>
+        /// The weekly event running now (v0.20.0). Older saves have an empty slot and join the
+        /// event of the week they were last settled in when they load.
+        /// </summary>
+        public WeeklyEventState EventNow = new WeeklyEventState();
+        /// <summary>Last week's event while its rewards wait to be claimed (a 7-day grace); otherwise empty.</summary>
+        public WeeklyEventState EventLast = new WeeklyEventState();
+
+        /// <summary>
+        /// Terraforming (v0.21.0), sorted by body id; a world appears once its first stage was
+        /// started. Empty in older saves. At most one entry has a stage under way.
+        /// </summary>
+        public List<TerraformState> Terraforms = new List<TerraformState>();
+    }
+
+    /// <summary>What a settlement produced, for the return summary screen.</summary>
+    public sealed class SettleReport
+    {
+        public long ElapsedMs;
+        public long ProductionTicks;
+        public long IdleTicks;
+        public bool CapReached;
+        public long OreExtracted;
+        public long AlloyProduced;
+        public long OreDelivered;
+        public long AlloyDelivered;
+        public long CreditsEarned;
+        public long DataProduced;
+        public List<string> Completed = new List<string>();
+        /// <summary>Ids of the milestones announced in Completed ("Milestone reached: ..."), in the order announced.</summary>
+        public List<int> Milestones = new List<int>();
+    }
+}

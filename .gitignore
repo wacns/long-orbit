@@ -1,20 +1,20 @@
 # Unity (generated)
-Frontier/Client.Unity/[Ll]ibrary/
-Frontier/Client.Unity/[Tt]emp/
-Frontier/Client.Unity/[Oo]bj/
-Frontier/Client.Unity/[Ll]ogs/
-Frontier/Client.Unity/[Uu]ser[Ss]ettings/
-Frontier/Client.Unity/*.csproj
-Frontier/Client.Unity/*.sln
-Frontier/Client.Unity/*.slnx
+LongOrbit/Client.Unity/[Ll]ibrary/
+LongOrbit/Client.Unity/[Tt]emp/
+LongOrbit/Client.Unity/[Oo]bj/
+LongOrbit/Client.Unity/[Ll]ogs/
+LongOrbit/Client.Unity/[Uu]ser[Ss]ettings/
+LongOrbit/Client.Unity/*.csproj
+LongOrbit/Client.Unity/*.sln
+LongOrbit/Client.Unity/*.slnx
 
 # Build output and run logs (generated)
-Frontier/Build/
-Frontier/Logs/
+LongOrbit/Build/
+LongOrbit/Logs/
 
 # .NET
 **/bin/
 **/obj/
 
 # Gradle logs Unity writes into the project during Android builds
-Frontier/Client.Unity/build/
+LongOrbit/Client.Unity/build/

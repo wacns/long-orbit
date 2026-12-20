@@ -18,7 +18,7 @@ ships and the app icon, is generated in code. There are no imported textures or 
 
 ## Download
 
-Every release is on the [Releases page](https://github.com/wacns/project-frontier/releases), with
+Every release is on the [Releases page](https://github.com/wacns/long-orbit/releases), with
 checksums. Each release has:
 
 | Platform | File | Notes |
@@ -28,8 +28,7 @@ checksums. Each release has:
 | iOS | `LongOrbit-<version>-ios-unsigned.ipa` | Unsigned; it has to be signed by the tool you install it with. Not yet tried on a real iPhone. |
 
 Releases are pre-releases while the game is in active development. Saves carry over between
-versions. The game was called Project Frontier (a working title) until v0.22.0; releases before
-that carry the old name.
+versions.
 
 ## What is in the game
 
@@ -53,9 +52,9 @@ that carry the old name.
 
 ## For developers
 
-The game, its rules library, tests and build tools are in [`Frontier/`](Frontier/README.md). Start
+The game, its rules library, tests and build tools are in [`LongOrbit/`](LongOrbit/README.md). Start
 there for how to run, test, build and release. Design documents:
 
 - [The game design specification](SPACE_EXPLORATION_IDLE_GAME_MASTER_SPEC.md)
-- [Balance and pacing notes](Frontier/docs/BALANCE.md)
+- [Balance and pacing notes](LongOrbit/docs/BALANCE.md)
 - [Changelog](CHANGELOG.md)

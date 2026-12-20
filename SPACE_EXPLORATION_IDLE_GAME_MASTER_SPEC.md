@@ -1,7 +1,7 @@
-# Project Frontier — Space Exploration & Civilization Idle Game
+# Long Orbit — Space Exploration & Civilization Idle Game
 **Master game design, technical requirements and implementation brief**  
 Version: 0.1.0 | Baseline: 2026-12-19 | Status: proposed concept specification for owner review  
-Working title: Project Frontier (internal codename only; not a cleared commercial name)
+Name: Long Orbit (chosen 2026-12-20; store and trademark checks still to do)
 
 ## 1. Executive summary
 
@@ -106,7 +106,7 @@ A player's starting galaxy is a private persistent exploration space. Ranked eve
 
 - Generate systems lazily when a scan or discovery is performed. Do not populate an infinite database or instantiate every object.
 - Each system has a unique stable coordinate-based ID within the player's universe. Derive generation inputs using a versioned deterministic algorithm. Server-owned generation determines economically relevant world attributes and reward tiers. Use a separate public visual seed for terrain colors, clouds and decorative placement.
-- Maintain a bounded frontier of accessible targets per scan, connected by travel unlock requirements; reserve at least one affordable viable path and prevent unreachable world progression.
+- Maintain a bounded edge of accessible targets per scan, connected by travel unlock requirements; reserve at least one affordable viable path and prevent unreachable world progression.
 - Generate from authored templates (star types, system layouts, planet biomes, deposits, modifiers and encounter categories). Validate invariants: bounded orbit radius, no overlapping clickable destinations, at least one feasible early resource source, valid tech tier, valid reward budget and route.
 - Discovery is permanent. Persist the resolved economically relevant fields and generation/rules version once revealed, or retain a reproducible immutable definition with migrations. Updating generation must not silently change a player's existing world or rewards.
 - Store only discovered systems/colonies and necessary summaries; paginate maps, archive inactive records when safe, cap active production/route slots for bounded calculation, and aggregate mature regions later.
@@ -138,7 +138,7 @@ Star systems can contain 2–5 selectable bodies initially. Start with three dis
 | 4. Sector network | Specialized colonies, advanced cargo routes | Logistics milestone |
 | 5. Galactic | Multiple sectors and mega-industry | Advanced fleet and technology |
 | 6. Intergalactic | New galaxies with distinct rules | Major civilization projects |
-| 7. Exotic frontiers (future) | Unusual physics / dimensional exploration | Authored expansion |
+| 7. Exotic reaches (future) | Unusual physics / dimensional exploration | Authored expansion |
 
 Avoid forced prestige resets; old regions retain some useful output, perhaps aggregated into regional contributions rather than requiring management of thousands of sites.
 
@@ -348,7 +348,7 @@ Proposed 5 initial VIP levels, expandable later. Earn VIP experience through mil
 
 | Event | Rule | Cadence |
 |---|---|---|
-| Frontier Survey | Complete eligible expeditions and discoveries | Weekly |
+| Star Survey | Complete eligible expeditions and discoveries | Weekly |
 | Industrial Initiative | Produce or deliver verified alloy/credits | Weekly |
 | Scientific Breakthrough | Complete research upgrades or use legitimate speedups | Weekly |
 | Colony Development | Increase eligible infrastructure/development | Biweekly |
@@ -441,7 +441,7 @@ At 1,000 daily active users, 8 API requests/user/day = 8,000 requests/day. At me
 ### Modular project layout
 
 ```text
-Frontier/
+LongOrbit/
   Client.Unity/            # 3D scenes, UI, input, audio, local cache
   Game.Domain/             # Universe, exploration, fleet, industry, progression
   Game.Simulation/         # Deterministic generation, rate/queue settlement
@@ -496,7 +496,7 @@ Authoritative commands carry unique idempotency key, expected revision, typed pa
 
 | System | Free vertical slice | First polished release (proposed) | Future |
 |---|---|---|---|
-| 3D worlds | 1 system, 2 planets, station | 2 seeded systems + bounded frontier; 3+ visually distinct worlds | Diverse galaxies, dramatic environments |
+| 3D worlds | 1 system, 2 planets, station | 2 seeded systems + bounded edge of reachable stars; 3+ visually distinct worlds | Diverse galaxies, dramatic environments |
 | Exploration | 1 scout, one mission | 3 mission categories, meaningful destination choices | Anomalies, alien diplomacy, advanced expeditions |
 | Colony | 1 outpost, 3 buildings | 6–7 facility types, specialization, limited active colonies | Terraforming, cities, megastructures |
 | Logistics | Local ore→alloy | Cargo route between worlds, one clear bottleneck | Network automation and regional aggregation |

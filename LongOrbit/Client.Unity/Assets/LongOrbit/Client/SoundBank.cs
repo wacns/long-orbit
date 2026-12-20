@@ -1,0 +1,287 @@
+using System;
+using UnityEngine;
+
+namespace LongOrbit.Client
+{
+    /// <summary>The short game sounds. Ambience is a separate loop, see <see cref="SoundBank.Ambience"/>.</summary>
+    public enum Sfx { Tap, Confirm, Deny, Complete, Reward, Launch }
+
+    /// <summary>
+    /// Every sound in the game, synthesised once at startup into mono AudioClips. The project ships
+    /// no audio files: the samples come from <see cref="SoundSynth"/>.
+    /// </summary>
+    public static class SoundBank
+    {
+        public const int SfxCount = (int)Sfx.Launch + 1;
+
+        private static AudioClip[] _clips;
+
+        /// <summary>The seamless space-pad loop.</summary>
+        public static AudioClip Ambience { get; private set; }
+
+        /// <summary>Wall time the synthesis took, in milliseconds.</summary>
+        public static float BuildMs { get; private set; }
+
+        public static bool Built { get { return _clips != null; } }
+
+        /// <summary>Synthesises every clip. Does nothing while the clips from an earlier call are alive.</summary>
+        public static void Build()
+        {
+            // Unity's null check also catches clips destroyed between editor play sessions (domain reload is off).
+            if (_clips != null && _clips[0] != null && Ambience != null) return;
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            var clips = new AudioClip[SfxCount];
+            for (int i = 0; i < SfxCount; i++)
+            {
+                var sfx = (Sfx)i;
+                clips[i] = MakeClip("sfx-" + sfx.ToString().ToLowerInvariant(), SoundSynth.Make(sfx));
+            }
+            Ambience = MakeClip("ambience", SoundSynth.Ambience());
+            _clips = clips;
+            BuildMs = (float)watch.Elapsed.TotalMilliseconds;
+        }
+
+        public static AudioClip Get(Sfx sfx)
+        {
+            int i = (int)sfx;
+            return _clips != null && i >= 0 && i < _clips.Length ? _clips[i] : null;
+        }
+
+        private static AudioClip MakeClip(string name, float[] samples)
+        {
+            var clip = AudioClip.Create(name, samples.Length, 1, SoundSynth.Rate, false);
+            clip.SetData(samples, 0);
+            return clip;
+        }
+    }
+
+    /// <summary>
+    /// Pure sample generators (no Unity calls), mono at <see cref="Rate"/>. Every sound has a short
+    /// attack and a faded tail so it never clicks, and is normalised to a peak of 0.5 (about -6 dBFS).
+    /// Mixing levels between sounds are set in AudioDirector, not here.
+    /// </summary>
+    public static class SoundSynth
+    {
+        public const int Rate = 22050;
+        public const float Peak = 0.5f;
+        /// <summary>Length of the ambience loop. Every partial and LFO completes whole cycles in it.</summary>
+        public const int AmbienceSeconds = 10;
+
+        private const double TwoPi = Math.PI * 2.0;
+
+        public static float[] Make(Sfx sfx)
+        {
+            switch (sfx)
+            {
+                case Sfx.Tap: return Tap();
+                case Sfx.Confirm: return Confirm();
+                case Sfx.Deny: return Deny();
+                case Sfx.Complete: return Complete();
+                case Sfx.Reward: return Reward();
+                default: return Launch();
+            }
+        }
+
+        // ------------------------------------------------------------------ sounds
+
+        /// <summary>Soft click: a 60 ms sine that drops from 1.5 kHz to 900 Hz with a 12 ms decay.</summary>
+        public static float[] Tap()
+        {
+            var buf = Buffer(0.06);
+            double phase = 0;
+            for (int i = 0; i < buf.Length; i++)
+            {
+                double t = (double)i / Rate;
+                double f = 900.0 + 600.0 * Math.Exp(-t / 0.008);
+                phase += TwoPi * f / Rate;
+                buf[i] = (float)((Math.Sin(phase) + 0.12 * Math.Sin(2 * phase)) * Env(t, 0.0015, 0.012));
+            }
+            return Finish(buf);
+        }
+
+        /// <summary>Two-note rise, E5 then A5 85 ms later: soft sines with a little 2nd and 3rd harmonic.</summary>
+        public static float[] Confirm()
+        {
+            var buf = Buffer(0.36);
+            Note(buf, 0.000, 659.25, 0.75, 0.004, 0.070, 0.30, 0.08);
+            Note(buf, 0.085, 880.00, 1.00, 0.004, 0.110, 0.30, 0.08);
+            return Finish(buf);
+        }
+
+        /// <summary>Short low blip: a soft triangle gliding 233 to 175 Hz, low-passed at 900 Hz, 200 ms.</summary>
+        public static float[] Deny()
+        {
+            var buf = Buffer(0.20);
+            double phase = 0, lp = 0;
+            double a = 1.0 - Math.Exp(-TwoPi * 900.0 / Rate);
+            for (int i = 0; i < buf.Length; i++)
+            {
+                double t = (double)i / Rate;
+                double f = 175.0 + 58.0 * Math.Exp(-t / 0.06);
+                phase += f / Rate;
+                double x = phase - Math.Floor(phase);
+                double tri = 4.0 * Math.Abs(x - 0.5) - 1.0;
+                lp += a * (tri - lp);
+                buf[i] = (float)(lp * Env(t, 0.004, 0.065));
+            }
+            return Finish(buf);
+        }
+
+        /// <summary>Bright chime: a G5 grace note, then a C6 bell (inharmonic partials 1, 2.76, 5.4) ringing about 1 s.</summary>
+        public static float[] Complete()
+        {
+            var buf = Buffer(1.0);
+            Bell(buf, 0.000, 783.99, 0.45, 0.12);
+            Bell(buf, 0.060, 1046.50, 1.00, 0.36);
+            return Finish(buf);
+        }
+
+        /// <summary>Sparkly arpeggio C5 E5 G5 C6 E6, 65 ms apart, with two faint high twinkles; 1.2 s.</summary>
+        public static float[] Reward()
+        {
+            var buf = Buffer(1.2);
+            double[] notes = { 523.25, 659.25, 783.99, 1046.50, 1318.51 };
+            for (int n = 0; n < notes.Length; n++)
+            {
+                bool last = n == notes.Length - 1;
+                Note(buf, n * 0.065, notes[n], 0.55 + 0.1 * n, 0.003, last ? 0.42 : 0.22, 0.28, 0.05);
+            }
+            Note(buf, 0.33, 2637.02, 0.16, 0.002, 0.07, 0.0, 0.0);
+            Note(buf, 0.41, 3135.96, 0.12, 0.002, 0.06, 0.0, 0.0);
+            Note(buf, 0.50, 2637.02, 0.08, 0.002, 0.05, 0.0, 0.0);
+            return Finish(buf);
+        }
+
+        /// <summary>
+        /// Whoosh: white noise through a band-pass whose centre sweeps 220 Hz to 2.8 kHz, swelling over
+        /// 0.45 s then fading, over a faint 62-to-45 Hz rumble; 1.1 s.
+        /// </summary>
+        public static float[] Launch()
+        {
+            const double length = 1.1, swell = 0.45;
+            var buf = Buffer(length);
+            uint seed = 0x9E3779B9u;
+            double low = 0, band = 0, damping = 1.3, rumble = 0;
+            for (int i = 0; i < buf.Length; i++)
+            {
+                double t = (double)i / Rate;
+                double u = t / length;
+                double fc = 220.0 * Math.Pow(2800.0 / 220.0, Math.Min(1.0, u * 1.15));
+                double f = 2.0 * Math.Sin(Math.PI * fc / Rate);
+                double noise = NextNoise(ref seed);
+                double high = noise - low - damping * band;
+                band += f * high;
+                low += f * band;
+
+                double rise = Math.Min(1.0, t / swell);
+                double env = Math.Sin(rise * Math.PI * 0.5);
+                env *= env;
+                if (t > swell) { double k = 1.0 - (t - swell) / (length - swell); env *= k * k; }
+
+                rumble += TwoPi * (45.0 + 17.0 * (1.0 - u)) / Rate;
+                buf[i] = (float)((band * 0.9 + 0.22 * Math.Sin(rumble)) * env);
+            }
+            return Finish(buf);
+        }
+
+        /// <summary>
+        /// Slow space pad, a seamless 10 s loop: detuned sines on A1, A2, E3, A3, E4 and B4, each with
+        /// its own slow swell. Every frequency is a multiple of 0.1 Hz and every swell completes whole
+        /// cycles in the loop, so the last sample flows into the first. No fade is applied.
+        /// </summary>
+        public static float[] Ambience()
+        {
+            int n = AmbienceSeconds * Rate;
+            var buf = new float[n];
+            // cycles per loop (frequency x 10 s), amplitude, swell cycles per loop, swell phase (0..1)
+            int[] cycles = { 550, 1100, 1104, 1648, 1651, 2203, 3296, 4939 };
+            double[] amps = { 0.30, 0.28, 0.22, 0.16, 0.10, 0.10, 0.05, 0.03 };
+            int[] swells = { 1, 2, 3, 1, 2, 2, 3, 1 };
+            double[] swellPhase = { 0.00, 0.25, 0.60, 0.33, 0.80, 0.50, 0.15, 0.70 };
+            // One sine period over the whole loop. Stepping through it by a whole number of entries
+            // per sample is exact integer phase, so every partial is periodic in the loop length,
+            // and costs one table read instead of a Math.Sin.
+            var sine = new float[n];
+            for (int i = 0; i < n; i++) sine[i] = (float)Math.Sin(TwoPi * i / n);
+            for (int p = 0; p < cycles.Length; p++)
+            {
+                int c = cycles[p], s = swells[p];
+                float amp = (float)amps[p];
+                int ph = 0, sw = (int)(swellPhase[p] * n) % n;
+                for (int i = 0; i < n; i++)
+                {
+                    buf[i] += amp * (0.55f + 0.45f * sine[sw]) * sine[ph];
+                    ph += c; if (ph >= n) ph -= n;
+                    sw += s; if (sw >= n) sw -= n;
+                }
+            }
+            Normalise(buf);
+            return buf;
+        }
+
+        // ------------------------------------------------------------------ building blocks
+
+        private static float[] Buffer(double seconds) { return new float[(int)(seconds * Rate)]; }
+
+        /// <summary>Smooth attack (sine squared), then exponential decay with time constant tau.</summary>
+        private static double Env(double t, double attack, double tau)
+        {
+            if (t < attack) { double s = Math.Sin(t / attack * Math.PI * 0.5); return s * s; }
+            return Math.Exp(-(t - attack) / tau);
+        }
+
+        /// <summary>Adds a sine note with optional 2nd and 3rd harmonics, starting at start seconds.</summary>
+        private static void Note(float[] buf, double start, double freq, double amp, double attack, double tau, double h2, double h3)
+        {
+            int from = (int)(start * Rate);
+            for (int i = from; i < buf.Length; i++)
+            {
+                double t = (double)(i - from) / Rate;
+                double env = Env(t, attack, tau);
+                if (env < 1e-4 && t > attack) break;
+                double ph = TwoPi * freq * t;
+                buf[i] += (float)(amp * env * (Math.Sin(ph) + h2 * Math.Sin(2 * ph) + h3 * Math.Sin(3 * ph)));
+            }
+        }
+
+        /// <summary>Adds a bell: partials 1, 2.76 and 5.4 times the pitch, the higher ones dying faster.</summary>
+        private static void Bell(float[] buf, double start, double freq, double amp, double tau)
+        {
+            int from = (int)(start * Rate);
+            for (int i = from; i < buf.Length; i++)
+            {
+                double t = (double)(i - from) / Rate;
+                double ph = TwoPi * freq * t;
+                double v = Env(t, 0.002, tau) * Math.Sin(ph)
+                         + 0.35 * Env(t, 0.002, tau * 0.45) * Math.Sin(ph * 2.76)
+                         + 0.12 * Env(t, 0.002, tau * 0.22) * Math.Sin(ph * 5.40);
+                buf[i] += (float)(amp * v);
+            }
+        }
+
+        /// <summary>White noise in -1..1 from a xorshift generator (no global random state).</summary>
+        private static double NextNoise(ref uint s)
+        {
+            s ^= s << 13; s ^= s >> 17; s ^= s << 5;
+            return s / 2147483648.0 - 1.0;
+        }
+
+        /// <summary>Fades the last 8 ms to silence, then normalises.</summary>
+        private static float[] Finish(float[] buf)
+        {
+            int fade = Math.Min(buf.Length, (int)(0.008 * Rate));
+            for (int i = 0; i < fade; i++) buf[buf.Length - 1 - i] *= (float)i / fade;
+            Normalise(buf);
+            return buf;
+        }
+
+        private static void Normalise(float[] buf)
+        {
+            float peak = 0f;
+            for (int i = 0; i < buf.Length; i++) { float a = Math.Abs(buf[i]); if (a > peak) peak = a; }
+            if (peak <= 0f) return;
+            float k = Peak / peak;
+            for (int i = 0; i < buf.Length; i++) buf[i] *= k;
+        }
+    }
+}

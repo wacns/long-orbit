@@ -1,0 +1,432 @@
+using System;
+using System.IO;
+using LongOrbit.Client;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.InputSystem.UI;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
+using UnityEngine.UIElements;
+
+namespace LongOrbit.EditorTools
+{
+    /// <summary>
+    /// Creates every asset the game needs (materials, UI panel, the one scene) from code, and
+    /// builds the player. Nothing is hand-authored in the editor, so the project can be rebuilt
+    /// from source:
+    ///   Unity -batchmode -quit -projectPath . -executeMethod LongOrbit.EditorTools.LongOrbitBuild.SetupAndBuildWindows
+    /// </summary>
+    public static class LongOrbitBuild
+    {
+        private const string Root = "Assets/LongOrbit";
+        private const string ScenePath = Root + "/Scenes/Main.unity";
+
+        /// <summary>
+        /// Reads the version from LongOrbit/VERSION (for example "0.2.0") and applies it to every
+        /// platform. The Android version code and iOS build number are derived from it
+        /// (major*10000 + minor*100 + patch), so every release is a higher number than the last.
+        /// </summary>
+        public static string ApplyVersion()
+        {
+            string file = Path.GetFullPath(Path.Combine(Application.dataPath, "../../VERSION"));
+            if (!File.Exists(file)) throw new Exception("VERSION file not found at " + file);
+            string version = File.ReadAllText(file).Trim();
+            string[] parts = version.Split('.');
+            int major, minor, patch;
+            if (parts.Length != 3 || !int.TryParse(parts[0], out major) || !int.TryParse(parts[1], out minor) || !int.TryParse(parts[2], out patch)
+                || minor > 99 || patch > 99)
+                throw new Exception("VERSION must look like 1.2.3 with minor and patch below 100, got '" + version + "'.");
+            int code = major * 10000 + minor * 100 + patch;
+            PlayerSettings.bundleVersion = version;
+            PlayerSettings.Android.bundleVersionCode = code;
+            PlayerSettings.iOS.buildNumber = code.ToString();
+            return version;
+        }
+
+        [MenuItem("LongOrbit/Setup Project")]
+        public static void Setup()
+        {
+            Directory.CreateDirectory(Root + "/Materials");
+            Directory.CreateDirectory(Root + "/Scenes");
+            AssetDatabase.Refresh();
+
+            var toonShader = Shader.Find("LongOrbit/Toon");
+            var unlitShader = Shader.Find("LongOrbit/Unlit");
+            if (toonShader == null || unlitShader == null) throw new Exception("LongOrbit shaders were not found or failed to compile.");
+
+            var planetShader = Shader.Find("LongOrbit/Planet");
+            var atmosphereShader = Shader.Find("LongOrbit/Atmosphere");
+            if (planetShader == null || atmosphereShader == null) throw new Exception("Planet shaders were not found or failed to compile.");
+            var planet = MaterialAsset("Planet", planetShader);
+            var atmosphere = MaterialAsset("Atmosphere", atmosphereShader);
+            atmosphere.renderQueue = (int)RenderQueue.Transparent;
+
+            var skyShader = Shader.Find("LongOrbit/Sky");
+            var coronaShader = Shader.Find("LongOrbit/Corona");
+            if (skyShader == null || coronaShader == null) throw new Exception("Sky or corona shader was not found or failed to compile.");
+            // The sky draws first (Background queue) without depth, so everything else covers it.
+            var sky = MaterialAsset("Sky", skyShader);
+            sky.renderQueue = (int)RenderQueue.Background;
+            var corona = MaterialAsset("Corona", coronaShader);
+            corona.renderQueue = (int)RenderQueue.Transparent;
+
+            var toon = MaterialAsset("Toon", toonShader);
+            var solid = MaterialAsset("Solid", unlitShader);
+            Blend(solid, BlendMode.One, BlendMode.Zero, true, CullMode.Back, (int)RenderQueue.Geometry);
+            var additive = MaterialAsset("Additive", unlitShader);
+            Blend(additive, BlendMode.One, BlendMode.One, false, CullMode.Off, (int)RenderQueue.Transparent);
+            var alpha = MaterialAsset("Alpha", unlitShader);
+            Blend(alpha, BlendMode.One, BlendMode.OneMinusSrcAlpha, false, CullMode.Off, (int)RenderQueue.Transparent);
+
+            const string panelPath = Root + "/UI/LongOrbitPanel.asset";
+            var panel = AssetDatabase.LoadAssetAtPath<PanelSettings>(panelPath);
+            if (panel == null)
+            {
+                panel = ScriptableObject.CreateInstance<PanelSettings>();
+                AssetDatabase.CreateAsset(panel, panelPath);
+            }
+            panel.themeStyleSheet = AssetDatabase.LoadAssetAtPath<ThemeStyleSheet>(Root + "/UI/LongOrbitTheme.tss");
+            if (panel.themeStyleSheet == null) throw new Exception("LongOrbitTheme.tss did not import as a theme.");
+            panel.scaleMode = PanelScaleMode.ScaleWithScreenSize;
+            panel.referenceResolution = new Vector2Int(1080, 1920);
+            panel.screenMatchMode = PanelScreenMatchMode.MatchWidthOrHeight;
+            panel.match = 0f;   // portrait: scale with width
+            // The Text size setting multiplies this at run time (Hud.Accessibility) and puts it back on exit.
+            panel.scale = 1f;
+            // Text settings stay at Unity's default. This version draws HUD text with the Advanced
+            // Text Generator, which needs a dynamic font (a pre-baked static atlas is rejected) and
+            // is also what Arabic shaping will need in M7.
+            panel.textSettings = null;
+            AssetDatabase.DeleteAsset(Root + "/UI/LongOrbitFont.asset");
+            AssetDatabase.DeleteAsset(Root + "/UI/LongOrbitText.asset");
+            EditorUtility.SetDirty(panel);
+
+            var style = AssetDatabase.LoadAssetAtPath<StyleSheet>(Root + "/UI/LongOrbit.uss");
+            if (style == null) throw new Exception("LongOrbit.uss did not import.");
+            var postProfile = AssetDatabase.LoadAssetAtPath<VolumeProfile>("Assets/Settings/SampleSceneProfile.asset");
+
+            // ---- the single scene
+            var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+
+            var camGo = new GameObject("Main Camera") { tag = "MainCamera" };
+            var cam = camGo.AddComponent<Camera>();
+            cam.clearFlags = CameraClearFlags.SolidColor;
+            cam.backgroundColor = new Color(0.027f, 0.035f, 0.115f);
+            cam.fieldOfView = 50f;
+            cam.nearClipPlane = 0.1f;
+            cam.farClipPlane = 1200f;
+            cam.allowHDR = true;
+            cam.GetUniversalAdditionalCameraData().renderPostProcessing = true;
+
+            var volumeGo = new GameObject("Post Processing");
+            var volume = volumeGo.AddComponent<Volume>();
+            volume.isGlobal = true;
+            volume.sharedProfile = postProfile;
+
+            var uiGo = new GameObject("HUD");
+            var document = uiGo.AddComponent<UIDocument>();
+            document.panelSettings = panel;
+
+            var eventGo = new GameObject("EventSystem");
+            eventGo.AddComponent<EventSystem>();
+            var module = eventGo.AddComponent<InputSystemUIInputModule>();
+            module.AssignDefaultActions();
+
+            var appGo = new GameObject("Game");
+            var app = appGo.AddComponent<GameApp>();
+            app.Cam = cam;
+            app.ToonMaterial = toon;
+            app.PlanetMaterial = planet;
+            app.AtmosphereMaterial = atmosphere;
+            app.SolidMaterial = solid;
+            app.AdditiveMaterial = additive;
+            app.AlphaMaterial = alpha;
+            app.SkyMaterial = sky;
+            app.CoronaMaterial = corona;
+            app.Document = document;
+            app.Style = style;
+            app.PostVolume = volume;
+
+            EditorSceneManager.SaveScene(scene, ScenePath);
+            EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
+
+            // One render pipeline everywhere. The template also ships a "PC" pipeline with ambient
+            // occlusion; the game never uses it, and leaving it referenced makes desktop builds log
+            // a missing-resource error after the project has been built for a phone.
+            var pipeline = AssetDatabase.LoadAssetAtPath<RenderPipelineAsset>("Assets/Settings/Mobile_RPAsset.asset");
+            if (pipeline == null) throw new Exception("Mobile_RPAsset.asset not found.");
+            GraphicsSettings.defaultRenderPipeline = pipeline;
+            int currentLevel = QualitySettings.GetQualityLevel();
+            for (int level = 0; level < QualitySettings.names.Length; level++)
+            {
+                QualitySettings.SetQualityLevel(level, false);
+                QualitySettings.renderPipeline = pipeline;
+            }
+            QualitySettings.SetQualityLevel(currentLevel, false);
+
+            PlayerSettings.companyName = "Long Orbit";
+            PlayerSettings.productName = "Long Orbit";
+            PlayerSettings.defaultScreenWidth = 540;
+            PlayerSettings.defaultScreenHeight = 960;
+            PlayerSettings.fullScreenMode = FullScreenMode.Windowed;
+            PlayerSettings.resizableWindow = true;
+            PlayerSettings.runInBackground = true;
+            PlayerSettings.defaultInterfaceOrientation = UIOrientation.Portrait;
+            PlayerSettings.SplashScreen.showUnityLogo = true;
+            IconRenderer.ApplyIcons();   // renders the icons only if a PNG is missing or -regenerate-icons is passed
+
+            AssetDatabase.SaveAssets();
+            Debug.Log("[LongOrbit] Setup complete: " + ScenePath);
+        }
+
+        private static Material MaterialAsset(string name, Shader shader)
+        {
+            string path = Root + "/Materials/" + name + ".mat";
+            var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (mat == null)
+            {
+                mat = new Material(shader);
+                AssetDatabase.CreateAsset(mat, path);
+            }
+            else mat.shader = shader;
+            EditorUtility.SetDirty(mat);
+            return mat;
+        }
+
+        private static void Blend(Material m, BlendMode src, BlendMode dst, bool zWrite, CullMode cull, int queue)
+        {
+            m.SetFloat("_SrcBlend", (float)src);
+            m.SetFloat("_DstBlend", (float)dst);
+            m.SetFloat("_ZWrite", zWrite ? 1f : 0f);
+            m.SetFloat("_Cull", (float)cull);
+            m.renderQueue = queue;
+        }
+
+        [MenuItem("LongOrbit/Build Windows")]
+        public static void BuildWindows()
+        {
+            ApplyVersion();
+            string output = Path.GetFullPath(Path.Combine(Application.dataPath, "../../Build/Windows/LongOrbit.exe"));
+            Directory.CreateDirectory(Path.GetDirectoryName(output));
+            var options = new BuildPlayerOptions
+            {
+                scenes = new[] { ScenePath },
+                locationPathName = output,
+                target = BuildTarget.StandaloneWindows64,
+                options = BuildOptions.None,
+            };
+            var report = BuildPipeline.BuildPlayer(options);
+            if (report.summary.result != UnityEditor.Build.Reporting.BuildResult.Succeeded)
+                throw new Exception("Build failed: " + report.summary.result + ", errors: " + report.summary.totalErrors);
+            Debug.Log("[LongOrbit] Build succeeded: " + output + " (" + (report.summary.totalSize / (1024 * 1024)) + " MB)");
+        }
+
+        // ------------------------------------------------------------------ Android
+
+        private const string AndroidId = "com.wacns.longorbit";
+
+        /// <summary>
+        /// Builds an APK. Needs Unity's Android Build Support module. The SDK and JDK come from the
+        /// Unity install when present; otherwise set LONGORBIT_ANDROID_SDK (and optionally
+        /// LONGORBIT_ANDROID_NDK, LONGORBIT_JDK) to existing installs. Those paths are applied for
+        /// this build only and the editor's previous settings are restored afterwards.
+        ///
+        /// Without an NDK only the Mono scripting backend can be used, which Android supports for
+        /// 32-bit ARM only. That APK runs on most phones but not on 64-bit-only devices and is not
+        /// accepted by Google Play. With an NDK the build uses IL2CPP for ARM64.
+        /// </summary>
+        [MenuItem("LongOrbit/Build Android (APK)")]
+        public static void BuildAndroid()
+        {
+            if (!BuildPipeline.IsBuildTargetSupported(BuildTargetGroup.Android, BuildTarget.Android))
+                throw new Exception("Android Build Support is not installed for this editor.");
+
+            string sdk = Environment.GetEnvironmentVariable("LONGORBIT_ANDROID_SDK");
+            string ndk = Environment.GetEnvironmentVariable("LONGORBIT_ANDROID_NDK");
+            string jdk = Environment.GetEnvironmentVariable("LONGORBIT_JDK");
+            var restore = new System.Collections.Generic.List<Action>();
+            try
+            {
+                OverrideExternalTool("sdkRootPath", sdk, restore);
+                OverrideExternalTool("ndkRootPath", ndk, restore);
+                OverrideExternalTool("jdkRootPath", jdk, restore);
+
+                bool haveNdk = !string.IsNullOrEmpty(ReadExternalTool("ndkRootPath")) && Directory.Exists(ReadExternalTool("ndkRootPath"));
+                var android = UnityEditor.Build.NamedBuildTarget.Android;
+                PlayerSettings.SetApplicationIdentifier(android, AndroidId);
+                ApplyVersion();
+                PlayerSettings.defaultInterfaceOrientation = UIOrientation.Portrait;
+                if (haveNdk)
+                {
+                    PlayerSettings.SetScriptingBackend(android, ScriptingImplementation.IL2CPP);
+                    PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
+                }
+                else
+                {
+                    PlayerSettings.SetScriptingBackend(android, ScriptingImplementation.Mono2x);
+                    PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARMv7;
+                }
+                EditorUserBuildSettings.buildAppBundle = false;
+                Debug.Log("[LongOrbit] Android build: backend=" + (haveNdk ? "IL2CPP arm64" : "Mono armv7 (no NDK found)")
+                          + ", sdk=" + ReadExternalTool("sdkRootPath") + ", jdk=" + ReadExternalTool("jdkRootPath"));
+
+                string output = Path.GetFullPath(Path.Combine(Application.dataPath, "../../Build/Android/LongOrbit.apk"));
+                Directory.CreateDirectory(Path.GetDirectoryName(output));
+                var options = new BuildPlayerOptions
+                {
+                    scenes = new[] { ScenePath },
+                    locationPathName = output,
+                    target = BuildTarget.Android,
+                    targetGroup = BuildTargetGroup.Android,
+                    options = BuildOptions.None,
+                };
+                var report = BuildPipeline.BuildPlayer(options);
+                if (report.summary.result != UnityEditor.Build.Reporting.BuildResult.Succeeded)
+                    throw new Exception("Android build failed: " + report.summary.result + ", errors: " + report.summary.totalErrors);
+                Debug.Log("[LongOrbit] Android build succeeded: " + output + " (" + (report.summary.totalSize / (1024 * 1024)) + " MB)");
+            }
+            finally
+            {
+                foreach (var undo in restore) undo();
+            }
+        }
+
+        // UnityEditor.Android.AndroidExternalToolsSettings only exists when the Android module is
+        // installed, so it is reached by reflection to keep this file compiling without it.
+        private static Type ExternalTools()
+        {
+            foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
+            {
+                var type = assembly.GetType("UnityEditor.Android.AndroidExternalToolsSettings");
+                if (type != null) return type;
+            }
+            return null;
+        }
+
+        private static string ReadExternalTool(string property)
+        {
+            var type = ExternalTools();
+            var info = type != null ? type.GetProperty(property) : null;
+            return info != null ? info.GetValue(null) as string : null;
+        }
+
+        private static void OverrideExternalTool(string property, string value, System.Collections.Generic.List<Action> restore)
+        {
+            if (string.IsNullOrEmpty(value)) return;
+            var type = ExternalTools();
+            var info = type != null ? type.GetProperty(property) : null;
+            if (info == null) throw new Exception("Cannot set Android tool path '" + property + "' on this Unity version.");
+            string previous = info.GetValue(null) as string;
+            info.SetValue(null, value);
+            restore.Add(() => info.SetValue(null, previous));
+        }
+
+        /// <summary>Batch entry point for Android. Exits with a non-zero code on any failure.</summary>
+        public static void SetupAndBuildAndroid()
+        {
+            try
+            {
+                Setup();
+                BuildAndroid();
+                EditorApplication.Exit(0);
+            }
+            catch (Exception e)
+            {
+                Debug.LogError("[LongOrbit] " + e);
+                EditorApplication.Exit(1);
+            }
+        }
+
+        // ------------------------------------------------------------------ iOS
+
+        /// <summary>
+        /// Exports an Xcode project. Unity can do this on Windows; compiling it needs macOS, which
+        /// the "iOS unsigned IPA" GitHub workflow provides. Signing is switched off: the result is
+        /// an unsigned .ipa that has to be signed by whatever tool installs it on a device.
+        /// </summary>
+        [MenuItem("LongOrbit/Export iOS Xcode Project")]
+        public static void BuildIOS()
+        {
+            if (!BuildPipeline.IsBuildTargetSupported(BuildTargetGroup.iOS, BuildTarget.iOS))
+                throw new Exception("iOS Build Support is not installed for this editor.");
+
+            var ios = UnityEditor.Build.NamedBuildTarget.iOS;
+            PlayerSettings.SetApplicationIdentifier(ios, AndroidId);
+            ApplyVersion();
+            PlayerSettings.iOS.sdkVersion = iOSSdkVersion.DeviceSDK;
+            PlayerSettings.iOS.appleEnableAutomaticSigning = false;
+            PlayerSettings.defaultInterfaceOrientation = UIOrientation.Portrait;
+
+            string output = Path.GetFullPath(Path.Combine(Application.dataPath, "../../Build/iOS/Xcode"));
+            if (Directory.Exists(output)) Directory.Delete(output, true);
+            Directory.CreateDirectory(output);
+            var options = new BuildPlayerOptions
+            {
+                scenes = new[] { ScenePath },
+                locationPathName = output,
+                target = BuildTarget.iOS,
+                targetGroup = BuildTargetGroup.iOS,
+                options = BuildOptions.None,
+            };
+            var report = BuildPipeline.BuildPlayer(options);
+            if (report.summary.result != UnityEditor.Build.Reporting.BuildResult.Succeeded)
+                throw new Exception("iOS export failed: " + report.summary.result + ", errors: " + report.summary.totalErrors);
+            Debug.Log("[LongOrbit] iOS Xcode project exported: " + output);
+        }
+
+        /// <summary>Batch entry point for the iOS export. Exits with a non-zero code on any failure.</summary>
+        public static void SetupAndBuildIOS()
+        {
+            try
+            {
+                Setup();
+                BuildIOS();
+                EditorApplication.Exit(0);
+            }
+            catch (Exception e)
+            {
+                Debug.LogError("[LongOrbit] " + e);
+                EditorApplication.Exit(1);
+            }
+        }
+
+        // Release entry points build from the committed scene and assets without regenerating them,
+        // so a release build leaves the working tree as it found it.
+        public static void ReleaseWindows() { Batch(BuildWindows); }
+        public static void ReleaseAndroid() { Batch(BuildAndroid); }
+        public static void ReleaseIOS() { Batch(BuildIOS); }
+
+        private static void Batch(Action build)
+        {
+            try
+            {
+                IconRenderer.AssignIcons();   // never renders; a no-op once ProjectSettings has the icons
+                build();
+                EditorApplication.Exit(0);
+            }
+            catch (Exception e)
+            {
+                Debug.LogError("[LongOrbit] " + e);
+                EditorApplication.Exit(1);
+            }
+        }
+
+        /// <summary>Entry point for batch mode. Exits with a non-zero code on any failure.</summary>
+        public static void SetupAndBuildWindows()
+        {
+            try
+            {
+                Setup();
+                BuildWindows();
+                EditorApplication.Exit(0);
+            }
+            catch (Exception e)
+            {
+                Debug.LogError("[LongOrbit] " + e);
+                EditorApplication.Exit(1);
+            }
+        }
+    }
+}
