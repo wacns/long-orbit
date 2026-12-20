@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using UnityEngine;
+using UnityEngine.Experimental.Rendering;
 using UnityEngine.Rendering;
 
 namespace LongOrbit.Client
@@ -187,13 +188,16 @@ namespace LongOrbit.Client
             if (Ready && _builtSkip != SkipFor(low)) Reload();
         }
 
-        /// <summary>Texture memory of the two arrays in bytes (0 while not Ready), for the smoke report.</summary>
-        public static long TextureBytes()
+        /// <summary>GPU memory of the two arrays in bytes, worked out from their size, format and mips (0 while not Ready).</summary>
+        public static long TextureBytes() { return ArrayBytes(Terrain) + ArrayBytes(Hull); }
+
+        private static long ArrayBytes(Texture2DArray array)
         {
+            if (array == null) return 0;
             long bytes = 0;
-            if (Terrain != null) bytes += UnityEngine.Profiling.Profiler.GetRuntimeMemorySizeLong(Terrain);
-            if (Hull != null) bytes += UnityEngine.Profiling.Profiler.GetRuntimeMemorySizeLong(Hull);
-            return bytes;
+            for (int mip = 0; mip < array.mipmapCount; mip++)
+                bytes += GraphicsFormatUtility.ComputeMipmapSize(Mathf.Max(1, array.width >> mip), Mathf.Max(1, array.height >> mip), array.graphicsFormat);
+            return bytes * array.depth;
         }
 
         // ------------------------------------------------------------------ building the arrays
