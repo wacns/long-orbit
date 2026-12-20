@@ -16,6 +16,27 @@ Anomalies: something to find out there.
 - A new Discoveries card on the Fleet tab lists everything your scouts have found and what came of it.
 - Three new milestones: Field Scientist, Strange Skies and Xenologist.
 - Saves from earlier versions load as before, and anomalies near worlds you already surveyed are waiting for you.
+## v0.18.0 - 2026-12-20
+
+Worlds worth a closer look.
+
+### What's Changed
+
+- Planets show real surface detail up close: cratered rock, dune fields on deserts, glowing lava cracks on volcanic worlds, blue crevasses on ice and turquoise shallows along ocean coasts.
+- Gas giants swirl, with turbulent bands, a great storm, and teal or rose palettes alongside the classic tan. Their haze matches their colours.
+- Clear day and night sides with a crisp terminator, an atmosphere glow on the sunlit edge, sun glint on the oceans, and city lights that stand out on darker nights.
+- Sharper, richer biome colours, while planets seen from afar stay clean and steady.
+- The app icon's planet is redrawn with the new surface.
+
+## v0.17.0 - 2026-12-20
+
+A face for the home screen.
+
+### What's Changed
+
+- Frontier has its own app icon: a ringed gas giant with a scout in orbit on the deep-indigo nebula, rendered from the game's own planets and ships.
+- On Android the icon is an adaptive icon, so it fits your launcher's shape and moves with it.
+- The splash screen shows the same planet on the game's indigo before the game opens.
 
 ## v0.16.0 - 2026-12-20
 

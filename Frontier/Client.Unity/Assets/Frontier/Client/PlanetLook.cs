@@ -44,6 +44,31 @@ namespace Frontier.Client
             }
         }
 
+        /// <summary>
+        /// The atmosphere colour of one world: as <see cref="Atmosphere(BodyType)"/>, except that a
+        /// gas giant follows its palette variant (tan, teal or rose).
+        /// </summary>
+        public static Color Atmosphere(BodyType type, long visualSeed)
+        {
+            if (type != BodyType.GasGiant) return Atmosphere(type);
+            switch (GasGiantVariant(visualSeed))
+            {
+                case 1: return C("#a6e4ff");
+                case 2: return C("#ffbfdc");
+                default: return Atmosphere(type);
+            }
+        }
+
+        /// <summary>
+        /// Which of the three gas giant palettes a world wears: 0 tan and rust, 1 teal and blue,
+        /// 2 rose and violet. Deterministic per world; the app icon's seed (4242) is tan.
+        /// </summary>
+        public static int GasGiantVariant(long visualSeed)
+        {
+            long v = (visualSeed / 17) % 3;
+            return (int)(v < 0 ? v + 3 : v);
+        }
+
         /// <summary>Halo brightness: thick atmospheres glow, airless rock barely does.</summary>
         public static float AtmosphereStrength(BodyType type)
         {
@@ -65,7 +90,8 @@ namespace Frontier.Client
             float sx = (visualSeed % 977) * 0.137f, sy = (visualSeed / 977 % 983) * 0.113f, sz = (visualSeed / 960391 % 991) * 0.151f;
             m.SetVector("_Seed", new Vector4(sx, sy, sz, 0));
 
-            // Defaults shared by every type.
+            // Defaults shared by every type: every surface feature off, so a material re-applied
+            // after a survey (Unknown to its real type) never keeps the previous type's features.
             m.SetFloat("_Banding", 0f);
             m.SetFloat("_BandFreq", 9f);
             m.SetFloat("_PoleStart", 1.01f);
@@ -79,55 +105,117 @@ namespace Frontier.Client
             m.SetFloat("_SelfLit", 0f);
             m.SetFloat("_Terminator", 0.6f);
             m.SetFloat("_CityLights", 0f);   // WorldView turns these on for worlds with a colony
-            m.SetFloat("_Ambient", 0.24f);
-            m.SetFloat("_RimPower", 3.2f);
-            m.SetColor("_RimColor", Atmosphere(type));
+            m.SetFloat("_Ambient", 0.12f);   // linear: about a third of the day brightness on screen, so city lights read
+            m.SetFloat("_Wrap", 0.12f);      // small: a crisp but soft terminator
+            m.SetFloat("_RimPower", 4f);     // kept to the limb, not washed over the disc
+            m.SetColor("_RimColor", Atmosphere(type, visualSeed));
             m.SetFloat("_RimStrength", AtmosphereStrength(type));
+            m.SetFloat("_Variation", 0.25f);
+            m.SetVector("_Craters", new Vector4(0f, 5.5f, 0.3f, 0.2f));
+            m.SetVector("_Cracks", new Vector4(0f, 3f, 0.02f, 0f));
+            m.SetColor("_CrackColor", C("#ff7a1f"));
+            m.SetVector("_Dunes", new Vector4(0f, 18f, 5f, 0f));
+            m.SetColor("_ShallowColor", new Color(0.25f, 0.77f, 0.79f, 0f));
+            m.SetFloat("_Gloss", 1f);
+            m.SetFloat("_Turbulence", 0f);
+            m.SetVector("_Storm", new Vector4(0f, -0.3f, 0.95f, 0f));
 
+            // Close-up cost per pixel, in noise evaluations (eight hashes each), is noted per type.
             switch (type)
             {
                 case BodyType.Rocky:
-                    Palette(m, "#4b382f", "#8c6548", "#bb8f66", "#e6c79c", 0.40f, 0.53f, 0.66f, 0.025f, 2.3f);
+                    // 6 noise + 2 crater cells. Two sizes of crater with bright rims and dark floors.
+                    Palette(m, "#4b382f", "#8c6548", "#bb8f66", "#e6c79c", 0.40f, 0.53f, 0.66f, 0.012f, 2.3f);
+                    m.SetFloat("_Variation", 0.35f);
+                    m.SetVector("_Craters", new Vector4(1f, 5.5f, 0.32f, 0.22f));
                     break;
                 case BodyType.Desert:
-                    Palette(m, "#b24d24", "#e4863a", "#f4b657", "#fde2a0", 0.36f, 0.52f, 0.70f, 0.05f, 1.7f);
-                    m.SetFloat("_Banding", 0.45f);
+                    // 6 noise + 4 cloud + 2 crater cells. Dune fields in the sand seas, a few old craters.
+                    Palette(m, "#b24d24", "#e4863a", "#f4b657", "#fde2a0", 0.36f, 0.52f, 0.70f, 0.022f, 1.7f);
+                    m.SetFloat("_Banding", 0.35f);
                     m.SetFloat("_BandFreq", 11f);
                     m.SetColor("_CloudColor", C("#ffe9c2"));
                     m.SetVector("_Cloud", new Vector4(0.62f, 0.3f, 1.8f, 0.01f));
+                    m.SetFloat("_Variation", 0.3f);
+                    m.SetVector("_Dunes", new Vector4(1f, 18f, 5f, 0f));
+                    m.SetVector("_Craters", new Vector4(0.55f, 4.5f, 0.22f, 0.14f));
                     break;
                 case BodyType.Frozen:
-                    Palette(m, "#2f7fc0", "#86cdee", "#d3effb", "#ffffff", 0.38f, 0.50f, 0.63f, 0.03f, 2.4f);
+                    // 6 noise + 4 cloud + 2 crevasse + 2 crater cells. Blue crevasses across the ice.
+                    Palette(m, "#2f7fc0", "#86cdee", "#d3effb", "#ffffff", 0.38f, 0.50f, 0.63f, 0.015f, 2.4f);
                     m.SetFloat("_PoleStart", 0.72f);
                     m.SetFloat("_SeaLevel", 0.38f);
                     m.SetVector("_Cloud", new Vector4(0.60f, 0.35f, 2.4f, 0.012f));
+                    m.SetVector("_Craters", new Vector4(0.55f, 5f, 0.18f, 0.12f));
+                    m.SetVector("_Cracks", new Vector4(0.8f, 3.2f, 0.035f, 0f));
+                    m.SetColor("_CrackColor", C("#3b84bd"));
                     break;
                 case BodyType.Ocean:
-                    Palette(m, "#0d3b85", "#1d74c9", "#46b060", "#8d7d55", 0.42f, 0.56f, 0.69f, 0.012f, 1.9f);
+                    // 6 noise + 4 cloud. Turquoise shallows and a surf line along the coasts.
+                    Palette(m, "#0d3b85", "#1d74c9", "#46b060", "#8d7d55", 0.42f, 0.56f, 0.69f, 0.01f, 1.9f);
                     m.SetFloat("_PoleStart", 0.84f);
                     m.SetFloat("_SeaLevel", 0.56f);
                     m.SetVector("_Cloud", new Vector4(0.54f, 0.8f, 2.6f, 0.016f));
+                    m.SetColor("_ShallowColor", new Color(0.24f, 0.74f, 0.80f, 0.045f));
+                    m.SetFloat("_Gloss", 1.2f);
                     break;
                 case BodyType.Volcanic:
-                    Palette(m, "#ffb238", "#e0421a", "#2b1f25", "#5e4344", 0.34f, 0.40f, 0.62f, 0.02f, 2.5f);
+                    // 6 noise + 4 cloud + 2 crack. Glowing cracks across the dark crust.
+                    Palette(m, "#ffb238", "#e0421a", "#2b1f25", "#5e4344", 0.34f, 0.40f, 0.62f, 0.015f, 2.5f);
                     m.SetFloat("_EmitLevel", 0.40f);
                     m.SetFloat("_EmitStrength", 2.6f);
                     m.SetColor("_CloudColor", C("#3a2c30"));
                     m.SetVector("_Cloud", new Vector4(0.62f, 0.45f, 2.0f, 0.008f));
+                    m.SetFloat("_Variation", 0.3f);
+                    m.SetVector("_Cracks", new Vector4(1f, 2.8f, 0.022f, 1.8f));
+                    m.SetColor("_CrackColor", C("#ff7a1f"));
                     break;
                 case BodyType.GasGiant:
-                    Palette(m, "#8b4a36", "#cf8d58", "#efd2a2", "#f9eed6", 0.30f, 0.52f, 0.76f, 0.07f, 1.4f);
+                    // 6 noise + 2 eddy. Turbulent bands round a storm oval, in one of three palettes.
+                    switch (GasGiantVariant(visualSeed))
+                    {
+                        case 1:
+                            Palette(m, "#1f4e6b", "#3d8ea6", "#9bd6d0", "#eaf7f2", 0.30f, 0.52f, 0.76f, 0.035f, 1.4f);
+                            m.SetColor("_CrackColor", C("#173a5c"));
+                            break;
+                        case 2:
+                            Palette(m, "#4e2a5c", "#9a4f7c", "#dc9fb2", "#f8e4ea", 0.30f, 0.52f, 0.76f, 0.035f, 1.4f);
+                            m.SetColor("_CrackColor", C("#5e2466"));
+                            break;
+                        default:
+                            Palette(m, "#8b4a36", "#cf8d58", "#efd2a2", "#f9eed6", 0.30f, 0.52f, 0.76f, 0.035f, 1.4f);
+                            m.SetColor("_CrackColor", C("#b0472a"));
+                            break;
+                    }
                     m.SetFloat("_Banding", 0.9f);
                     m.SetFloat("_BandFreq", 13f);
+                    m.SetFloat("_Variation", 0.3f);
+                    m.SetFloat("_Turbulence", 1f);
+                    m.SetVector("_Storm", StormCentre(visualSeed));
                     break;
                 default:
-                    // Unsurveyed: muted, fogged over, deliberately giving nothing away.
+                    // 6 noise + 4 cloud. Unsurveyed: muted, fogged over, deliberately giving nothing away.
                     Palette(m, "#2a3050", "#46507c", "#6670a2", "#98a1d2", 0.40f, 0.54f, 0.68f, 0.04f, 1.6f);
                     m.SetColor("_CloudColor", C("#aab3e6"));
                     m.SetVector("_Cloud", new Vector4(0.50f, 0.55f, 1.6f, 0.02f));
                     m.SetFloat("_Desaturate", 0.25f);
+                    m.SetFloat("_Variation", 0.1f);
                     break;
             }
+        }
+
+        /// <summary>
+        /// A gas giant's storm oval: object-space direction (it turns with the globe) and size.
+        /// Mostly in the southern mid-latitudes, now and then in the north.
+        /// </summary>
+        private static Vector4 StormCentre(long visualSeed)
+        {
+            float lon = (visualSeed / 7 % 360) * Mathf.Deg2Rad;
+            float lat = -Mathf.Lerp(0.22f, 0.42f, (visualSeed / 2531 % 100) / 100f);   // radians, south
+            if (visualSeed / 89 % 4 == 0) lat = -lat * 0.8f;                              // one in four: north
+            Vector3 d = new Vector3(Mathf.Cos(lat) * Mathf.Cos(lon), Mathf.Sin(lat), Mathf.Cos(lat) * Mathf.Sin(lon));
+            float size = Mathf.Lerp(0.12f, 0.18f, (visualSeed / 613 % 100) / 100f);
+            return new Vector4(d.x, d.y, d.z, size);
         }
 
         public static void ApplyStar(Material m, Color starColor)
@@ -151,6 +239,15 @@ namespace Frontier.Client
             m.SetFloat("_SelfLit", 1.7f);
             m.SetFloat("_Terminator", 0f);
             m.SetFloat("_CityLights", 0f);
+            // No planet surface features on a star (dim galaxy stars still show 30% of that path).
+            m.SetFloat("_Variation", 0f);
+            m.SetVector("_Craters", new Vector4(0f, 5.5f, 0.3f, 0.2f));
+            m.SetVector("_Cracks", new Vector4(0f, 3f, 0.02f, 0f));
+            m.SetVector("_Dunes", new Vector4(0f, 18f, 5f, 0f));
+            m.SetColor("_ShallowColor", new Color(0.25f, 0.77f, 0.79f, 0f));
+            m.SetFloat("_Gloss", 0f);
+            m.SetFloat("_Turbulence", 0f);
+            m.SetVector("_Storm", new Vector4(0f, -0.3f, 0.95f, 0f));
         }
 
         private static void Palette(Material m, string a, string b, string c, string d, float t0, float t1, float t2, float softness, float scale)

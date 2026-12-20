@@ -32,6 +32,7 @@ Material:
     - _Desaturate: 0
     - _EmitLevel: 0
     - _EmitStrength: 0
+    - _Gloss: 1
     - _PoleStart: 1.01
     - _RimPower: 3
     - _RimStrength: 0.6
@@ -39,6 +40,9 @@ Material:
     - _SeaLevel: 0
     - _SelfLit: 0
     - _Terminator: 0.6
+    - _Turbulence: 0
+    - _Variation: 0
+    - _Wrap: 0.12
     m_Colors:
     - _CityDir: {r: 0, g: 1, b: 0, a: 0.7}
     - _Cloud: {r: 0.6, g: 0, b: 2.2, a: 0.01}
@@ -47,9 +51,15 @@ Material:
     - _ColB: {r: 0.39999998, g: 0.39999998, b: 0.5, a: 1}
     - _ColC: {r: 0.6, g: 0.6, b: 0.7, a: 1}
     - _ColD: {r: 0.9, g: 0.9, b: 1, a: 1}
+    - _CrackColor: {r: 1, g: 0.47999996, b: 0.11999995, a: 1}
+    - _Cracks: {r: 0, g: 3, b: 0.02, a: 0}
+    - _Craters: {r: 0, g: 5, b: 0.3, a: 0.2}
+    - _Dunes: {r: 0, g: 18, b: 5, a: 0}
     - _PoleColor: {r: 1, g: 1, b: 1, a: 1}
     - _RimColor: {r: 0.5, g: 0.7, b: 1, a: 1}
     - _Seed: {r: 0, g: 0, b: 0, a: 0}
+    - _ShallowColor: {r: 0.24999997, g: 0.77, b: 0.78999996, a: 0}
     - _Steps: {r: 0.42, g: 0.55, b: 0.68, a: 0.02}
+    - _Storm: {r: 0, g: -0.3, b: 0.95, a: 0}
   m_BuildTextureStacks: []
   m_AllowLocking: 1

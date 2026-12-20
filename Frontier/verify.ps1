@@ -5,9 +5,11 @@
 #   .\verify.ps1                 rules tests, Unity build, then the scripted runs
 #   .\verify.ps1 -SkipBuild      reuse the existing build
 #   .\verify.ps1 -NoSetup        build from the committed scene and assets (what a release does)
+#   .\verify.ps1 -RegenerateIcons  re-render the app icon PNGs during Setup (otherwise only when missing)
 param(
     [switch]$SkipBuild,
-    [switch]$NoSetup
+    [switch]$NoSetup,
+    [switch]$RegenerateIcons
 )
 
 $ErrorActionPreference = 'Stop'
@@ -41,6 +43,7 @@ if (-not $SkipBuild) {
     Write-Host '== Unity build (a few minutes)'
     $method = if ($NoSetup) { 'Frontier.EditorTools.FrontierBuild.ReleaseWindows' } else { 'Frontier.EditorTools.FrontierBuild.SetupAndBuildWindows' }
     $buildArgs = @('-batchmode', '-quit', '-projectPath', "`"$root\Client.Unity`"", '-buildTarget', 'StandaloneWindows64', '-executeMethod', $method, '-logFile', "`"$logs\build.log`"")
+    if ($RegenerateIcons -and -not $NoSetup) { $buildArgs += '-regenerate-icons' }
     $build = Start-Process -FilePath $unity -ArgumentList $buildArgs -Wait -PassThru
     if ($build.ExitCode -ne 0) {
         $failed += 'unity build'
