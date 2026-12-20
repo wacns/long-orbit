@@ -516,7 +516,7 @@ namespace Frontier.Client
             {
                 var status = Text(sheet, "", "sub");
                 Live(status, () => Strings.F("hud.star.jumping", Format.Duration(mission.EndMs - Now)));
-                Bar(sheet, "", () => Mathf.InverseLerp(mission.StartMs, mission.EndMs, Now));
+                Bar(sheet, "", () => WorldView.Progress(mission.StartMs, mission.EndMs, Now));
                 return;
             }
             if (mission != null)
@@ -604,7 +604,7 @@ namespace Frontier.Client
                 {
                     var status = Text(sheet, "", "sub");
                     Live(status, () => Strings.F("hud.body.en_route", Format.Duration(mission.EndMs - Now)));
-                    Bar(sheet, "", () => Mathf.InverseLerp(mission.StartMs, mission.EndMs, Now));
+                    Bar(sheet, "", () => WorldView.Progress(mission.StartMs, mission.EndMs, Now));
                 }
                 else
                 {
@@ -949,7 +949,7 @@ namespace Frontier.Client
                     {
                         var status = Text(card, "", "sub");
                         Live(status, () => Strings.F(jump ? "hud.fleet.jumping" : "hud.fleet.surveying", target, Format.Duration(mission.EndMs - Now)));
-                        Bar(card, "", () => Mathf.InverseLerp(mission.StartMs, mission.EndMs, Now));
+                        Bar(card, "", () => WorldView.Progress(mission.StartMs, mission.EndMs, Now));
                     }
                     else
                     {

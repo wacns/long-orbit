@@ -998,7 +998,7 @@ namespace Frontier.Client
             Check(hud.Has("anomaly-analyse-" + id), "the drawer offers the Analyse button (anomaly-analyse-" + id + ")");
             var missing = hud.FindMissingKeys();
             Check(missing.Count == 0, "no missing string keys in the anomaly drawer" + (missing.Count > 0 ? " (" + string.Join(", ", missing) + ")" : ""));
-            yield return FrameOn(_app.World.AnomalyPosition(id), 12f, 0.32f, 1.2f);
+            yield return FrameOn(_app.World.AnomalyPosition(id), 12f, 0.12f, 1.2f);
             yield return Shot("27_anomaly");
             long data0 = G.State.ResearchData;
             Check(hud.Click("anomaly-analyse-" + id), "the Analyse button sends the research vessel");
@@ -1018,7 +1018,7 @@ namespace Frontier.Client
             Check(G.AnomalyStatusOf(id) == AnomalyStatus.Ready, "the analysis finished through the settlement (" + Format.Duration(G.AnomalyMs(target)) + ")");
             Check(hud.Has("anomaly-choose-1") && hud.Has("anomaly-choose-" + G.AnomalyOutcomes(target).Length), "the drawer offers one button per result ("
                   + G.AnomalyOutcomes(target).Length + ")");
-            yield return FrameOn(_app.World.AnomalyPosition(id), 12f, 0.32f, 0.6f);
+            yield return FrameOn(_app.World.AnomalyPosition(id), 12f, 0.12f, 0.6f);
             yield return Shot("27a_anomaly_choice");
             missing = hud.FindMissingKeys();
             Check(missing.Count == 0, "no missing string keys in the anomaly choice" + (missing.Count > 0 ? " (" + string.Join(", ", missing) + ")" : ""));

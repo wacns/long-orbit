@@ -337,7 +337,7 @@ namespace Frontier.Client
                 Vector3 pos;
                 if (mission.State == MissionState.Traveling)
                 {
-                    float p = Mathf.InverseLerp(mission.StartMs, mission.EndMs, _app.NowMs);
+                    float p = Progress(mission.StartMs, mission.EndMs, _app.NowMs);
                     p = p * p * (3f - 2f * p);
                     Vector3 stop = end + (start - end).normalized * 1.3f;
                     pos = JumpPath(start, stop, p);

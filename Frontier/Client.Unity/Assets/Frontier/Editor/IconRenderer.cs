@@ -790,7 +790,9 @@ namespace Frontier.EditorTools
             if (p == null) return false;
             if (p.propertyType == SerializedPropertyType.Color)
             {
-                if (p.colorValue == value) return false;
+                // The asset keeps 8 bits a channel: compare at that precision, or it never matches.
+                Color32 have = p.colorValue, want = value;
+                if (have.r == want.r && have.g == want.g && have.b == want.b && have.a == want.a) return false;
                 p.colorValue = value;
                 return true;
             }
