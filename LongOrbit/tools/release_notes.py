@@ -61,8 +61,8 @@ def release_notes(version: str, sha: str, names: list[str], skipped_ios: bool = 
     if packaged_run:
         windows = "- **Windows** passes the project's automated checks, including a run of this exact packaged build."
     else:
-        windows = ("- **Windows** passes the project's automated checks on this commit; this packaged build was "
-                   "inspected (contents and size) but not run.")
+        windows = ("- **Windows** passes the rules tests and the art licence check on this commit; this packaged "
+                   "build was inspected (contents and size) but not run.")
     status = [
         windows,
         "- **Android and iOS** are built and inspected automatically but **have not been run on a device**.",

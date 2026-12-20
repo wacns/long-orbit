@@ -450,10 +450,15 @@ def release_ci(args, version: str, tag: str) -> int:
     log(f"release run: https://github.com/{REPO}/actions/runs/{run_id}")
     if args.no_watch:
         return 0
-    if not watch(run_id):
+    succeeded = watch(run_id)
+    published = gh("release", "view", tag, "--repo", REPO, "--json", "isDraft", "--jq", ".isDraft", check=False) == "false"
+    if not succeeded and not published:
         log(f"FAILED: the release run did not succeed; see https://github.com/{REPO}/actions/runs/{run_id}. "
             "Fix the cause, then re-run the failed jobs from that page (the tag stays).")
         return 1
+    if not succeeded:
+        log(f"WARNING: {tag} is published, but a later step of the run failed (see "
+            f"https://github.com/{REPO}/actions/runs/{run_id}); check the public downloads and the source feed")
     url = gh("release", "view", tag, "--repo", REPO, "--json", "url", "--jq", ".url", check=False)
     log(f"published {url or f'https://github.com/{REPO}/releases/tag/{tag}'}")
     # The workflow commits the refreshed source feed to main: bring it in.
@@ -461,7 +466,7 @@ def release_ci(args, version: str, tag: str) -> int:
     if git("rev-parse", "HEAD") != sha:
         log("pulled the source feed commit from main")
     log(f"done in {(time.time() - started) / 60:.0f} minutes")
-    return 0
+    return 0 if succeeded else 1
 
 
 # --------------------------------------------------------------------------- local builds (--local)

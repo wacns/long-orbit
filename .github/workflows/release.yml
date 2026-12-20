@@ -177,7 +177,7 @@ jobs:
           projectPath: ${{ env.UNITY_PROJECT }}
           targetPlatform: StandaloneWindows64
           buildMethod: LongOrbit.EditorTools.LongOrbitBuild.ReleaseWindows
-          buildsPath: LongOrbit/Build # where the Release* methods write; GameCI makes it readable
+          buildsPath: LongOrbit/Build # where the Release* methods write (the next step takes ownership of it)
           versioning: None # LongOrbitBuild.ApplyVersion reads LongOrbit/VERSION
       - name: Take ownership of the build output
         if: always()
@@ -209,7 +209,9 @@ jobs:
     name: Android build
     needs: verify
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    # Room to wait for the Windows build first when the builds run one after another: a job killed
+    # by its timeout in the middle of Unity can keep its licence seat.
+    timeout-minutes: 250
     permissions:
       contents: read
       actions: read
@@ -234,9 +236,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # The runner's Android SDK stays: its build-tools sign and check the APK.
+      # The runner's Android build-tools stay: they sign and check the APK. The rest of its SDK goes.
       - name: Free disk space for the Unity image
         run: |
+          sudo rm -rf "$ANDROID_HOME"/ndk "$ANDROID_HOME"/ndk-bundle "$ANDROID_HOME"/cmake "$ANDROID_HOME"/emulator \
+            "$ANDROID_HOME"/system-images "$ANDROID_HOME"/extras
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL \
             /usr/local/share/boost /usr/share/swift /usr/local/share/powershell /usr/local/share/chromium /usr/local/lib/node_modules
           sudo docker image prune --all --force > /dev/null
@@ -291,7 +295,7 @@ jobs:
           trap 'rm -f "$KS" "$RUNNER_TEMP/aligned.apk"' EXIT
           printf '%s' "$KEYSTORE" | base64 --decode > "$KS"
           # 16 KB alignment of native libraries (needs build-tools 35+ for -P); 4-byte alignment otherwise.
-          if "$BT/zipalign" 2>&1 | grep -q -- '-P'; then ALIGN=(-P 16 4); else ALIGN=(-p 4); fi
+          if { "$BT/zipalign" 2>&1 || true; } | grep -q -- '-P'; then ALIGN=(-P 16 4); else ALIGN=(-p 4); fi
           if "$BT/zipalign" -c "${ALIGN[@]}" "$BUILT" > /dev/null; then
             cp "$BUILT" "$RUNNER_TEMP/aligned.apk"
           else
@@ -326,7 +330,7 @@ jobs:
     name: iOS export
     needs: verify
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 355 # may wait for both other builds first (see android); 360 is GitHub's limit
     permissions:
       contents: read
       actions: read
@@ -563,6 +567,7 @@ jobs:
     if: needs.publish.result == 'success' && needs.verify.outputs.publish == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    continue-on-error: true # the release is already public; a stale feed is fixed by hand
     permissions:
       contents: write # commit the feed to main
     env:
