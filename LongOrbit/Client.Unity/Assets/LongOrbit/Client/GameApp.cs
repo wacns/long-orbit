@@ -91,7 +91,50 @@ namespace LongOrbit.Client
         private string _saveDir;
         private Bloom _bloom;
         private Vignette _vignette;
+        private ColorAdjustments _colorAdjust;
+        private FilmGrain _grain;
+        private bool _postGalaxyShown;
         private float _assetRenderScale = -1f, _highRenderScale = 1f;
+        // The pipeline asset's own values, handed back in the editor (where the asset is the real file).
+        private bool _assetSaved, _assetFsrOverride;
+        private int _assetMsaa;
+        private float _assetFsrSharpness;
+        private UpscalingFilterSelection _assetUpscaling;
+
+        /// <summary>
+        /// The luminance budget every space look is tuned against (linear HDR after decoding; v0.27.0
+        /// art). Only true emitters pass the bloom threshold, so bloom picks out what matters.
+        /// The other files copy these numbers as literals; this is the reference.
+        /// </summary>
+        public static class LuminanceBudget
+        {
+            public const float SkyAverageMax = 0.6f;
+            public const float NebulaPeakMin = 0.5f, NebulaPeakMax = 0.8f;
+            public const float EmissionCoreMin = 1.1f, EmissionCoreMax = 1.4f;   // nebula cores: bloom touches them a little
+            public const float PlanetMin = 0.1f, PlanetMax = 1f;
+            public const float HotMin = 1.5f, HotMax = 4f;                       // city lights, engines, hero stars
+            public const float StarCoreMin = 4f, StarCoreMax = 8f;
+            public const float SunCoreMin = 3f, SunCoreMax = 6f;                 // bloom makes the sun's glow
+            public const float StarGlowMax = 0.3f;                               // the soft glow quad behind a star
+            public const float GalaxyDiscMin = 0.35f, GalaxyDiscMax = 0.6f;
+        }
+
+        // ---- the post-processing look (v0.27.0 art): ACES with a light grade, bloom on HDR emitters only
+        private const float PostBloomThreshold = 1.05f, PostBloomIntensity = 0.8f, PostBloomScatter = 0.65f;
+        private const int PostBloomIterations = 5, PostBloomIterationsLow = 3;
+        private const float PostContrast = 14f, PostSaturation = 8f;
+        /// <summary>
+        /// Exposure that brings the mean scene luminance back to v0.26.0's under ACES (whose toe
+        /// darkens the dark sky). A first estimate: the scripted run measures the system view and the
+        /// galaxy map against v0.26.0 (SmokeRunner.Space) and says how far off it is.
+        /// </summary>
+        private const float PostExposure = 0.25f;
+        private const float PostGalaxyExposure = -0.3f;   // the galaxy map: star cores pop
+        private static readonly Vector4 PostShadows = new Vector4(0.95f, 0.98f, 1.06f, 0f);     // deep blue-black shadows
+        private static readonly Vector4 PostHighlights = new Vector4(1.04f, 1.0f, 0.95f, 0f);   // slightly warm highlights
+        private const float PostGrain = 0.12f, PostVignette = 0.25f;
+        private const float PostFsrSharpness = 0.8f;
+        private const float LowRenderScale = 0.75f;
 
         public long NowMs { get { return DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + DebugOffsetMs; } }
 
@@ -173,42 +216,82 @@ namespace LongOrbit.Client
             var urp = GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
             // Read once: a second attempt (after a failure in Start) must not take a changed scale for the asset's.
             if (urp != null && _assetRenderScale < 0f) _assetRenderScale = urp.renderScale;
+            if (urp != null && !_assetSaved)
+            {
+                _assetSaved = true;
+                _assetMsaa = urp.msaaSampleCount;
+                _assetUpscaling = urp.upscalingFilter;
+                _assetFsrOverride = urp.fsrOverrideSharpness;
+                _assetFsrSharpness = urp.fsrSharpness;
+            }
             if (urp != null && !Application.isMobilePlatform)
             {
-                // The mobile pipeline asset renders at 0.8 scale without MSAA. Desktop can afford better.
+                // The mobile pipeline asset renders at 0.8 scale. Desktop can afford full scale.
                 urp.renderScale = 1f;
-                urp.msaaSampleCount = 4;
             }
+            // MSAA everywhere now: 4x (2x on Low phones, see ApplyQuality). On the tile-based phone
+            // GPUs it resolves on chip, and the thin orbit and lane lines need it.
+            if (urp != null) urp.msaaSampleCount = 4;
             if (PostVolume != null)
             {
-                var profile = PostVolume.profile;   // instance copy, the asset stays untouched
-                Bloom bloom;
-                if (profile.TryGet(out bloom))
-                {
-                    bloom.active = true;
-                    bloom.threshold.Override(0.95f);
-                    bloom.intensity.Override(0.9f);
-                    bloom.scatter.Override(0.72f);
-                    _bloom = bloom;
-                }
+                // The instance copy: the asset stays untouched. Components the asset lacks are added
+                // to the copy. Their shader variants are kept in builds by Settings/LongOrbitPostVariants
+                // (URP strips post-processing variants no profile asset uses).
+                var profile = PostVolume.profile;
+                var tonemapping = PostComponent<Tonemapping>(profile);
+                tonemapping.mode.Override(TonemappingMode.ACES);
+
+                var bloom = PostComponent<Bloom>(profile);
+                bloom.threshold.Override(PostBloomThreshold);
+                bloom.intensity.Override(PostBloomIntensity);
+                bloom.scatter.Override(PostBloomScatter);
+                bloom.highQualityFiltering.Override(!Application.isMobilePlatform);
+                bloom.downscale.Override(BloomDownscaleMode.Quarter);
+                bloom.maxIterations.Override(PostBloomIterations);
+                _bloom = bloom;
+
                 MotionBlur blur;
                 if (profile.TryGet(out blur)) blur.active = false;
-                Vignette vignette;
-                if (profile.TryGet(out vignette))
-                {
-                    vignette.active = true;
-                    vignette.intensity.Override(0.28f);
-                    _vignette = vignette;
-                }
+
+                var vignette = PostComponent<Vignette>(profile);
+                vignette.intensity.Override(PostVignette);
+                _vignette = vignette;
+
+                var adjust = PostComponent<ColorAdjustments>(profile);
+                adjust.contrast.Override(PostContrast);
+                adjust.saturation.Override(PostSaturation);
+                adjust.postExposure.Override(PostExposure);
+                _colorAdjust = adjust;
+                _postGalaxyShown = false;
+
+                var grade = PostComponent<ShadowsMidtonesHighlights>(profile);
+                grade.shadows.Override(PostShadows);
+                grade.highlights.Override(PostHighlights);
+
+                var grain = PostComponent<FilmGrain>(profile);
+                grain.type.Override(FilmGrainLookup.Thin1);
+                grain.intensity.Override(PostGrain);
+                _grain = grain;
             }
             if (urp != null) _highRenderScale = urp.renderScale;
             // Dither the final image: the dark sky gradients would otherwise band at 8 bits.
             if (Cam != null) Cam.GetUniversalAdditionalCameraData().dithering = true;
         }
 
+        /// <summary>A component of the volume profile copy, added when the profile has none, and switched on.</summary>
+        private static T PostComponent<T>(VolumeProfile profile) where T : VolumeComponent
+        {
+            T component;
+            if (!profile.TryGet(out component)) component = profile.Add<T>(false);
+            component.active = true;
+            return component;
+        }
+
         /// <summary>
-        /// Applies the Graphics quality setting. High is the look set up above. Low turns off bloom and
-        /// vignette, renders at 0.75 scale and caps the frame rate at 30.
+        /// Applies the Graphics quality setting. High is the look set up above. Low renders at 0.75
+        /// scale, keeps bloom with fewer passes (3 instead of 5), turns off the vignette and the film
+        /// grain, uses 2x MSAA on phones and caps the frame rate at 30. Below full scale the image is
+        /// upscaled with FSR. Reduced motion also turns the grain off (it changes every frame).
         /// </summary>
         private void ApplyQuality()
         {
@@ -216,9 +299,30 @@ namespace LongOrbit.Client
             // Spec section 10: a stable 30 fps is the phone baseline; desktop can run at 60.
             Application.targetFrameRate = low || Application.isMobilePlatform ? 30 : 60;
             var urp = GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
-            if (urp != null) urp.renderScale = low ? 0.75f : _highRenderScale;
-            if (_bloom != null) _bloom.active = !low;
+            if (urp != null)
+            {
+                urp.renderScale = low ? LowRenderScale : _highRenderScale;
+                urp.msaaSampleCount = Application.isMobilePlatform && low ? 2 : 4;
+                bool upscale = urp.renderScale < 0.999f;
+                urp.upscalingFilter = upscale ? UpscalingFilterSelection.FSR : _assetUpscaling;
+                urp.fsrOverrideSharpness = upscale || _assetFsrOverride;
+                urp.fsrSharpness = upscale ? PostFsrSharpness : _assetFsrSharpness;
+            }
+            if (_bloom != null)
+            {
+                _bloom.active = true;
+                _bloom.maxIterations.Override(low ? PostBloomIterationsLow : PostBloomIterations);
+            }
             if (_vignette != null) _vignette.active = !low;
+            if (_grain != null) _grain.active = !low && !Settings.ReducedMotion;
+        }
+
+        /// <summary>The galaxy map is graded 0.3 stops darker, so its star cores stand out. Per frame, no allocation.</summary>
+        private void UpdatePostExposure()
+        {
+            if (_colorAdjust == null || GalaxyOpen == _postGalaxyShown) return;
+            _postGalaxyShown = GalaxyOpen;
+            _colorAdjust.postExposure.Override(PostExposure + (GalaxyOpen ? PostGalaxyExposure : 0f));
         }
 
         private void OnDestroy()
@@ -226,9 +330,19 @@ namespace LongOrbit.Client
             Settings.Changed -= ApplyQuality;
             // A loading screen still up gives the panel scale back (the panel asset is shared in the Editor).
             if (Loading != null) Loading.Remove();
-            // In the editor the pipeline asset is the real asset: hand back the scale it had.
+            // In the editor the pipeline asset is the real asset: hand back every value changed here.
             var urp = GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
-            if (Application.isEditor && urp != null && _assetRenderScale > 0f) urp.renderScale = _assetRenderScale;
+            if (Application.isEditor && urp != null)
+            {
+                if (_assetRenderScale > 0f) urp.renderScale = _assetRenderScale;
+                if (_assetSaved)
+                {
+                    urp.msaaSampleCount = _assetMsaa;
+                    urp.upscalingFilter = _assetUpscaling;
+                    urp.fsrOverrideSharpness = _assetFsrOverride;
+                    urp.fsrSharpness = _assetFsrSharpness;
+                }
+            }
         }
 
         // ------------------------------------------------------------------ save / load
@@ -431,6 +545,7 @@ namespace LongOrbit.Client
             // The loading screen is driven from here, so it keeps moving between the startup steps.
             if (Loading != null && !Loading.Removed) Loading.Tick(Time.unscaledDeltaTime);
             if (!_started) return;
+            UpdatePostExposure();
             _settleTimer += Time.unscaledDeltaTime;
             if (_settleTimer >= 0.25f)
             {
