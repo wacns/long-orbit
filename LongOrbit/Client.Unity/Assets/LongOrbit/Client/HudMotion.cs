@@ -48,11 +48,11 @@ namespace LongOrbit.Client
         public static void Enter(VisualElement e)
         {
             if (e == null || Snap) return;
-            bool reduced = Reduced;
-            SetTransitions(e, EnterSeconds, EnterSeconds, PressSeconds, EasingMode.EaseOut);
+            // The start state jumps in (no transition), so a visible element does not first fade out.
+            NoTransitions(e);
             e.style.opacity = 0f;
-            if (!reduced) e.style.translate = new Translate(0f, EnterRise);
-            e.schedule.Execute(ClearOpacityAndTranslate(e)).StartingIn(StartDelayMs);
+            if (!Reduced) e.style.translate = new Translate(0f, EnterRise);
+            e.schedule.Execute(SettleIn(e, EnterSeconds)).StartingIn(StartDelayMs);
         }
 
         /// <summary>
@@ -60,7 +60,9 @@ namespace LongOrbit.Client
         /// exactly once: on the opacity TransitionEndEvent, on a scheduled fallback a little after
         /// the fade should have ended, or when the element leaves its panel, whichever is first.
         /// Reduced motion (or a detached element): instant, done is called before this returns.
-        /// The element is left at opacity 0; removing it is the caller's business.
+        /// Unlike the other animations it still runs while <see cref="InstantText"/> (the scripted
+        /// run times the loading screen's fade). The element is left at opacity 0; removing it is
+        /// the caller's business.
         /// </summary>
         public static void FadeOut(VisualElement e, float seconds, Action done)
         {
@@ -69,7 +71,7 @@ namespace LongOrbit.Client
                 if (done != null) done();
                 return;
             }
-            if (Snap || Reduced || seconds <= 0f || e.panel == null)
+            if (Reduced || seconds <= 0f || e.panel == null)
             {
                 e.style.opacity = 0f;
                 if (done != null) done();
@@ -82,11 +84,10 @@ namespace LongOrbit.Client
         public static void ToastIn(VisualElement e)
         {
             if (e == null || Snap) return;
-            bool reduced = Reduced;
-            SetTransitions(e, EnterSeconds * 1.4f, EnterSeconds * 1.4f, PressSeconds, EasingMode.EaseOut);
+            NoTransitions(e);
             e.style.opacity = 0f;
-            if (!reduced) e.style.translate = new Translate(0f, -ToastSlide);
-            e.schedule.Execute(ClearOpacityAndTranslate(e)).StartingIn(StartDelayMs);
+            if (!Reduced) e.style.translate = new Translate(0f, -ToastSlide);
+            e.schedule.Execute(SettleIn(e, EnterSeconds * 1.4f)).StartingIn(StartDelayMs);
         }
 
         /// <summary>
@@ -306,8 +307,9 @@ namespace LongOrbit.Client
 
         /// <summary>
         /// A per-frame updater (for Hud._always) that keeps <paramref name="label"/> showing
-        /// <paramref name="value"/>, rolling to each new value over 0.4 s with an ease-out. The first
-        /// call shows the true value at once. Reduced motion or <see cref="InstantText"/>: snaps.
+        /// <paramref name="value"/>, rolling to each new value in about 0.4 s (an eased chase, so a
+        /// value that grows every frame glides instead of pulsing). The first call shows the true
+        /// value at once. Reduced motion or <see cref="InstantText"/>: snaps.
         /// <paramref name="format"/> is called only when the shown integer changes, so an unchanged
         /// value allocates nothing.
         /// </summary>
@@ -318,12 +320,18 @@ namespace LongOrbit.Client
 
         private sealed class Roller
         {
+            /// <summary>Chase rate per second: 95% of a jump in about 0.3 s, so a roll ends in about <see cref="RollSeconds"/>.</summary>
+            private const double Rate = 10.0;
+            /// <summary>A roll ends when it is this close (share of the value) or within 1.</summary>
+            private const double Close = 0.005;
+
             private readonly Label _label;
             private readonly Func<long> _value;
             private readonly Func<long, string> _format;
             private bool _started;
-            private long _shown, _from, _to;
-            private float _t0;
+            private long _shown, _to;
+            private double _exact;
+            private float _last;
 
             public Roller(Label label, Func<long> value, Func<long, string> format)
             {
@@ -336,33 +344,25 @@ namespace LongOrbit.Client
             {
                 if (_label == null || _value == null) return;
                 long v = _value();
-                if (!_started)
+                float now = Time.unscaledTime;
+                float dt = Mathf.Clamp(now - _last, 0f, 0.1f);
+                _last = now;
+                if (!_started || Snap || Reduced)
                 {
                     _started = true;
-                    _from = _to = v;
-                    Show(v);
-                    return;
-                }
-                if (Snap || Reduced)
-                {
-                    _from = _to = v;
-                    if (v != _shown) Show(v);
-                    return;
-                }
-                if (v != _to)
-                {
-                    // A roll in progress keeps its start and clock and simply aims at the new value.
-                    if (_shown == _to)
-                    {
-                        _from = _shown;
-                        _t0 = Time.unscaledTime;
-                    }
                     _to = v;
+                    _exact = v;
+                    if (v != _shown || _label.text == null || _label.text.Length == 0) Show(v);
+                    return;
                 }
-                if (_shown == _to) return;
-                float k = Mathf.Clamp01((Time.unscaledTime - _t0) / RollSeconds);
-                float eased = 1f - (1f - k) * (1f - k) * (1f - k);
-                long s = k >= 1f ? _to : _from + (long)Math.Round((_to - _from) * (double)eased);
+                // Chase the target (it may move every frame, as income does): no restarts, no pulses.
+                _to = v;
+                if (_shown == _to) { _exact = v; return; }
+                double gap = _to - _exact;
+                _exact += gap * (1.0 - Math.Exp(-Rate * dt));
+                double left = Math.Abs(_to - _exact);
+                if (left < 1.0 || left <= Math.Abs((double)_to) * Close) _exact = _to;
+                long s = left < 1.0 || _exact == _to ? _to : (long)Math.Round(_exact);
                 if (s != _shown) Show(s);
             }
 
@@ -552,11 +552,21 @@ namespace LongOrbit.Client
             s.transitionDelay = new List<TimeValue> { new TimeValue(0f) };
         }
 
-        /// <summary>The end of an entrance: back to the resting opacity and position (the inline values cleared).</summary>
-        private static Action ClearOpacityAndTranslate(VisualElement e)
+        /// <summary>Turns the inline transitions off, so the next style change jumps.</summary>
+        private static void NoTransitions(VisualElement e)
+        {
+            e.style.transitionDuration = new List<TimeValue> { new TimeValue(0f) };
+        }
+
+        /// <summary>
+        /// The end of an entrance: turns the transitions on and goes back to the resting opacity
+        /// and position (the inline values cleared), so the change animates from the start state.
+        /// </summary>
+        private static Action SettleIn(VisualElement e, float seconds)
         {
             return () =>
             {
+                SetTransitions(e, seconds, seconds, PressSeconds, EasingMode.EaseOut);
                 e.style.opacity = StyleKeyword.Null;
                 e.style.translate = StyleKeyword.Null;
             };

@@ -59,11 +59,13 @@ namespace LongOrbit.Client
         /// <summary>Size of the frame's corner notch, in texels (inside its 16-texel slice).</summary>
         private const int FrameSlice = 16;
         private const int FrameNotch = 9;
-        /// <summary>How far the shadow reaches outside its host, in panel units, and its 9-slice size.</summary>
+        /// <summary>How far the shadow element reaches outside its host on every side, in panel units, and its 9-slice size.</summary>
         private const int ShadowReach = 20;
         private const int ShadowSlice = 24;
-        /// <summary>How far the shadow is pushed down, in panel units.</summary>
+        /// <summary>How far the shadow is dropped below its host (baked into the texture), in texels.</summary>
         private const int ShadowDrop = 4;
+        /// <summary>Corner radius of the shadow's host and caster rectangles, in texels (inside the corner slices).</summary>
+        private const float ShadowRadius = 4f;
         private const int BarSlice = 8;
         /// <summary>The glowing tip: its size and how far it hangs out past the end and edges of the fill.</summary>
         private const float TipWidth = 28f, TipOverhangY = 8f;
@@ -122,11 +124,12 @@ namespace LongOrbit.Client
         }
 
         /// <summary>
-        /// Adds a decoration to a host: an absolute, unpickable child inserted at index 0 (so the
-        /// host's content draws over it), with the classes "skin skin-&lt;part&gt;", the part's texture,
+        /// Adds a decoration to a host: an absolute, unpickable child inserted ahead of the host's
+        /// content (index 0 for the first one; several stack shadow, fills, tip and shimmer, frame), with the classes "skin skin-&lt;part&gt;", the part's texture,
         /// its 9-slice margins and the tint. Placement per part:
         /// - Frame: fills the host (9-slice, 16 texels: hairline, bright top inner edge, notched corners).
-        /// - Shadow: reaches 20 units outside the host and 4 down (9-slice, 24 texels). Tint it dark.
+        /// - Shadow: reaches 20 units outside the host on every side (9-slice, 24 texels), dropped 4
+        ///   units, and clear under the host itself. Tint it dark (for example Color.black).
         /// - GradientSurface / GradientTeal / GradientGold: fill the host and follow its corner radii.
         ///   These are neutral ramps coloured by the tint (Surface1, Teal, Gold); a white tint on
         ///   GradientTeal or GradientGold means the palette colour of that part.
@@ -155,8 +158,9 @@ namespace LongOrbit.Client
                     Slice(s, FrameSlice, FrameSlice, FrameSlice, FrameSlice);
                     break;
                 case SkinPart.Shadow:
-                    Inset(s, -ShadowReach, -ShadowReach + ShadowDrop, -ShadowReach, -ShadowReach - ShadowDrop);
-                    Slice(s, ShadowSlice, ShadowSlice, ShadowSlice, ShadowSlice);
+                    Inset(s, -ShadowReach, -ShadowReach, -ShadowReach, -ShadowReach);
+                    // The top slice also holds the dropped caster's rounded top corners.
+                    Slice(s, ShadowSlice, ShadowSlice + ShadowDrop, ShadowSlice, ShadowSlice);
                     break;
                 case SkinPart.BarFill:
                     Inset(s, 0f, 0f, 0f, 0f);
@@ -174,8 +178,40 @@ namespace LongOrbit.Client
                     if (part != SkinPart.Shimmer) d.RegisterCallback(MatchRadiusCallback);
                     break;
             }
-            if (host != null) host.Insert(0, d);
+            if (host != null) host.Insert(InsertIndex(host, Rank(part)), d);
             return d;
+        }
+
+        /// <summary>
+        /// Stacking of decorations, back to front: shadow, fills (gradients, bar fill), bar tip and
+        /// shimmer, frame. Decorations stay ahead of the host's content in that order whatever order
+        /// they were added in.
+        /// </summary>
+        private static int Rank(SkinPart part)
+        {
+            switch (part)
+            {
+                case SkinPart.Shadow: return 0;
+                case SkinPart.BarTip:
+                case SkinPart.Shimmer: return 2;
+                case SkinPart.Frame: return 3;
+                default: return 1;
+            }
+        }
+
+        private static int RankOf(VisualElement child)
+        {
+            for (int i = 0; i < PartClasses.Length; i++)
+                if (child.ClassListContains(PartClasses[i])) return Rank((SkinPart)i);
+            return 2;   // HudMotion's flare and shimmer
+        }
+
+        /// <summary>After the leading decorations of the same or a lower rank.</summary>
+        private static int InsertIndex(VisualElement host, int rank)
+        {
+            int i = 0;
+            while (i < host.childCount && host[i].ClassListContains(SkinClass) && RankOf(host[i]) <= rank) i++;
+            return i;
         }
 
         /// <summary>Memory of the generated textures, in bytes (1 MB or less by design).</summary>
@@ -304,24 +340,34 @@ namespace LongOrbit.Client
             float hairline = inside - inner;
             float alpha = hairline * 0.75f;
             // Bright top inner edge: the row right under the hairline, inside the notched outline.
-            if (y == 2) alpha = Mathf.Max(alpha, Coverage(sd + 2.5f) * 1f);
+            if (y == 2) alpha = Mathf.Max(alpha, inner);
             // Soft inner glow fading down from the top edge.
             else if (y > 2 && y < 12) alpha = Mathf.Max(alpha, inner * 0.1f * (1f - (y - 3) / 9f));
             return new Vector2(1f, alpha);
         }
 
-        // The shadow: a soft falloff around a 24 x 24 core (the host) with 6-texel rounded corners.
+        // The shadow: cast by a rectangle the size of the host dropped by 4 texels, softening over
+        // 16 texels. It is clear under the host itself (apart from a 2-texel overlap at its edge),
+        // because the decoration draws over the host's own background colour.
         private static Vector2 ShadowPixel(int x, int y, int w, int h)
         {
             float px = x + 0.5f, py = y + 0.5f;
-            const float core0 = ShadowReach, radius = 6f;
-            float core1 = w - ShadowReach;
-            float qx = Mathf.Max(Mathf.Max(core0 + radius - px, px - (core1 - radius)), 0f);
-            float qy = Mathf.Max(Mathf.Max(core0 + radius - py, py - (h - ShadowReach - radius)), 0f);
-            float outside = Mathf.Sqrt(qx * qx + qy * qy) - radius;
-            float t = Mathf.Clamp01(outside / ShadowReach);
+            float lo = ShadowReach, hiX = w - ShadowReach, hiY = h - ShadowReach;
+            float cast = RoundedBox(px, py - ShadowDrop, lo, lo, hiX, hiY, ShadowRadius);
+            float hostEdge = RoundedBox(px, py, lo, lo, hiX, hiY, ShadowRadius);
+            float t = Mathf.Clamp01(cast / (ShadowReach - ShadowDrop));
             float fall = 1f - t * t * (3f - 2f * t);
-            return new Vector2(0f, 0.6f * fall * fall);
+            float clearUnderHost = Mathf.Clamp01((hostEdge + 2f) / 2f);
+            return new Vector2(0f, 0.6f * fall * fall * clearUnderHost);
+        }
+
+        /// <summary>Signed distance (negative inside) to a rounded box.</summary>
+        private static float RoundedBox(float px, float py, float x0, float y0, float x1, float y1, float radius)
+        {
+            float qx = Mathf.Max(x0 + radius - px, px - (x1 - radius));
+            float qy = Mathf.Max(y0 + radius - py, py - (y1 - radius));
+            float ox = Mathf.Max(qx, 0f), oy = Mathf.Max(qy, 0f);
+            return Mathf.Sqrt(ox * ox + oy * oy) + Mathf.Min(Mathf.Max(qx, qy), 0f) - radius;
         }
 
         // Neutral panel ramp: lighter at the top, a 1-texel sheen line, darker towards the bottom.
