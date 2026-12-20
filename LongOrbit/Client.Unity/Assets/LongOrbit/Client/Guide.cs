@@ -220,11 +220,17 @@ namespace LongOrbit.Client
             return RouteStep(g, ui, Res.Alloy, colony.Id);
         }
 
-        /// <summary>Contract 7: any research project, the cheapest one on offer.</summary>
+        /// <summary>
+        /// Contract 7: any research project. The first one on the way to the Jump Drive when it can
+        /// be started and paid for now, so this project also counts towards contract 9; otherwise
+        /// the cheapest one on offer.
+        /// </summary>
         private static GuideTarget AnyResearchStep(Game g, GuideUi ui)
         {
             var active = g.ActiveResearch();
             if (active != null) return GuideTarget.Wait(Strings.F("guide.research.under_way", Strings.ResearchName(active.Id)));
+            var onPath = NextOnPath(g, GameConfig.ResearchJumpDrive, new HashSet<int>());
+            if (onPath != null && Payable(g, onPath)) return StartResearch(ui, onPath, g);
             ResearchDef best = null;
             foreach (var def in g.Config.Research)
             {
@@ -252,7 +258,7 @@ namespace LongOrbit.Client
             if (nav != null) return nav;
             if (ui.SelectedSlot >= 0) return GuideTarget.Tap("act-slot-back", Strings.T("guide.focus.back"));
             // The suggestion is an element-name suffix ("science"); its caption comes from the table.
-            string focus = SuggestedFocus(target);
+            string focus = SuggestedFocus(g, target);
             return GuideTarget.Tap("focus-" + focus, Strings.F("guide.focus.give", g.BodyName(target.BodyId), Strings.T("focus." + focus)));
         }
 
@@ -270,6 +276,13 @@ namespace LongOrbit.Client
             {
                 var lab = LabStep(g, ui);
                 if (lab.Kind != GuideKind.None || lab.Hint != null) return lab;
+            }
+            // A laboratory is running but data is still short: a survey of a home world brings data
+            // sooner than waiting on the laboratory alone, and the scout is otherwise idle.
+            if (g.State.ResearchData < next.CostData * Units.Data && LabRate(g) > 0 && g.IdleScout() != null)
+            {
+                var survey = SurveyForData(g, ui);
+                if (survey != null) return survey;
             }
             return StartResearch(ui, next, g);
         }
@@ -366,12 +379,16 @@ namespace LongOrbit.Client
         private static GuideTarget BuildStep(Game g, GuideUi ui, FacilityType kind, Colony colony = null, string whyKey = null)
         {
             if (colony == null)
+            {
                 foreach (var c in g.State.Colonies)
                 {
                     // Not every world takes every building: no Extractor on orbital platforms.
                     if (FreeSlot(g, c) < 0 || g.FacilityAllowed(c, kind) != Err.Ok) continue;
                     if (colony == null || c.BodyId == ui.FocusedBody) colony = c;
                 }
+                // Every site that could take it is full: never go silent.
+                if (colony == null) return NoSiteStep(g, ui, kind);
+            }
             if (colony == null || FreeSlot(g, colony) < 0 || g.FacilityAllowed(colony, kind) != Err.Ok) return GuideTarget.Nothing;
 
             var nav = ToColony(g, ui, colony);
@@ -383,6 +400,36 @@ namespace LongOrbit.Client
             int slot = FreeSlot(g, colony);
             return GuideTarget.World(GuideKind.Site, colony.BodyId, slot,
                 why == null ? Strings.F("guide.build.tap", what) : Strings.F("guide.build.tap_for", what, why), Strings.T("guide.build.label"));
+        }
+
+        /// <summary>
+        /// No colony has a free site for this kind: settle another world (surveying one first if
+        /// none is ready), or, with no colony slot left, say so and what can be done.
+        /// </summary>
+        private static GuideTarget NoSiteStep(Game g, GuideUi ui, FacilityType kind)
+        {
+            if (g.State.Colonies.Count < g.MaxColonies())
+            {
+                var outpost = OutpostStep(g, ui, false);
+                if (outpost.Kind != GuideKind.None || outpost.Hint != null) return outpost;
+            }
+            return GuideTarget.Wait(Strings.F("guide.build.no_site", Strings.FacilityWithArticle(kind)));
+        }
+
+        /// <summary>A survey of a home world for its research data, or null when every home world is surveyed or on its way.</summary>
+        private static GuideTarget SurveyForData(Game g, GuideUi ui)
+        {
+            int body = -1;
+            if (Unsurveyed(g, ui.SelectedBody) && WorldGenerator.SystemOf(ui.SelectedBody) == 0) body = ui.SelectedBody;
+            else
+                foreach (var b in g.GetSystem(0).Layout.Bodies)
+                    if (Unsurveyed(g, b.Id)) { body = b.Id; break; }
+            if (body < 0) return null;
+            var nav = ToSystemView(g, ui, 0);
+            if (nav != null) return nav;
+            string name = g.BodyName(body);
+            if (ui.SelectedBody == body) return GuideTarget.Tap("act-survey", Strings.F("guide.survey.send", name));
+            return GuideTarget.World(GuideKind.Body, body, -1, Strings.F("guide.survey.for_data", name), Strings.T("guide.survey.label"));
         }
 
         /// <summary>Fleet tab, the route editor of a free hauler, then the editor lines until the route is right.</summary>
@@ -576,6 +623,12 @@ namespace LongOrbit.Client
             return 0;
         }
 
+        /// <summary>True when the project's data and alloy are in hand now.</summary>
+        private static bool Payable(Game g, ResearchDef def)
+        {
+            return g.State.ResearchData >= def.CostData * Units.Data && g.State.Station.Alloy >= def.CostAlloy * Units.Alloy;
+        }
+
         private static bool Startable(Game g, ResearchDef def)
         {
             var rs = g.FindResearch(def.Id);
@@ -596,9 +649,14 @@ namespace LongOrbit.Client
             return Startable(g, def) ? def : null;
         }
 
-        /// <summary>A sensible focus from what the colony already runs: labs suit science, a refinery industry, else mining.</summary>
-        private static string SuggestedFocus(Colony c)
+        /// <summary>
+        /// A sensible focus from what the colony already runs: labs suit science, a refinery industry,
+        /// else mining. An empty new outpost is offered Science while no colony has a laboratory,
+        /// since research data is what the next contracts are short of.
+        /// </summary>
+        private static string SuggestedFocus(Game g, Colony c)
         {
+            if (c.Facilities.Count == 0 && !HasFacility(g, FacilityType.Laboratory)) return "science";
             bool lab = false, refinery = false;
             foreach (var f in c.Facilities)
             {
