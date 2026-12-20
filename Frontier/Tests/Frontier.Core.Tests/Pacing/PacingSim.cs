@@ -1,0 +1,959 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Text;
+
+namespace Frontier.Core.Tests.Pacing
+{
+    /// <summary>How often the simulated player opens the game after the first session.</summary>
+    public enum PlayerProfile
+    {
+        /// <summary>Seven check-ins a day (07:30 to 22:30, about every 2.5 hours), 2-5 minutes each.</summary>
+        Engaged = 0,
+        /// <summary>Two check-ins a day (08:00 and 22:00): the day gap is 14 hours, past the 12 hour accrual cap.</summary>
+        Casual = 1,
+        /// <summary>One check-in a day (20:00), 24 hours apart: every absence runs into the accrual cap.</summary>
+        Daily = 2,
+    }
+
+    /// <summary>Something the player would notice: a contract, a milestone, a new system, a research result...</summary>
+    public sealed class PacingEvent
+    {
+        /// <summary>Game time since the game was created.</summary>
+        public long AtMs;
+        /// <summary>contract, commission, milestone, research, station, systems, sector, colonies, scouts, haulers, tier, facility.</summary>
+        public string Kind;
+        public string Label;
+        public long Value;
+
+        public double Hours { get { return AtMs / 3600_000.0; } }
+
+        /// <summary>True for events that count as progress the player can feel (not plain facility upgrades).</summary>
+        public bool Meaningful { get { return Kind != "facility"; } }
+    }
+
+    /// <summary>A snapshot taken at the end of each simulated day.</summary>
+    public sealed class PacingDay
+    {
+        public int Day;
+        public long Credits;
+        /// <summary>Credits earned during the day: sales, gas and rewards.</summary>
+        public long Earned;
+        /// <summary>Credits earned from production only (no rewards).</summary>
+        public long Produced;
+        public int StationLevel;
+        public int Systems;
+        public int Sector;
+        public int Colonies;
+        public long ResearchDone;
+        public int ContractIndex;
+        public long Commissions;
+        public int MilestonesClaimed;
+        public long HighestFacilityLevel;
+        public long FacilityLevels;
+        public int Haulers;
+        public int Scouts;
+        /// <summary>Hours of absence during the day in which nothing was produced because the accrual cap ran out.</summary>
+        public double CappedHours;
+        public int CheckIns;
+        /// <summary>Check-ins in which the player found nothing to buy or start (claims aside).</summary>
+        public int EmptyCheckIns;
+        /// <summary>The cheapest thing the player wanted but could not afford at the day's last check-in, in hours of income.</summary>
+        public string Waiting;
+    }
+
+    public sealed class PacingResult
+    {
+        public long Seed;
+        public PlayerProfile Profile;
+        public int Days;
+        public readonly List<PacingEvent> Events = new List<PacingEvent>();
+        public readonly List<PacingDay> DayStats = new List<PacingDay>();
+        /// <summary>Hours each commission took from the claim before it to its own claim.</summary>
+        public readonly List<double> CommissionHours = new List<double>();
+        public Game Game;
+        /// <summary>Bottleneck dumps (days 1, 3 and 10) when requested; null otherwise.</summary>
+        public StringBuilder Diagnostics;
+
+        /// <summary>Events in time order (research and station events are logged when they finish, which can be before the check-in that notices them).</summary>
+        public void SortEvents()
+        {
+            var ordered = new List<PacingEvent>(Events);
+            // Stable: equal times keep their logged order.
+            var index = new Dictionary<PacingEvent, int>();
+            for (int i = 0; i < ordered.Count; i++) index[ordered[i]] = i;
+            ordered.Sort((a, b) => a.AtMs != b.AtMs ? a.AtMs.CompareTo(b.AtMs) : index[a].CompareTo(index[b]));
+            Events.Clear();
+            Events.AddRange(ordered);
+        }
+
+        /// <summary>First time (hours) an event of this kind happened, optionally with at least this value; -1 if never.</summary>
+        public double FirstHours(string kind, long minValue = long.MinValue)
+        {
+            foreach (var e in Events) if (e.Kind == kind && e.Value >= minValue) return e.Hours;
+            return -1;
+        }
+
+        public double FirstHours(string kind, string label)
+        {
+            foreach (var e in Events) if (e.Kind == kind && e.Label == label) return e.Hours;
+            return -1;
+        }
+
+        public int Count(string kind, double beforeHours)
+        {
+            int n = 0;
+            foreach (var e in Events) if (e.Kind == kind && e.Hours <= beforeHours) n++;
+            return n;
+        }
+
+        /// <summary>Longest stretch (hours) without a meaningful event between <paramref name="fromHours"/> and the end of the run.</summary>
+        public double LongestQuietHours(double fromHours, out double startsAt)
+        {
+            double last = fromHours, longest = 0;
+            startsAt = fromHours;
+            foreach (var e in Events)
+            {
+                if (!e.Meaningful || e.Hours < fromHours) continue;
+                if (e.Hours - last > longest) { longest = e.Hours - last; startsAt = last; }
+                last = e.Hours;
+            }
+            double end = Days * 24.0;
+            if (end - last > longest) { longest = end - last; startsAt = last; }
+            return longest;
+        }
+
+        public string Describe(bool withEvents)
+        {
+            var sb = new StringBuilder();
+            var ci = CultureInfo.InvariantCulture;
+            sb.AppendLine("seed " + Seed + ", " + Profile + ", " + Days + " days");
+            if (withEvents)
+            {
+                foreach (var e in Events)
+                {
+                    if (e.Kind == "facility" || e.Kind == "commission") continue;
+                    sb.AppendLine(string.Format(ci, "  {0,8}  {1,-10} {2}", Stamp(e.AtMs), e.Kind, e.Label));
+                }
+            }
+            sb.AppendLine(" day  credits   earned/h  prod/h   stn sys sec col res  con  com  ms  maxLv lvls  hl sc  capped  empty  waiting for");
+            foreach (var d in DayStats)
+            {
+                sb.AppendLine(string.Format(ci, " {0,3} {1,9} {2,9} {3,8} {4,4} {5,3} {6,3} {7,3} {8,3} {9,4} {10,4} {11,3} {12,5} {13,5} {14,3} {15,2} {16,6:0.0}h {17,3}/{18,-2} {19}",
+                    d.Day, Short(d.Credits), Short(d.Earned / 24), Short(d.Produced / 24), d.StationLevel, d.Systems, d.Sector, d.Colonies,
+                    d.ResearchDone, d.ContractIndex, d.Commissions, d.MilestonesClaimed, d.HighestFacilityLevel, d.FacilityLevels,
+                    d.Haulers, d.Scouts, d.CappedHours, d.EmptyCheckIns, d.CheckIns, d.Waiting));
+            }
+            if (CommissionHours.Count > 0)
+            {
+                sb.Append("commission hours:");
+                for (int i = 0; i < CommissionHours.Count; i++)
+                {
+                    if (i % 4 == 0) sb.Append(" |");
+                    sb.Append(' ').Append(CommissionHours[i].ToString("0.0", ci));
+                }
+                sb.AppendLine();
+            }
+            sb.AppendLine("ladders: " + Ladders());
+            if (Diagnostics != null) sb.Append(Diagnostics);
+            double from;
+            double quiet = LongestQuietHours(24, out from);
+            sb.AppendLine(string.Format(ci, "longest quiet stretch after day 1: {0:0.0} h from {1}", quiet, Stamp((long)(from * 3600_000))));
+            return sb.ToString();
+        }
+
+        /// <summary>When each finite ladder ran out (all research, station 10, every colony, a level 10 facility, all milestones).</summary>
+        public string Ladders()
+        {
+            var g = Game;
+            int milestones = 0;
+            foreach (var m in Milestones.All) milestones++;
+            return "research " + When("research", g.Config.Research.Count, true)
+                + ", station 10 " + When("station", g.Config.StationMaxLevel, false)
+                + ", 16 contracts " + When("contract", g.Config.Contracts.Count, false)
+                + ", " + g.MaxColonies() + " colonies " + When("colonies", g.MaxColonies(), false)
+                + ", level 10 " + When("facility", 10, false)
+                + ", sector 2 " + When("sector", 2, false)
+                + ", sector 3 " + When("sector", 3, false)
+                + ", milestones " + When("milestone", milestones, true);
+        }
+
+        /// <summary>Time the n-th event of a kind happened (count), or its value first reached n; "never" otherwise.</summary>
+        private string When(string kind, long n, bool count)
+        {
+            int seen = 0;
+            foreach (var e in Events)
+            {
+                if (e.Kind != kind) continue;
+                seen++;
+                if (count ? seen >= n : e.Value >= n) return Stamp(e.AtMs);
+            }
+            return "never (" + (count ? seen.ToString(CultureInfo.InvariantCulture) : "-") + ")";
+        }
+
+        public static string Stamp(long ms)
+        {
+            long minutes = ms / 60_000;
+            long days = minutes / 1440;
+            minutes %= 1440;
+            return (days > 0 ? "d" + days + " " : "") + (minutes / 60).ToString("00") + ":" + (minutes % 60).ToString("00");
+        }
+
+        public static string Short(long credits)
+        {
+            long c = credits / Units.Credits;
+            if (Math.Abs(c) >= 10_000_000) return (c / 1_000_000) + "M";
+            if (Math.Abs(c) >= 10_000) return (c / 1_000) + "K";
+            return c.ToString(CultureInfo.InvariantCulture);
+        }
+    }
+
+    /// <summary>
+    /// Plays the game like an engaged idle player, using only public commands, over days of game
+    /// time. Deterministic for a seed: the universe and the check-in times both come from it.
+    ///
+    /// The player's habits:
+    /// - Day 0 starts at 09:00 with a two hour session: a check-in every 15 seconds for the first
+    ///   20 minutes (a new player taps through the opening), then every 10 minutes.
+    /// - After that, check-ins at fixed times of day (see PlayerProfile) with a little jitter; each
+    ///   lasts 2-5 minutes and the player acts at its start, every 2 minutes and at its end.
+    /// - In between the game is closed: Settle(present: false) semantics, so the accrual cap applies.
+    ///
+    /// What the player does at a check-in, repeated until nothing more can be done:
+    /// claim arrived scouts, the contract and milestones; start research in a fixed sensible order;
+    /// keep enough alloy for the next purchases (auto-sell alloy on once the reserve is met); found
+    /// colonies on the best surveyed worlds (industry on ore-rich ones, one science colony, gas
+    /// giants once possible); build each colony's template; staff routes, buying haulers; buy
+    /// scouts; jump towards the current sector's gate, then through it; upgrade the station; and
+    /// with what is left, fix each colony's bottleneck (power, then extraction or refining, then
+    /// hauler capacity). Credits for a jump or station level that is within three hours of income
+    /// are saved rather than spent on upgrades.
+    /// </summary>
+    public sealed class PacingSim
+    {
+        public const long StartMs = 1_800_000_000_000;
+        private const long Second = 1000, Minute = 60_000, Hour = 3600_000, DayMs = 24 * Hour;
+        /// <summary>The game is created at 09:00 on day 0.</summary>
+        private const long StartOfDay = 9 * Hour;
+
+        private enum Role { Industry, Science, Harvest }
+
+        // Research order: the onboarding projects, then the cheap bonuses, then the long ones.
+        private static readonly int[] ResearchOrder = { 1, 2, 3, 6, 5, 4, 8, 9, 10, 14, 7, 18, 15, 16, 11, 22, 12, 13, 17, 19, 20, 21 };
+
+        private static readonly FacilityType[] IndustryTemplate = { FacilityType.Generator, FacilityType.Extractor, FacilityType.Refinery, FacilityType.Refinery, FacilityType.Generator };
+        private static readonly FacilityType[] ScienceTemplate = { FacilityType.Generator, FacilityType.Laboratory, FacilityType.Laboratory, FacilityType.Laboratory, FacilityType.Generator };
+        private static readonly FacilityType[] HarvestTemplate = { FacilityType.Generator, FacilityType.Harvester, FacilityType.Harvester, FacilityType.Harvester, FacilityType.Generator };
+
+        private readonly Game _g;
+        private readonly PacingResult _r;
+        private Rng _rng;
+        private long _now;
+        private readonly Dictionary<int, Role> _roles = new Dictionary<int, Role>();
+        private readonly List<long[]> _earnings = new List<long[]>();   // {time, credits earned total}
+        private bool _didSomething;
+        private string _waiting = "";
+
+        // Last seen values, for the event log.
+        private int _systems, _sector, _colonies, _scouts, _haulers, _station, _tiers;
+        private long _highestLevel;
+        private readonly HashSet<int> _researchSeen = new HashSet<int>();
+        private long _lastCommissionClaimMs = -1;
+
+        private PacingSim(long seed, PlayerProfile profile, int days, GameConfig config)
+        {
+            _g = Game.NewGame(config ?? GameConfig.CreateDefault(), seed, StartMs);
+            _rng = new Rng(Rng.Hash(seed, 0x50414345, (long)profile, 1));   // "PACE"
+            _r = new PacingResult { Seed = seed, Profile = profile, Days = days, Game = _g };
+            _systems = _g.State.Systems.Count;
+            _sector = 1;
+            _scouts = _g.CountScouts();
+            _haulers = _g.CountHaulers();
+            _station = 1;
+        }
+
+        public static PacingResult Run(long seed, int days, PlayerProfile profile = PlayerProfile.Engaged, GameConfig config = null, bool diagnose = false)
+        {
+            var sim = new PacingSim(seed, profile, days, config);
+            if (diagnose) sim._r.Diagnostics = new StringBuilder();
+            sim.Play(days, profile);
+            sim._r.SortEvents();
+            return sim._r;
+        }
+
+        // ------------------------------------------------------------------ schedule
+
+        private void Play(int days, PlayerProfile profile)
+        {
+            var dayStats = new PacingDay { Day = 0 };
+            long firstSessionEnd = 2 * Hour;
+            for (long t = 0; t < 20 * Minute; t += 15 * Second) CheckIn(t, dayStats);
+            for (long t = 20 * Minute; t <= firstSessionEnd; t += 10 * Minute) CheckIn(t, dayStats);
+
+            for (int day = 0; day < days; day++)
+            {
+                long dayStart = day * DayMs - StartOfDay;   // midnight of this day, relative to the game start
+                foreach (long slot in Slots(profile))
+                {
+                    long at = dayStart + slot + _rng.Range(-20, 21) * Minute;
+                    if (at <= firstSessionEnd + 30 * Minute) continue;   // day 0 morning is the first session
+                    long length = _rng.Range(2, 6) * Minute;
+                    bool did = false;
+                    for (long t = at; t < at + length; t += 2 * Minute) did |= CheckIn(t, dayStats);
+                    did |= CheckIn(at + length, dayStats);
+                    dayStats.CheckIns++;
+                    if (!did) dayStats.EmptyCheckIns++;
+                }
+                EndDay(day, dayStart + DayMs, dayStats);
+                dayStats = new PacingDay { Day = day + 1 };
+            }
+        }
+
+        private static long[] Slots(PlayerProfile profile)
+        {
+            if (profile == PlayerProfile.Casual) return new[] { 8 * Hour, 22 * Hour };
+            if (profile == PlayerProfile.Daily) return new[] { 20 * Hour };
+            return new[] { 7 * Hour + 30 * Minute, 10 * Hour, 12 * Hour + 30 * Minute, 15 * Hour, 17 * Hour + 30 * Minute, 20 * Hour, 22 * Hour + 30 * Minute };
+        }
+
+        /// <summary>Opens the game at <paramref name="t"/> and plays. Returns true if the player bought or started anything.</summary>
+        private bool CheckIn(long t, PacingDay day)
+        {
+            if (t <= _now && _now > 0) return false;
+            _now = t;
+            long abs = StartMs + t;
+            var report = _g.Settle(abs, true);
+            day.CappedHours += report.IdleTicks / 3600.0;
+            NoteJobs();
+            _earnings.Add(new[] { t, _g.CreditsEarnedTotal() });
+
+            _didSomething = false;
+            for (int pass = 0; pass < 12; pass++)
+            {
+                bool any = Step(abs);
+                if (!any) break;
+            }
+            Observe();
+            if (_r.Diagnostics != null && _diagnosed < DiagnoseDays.Length && t >= DiagnoseDays[_diagnosed] * DayMs) Diagnose(DiagnoseDays[_diagnosed++]);
+            return _didSomething;
+        }
+
+        private static readonly int[] DiagnoseDays = { 1, 3, 10 };
+        private int _diagnosed;
+
+        /// <summary>What limits each colony and route right now, for the report.</summary>
+        private void Diagnose(int day)
+        {
+            var sb = _r.Diagnostics;
+            sb.AppendLine("  day " + day + " bottlenecks (credits " + PacingResult.Short(_g.State.Credits) + ", income/h " + PacingResult.Short(IncomePerHour()) + ", haulers " + _g.CountHaulers() + "/" + _g.MaxHaulers() + "):");
+            foreach (var c in _g.State.Colonies)
+            {
+                var cp = _g.Plan.FindColony(c.Id);
+                var levels = new StringBuilder();
+                foreach (var f in c.Facilities) levels.Append(f.Type.ToString().Substring(0, 3)).Append(f.Level).Append(' ');
+                sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "    {0,-8} {1,-8} t{2} power {3,4} extract {4} refine {5}  {6}",
+                    _roles[c.Id], _g.FindBody(c.BodyId).Type, c.Tier, cp.PowerPermille, cp.ExtractLimit, cp.RefineLimit, levels));
+            }
+            foreach (var r in _g.State.Routes)
+            {
+                var rp = _g.Plan.FindRouteByShip(r.ShipId);
+                sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "    route {0} -> {1} {2,-5} hauler L{3} {4}/min {5}",
+                    _g.FindColony(r.FromLoc) != null ? _g.FindBody(_g.FindColony(r.FromLoc).BodyId).Type.ToString() : "station", r.ToLoc == 0 ? "station" : "colony",
+                    r.Resource, _g.FindShip(r.ShipId).Level, rp.Rate * 60 / Units.Scale(r.Resource), rp.Limit));
+            }
+        }
+
+        private void EndDay(int day, long endMs, PacingDay d)
+        {
+            var report = _g.Settle(StartMs + endMs, false);
+            d.CappedHours += report.IdleTicks / 3600.0;
+            NoteJobs();
+            var st = _g.State;
+            long earned = _g.CreditsEarnedTotal();
+            long produced = st.Stats.CreditsIncome;
+            d.Earned = earned - _dayEarnedStart;
+            d.Produced = produced - _dayProducedStart;
+            _dayEarnedStart = earned;
+            _dayProducedStart = produced;
+            d.Credits = st.Credits;
+            d.StationLevel = _g.StationLevel();
+            d.Systems = st.Systems.Count;
+            d.Sector = _g.FurthestSector();
+            d.Colonies = st.Colonies.Count;
+            d.ResearchDone = _g.CountResearchDone();
+            d.ContractIndex = Math.Min(st.ContractIndex, _g.Config.Contracts.Count);
+            d.Commissions = st.Stats.CommissionsCompleted;
+            d.MilestonesClaimed = st.MilestonesClaimed.Count;
+            d.HighestFacilityLevel = _g.HighestFacilityLevel();
+            long levels = 0;
+            foreach (var c in st.Colonies) foreach (var f in c.Facilities) levels += f.Level;
+            d.FacilityLevels = levels;
+            d.Haulers = _g.CountHaulers();
+            d.Scouts = _g.CountScouts();
+            d.Waiting = _waiting;
+            _r.DayStats.Add(d);
+        }
+
+        private long _dayEarnedStart, _dayProducedStart;
+
+        // ------------------------------------------------------------------ one pass of decisions
+
+        private bool Step(long now)
+        {
+            bool any = false;
+            any |= Claims(now);
+            any |= Research(now);
+            ManageAlloy(now);
+            any |= Colonies(now);
+            any |= Logistics(now);
+            any |= Exploration(now);
+            any |= Station(now);
+            any |= Upgrades(now);
+            return any;
+        }
+
+        private bool Did(Err e)
+        {
+            if (e != Err.Ok) return false;
+            _didSomething = true;
+            return true;
+        }
+
+        private bool Claims(long now)
+        {
+            bool any = false;
+            foreach (var m in new List<Mission>(_g.State.Missions))
+                if (m.State == MissionState.Arrived && _g.ClaimMission(m.Id, now) == Err.Ok) any = true;
+
+            while (_g.ContractReady())
+            {
+                var c = _g.CurrentContract();
+                if (_g.ClaimContract(now) != Err.Ok) break;
+                any = true;
+                long t = now - StartMs;
+                if (c.IsCommission)
+                {
+                    if (_lastCommissionClaimMs >= 0) _r.CommissionHours.Add((t - _lastCommissionClaimMs) / 3600_000.0);
+                    else _r.CommissionHours.Add(0);
+                    _lastCommissionClaimMs = t;
+                    Add("commission", c.Title, _g.State.Stats.CommissionsCompleted);
+                }
+                else
+                {
+                    Add("contract", (c.Index + 1) + " " + c.Title, c.Index + 1);
+                    if (_g.InCommissions) _lastCommissionClaimMs = t;
+                }
+            }
+
+            foreach (var def in Milestones.All)
+            {
+                if (!_g.MilestoneClaimable(def.Id)) continue;
+                if (_g.ClaimMilestone(def.Id, now) != Err.Ok) continue;
+                any = true;
+                Add("milestone", def.Name, def.Id);
+            }
+            return any;
+        }
+
+        private bool Research(long now)
+        {
+            if (_g.ActiveResearch() != null) return false;
+            foreach (int id in ResearchOrder)
+            {
+                var def = _g.Config.FindResearch(id);
+                if (def == null || _g.IsResearched(id) || !_g.ResearchAvailable(def)) continue;
+                if (Did(_g.StartResearch(id, now))) return true;
+            }
+            return false;
+        }
+
+        /// <summary>The first project in order that is not done yet and can be started once paid for.</summary>
+        private ResearchDef NextResearch()
+        {
+            foreach (int id in ResearchOrder)
+            {
+                var def = _g.Config.FindResearch(id);
+                if (def != null && !_g.IsResearched(id) && _g.FindResearch(id).Status == ResearchStatus.NotStarted && _g.ResearchAvailable(def)) return def;
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// Keeps enough station alloy for the next research, station level and jump (plus a little
+        /// for facility upgrades) and sells the rest. While short, auto-sell stays off, even when
+        /// leaving: the player accepts that the routes may stall at a full station to get the alloy.
+        /// </summary>
+        private void ManageAlloy(long now)
+        {
+            long cap = _g.Plan.StationAlloyCap / Units.Alloy;
+            long want = 150;
+            var next = NextResearch();
+            if (next != null) want += next.CostAlloy;
+            if (_g.StationLevel() < _g.Config.StationMaxLevel) want += _g.Config.StationUpgradeAlloy(_g.StationLevel() + 1);
+            if (_g.HasJumpDrive())
+            {
+                bool progress;
+                int target = JumpTarget(out progress);
+                if (target >= 0) want += _g.JumpCostAlloy(target);
+            }
+            want = Math.Min(want, cap * 9 / 10);
+            long have = _g.State.Station.Alloy / Units.Alloy;
+            bool sell = have >= want;
+            if (sell != _g.State.AutoSellAlloy) _g.SetAutoSell(Res.Alloy, sell, now);
+            if (have > want && _g.HasJumpDrive()) _g.Sell(Res.Alloy, have - want, now);
+        }
+
+        // ------------------------------------------------------------------ colonies
+
+        private Role RoleFor(BodyState body)
+        {
+            if (Game.IsOrbital(body)) return Role.Harvest;
+            bool science = false;
+            foreach (var r in _roles.Values) if (r == Role.Science) science = true;
+            if (!science && (body.Type == BodyType.Desert || body.Type == BodyType.Frozen || body.Type == BodyType.Ocean)) return Role.Science;
+            return Role.Industry;
+        }
+
+        /// <summary>How much the player wants a colony on this world; 0 when not at all.</summary>
+        private long Score(BodyState body)
+        {
+            if (!_g.CanSettle(body) || _g.FindColonyOnBody(body.Id) != null) return 0;
+            var role = RoleFor(body);
+            if (role == Role.Harvest) return 3000;
+            if (role == Role.Science) return 1200 + body.LabBonus / 10;
+            int hops = Math.Max(0, _g.Galaxy.Hops(0, WorldGenerator.SystemOf(body.Id)));
+            long value = (long)body.OreRichness * body.RefineBonus / 1000;
+            // Haulers from far away spend minutes in jump lanes, so a distant world must be richer.
+            return value * 120 / (120 + 180 * hops);
+        }
+
+        private bool Colonies(long now)
+        {
+            bool any = false;
+            // Found a colony on the best surveyed world. Until the contracts ask for five colonies
+            // the player settles what the contracts need; after that only good worlds.
+            if (_g.State.Colonies.Count < _g.MaxColonies())
+            {
+                BodyState best = null;
+                long bestScore = 0;
+                bool needAbroad = !_g.InCommissions && _g.CurrentContract().Index == 11;
+                foreach (var sys in _g.State.Systems)
+                    foreach (var b in sys.Bodies)
+                    {
+                        long s = Score(b);
+                        if (needAbroad && sys.Index != 0) s += 10_000;
+                        if (s > bestScore) { bestScore = s; best = b; }
+                    }
+                int count = _g.State.Colonies.Count;
+                bool wanted = best != null && (count < 2 || count < 5 && _g.State.ContractIndex >= 10 || bestScore >= 1300 || needAbroad);
+                if (count == 1 && _g.State.ContractIndex < 6) wanted = false;   // the onboarding asks for the second colony later
+                if (wanted)
+                {
+                    var role = RoleFor(best);
+                    if (Did(_g.EstablishOutpost(best.Id, now)))
+                    {
+                        _roles[_g.FindColonyOnBody(best.Id).Id] = role;
+                        any = true;
+                    }
+                }
+            }
+
+            foreach (var c in _g.State.Colonies)
+            {
+                Role role;
+                if (!_roles.TryGetValue(c.Id, out role)) { role = RoleFor(_g.FindBody(c.BodyId)); _roles[c.Id] = role; }
+                if (c.Focus == Focus.None && _g.State.ContractIndex >= 6)
+                    any |= Did(_g.SetFocus(c.Id, role == Role.Science ? Focus.Science : role == Role.Harvest ? Focus.Industry : Focus.Mining, now));
+
+                var template = role == Role.Industry ? IndustryTemplate : role == Role.Science ? ScienceTemplate : HarvestTemplate;
+                int slots = _g.UnlockedSlots(c);
+                bool full = true;
+                for (int slot = 0; slot < slots && slot < template.Length; slot++)
+                {
+                    if (_g.FindFacility(c, slot) != null) continue;
+                    full = false;
+                    if (Did(_g.Build(c.Id, slot, template[slot], now))) any = true;
+                }
+                var body = _g.FindBody(c.BodyId);
+                if (full && c.Tier < _g.Config.MaxTier && _g.SiteCount(body) > slots && _g.State.ContractIndex >= 8)
+                    any |= Did(_g.UpgradeTier(c.Id, now));
+            }
+            return any;
+        }
+
+        // ------------------------------------------------------------------ haulers and routes
+
+        private bool Logistics(long now)
+        {
+            bool any = false;
+            var desired = new List<int[]>();   // {colony, resource}
+            foreach (var c in _g.State.Colonies)
+            {
+                if (_roles[c.Id] != Role.Industry) continue;
+                bool refinery = false;
+                foreach (var f in c.Facilities) if (f.Type == FacilityType.Refinery && f.Level > 0) refinery = true;
+                bool extractor = false;
+                foreach (var f in c.Facilities) if (f.Type == FacilityType.Extractor && f.Level > 0) extractor = true;
+                if (!extractor) continue;
+                if (refinery) desired.Add(new[] { c.Id, (int)Res.Alloy });
+                if (!refinery || _g.State.ContractIndex < 6) desired.Add(new[] { c.Id, (int)Res.Ore });
+            }
+            foreach (var c in _g.State.Colonies)
+            {
+                if (_roles[c.Id] != Role.Industry) continue;
+                var cp = _g.Plan.FindColony(c.Id);
+                if (cp != null && cp.ExtractLimit == LimitReason.StorageFull && !Has(desired, c.Id, Res.Ore)) desired.Add(new[] { c.Id, (int)Res.Ore });
+            }
+            // A second alloy route when the first is a fully upgraded hauler running at capacity.
+            foreach (var c in _g.State.Colonies)
+            {
+                if (_roles[c.Id] != Role.Industry) continue;
+                bool capped = false, any0 = false;
+                foreach (var r in _g.State.Routes)
+                {
+                    if (r.FromLoc != c.Id || r.Resource != Res.Alloy) continue;
+                    any0 = true;
+                    var rp = _g.Plan.FindRouteByShip(r.ShipId);
+                    capped = rp != null && rp.Limit == LimitReason.HaulerCapacity && _g.FindShip(r.ShipId).Level >= _g.Config.HaulerMaxLevel;
+                }
+                if (any0 && capped) desired.Add(new[] { c.Id, (int)Res.Alloy });
+            }
+
+            var claimed = new HashSet<int>();   // route ids that serve a desired item
+            var missing = new List<int[]>();
+            foreach (var want in desired)
+            {
+                Route match = null;
+                foreach (var r in _g.State.Routes)
+                    if (!claimed.Contains(r.Id) && r.FromLoc == want[0] && r.ToLoc == 0 && (int)r.Resource == want[1]) { match = r; break; }
+                if (match != null) claimed.Add(match.Id);
+                else missing.Add(want);
+            }
+            foreach (var want in missing)
+            {
+                Ship ship = null;
+                foreach (var s in _g.State.Ships)
+                    if (s.Role == ShipRole.Hauler && _g.FindRouteByShip(s.Id) == null) { ship = s; break; }
+                if (ship == null)
+                    foreach (var s in _g.State.Ships)
+                    {
+                        if (s.Role != ShipRole.Hauler) continue;
+                        var r = _g.FindRouteByShip(s.Id);
+                        if (r != null && !claimed.Contains(r.Id)) { ship = s; break; }
+                    }
+                if (ship == null && _g.CountHaulers() < _g.MaxHaulers() && Affordable(_g.Config.HaulerBuyCredits(_g.CountHaulers()), _g.Config.HaulerBuyAlloy(_g.CountHaulers()), true))
+                {
+                    if (Did(_g.BuyHauler(now)))
+                    {
+                        any = true;
+                        ship = _g.State.Ships[_g.State.Ships.Count - 1];
+                    }
+                }
+                if (ship == null) continue;
+                if (Did(_g.AssignRoute(ship.Id, want[0], 0, (Res)want[1], now)))
+                {
+                    any = true;
+                    claimed.Add(_g.FindRouteByShip(ship.Id).Id);
+                }
+            }
+            return any;
+        }
+
+        private static bool Has(List<int[]> list, int colony, Res res)
+        {
+            foreach (var w in list) if (w[0] == colony && w[1] == (int)res) return true;
+            return false;
+        }
+
+        // ------------------------------------------------------------------ scouts, jumps and surveys
+
+        private bool Exploration(long now)
+        {
+            bool any = false;
+            int scouts = _g.CountScouts();
+            if (scouts < _g.MaxScouts())
+            {
+                long price = _g.Config.ScoutBuyCredits(scouts);
+                bool contract = !_g.InCommissions && _g.State.ContractIndex >= 12 && scouts < 2;
+                if ((contract || price * Units.Credits <= _g.State.Credits / 4 && _g.State.ContractIndex >= 10) && Did(_g.BuyScout(now))) any = true;
+            }
+
+            if (_g.HasJumpDrive())
+            {
+                bool progress;
+                int target = JumpTarget(out progress);
+                if (target >= 0)
+                {
+                    long credits = _g.JumpCostCredits(target);
+                    bool comfortable = credits * Units.Credits <= _g.State.Credits / 3;
+                    if ((progress || comfortable) && Did(_g.StartJump(target, now))) any = true;
+                }
+            }
+
+            foreach (var sys in _g.State.Systems)
+                foreach (var b in sys.Bodies)
+                {
+                    if (b.Surveyed || _g.FindMissionForBody(b.Id) != null) continue;
+                    if (_g.IdleScout() == null) return any;
+                    if (Did(_g.StartSurvey(b.Id, now))) any = true;
+                }
+            return any;
+        }
+
+        /// <summary>
+        /// The system to jump to next: on the way to the current sector's exit star, or through its
+        /// gate once that star is open. <paramref name="progress"/> is false for a side trip.
+        /// </summary>
+        private int JumpTarget(out bool progress)
+        {
+            // Cached until the state changes (any command bumps the revision; jobs change the systems).
+            if (_jumpRevision == _g.State.Revision && _jumpSystems == _g.State.Systems.Count && _jumpMissions == _g.State.Missions.Count && _jumpResearch == _g.CountResearchDone())
+            {
+                progress = _jumpProgress;
+                return _jumpTarget;
+            }
+            _jumpRevision = _g.State.Revision;
+            _jumpSystems = _g.State.Systems.Count;
+            _jumpMissions = _g.State.Missions.Count;
+            _jumpResearch = _g.CountResearchDone();
+            _jumpTarget = FindJumpTarget(out _jumpProgress);
+            progress = _jumpProgress;
+            return _jumpTarget;
+        }
+
+        private long _jumpRevision = -1;
+        private int _jumpSystems = -1, _jumpMissions = -1, _jumpTarget = -1;
+        private bool _jumpProgress;
+        private long _jumpResearch = -1;
+
+        private int FindJumpTarget(out bool progress)
+        {
+            progress = false;
+            var map = _g.Galaxy;
+            int sector = _g.FurthestSector() - 1;
+            int goal = GalaxyGenerator.ExitStarOf(sector);
+            if (_g.IsSystemUnlocked(goal)) goal = GalaxyGenerator.EntryStarOf(sector + 1);
+            if (goal >= map.Stars.Count) return -1;
+
+            // Lane distance of every star to the goal, in one search.
+            int n = map.Stars.Count;
+            var adjacent = new List<int>[n];
+            for (int i = 0; i < n; i++) adjacent[i] = new List<int>();
+            foreach (var l in map.Lanes) { adjacent[l[0]].Add(l[1]); adjacent[l[1]].Add(l[0]); }
+            var dist = new int[n];
+            for (int i = 0; i < n; i++) dist[i] = int.MaxValue - 1;
+            var queue = new Queue<int>();
+            dist[goal] = 0;
+            queue.Enqueue(goal);
+            while (queue.Count > 0)
+            {
+                int cur = queue.Dequeue();
+                foreach (int next in adjacent[cur])
+                    if (dist[next] > dist[cur] + 1) { dist[next] = dist[cur] + 1; queue.Enqueue(next); }
+            }
+
+            int openDist = int.MaxValue;
+            var candidates = new HashSet<int>();
+            foreach (var s in _g.State.Systems)
+            {
+                if (dist[s.Index] < openDist) openDist = dist[s.Index];
+                foreach (int next in adjacent[s.Index]) candidates.Add(next);
+            }
+            int best = -1, bestDist = int.MaxValue, bestSeconds = int.MaxValue;
+            foreach (int i in candidates)
+            {
+                Err why;
+                if (!_g.CanJumpTo(i, out why)) continue;
+                int d = dist[i];
+                int sec = _g.JumpSeconds(i);
+                if (d < bestDist || d == bestDist && (sec < bestSeconds || sec == bestSeconds && i < best)) { best = i; bestDist = d; bestSeconds = sec; }
+            }
+            progress = best >= 0 && bestDist < openDist;
+            return best;
+        }
+
+        // ------------------------------------------------------------------ station
+
+        private bool Station(long now)
+        {
+            if (_g.StationUpgrading() || _g.StationLevel() >= _g.Config.StationMaxLevel) return false;
+            return Did(_g.UpgradeStation(now));
+        }
+
+        // ------------------------------------------------------------------ upgrades
+
+        private long IncomePerHour()
+        {
+            if (_earnings.Count < 2) return 0;
+            var last = _earnings[_earnings.Count - 1];
+            long[] first = _earnings[0];
+            for (int i = _earnings.Count - 1; i >= 0; i--)
+            {
+                first = _earnings[i];
+                if (last[0] - _earnings[i][0] >= DayMs) break;
+            }
+            long span = last[0] - first[0];
+            if (span < 10 * Minute) return 0;
+            // Internal credits times an hour in milliseconds overflows a long late in the game.
+            return (long)((decimal)(last[1] - first[1]) * Hour / span);
+        }
+
+        /// <summary>Credits kept back for a jump or station level the player is saving for.</summary>
+        private long Reserve()
+        {
+            long goal = long.MaxValue;
+            string what = "";
+            if (_g.HasJumpDrive())
+            {
+                bool progress;
+                int target = JumpTarget(out progress);
+                if (target >= 0 && progress) { goal = _g.JumpCostCredits(target) * Units.Credits; what = "jump"; }
+                else if (!_g.HasSectorGates() && _g.IsSystemUnlocked(GalaxyGenerator.ExitStarOf(_g.FurthestSector() - 1))) what = "gate research";
+            }
+            if (!_g.StationUpgrading() && _g.StationLevel() < _g.Config.StationMaxLevel)
+            {
+                long s = _g.Config.StationUpgradeCredits(_g.StationLevel() + 1) * Units.Credits;
+                if (s < goal) { goal = s; what = "station " + (_g.StationLevel() + 1); }
+            }
+            long income = IncomePerHour();
+            _waiting = goal == long.MaxValue ? what : what + " " + PacingResult.Short(goal) + (income > 0 ? string.Format(CultureInfo.InvariantCulture, " ({0:0.0}h)", Math.Max(0, goal - _g.State.Credits) / (double)income) : "");
+            if (goal == long.MaxValue) return 0;
+            if (goal <= _g.State.Credits + 3 * income) return goal;
+            return 0;
+        }
+
+        private bool Affordable(long credits, long alloy, bool essential)
+        {
+            return Affordable(credits, alloy, essential ? 0 : Reserve());
+        }
+
+        private bool Affordable(long credits, long alloy, long reserve)
+        {
+            return _g.State.Credits - credits * Units.Credits >= reserve && _g.State.Station.Alloy >= alloy * Units.Alloy;
+        }
+
+        private bool Upgrades(long now)
+        {
+            var candidates = new List<long[]>();   // {cost, kind (0 facility, 1 hauler), colony or ship, slot}
+            foreach (var c in _g.State.Colonies)
+            {
+                var cp = _g.Plan.FindColony(c.Id);
+                if (cp == null) continue;
+                var role = _roles[c.Id];
+                FacilityType want;
+                if (cp.PowerPermille < 1000) want = FacilityType.Generator;
+                else if (role == Role.Harvest) want = FacilityType.Harvester;
+                else if (role == Role.Science) want = DataWanted() ? FacilityType.Laboratory : FacilityType.None;
+                else if (cp.RefineRate() == 0 || cp.RefineLimit == LimitReason.NoInput) want = FacilityType.Extractor;
+                else if (cp.RefineLimit == LimitReason.OutputFull) want = FacilityType.None;   // the hauler is the limit
+                else want = FacilityType.Refinery;
+                if (want == FacilityType.None) continue;
+                Facility pick = null;
+                foreach (var f in c.Facilities)
+                {
+                    if (f.Type != want || f.UpgradeEndMs > 0 || f.Level <= 0) continue;
+                    if (f.Level >= _g.Config.Facilities[f.Type].MaxLevel) continue;
+                    if (pick == null || f.Level < pick.Level) pick = f;
+                }
+                if (pick == null) continue;
+                var def = _g.Config.Facilities[pick.Type];
+                candidates.Add(new[] { _g.FacilityCostCredits(def, pick.Level + 1), 0, c.Id, pick.Slot, _g.Config.CostAlloy(def, pick.Level + 1) });
+            }
+            foreach (var r in _g.State.Routes)
+            {
+                var rp = _g.Plan.FindRouteByShip(r.ShipId);
+                var ship = _g.FindShip(r.ShipId);
+                if (rp == null || ship == null || ship.Level >= _g.Config.HaulerMaxLevel) continue;
+                if (rp.Limit != LimitReason.HaulerCapacity) continue;
+                candidates.Add(new[] { _g.Config.HaulerUpgradeCredits(ship.Level + 1), 1, ship.Id, 0, _g.Config.HaulerUpgradeAlloy(ship.Level + 1) });
+            }
+            long reserve = Reserve();
+            // Anything costing under 5% of the spare credits is worth doing anyway: a player with
+            // money to spare queues upgrades everywhere, not only at the bottleneck.
+            long spare = (_g.State.Credits - reserve) / Units.Credits;
+            var picked = new HashSet<long>();
+            foreach (var cand in candidates) if (cand[1] == 0) picked.Add(cand[2] * 100 + cand[3]);
+            foreach (var c in _g.State.Colonies)
+                foreach (var f in c.Facilities)
+                {
+                    if (f.Level <= 0 || f.UpgradeEndMs > 0 || picked.Contains(c.Id * 100L + f.Slot)) continue;
+                    var def = _g.Config.Facilities[f.Type];
+                    if (f.Level >= def.MaxLevel) continue;
+                    long cost = _g.FacilityCostCredits(def, f.Level + 1);
+                    if (cost * 20 <= spare) candidates.Add(new[] { cost, 0, c.Id, f.Slot, _g.Config.CostAlloy(def, f.Level + 1) });
+                }
+            candidates.Sort((a, b) => a[0] != b[0] ? a[0].CompareTo(b[0]) : a[2] != b[2] ? a[2].CompareTo(b[2]) : a[3].CompareTo(b[3]));
+
+            bool any = false;
+            foreach (var cand in candidates)
+            {
+                if (!Affordable(cand[0], cand[4], reserve)) continue;
+                Err e = cand[1] == 0 ? _g.Upgrade((int)cand[2], (int)cand[3], now) : _g.UpgradeHauler((int)cand[2], now);
+                if (Did(e)) any = true;
+            }
+            return any;
+        }
+
+        private bool DataWanted()
+        {
+            if (_g.InCommissions && _g.CurrentContract().TextKey == "commission.data") return true;
+            var next = NextResearch();
+            return next != null && _g.State.ResearchData < next.CostData * Units.Data;
+        }
+
+        // ------------------------------------------------------------------ event log
+
+        private void Add(string kind, string label, long value)
+        {
+            _r.Events.Add(new PacingEvent { AtMs = _now, Kind = kind, Label = label, Value = value });
+        }
+
+        private readonly Dictionary<int, long> _researchEnds = new Dictionary<int, long>();
+        private long _stationEnd;
+
+        /// <summary>Records finished research and station levels at the time they actually finished.</summary>
+        private void NoteJobs()
+        {
+            foreach (var rs in _g.State.Research)
+            {
+                if (rs.Status == ResearchStatus.InProgress) _researchEnds[rs.Id] = rs.EndMs - StartMs;
+                if (rs.Status == ResearchStatus.Done && _researchSeen.Add(rs.Id))
+                {
+                    long at;
+                    if (!_researchEnds.TryGetValue(rs.Id, out at)) at = _now;
+                    _r.Events.Add(new PacingEvent { AtMs = at, Kind = "research", Label = _g.Config.FindResearch(rs.Id).Name, Value = rs.Id });
+                }
+            }
+            if (_g.State.StationUpgradeEndMs > 0) _stationEnd = _g.State.StationUpgradeEndMs - StartMs;
+            if (_g.StationLevel() > _station)
+            {
+                _station = _g.StationLevel();
+                _r.Events.Add(new PacingEvent { AtMs = _stationEnd > 0 ? _stationEnd : _now, Kind = "station", Label = "station level " + _station, Value = _station });
+            }
+        }
+
+        private void Observe()
+        {
+            NoteJobs();
+            var st = _g.State;
+            if (st.Systems.Count > _systems) { _systems = st.Systems.Count; Add("systems", _systems + " systems open", _systems); }
+            if (_g.FurthestSector() > _sector) { _sector = _g.FurthestSector(); Add("sector", "sector " + _sector, _sector); }
+            if (st.Colonies.Count > _colonies) { _colonies = st.Colonies.Count; Add("colonies", _colonies + " colonies", _colonies); }
+            if (_g.CountScouts() > _scouts) { _scouts = _g.CountScouts(); Add("scouts", _scouts + " scouts", _scouts); }
+            if (_g.CountHaulers() > _haulers) { _haulers = _g.CountHaulers(); Add("haulers", _haulers + " haulers", _haulers); }
+            int tiers = 0;
+            foreach (var c in st.Colonies) tiers += c.Tier - 1;
+            if (tiers > _tiers) { _tiers = tiers; Add("tier", "colony tier up (" + tiers + " total)", tiers); }
+            if (_g.HighestFacilityLevel() > _highestLevel)
+            {
+                _highestLevel = _g.HighestFacilityLevel();
+                Add("facility", "facility level " + _highestLevel, _highestLevel);
+            }
+        }
+    }
+
+    internal static class PacingExtensions
+    {
+        public static long RefineRate(this ColonyPlan cp) { return cp.RefineOreRate; }
+    }
+}
