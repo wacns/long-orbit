@@ -3,6 +3,22 @@
 Every release is listed here, newest first. The text under a version heading becomes that
 release's notes on GitHub.
 
+## v0.29.0 - 2026-12-21
+
+A quicker start, and levels worth working towards.
+
+### What's Changed
+
+- In a new game the first survey of a home world takes 5 seconds instead of 20.
+- Your first hauler now waits, loaded, for you to launch it from the Fleet tab: hold the Hold to launch button for a moment, or press Launch now once. Keyboard and switch access launch it at once. Setting a route in the route editor still works too. If you do none of these, the autopilot launches it 30 seconds after your first Extractor finishes, even with the game closed, and a countdown shows how long is left.
+- Upgrades can be bought x1, x10 or Max (as many levels as you can pay for now). x10 never buys only part of its levels: it waits until you can pay for all of them. A building still upgrades one level at a time: the levels you have paid for ahead wait behind the one under way and start one after another, also while you are away. Haulers take all their levels at once.
+- Breakpoints: at levels 5 and 10, Generators, Extractors, Refineries, Laboratories and Gas Harvesters double their output, and each breakpoint has its own name (an Extractor's are Twin Drills and Deep Bore). An Extractor or Refinery at a breakpoint also doubles the cargo of every route leaving its colony. Hauler levels 4 and 8 double what a hauler carries. Each building and hauler shows its next breakpoint, a hauler shows the cargo bonus it gets from where it picks up, and a message marks each building's breakpoint as it finishes.
+- The levels between breakpoints add less than before. Levels 2 to 5 cost fewer credits and need no alloy (alloy is now needed from level 6, was level 3), levels 6 to 10 cost more, and hauler upgrades are cheaper.
+- Lane Plotting, Standard Parts and Trade Exchange now take 5 minutes (were 10), Deep-Core Drills 7.5 minutes (was 15) and Orbital Platforms 15 minutes (was 30).
+- Megaproject stages cost twice as many credits, because a built-up economy now earns about twice as much.
+- In our simulated first hour, a player who works towards breakpoints makes the first sale at about 20 seconds (was about 33) and earns about twice as much by the end of the hour. A player who upgrades one level at a time without aiming for them has a slower first hour than before.
+- Saves from earlier versions keep loading. Their games never hold a hauler for launch and never set an autopilot. Buildings keep their levels but produce at the new rates: at levels 2 to 4 up to 28% less (Generators give less power too, so a colony may run short), at level 9 about 8% less, and at levels 5 to 7 and 10 more.
+
 ## v0.27.1 - 2026-12-20
 
 Built in the cloud.
