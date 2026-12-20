@@ -34,7 +34,7 @@ namespace LongOrbit.Client
         private const float IntroStarSeconds = 8f, IntroStationSeconds = 6f, IntroPullSeconds = 2.4f;
         private const float StoryPollSeconds = 0.5f, StoryAfterOverlay = 20f, StoryAfterStory = 60f;
 
-        private bool _openingBegun, _openingCalled;
+        private bool _openingBegun;
         /// <summary>Introduction card on screen (0 to 2), or -1.</summary>
         private int _introPage = -1;
         private bool _introReplay;
@@ -88,9 +88,8 @@ namespace LongOrbit.Client
         /// <summary>Per frame, before the HUD is rebuilt.</summary>
         private void UpdateStory()
         {
-            // SEAM: until the loading screen lands, the opening begins on the HUD's first frame.
-            // At the merge this line goes, and GameApp calls Hud.BeginOpening() once start-up has finished.
-            if (!_openingCalled) { _openingCalled = true; BeginOpening(); }
+            // The opening begins only when GameApp calls BeginOpening(), after the loading screen
+            // has gone (GameApp.Startup: Ready); until then the story does nothing.
             if (!_openingBegun) return;
 
             // Start over makes a new game: it gets the introduction too.

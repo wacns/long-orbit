@@ -376,6 +376,7 @@ namespace LongOrbit.Core
              .Add("hud.command.view_system", "View {0}")
              .Add("hud.about.title", "About")
              .Add("hud.about.text", "Long Orbit {0}. Progress is saved on this device only and is not backed up online.")
+             .Add("hud.about.startup", "Last start: {1} s to ready ({0}).")
              .Add("hud.about.reset_confirm", "Confirm: erase all progress")
              .Add("hud.about.keep", "Keep my progress")
              .Add("hud.about.reset", "Start over");

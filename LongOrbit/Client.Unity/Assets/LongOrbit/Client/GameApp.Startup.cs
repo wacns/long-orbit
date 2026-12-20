@@ -301,6 +301,13 @@ namespace LongOrbit.Client
                 Loading.Remove();
             }
             Ready = true;
+            // The introduction (or the welcome-back summary) begins once the loading screen is gone,
+            // never underneath it.
+            if (Hud != null)
+            {
+                try { Hud.BeginOpening(); }
+                catch (Exception e) { Debug.LogError("[LongOrbit] startup: the opening failed to begin: " + e); }
+            }
             StartupWallMs = _preludeMs + (float)_sinceStart.Elapsed.TotalMilliseconds;
             Debug.Log("[LongOrbit] startup: ready " + StartupWallMs.ToString("0", System.Globalization.CultureInfo.InvariantCulture) + " ms after launch");
         }

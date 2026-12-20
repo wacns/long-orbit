@@ -1236,6 +1236,9 @@ namespace LongOrbit.Client
             var about = Add(sheet, "inner");
             Text(about, Strings.T("hud.about.title"), "h2");
             Text(about, Strings.F("hud.about.text", Application.version), "sub");
+            // How long this start took, step by step: the figures to tune the loading bar from a phone.
+            if (_app.StartupTotalMs > 0f)
+                Text(about, Strings.F("hud.about.startup", _app.StartupSummary(), (_app.StartupWallMs / 1000f).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)), "sub");
             if (_confirmReset)
             {
                 Btn(about, "reset-confirm", Strings.T("hud.about.reset_confirm"), "btn-ghost warn", () => { _confirmReset = false; _app.StartNewGame(); });
