@@ -3,6 +3,19 @@
 Every release is listed here, newest first. The text under a version heading becomes that
 release's notes on GitHub.
 
+## v0.15.0 - 2026-12-20
+
+A balance pass for the long game.
+
+### What's Changed
+
+- Pacing was measured with a 30-day simulation of engaged, casual and once-a-day players, and the late game retuned so it stays worth returning to for weeks.
+- Facility levels 6 to 10 now cost considerably more, so a fully upgraded colony is a long-term goal instead of a day-two certainty. Levels 1 to 5 cost the same as before.
+- Command station levels 7 to 10 cost more; levels 2 to 6 are unchanged, so the first upgrades still come in your first hour.
+- Commission targets and rewards stop growing after the eighteenth round, so late commissions take hours rather than days. They keep coming and keep their numbering.
+- The Architect milestone now asks for 24 facilities instead of 30, which fits in the colonies you can run.
+- The first-hour experience, all sixteen contracts and early prices are unchanged.
+
 ## v0.14.0 - 2026-12-20
 
 Easier to read, easier to tap.
