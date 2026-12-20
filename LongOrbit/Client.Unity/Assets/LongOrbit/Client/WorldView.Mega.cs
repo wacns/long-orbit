@@ -75,7 +75,7 @@ namespace LongOrbit.Client
             bool overview = _app.FocusedBody < 0;
             foreach (var mv in _megaViews)
             {
-                bool show = overview || mv.Id == MegaprojectCatalog.TradeConcourse;
+                bool show = (overview || (mv.Id == MegaprojectCatalog.TradeConcourse && StationShown)) && !HideLandmarksForShot;
                 if (mv.Root.gameObject.activeSelf != show) mv.Root.gameObject.SetActive(show);
                 if (mv.Id == MegaprojectCatalog.OrbitalRing)
                     mv.Root.localRotation = MegaRingTilt * Quaternion.Euler(0f, (float)(seconds / MegaRingPeriod * 360.0 % 360.0), 0f);
@@ -203,6 +203,9 @@ namespace LongOrbit.Client
         /// than <paramref name="nearDepth"/>: the scripted station shots use it to stand where no
         /// landmark fills the foreground. Reads the cached meshes; not for per-frame use.
         /// </summary>
+        /// <summary>Scripted art shots of the station hide the landmarks, which would otherwise fill its foreground.</summary>
+        public bool HideLandmarksForShot;
+
         public int LandmarkVerticesInFront(Vector3 eye, Quaternion rot, float nearDepth, float tanHalf, float aspect)
         {
             int count = 0;

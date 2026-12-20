@@ -146,6 +146,10 @@ namespace LongOrbit.Client
                 Check(false, "the station is drawn in the home system for its art shots");
                 yield break;
             }
+            // The landmarks round the star are photographed in their own shots; here they would only
+            // crowd the station's foreground, whichever side the camera takes.
+            _app.World.HideLandmarksForShot = true;
+            yield return null;
             foreach (int tier in new[] { 1, 3 })
             {
                 _app.World.ShowStationTier(tier);
@@ -172,6 +176,7 @@ namespace LongOrbit.Client
                 if (tier == 3) yield return CheckSceneBudget("station view");
                 yield return HiShot("station_t" + tier);
             }
+            _app.World.HideLandmarksForShot = false;
             yield return ResetArtView();
         }
 

@@ -27,6 +27,7 @@ Material:
     m_Floats:
     - _ArcHeight: 0.12
     - _Flicker: 0.06
+    - _Halo: 0
     - _Inner: 0.4
     - _Intensity: 1
     - _Phase: 0

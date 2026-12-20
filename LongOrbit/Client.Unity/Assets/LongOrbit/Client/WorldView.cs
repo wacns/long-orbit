@@ -487,6 +487,19 @@ namespace LongOrbit.Client
                 UpdateStationLook(game);
                 _station.position = StationPosition(seconds);
                 _station.rotation = Quaternion.Euler(12f, (float)(seconds * 9.0 % 360.0), 6f);
+                // In a planet close-up the station may orbit between the camera and the world, where
+                // it fills the foreground as a dark block: show it only when it is beyond the world's centre.
+                bool stationShown = true;
+                if (_app.FocusedBody >= 0 && _app.Cam != null)
+                {
+                    var focused = FindView(_app.FocusedBody);
+                    if (focused != null)
+                    {
+                        Vector3 eye = _app.Cam.transform.position;
+                        stationShown = Vector3.Distance(eye, _station.position) > Vector3.Distance(eye, focused.Root.position);
+                    }
+                }
+                if (_station.gameObject.activeSelf != stationShown) _station.gameObject.SetActive(stationShown);
                 if (_app.FocusedBody < 0)
                     Labels.Add(new WorldLabel { Id = "station", World = _station.position, Title = Strings.T("world.station"), Tone = 3, Lift = 46 });
             }
@@ -500,6 +513,9 @@ namespace LongOrbit.Client
         }
 
         /// <summary>Swaps the station model when its level reaches a new look, and shows the scaffold while it upgrades.</summary>
+        /// <summary>Whether the station is drawn this frame (hidden in a close-up when it would sit in front of the world).</summary>
+        private bool StationShown { get { return _station != null && _station.gameObject.activeSelf; } }
+
         private void UpdateStationLook(Game game)
         {
             int tier = StationTierShown(game);
@@ -1042,7 +1058,9 @@ namespace LongOrbit.Client
                         Vector3 from = LocPosition(route.FromLoc, seconds), to = LocPosition(route.ToLoc, seconds);
                         pos = Vector3.Lerp(from, to, p) + Vector3.up * (Mathf.Sin(p * Mathf.PI) * 0.9f + 0.3f);
                         Color c = route.Resource == Res.Ore ? new Color(1f, 0.68f, 0.2f, 0.5f) : new Color(0.55f, 0.8f, 1f, 0.5f);
-                        view.Line.enabled = true;
+                        // Route lines belong to the system overview: in a planet close-up the line
+                        // from the station runs past the camera and reads as a beam across the view.
+                        view.Line.enabled = _app.FocusedBody < 0;
                         view.Line.startColor = c;
                         view.Line.endColor = new Color(c.r, c.g, c.b, 0.12f);
                         view.Line.SetPosition(0, from);
