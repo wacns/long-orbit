@@ -131,7 +131,7 @@ namespace Frontier.Client
 
             if (_guideHint != null)
             {
-                string text = next.Hint == null ? "" : next.Kind == GuideKind.None ? next.Hint : "Next: " + LowerFirst(next.Hint);
+                string text = next.Hint == null ? "" : next.Kind == GuideKind.None ? next.Hint : Strings.F("hud.guide.next", LowerFirst(next.Hint));
                 if (_guideHint.text != text) _guideHint.text = text;
                 _guideHint.style.display = text.Length == 0 ? DisplayStyle.None : DisplayStyle.Flex;
             }
@@ -188,11 +188,12 @@ namespace Frontier.Client
             toggle = Btn(card, "set-guidance", "", "btn-small", () =>
             {
                 Settings.Guidance = !Settings.Guidance;
-                SetToggle(toggle, "Guidance hints: " + (Settings.Guidance ? "ON" : "OFF"), Settings.Guidance);
+                SetToggle(toggle, Strings.F("hud.settings.guidance", OnOff(Settings.Guidance)), Settings.Guidance);
             });
-            SetToggle(toggle, "Guidance hints: " + (Settings.Guidance ? "ON" : "OFF"), Settings.Guidance);
+            SetToggle(toggle, Strings.F("hud.settings.guidance", OnOff(Settings.Guidance)), Settings.Guidance);
         }
 
+        /// <summary>Lower-cases the first letter of a hint after "Next: " (no effect on scripts without case, such as Arabic).</summary>
         private static string LowerFirst(string s)
         {
             return string.IsNullOrEmpty(s) ? s : char.ToLowerInvariant(s[0]) + s.Substring(1);

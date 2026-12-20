@@ -48,11 +48,12 @@ namespace Frontier.Client
         private float _galaxyExtent = 22f;
         private StarState[] _starStates = new StarState[0];
 
-        private static readonly string[] StarKindNames = { "Yellow star", "Orange dwarf", "Blue-white star", "Red dwarf" };
+        /// <summary>Number of star kinds with a name in the string table (star.kind.0 to star.kind.3).</summary>
+        private const int StarKindCount = 4;
 
         public static string StarKindName(int kind)
         {
-            return StarKindNames[Mathf.Clamp(kind, 0, StarKindNames.Length - 1)];
+            return Strings.T("star.kind." + Mathf.Clamp(kind, 0, StarKindCount - 1).ToString(System.Globalization.CultureInfo.InvariantCulture));
         }
 
         public static StarState StateOf(Game game, int index)
@@ -240,7 +241,7 @@ namespace Frontier.Client
                 int entry = map.Sectors[s].EntryStar;
                 if (entry < 0 || entry >= _starViews.Count) continue;
                 // A negative lift puts the label below the star, clear of the star's own name.
-                Labels.Add(new WorldLabel { Id = "sector" + s, World = _starViews[entry].Root.position, Title = "Sector " + (s + 1), Tone = 3, Lift = -78 });
+                Labels.Add(new WorldLabel { Id = "sector" + s, World = _starViews[entry].Root.position, Title = Strings.F("world.sector", s + 1), Tone = 3, Lift = -78 });
             }
         }
 
@@ -253,18 +254,18 @@ namespace Frontier.Client
             {
                 int colonies = 0;
                 foreach (var c in game.State.Colonies) if (WorldGenerator.SystemOf(c.BodyId) == index) colonies++;
-                label.Sub = index == 0 ? "Home" : colonies > 0 ? colonies + (colonies == 1 ? " colony" : " colonies") : "Explored";
+                label.Sub = index == 0 ? Strings.T("world.star.home") : colonies > 0 ? Strings.F(colonies == 1 ? "world.star.colony_one" : "world.star.colony_many", colonies) : Strings.T("world.star.explored");
                 label.Tone = 2;
             }
             else
             {
                 var mission = game.FindMissionForSystem(index);
-                if (mission != null && mission.State == MissionState.Traveling) { label.Sub = "Scout jumping " + Format.Duration(mission.EndMs - _app.NowMs); label.Tone = 0; }
-                else if (mission != null) { label.Sub = "Jump complete"; label.Tone = 1; }
-                else if (!game.IsResearched(GameConfig.ResearchJumpDrive)) { label.Sub = "Needs Jump Drive"; label.Tone = 3; }
-                else if (IsGateTarget(game, index) && !game.HasSectorGates()) { label.Sub = "Needs Sector Gate"; label.Tone = 3; }
-                else if (IsGateTarget(game, index)) { label.Sub = "Sector gate"; label.Tone = 1; }
-                else { label.Sub = "Reachable"; label.Tone = 1; }
+                if (mission != null && mission.State == MissionState.Traveling) { label.Sub = Strings.F("world.star.jumping", Format.Duration(mission.EndMs - _app.NowMs)); label.Tone = 0; }
+                else if (mission != null) { label.Sub = Strings.T("world.star.jump_complete"); label.Tone = 1; }
+                else if (!game.IsResearched(GameConfig.ResearchJumpDrive)) { label.Sub = Strings.T("world.star.needs_jump_drive"); label.Tone = 3; }
+                else if (IsGateTarget(game, index) && !game.HasSectorGates()) { label.Sub = Strings.T("world.star.needs_gate"); label.Tone = 3; }
+                else if (IsGateTarget(game, index)) { label.Sub = Strings.T("world.star.gate"); label.Tone = 1; }
+                else { label.Sub = Strings.T("world.star.reachable"); label.Tone = 1; }
             }
             Labels.Add(label);
         }

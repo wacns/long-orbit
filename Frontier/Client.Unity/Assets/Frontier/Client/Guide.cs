@@ -18,7 +18,7 @@ namespace Frontier.Client
         Star = 4,
     }
 
-    /// <summary>The single next tap the guide suggests, and a one-line hint for it.</summary>
+    /// <summary>The single next tap the guide suggests, and a one-line hint for it (from the string table).</summary>
     public sealed class GuideTarget
     {
         public static readonly GuideTarget Nothing = new GuideTarget();
@@ -110,7 +110,7 @@ namespace Frontier.Client
             if (g == null || ui.ModalOpen) return GuideTarget.Nothing;
             int index = g.State.ContractIndex;
             if (index < 0 || index >= GuidedContracts || index >= g.Config.Contracts.Count) return GuideTarget.Nothing;
-            if (g.ContractReady()) return GuideTarget.Tap("contract-claim", "Claim your contract reward");
+            if (g.ContractReady()) return GuideTarget.Tap("contract-claim", Strings.T("guide.claim"));
 
             switch (index)
             {
@@ -137,19 +137,19 @@ namespace Frontier.Client
                 if (m.Kind == MissionKind.Survey && m.State == MissionState.Arrived) return ClaimSurvey(g, ui, m);
             foreach (var m in g.State.Missions)
                 if (m.Kind == MissionKind.Survey && m.State == MissionState.Traveling)
-                    return GuideTarget.Wait("Your scout is on its way to " + g.BodyName(m.TargetBodyId) + ". Its findings arrive soon.");
+                    return GuideTarget.Wait(Strings.F("guide.survey.en_route", g.BodyName(m.TargetBodyId)));
 
             int system = g.IsSystemUnlocked(ui.ViewSystem) ? ui.ViewSystem : 0;
             int body = UnsurveyedBody(g, ui, system);
             if (body < 0 && system != 0) { system = 0; body = UnsurveyedBody(g, ui, 0); }
             if (body < 0) return GuideTarget.Nothing;
-            if (g.IdleScout() == null) return GuideTarget.Wait("Your scouts are busy. Wait for one to come back.");
+            if (g.IdleScout() == null) return GuideTarget.Wait(Strings.T("guide.scouts_busy"));
 
             var nav = ToSystemView(g, ui, system);
             if (nav != null) return nav;
             string name = g.BodyName(body);
-            if (ui.SelectedBody == body) return GuideTarget.Tap("act-survey", "Send your scout to survey " + name);
-            return GuideTarget.World(GuideKind.Body, body, -1, "Tap " + name + " to send your scout", "Tap to send your scout");
+            if (ui.SelectedBody == body) return GuideTarget.Tap("act-survey", Strings.F("guide.survey.send", name));
+            return GuideTarget.World(GuideKind.Body, body, -1, Strings.F("guide.survey.tap", name), Strings.T("guide.survey.label"));
         }
 
         private static GuideTarget ClaimSurvey(Game g, GuideUi ui, Mission m)
@@ -159,12 +159,12 @@ namespace Frontier.Client
             if (ui.Tab == GuideTab.Fleet && !ui.ModalOpen)
             {
                 int scout = ShipNumber(g, m.ShipId, ShipRole.Scout);
-                if (scout > 0) return GuideTarget.Tap("fleet-claim-" + scout, "Collect the survey of " + name);
+                if (scout > 0) return GuideTarget.Tap("fleet-claim-" + scout, Strings.F("guide.claim_survey.fleet", name));
             }
             var nav = ToSystemView(g, ui, WorldGenerator.SystemOf(body));
             if (nav != null) return nav;
-            if (ui.SelectedBody == body) return GuideTarget.Tap("act-claim-survey", "Collect the survey results from " + name);
-            return GuideTarget.World(GuideKind.Body, body, -1, "Tap " + name + " to see what your scout found", "Survey ready");
+            if (ui.SelectedBody == body) return GuideTarget.Tap("act-claim-survey", Strings.F("guide.claim_survey.button", name));
+            return GuideTarget.World(GuideKind.Body, body, -1, Strings.F("guide.claim_survey.tap", name), Strings.T("guide.claim_survey.label"));
         }
 
         /// <summary>Contract 2 (and the second colony of contract 8): pick a surveyed world and found an outpost.</summary>
@@ -178,8 +178,8 @@ namespace Frontier.Client
             if (nav != null) return nav;
             string name = g.BodyName(body);
             if (ui.SelectedBody == body)
-                return GuideTarget.Tap("act-outpost", "Establish " + (first ? "your first" : "a second") + " outpost on " + name);
-            return GuideTarget.World(GuideKind.Body, body, -1, "Tap " + name + " to settle it", "Tap to settle");
+                return GuideTarget.Tap("act-outpost", Strings.F(first ? "guide.outpost.first" : "guide.outpost.second", name));
+            return GuideTarget.World(GuideKind.Body, body, -1, Strings.F("guide.outpost.tap", name), Strings.T("guide.outpost.label"));
         }
 
         /// <summary>Contract 3: a Generator, then an Extractor.</summary>
@@ -188,14 +188,14 @@ namespace Frontier.Client
             FacilityType kind;
             if (!HasFacility(g, FacilityType.Generator)) kind = FacilityType.Generator;
             else if (!HasFacility(g, FacilityType.Extractor)) kind = FacilityType.Extractor;
-            else return GuideTarget.Wait("Your buildings are under construction. They are ready in a few seconds.");
+            else return GuideTarget.Wait(Strings.T("guide.power_up.wait"));
             return BuildStep(g, ui, kind);
         }
 
         /// <summary>Contract 4: a hauler route carrying ore from the outpost to the station.</summary>
         private static GuideTarget SupplyLineStep(Game g, GuideUi ui)
         {
-            if (HasRouteHome(g, Res.Ore)) return GuideTarget.Wait("Your hauler is carrying ore to the station.");
+            if (HasRouteHome(g, Res.Ore)) return GuideTarget.Wait(Strings.T("guide.supply.wait"));
             var colony = ColonyWith(g, FacilityType.Extractor);
             if (colony == null) return GuideTarget.Nothing;
             return RouteStep(g, ui, Res.Ore, colony.Id);
@@ -206,15 +206,15 @@ namespace Frontier.Client
         {
             if (HasFacility(g, FacilityType.Refinery))
                 return GuideTarget.Wait(g.CountBuiltKinds(FacilityType.Refinery) > 0
-                    ? "Your refinery is smelting ore into alloy."
-                    : "Your refinery is under construction.");
+                    ? Strings.T("guide.refinery.working")
+                    : Strings.T("guide.refinery.building"));
             return BuildStep(g, ui, FacilityType.Refinery);
         }
 
         /// <summary>Contract 6: alloy has to reach the station, usually with a second hauler.</summary>
         private static GuideTarget AlloyRouteStep(Game g, GuideUi ui)
         {
-            if (HasRouteHome(g, Res.Alloy)) return GuideTarget.Wait("Your hauler is bringing alloy to the station.");
+            if (HasRouteHome(g, Res.Alloy)) return GuideTarget.Wait(Strings.T("guide.alloy.wait"));
             var colony = ColonyWith(g, FacilityType.Refinery);
             if (colony == null) return GuideTarget.Nothing;
             return RouteStep(g, ui, Res.Alloy, colony.Id);
@@ -224,7 +224,7 @@ namespace Frontier.Client
         private static GuideTarget AnyResearchStep(Game g, GuideUi ui)
         {
             var active = g.ActiveResearch();
-            if (active != null) return GuideTarget.Wait("Research under way: " + g.Config.FindResearch(active.Id).Name + ".");
+            if (active != null) return GuideTarget.Wait(Strings.F("guide.research.under_way", Strings.ResearchName(active.Id)));
             ResearchDef best = null;
             foreach (var def in g.Config.Research)
             {
@@ -250,9 +250,10 @@ namespace Frontier.Client
 
             var nav = ToColony(g, ui, target);
             if (nav != null) return nav;
-            if (ui.SelectedSlot >= 0) return GuideTarget.Tap("act-slot-back", "Go back to the colony overview to pick its focus");
+            if (ui.SelectedSlot >= 0) return GuideTarget.Tap("act-slot-back", Strings.T("guide.focus.back"));
+            // The suggestion is an element-name suffix ("science"); its caption comes from the table.
             string focus = SuggestedFocus(target);
-            return GuideTarget.Tap("focus-" + focus, "Give " + g.BodyName(target.BodyId) + " a focus. " + Capital(focus) + " suits it.");
+            return GuideTarget.Tap("focus-" + focus, Strings.F("guide.focus.give", g.BodyName(target.BodyId), Strings.T("focus." + focus)));
         }
 
         /// <summary>Contract 9: research the prerequisites of a project in order, then the project.</summary>
@@ -260,7 +261,7 @@ namespace Frontier.Client
         {
             if (g.IsResearched(researchId)) return GuideTarget.Nothing;
             var active = g.ActiveResearch();
-            if (active != null) return GuideTarget.Wait("Research under way: " + g.Config.FindResearch(active.Id).Name + ".");
+            if (active != null) return GuideTarget.Wait(Strings.F("guide.research.under_way", Strings.ResearchName(active.Id)));
             var next = NextOnPath(g, researchId, new HashSet<int>());
             if (next == null) return GuideTarget.Nothing;
             // Surveys and contracts alone do not pay for the Jump Drive chain: with no laboratory
@@ -280,7 +281,7 @@ namespace Frontier.Client
                 if (m.Kind == MissionKind.Jump && m.State == MissionState.Arrived) return ClaimJump(g, ui, m);
             foreach (var m in g.State.Missions)
                 if (m.Kind == MissionKind.Jump && m.State == MissionState.Traveling)
-                    return GuideTarget.Wait("Your scout is jumping to " + g.SystemName(m.TargetSystem) + ".");
+                    return GuideTarget.Wait(Strings.F("guide.jump.wait", g.SystemName(m.TargetSystem)));
             if (!g.HasJumpDrive()) return ResearchToward(g, ui, GameConfig.ResearchJumpDrive);
 
             int best = -1, bestSeconds = int.MaxValue;
@@ -292,13 +293,13 @@ namespace Frontier.Client
                 int seconds = g.JumpSeconds(i);
                 if (seconds >= 0 && seconds < bestSeconds) { best = i; bestSeconds = seconds; }
             }
-            if (best < 0) return busy ? GuideTarget.Wait("Your scouts are busy. Wait for one to come back.") : GuideTarget.Nothing;
+            if (best < 0) return busy ? GuideTarget.Wait(Strings.T("guide.scouts_busy")) : GuideTarget.Nothing;
 
             var nav = ToGalaxy(ui);
             if (nav != null) return nav;
             string name = g.SystemName(best);
-            if (ui.SelectedStar == best) return GuideTarget.Tap("act-jump", "Send a jump expedition to " + name);
-            return GuideTarget.World(GuideKind.Star, best, -1, "Tap " + name + " on the galaxy map", "Tap to plan a jump");
+            if (ui.SelectedStar == best) return GuideTarget.Tap("act-jump", Strings.F("guide.jump.send", name));
+            return GuideTarget.World(GuideKind.Star, best, -1, Strings.F("guide.jump.tap", name), Strings.T("guide.jump.label"));
         }
 
         private static GuideTarget ClaimJump(Game g, GuideUi ui, Mission m)
@@ -307,12 +308,12 @@ namespace Frontier.Client
             if (ui.Tab == GuideTab.Fleet)
             {
                 int scout = ShipNumber(g, m.ShipId, ShipRole.Scout);
-                if (scout > 0) return GuideTarget.Tap("fleet-claim-" + scout, "Open " + name + " for your colonies");
+                if (scout > 0) return GuideTarget.Tap("fleet-claim-" + scout, Strings.F("guide.claim_jump.open", name));
             }
             var nav = ToGalaxy(ui);
             if (nav != null) return nav;
-            if (ui.SelectedStar == m.TargetSystem) return GuideTarget.Tap("act-claim-jump", "Open " + name + " for your colonies");
-            return GuideTarget.World(GuideKind.Star, m.TargetSystem, -1, "Tap " + name + " to collect your scout's findings", "Jump complete");
+            if (ui.SelectedStar == m.TargetSystem) return GuideTarget.Tap("act-claim-jump", Strings.F("guide.claim_jump.open", name));
+            return GuideTarget.World(GuideKind.Star, m.TargetSystem, -1, Strings.F("guide.claim_jump.tap", name), Strings.T("guide.claim_jump.label"));
         }
 
         // ------------------------------------------------------------------ shared steps
@@ -328,16 +329,16 @@ namespace Frontier.Client
                 foreach (var f in c.Facilities)
                 {
                     if (f.Type != FacilityType.Laboratory) continue;
-                    if (f.Level == 0) return GuideTarget.Wait("Your laboratory is under construction.");
+                    if (f.Level == 0) return GuideTarget.Wait(Strings.T("guide.lab.building"));
                     // Built but idle: it has no power.
-                    if (FreeSlot(g, c) >= 0) return BuildStep(g, ui, FacilityType.Generator, c, "to power your laboratory");
-                    return GuideTarget.Wait("Your laboratory needs power. Upgrade the Generator on " + g.BodyName(c.BodyId) + ".");
+                    if (FreeSlot(g, c) >= 0) return BuildStep(g, ui, FacilityType.Generator, c, "guide.why.power_your_lab");
+                    return GuideTarget.Wait(Strings.F("guide.lab.needs_power", g.BodyName(c.BodyId)));
                 }
 
             // A generator still being built will supply the power; wait for it rather than order another.
             foreach (var c in g.State.Colonies)
                 foreach (var f in c.Facilities)
-                    if (f.Type == FacilityType.Generator && f.Level == 0) return GuideTarget.Wait("Your new generator is under construction.");
+                    if (f.Type == FacilityType.Generator && f.Level == 0) return GuideTarget.Wait(Strings.T("guide.generator.building"));
 
             Colony powered = null, roomy = null, any = null;
             foreach (var c in g.State.Colonies)
@@ -352,14 +353,17 @@ namespace Frontier.Client
                 if (free >= 2 && (roomy == null || c.BodyId == ui.FocusedBody)) roomy = c;
                 if (any == null || c.BodyId == ui.FocusedBody) any = c;
             }
-            if (powered != null) return BuildStep(g, ui, FacilityType.Laboratory, powered, "to produce research data");
-            if (roomy != null) return BuildStep(g, ui, FacilityType.Generator, roomy, "to power a laboratory");
-            if (any != null) return BuildStep(g, ui, FacilityType.Laboratory, any, "to produce research data");
+            if (powered != null) return BuildStep(g, ui, FacilityType.Laboratory, powered, "guide.why.research_data");
+            if (roomy != null) return BuildStep(g, ui, FacilityType.Generator, roomy, "guide.why.power_a_lab");
+            if (any != null) return BuildStep(g, ui, FacilityType.Laboratory, any, "guide.why.research_data");
             return GuideTarget.Nothing;
         }
 
-        /// <summary>Opens the colony close-up, then a free site, then the build button for this kind.</summary>
-        private static GuideTarget BuildStep(Game g, GuideUi ui, FacilityType kind, Colony colony = null, string why = null)
+        /// <summary>
+        /// Opens the colony close-up, then a free site, then the build button for this kind.
+        /// <paramref name="whyKey"/> is the string table key of the purpose ("to power your laboratory"), or null.
+        /// </summary>
+        private static GuideTarget BuildStep(Game g, GuideUi ui, FacilityType kind, Colony colony = null, string whyKey = null)
         {
             if (colony == null)
                 foreach (var c in g.State.Colonies)
@@ -371,12 +375,13 @@ namespace Frontier.Client
 
             var nav = ToColony(g, ui, colony);
             if (nav != null) return nav;
-            string name = g.Config.Facilities[kind].Name;
-            string purpose = why == null ? "" : " " + why;
+            string what = Strings.FacilityWithArticle(kind);
+            string why = whyKey == null ? null : Strings.T(whyKey);
             if (ui.SelectedSlot >= 0 && ui.SelectedSlot < g.UnlockedSlots(colony) && g.FindFacility(colony, ui.SelectedSlot) == null)
-                return GuideTarget.Tap("build-" + kind, "Build " + Article(name) + " " + name + " on this site" + purpose);
+                return GuideTarget.Tap("build-" + kind, why == null ? Strings.F("guide.build.here", what) : Strings.F("guide.build.here_for", what, why));
             int slot = FreeSlot(g, colony);
-            return GuideTarget.World(GuideKind.Site, colony.BodyId, slot, "Tap an empty site to build " + Article(name) + " " + name + purpose, "Tap to build");
+            return GuideTarget.World(GuideKind.Site, colony.BodyId, slot,
+                why == null ? Strings.F("guide.build.tap", what) : Strings.F("guide.build.tap_for", what, why), Strings.T("guide.build.label"));
         }
 
         /// <summary>Fleet tab, the route editor of a free hauler, then the editor lines until the route is right.</summary>
@@ -389,36 +394,37 @@ namespace Frontier.Client
                 last = s;
                 if (hauler == null && g.FindRouteByShip(s.Id) == null) hauler = s;
             }
-            string what = cargo == Res.Ore ? "ore" : "alloy";
+            string what = Strings.T(cargo == Res.Ore ? "cargo.ore" : "cargo.alloy");
             if (hauler == null && cargo == Res.Alloy && g.CountHaulers() < g.MaxHaulers())
             {
                 // Keep the ore route running and add a hauler for the alloy.
-                if (ui.Tab != GuideTab.Fleet || ui.ModalOpen) return GuideTarget.Tap("tab-fleet", "Open the Fleet tab to get a hauler for alloy");
-                return GuideTarget.Tap("hauler-buy", "Buy a second hauler to carry alloy home");
+                if (ui.Tab != GuideTab.Fleet || ui.ModalOpen) return GuideTarget.Tap("tab-fleet", Strings.T("guide.route.fleet_for_alloy"));
+                return GuideTarget.Tap("hauler-buy", Strings.T("guide.route.buy_hauler"));
             }
             if (hauler == null) hauler = last;
             if (hauler == null) return GuideTarget.Nothing;
 
-            if (ui.Tab != GuideTab.Fleet) return GuideTarget.Tap("tab-fleet", "Open the Fleet tab to give your hauler a route");
+            if (ui.Tab != GuideTab.Fleet) return GuideTarget.Tap("tab-fleet", Strings.T("guide.route.open_fleet"));
             if (ui.RouteShip != hauler.Id)
-                return GuideTarget.Tap("route-edit-" + ShipNumber(g, hauler.Id, ShipRole.Hauler), "Set a route for your hauler");
-            if (ui.RouteRes != cargo) return GuideTarget.Tap("route-res", "Change the cargo to " + what);
+                return GuideTarget.Tap("route-edit-" + ShipNumber(g, hauler.Id, ShipRole.Hauler), Strings.T("guide.route.edit"));
+            if (ui.RouteRes != cargo) return GuideTarget.Tap("route-res", Strings.F("guide.route.cargo", what));
             // Pick-up first: the delivery line skips whatever the pick-up holds, so it cannot reach the station from there.
-            if (ui.RouteFrom == 0) return GuideTarget.Tap("route-from", "Pick up at " + g.LocName(fromColony));
-            if (ui.RouteTo != 0) return GuideTarget.Tap("route-to", "Deliver to the station");
+            if (ui.RouteFrom == 0) return GuideTarget.Tap("route-from", Strings.F("guide.route.from", g.LocName(fromColony)));
+            if (ui.RouteTo != 0) return GuideTarget.Tap("route-to", Strings.T("guide.route.to"));
             if (ui.RouteFrom != fromColony && g.FindColony(fromColony) != null)
-                return GuideTarget.Tap("route-from", "Pick up at " + g.LocName(fromColony));
-            return GuideTarget.Tap("route-assign", "Assign the route to start hauling " + what);
+                return GuideTarget.Tap("route-from", Strings.F("guide.route.from", g.LocName(fromColony)));
+            return GuideTarget.Tap("route-assign", Strings.F("guide.route.assign", what));
         }
 
         private static GuideTarget StartResearch(GuideUi ui, ResearchDef def, Game g)
         {
-            if (ui.Tab != GuideTab.Research) return GuideTarget.Tap("tab-research", "Open the Research tab");
+            if (ui.Tab != GuideTab.Research) return GuideTarget.Tap("tab-research", Strings.T("guide.research.open_tab"));
             var needs = new List<string>();
-            if (g.State.ResearchData < def.CostData * Units.Data) needs.Add(def.CostData + " data");
-            if (g.State.Station.Alloy < def.CostAlloy * Units.Alloy) needs.Add(def.CostAlloy + " alloy at the station");
-            string when = needs.Count == 0 ? "" : " once you have " + string.Join(" and ", needs);
-            return GuideTarget.Tap("research-" + def.Id, "Start " + def.Name + " research" + when);
+            if (g.State.ResearchData < def.CostData * Units.Data) needs.Add(Strings.F("guide.research.need_data", def.CostData));
+            if (g.State.Station.Alloy < def.CostAlloy * Units.Alloy) needs.Add(Strings.F("guide.research.need_alloy", def.CostAlloy));
+            string name = Strings.ResearchName(def.Id);
+            return GuideTarget.Tap("research-" + def.Id, needs.Count == 0 ? Strings.F("guide.research.start", name)
+                : Strings.F("guide.research.start_when", name, string.Join(Strings.T("hud.common.and"), needs)));
         }
 
         // ------------------------------------------------------------------ navigation
@@ -428,15 +434,15 @@ namespace Frontier.Client
         {
             if (ui.ViewSystem != system && g.IsSystemUnlocked(system))
             {
-                if (ui.Tab == GuideTab.Command) return GuideTarget.Tap("cmd-system-" + system, "View the " + g.SystemName(system) + " system");
-                return GuideTarget.Tap("tab-command", "Open the Command tab to switch star systems");
+                if (ui.Tab == GuideTab.Command) return GuideTarget.Tap("cmd-system-" + system, Strings.F("guide.nav.view_system", g.SystemName(system)));
+                return GuideTarget.Tap("tab-command", Strings.T("guide.nav.command_systems"));
             }
-            if (ui.Tab != GuideTab.Map) return GuideTarget.Tap("tab-map", "Open the Map tab");
+            if (ui.Tab != GuideTab.Map) return GuideTarget.Tap("tab-map", Strings.T("guide.nav.open_map"));
             if (ui.GalaxyOpen)
                 return ui.SelectedStar >= 0
-                    ? GuideTarget.Tap("act-galaxy-close", "Go back to the " + g.SystemName(ui.ViewSystem) + " system")
-                    : GuideTarget.Tap("act-galaxy-back", "Go back to the " + g.SystemName(ui.ViewSystem) + " system");
-            if (ui.FocusedBody >= 0) return GuideTarget.Tap("act-back", "Return to the system view");
+                    ? GuideTarget.Tap("act-galaxy-close", Strings.F("guide.nav.back_to_system", g.SystemName(ui.ViewSystem)))
+                    : GuideTarget.Tap("act-galaxy-back", Strings.F("guide.nav.back_to_system", g.SystemName(ui.ViewSystem)));
+            if (ui.FocusedBody >= 0) return GuideTarget.Tap("act-back", Strings.T("guide.nav.return"));
             return null;
         }
 
@@ -446,21 +452,21 @@ namespace Frontier.Client
             int body = colony.BodyId;
             if (ui.Tab == GuideTab.Map && !ui.GalaxyOpen && ui.FocusedBody == body) return null;
             string name = g.BodyName(body);
-            if (ui.Tab == GuideTab.Colonies) return GuideTarget.Tap("colony-open-" + colony.Id, "Open your outpost on " + name);
+            if (ui.Tab == GuideTab.Colonies) return GuideTarget.Tap("colony-open-" + colony.Id, Strings.F("guide.nav.open_outpost", name));
             var nav = ToSystemView(g, ui, WorldGenerator.SystemOf(body));
             if (nav != null) return nav;
-            if (ui.SelectedBody == body) return GuideTarget.Tap("act-view-colony", "Open your outpost on " + name);
-            return GuideTarget.World(GuideKind.Body, body, -1, "Tap " + name + " to open your outpost", "Tap to open");
+            if (ui.SelectedBody == body) return GuideTarget.Tap("act-view-colony", Strings.F("guide.nav.open_outpost", name));
+            return GuideTarget.World(GuideKind.Body, body, -1, Strings.F("guide.nav.tap_outpost", name), Strings.T("guide.nav.tap_outpost_label"));
         }
 
         /// <summary>The tap that opens the galaxy map, or null when it is showing.</summary>
         private static GuideTarget ToGalaxy(GuideUi ui)
         {
-            if (ui.GalaxyOpen) return ui.Tab == GuideTab.Map ? null : GuideTarget.Tap("tab-map", "Open the Map tab");
+            if (ui.GalaxyOpen) return ui.Tab == GuideTab.Map ? null : GuideTarget.Tap("tab-map", Strings.T("guide.nav.open_map"));
             // The Galaxy map button sits under the system view only while nothing is selected.
-            if (ui.Tab == GuideTab.Map && ui.FocusedBody < 0 && ui.SelectedBody < 0) return GuideTarget.Tap("act-galaxy", "Open the galaxy map");
-            if (ui.Tab == GuideTab.Command) return GuideTarget.Tap("cmd-galaxy", "Open the galaxy map");
-            return GuideTarget.Tap("tab-command", "Open the Command tab to reach the galaxy map");
+            if (ui.Tab == GuideTab.Map && ui.FocusedBody < 0 && ui.SelectedBody < 0) return GuideTarget.Tap("act-galaxy", Strings.T("guide.nav.open_galaxy"));
+            if (ui.Tab == GuideTab.Command) return GuideTarget.Tap("cmd-galaxy", Strings.T("guide.nav.open_galaxy"));
+            return GuideTarget.Tap("tab-command", Strings.T("guide.nav.command_galaxy"));
         }
 
         // ------------------------------------------------------------------ helpers
@@ -600,12 +606,5 @@ namespace Frontier.Client
             }
             return lab ? "science" : refinery ? "industry" : "mining";
         }
-
-        private static string Article(string word)
-        {
-            return word.Length > 0 && "AEIOU".IndexOf(char.ToUpperInvariant(word[0])) >= 0 ? "an" : "a";
-        }
-
-        private static string Capital(string s) { return s.Length == 0 ? s : char.ToUpperInvariant(s[0]) + s.Substring(1); }
     }
 }

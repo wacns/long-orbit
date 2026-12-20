@@ -114,7 +114,9 @@ namespace Frontier.Core
     public sealed class FacilityDef
     {
         public FacilityType Type;
+        /// <summary>English name (the source of the English table). Show Strings.FacilityName instead.</summary>
         public string Name;
+        /// <summary>English description (the source of the English table). Show Strings.FacilityBlurb instead.</summary>
         public string Blurb;
         public long BaseCostCredits;
         public int CostGrowthPermille;
@@ -133,7 +135,9 @@ namespace Frontier.Core
     {
         public int Id;
         public ResearchBranch Branch;
+        /// <summary>English name (the source of the English table). Show Strings.ResearchName instead.</summary>
         public string Name;
+        /// <summary>English description (the source of the English table). Show Strings.ResearchBlurb instead.</summary>
         public string Blurb;
         public long CostData;
         public long CostAlloy;
@@ -146,12 +150,20 @@ namespace Frontier.Core
     public sealed class ContractDef
     {
         public int Index;
+        /// <summary>English title (the source of the English table). Show Strings.ContractTitle instead.</summary>
         public string Title;
+        /// <summary>English goal (the source of the English table). Show Strings.ContractGoal instead.</summary>
         public string Goal;
         public long RewardCredits;
         public long RewardData;
         /// <summary>True for the endless, generated goals that follow the last authored contract.</summary>
         public bool IsCommission;
+        /// <summary>String table key of a commission ("commission.alloy"); null for an authored contract ("contract.N").</summary>
+        public string TextKey;
+        /// <summary>A commission's round (0 for the first of its kind); its title gets a numeral after round 0.</summary>
+        public int Round;
+        /// <summary>A commission's target in display units, shown in its goal.</summary>
+        public long Target;
         /// <summary>Returns current progress and the target, both in display units.</summary>
         public Func<Game, long[]> Progress;
     }

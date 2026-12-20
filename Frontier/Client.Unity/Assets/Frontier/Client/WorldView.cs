@@ -453,7 +453,7 @@ namespace Frontier.Client
                 _station.position = StationPosition(seconds);
                 _station.rotation = Quaternion.Euler(12f, (float)(seconds * 9.0 % 360.0), 6f);
                 if (_app.FocusedBody < 0)
-                    Labels.Add(new WorldLabel { Id = "station", World = _station.position, Title = "Station", Tone = 3, Lift = 46 });
+                    Labels.Add(new WorldLabel { Id = "station", World = _station.position, Title = Strings.T("world.station"), Tone = 3, Lift = 46 });
             }
 
             UpdateShips(game, seconds);
@@ -802,12 +802,12 @@ namespace Frontier.Client
                 var label = new WorldLabel { Id = "body" + id, World = bv.Root.position + Vector3.up * radius * 1.15f, Title = bv.Layout.Name, Lift = 34 };
                 var mission = game.FindMissionForBody(id);
                 var colony = game.FindColonyOnBody(id);
-                if (mission != null && mission.State == MissionState.Traveling) { label.Sub = "Scout en route " + Format.Duration(mission.EndMs - _app.NowMs); label.Tone = 0; }
-                else if (mission != null) { label.Sub = "Survey ready"; label.Tone = 1; }
-                else if (state == null || !state.Surveyed) { label.Sub = "Unsurveyed"; label.Tone = 3; }
+                if (mission != null && mission.State == MissionState.Traveling) { label.Sub = Strings.F("world.scout_en_route", Format.Duration(mission.EndMs - _app.NowMs)); label.Tone = 0; }
+                else if (mission != null) { label.Sub = Strings.T("world.survey_ready"); label.Tone = 1; }
+                else if (state == null || !state.Surveyed) { label.Sub = Strings.T("body.unsurveyed"); label.Tone = 3; }
                 else if (colony != null) { label.Sub = TierName(colony.Tier); label.Tone = 2; }
                 else if (!state.Colonizable) { label.Sub = TypeName(state.Type); label.Tone = 3; }
-                else { label.Sub = TypeName(state.Type) + " - open"; label.Tone = 0; }
+                else { label.Sub = Strings.F("world.type_open", TypeName(state.Type)); label.Tone = 0; }
                 Labels.Add(label);
                 return;
             }
@@ -823,32 +823,35 @@ namespace Frontier.Client
                 if (Vector3.Dot(worldDir, toCam) < 0.15f) continue;
                 var f = game.FindFacility(col, site.Slot);
                 var label = new WorldLabel { Id = "site" + id + "_" + site.Slot, World = bv.Root.position + worldDir * radius * (1f + SiteScale * 1.45f), Lift = 6 };
-                if (site.Slot >= unlocked) { label.Title = "Locked"; label.Tone = 3; }
-                else if (f == null) { label.Title = "+ Build"; label.Tone = 1; }
-                else if (f.Level == 0) { label.Title = "Building " + Format.Duration(f.UpgradeEndMs - _app.NowMs); label.Tone = 0; }
+                if (site.Slot >= unlocked) { label.Title = Strings.T("world.site.locked"); label.Tone = 3; }
+                else if (f == null) { label.Title = Strings.T("world.site.build"); label.Tone = 1; }
+                else if (f.Level == 0) { label.Title = Strings.F("world.site.building", Format.Duration(f.UpgradeEndMs - _app.NowMs)); label.Tone = 0; }
                 else
                 {
-                    label.Title = game.Config.Facilities[f.Type].Name + " " + f.Level;
-                    if (f.UpgradeEndMs > 0) { label.Sub = "Upgrading " + Format.Duration(f.UpgradeEndMs - _app.NowMs); }
+                    label.Title = Strings.F("world.site.facility", Strings.FacilityName(f.Type), f.Level);
+                    if (f.UpgradeEndMs > 0) { label.Sub = Strings.F("world.site.upgrading", Format.Duration(f.UpgradeEndMs - _app.NowMs)); }
                     label.Tone = site.Slot == _app.SelectedSlot ? 2 : 0;
                 }
                 Labels.Add(label);
             }
         }
 
-        public static string TierName(int tier) { return tier == 1 ? "Outpost" : tier == 2 ? "Settlement" : "Colony"; }
+        public static string TierName(int tier) { return Strings.T("tier." + TierKey(tier)); }
+
+        /// <summary>"1" (outpost), "2" (settlement) or "3" (colony, also for anything past the last tier).</summary>
+        public static string TierKey(int tier) { return tier == 1 ? "1" : tier == 2 ? "2" : "3"; }
 
         public static string TypeName(BodyType t)
         {
             switch (t)
             {
-                case BodyType.Rocky: return "Rocky world";
-                case BodyType.Desert: return "Desert world";
-                case BodyType.Frozen: return "Frozen world";
-                case BodyType.Ocean: return "Ocean world";
-                case BodyType.Volcanic: return "Volcanic world";
-                case BodyType.GasGiant: return "Gas giant";
-                default: return "Unknown world";
+                case BodyType.Rocky: return Strings.T("body.type.rocky");
+                case BodyType.Desert: return Strings.T("body.type.desert");
+                case BodyType.Frozen: return Strings.T("body.type.frozen");
+                case BodyType.Ocean: return Strings.T("body.type.ocean");
+                case BodyType.Volcanic: return Strings.T("body.type.volcanic");
+                case BodyType.GasGiant: return Strings.T("body.type.gasgiant");
+                default: return Strings.T("body.type.unknown");
             }
         }
 

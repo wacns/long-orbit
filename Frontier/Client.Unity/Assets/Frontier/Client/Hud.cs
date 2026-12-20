@@ -10,7 +10,8 @@ namespace Frontier.Client
     /// Portrait HUD built in code with UI Toolkit. Panels are rebuilt only when the structure
     /// changes (a command, a finished job, a new selection); numbers and progress bars are kept
     /// current every frame by small updater callbacks, so buttons never vanish mid-press.
-    /// Text is English only in this slice; Arabic and mirrored layout are milestone M7.
+    /// Every player-facing text comes from the string table (Frontier.Core.Strings); English is the
+    /// only table in this release. Arabic text and the mirrored layout are milestone M7.
     /// </summary>
     public sealed partial class Hud : MonoBehaviour
     {
@@ -162,10 +163,10 @@ namespace Frontier.Client
         private string Cost(long credits, long alloy, long data)
         {
             var parts = new List<string>();
-            if (credits > 0) parts.Add(Format.Compact(credits, 1) + " cr");
-            if (alloy > 0) parts.Add(alloy + " alloy");
-            if (data > 0) parts.Add(data + " data");
-            return parts.Count == 0 ? "free" : string.Join(" + ", parts);
+            if (credits > 0) parts.Add(Strings.F("hud.cost.credits", Format.Compact(credits, 1)));
+            if (alloy > 0) parts.Add(Strings.F("hud.cost.alloy", alloy));
+            if (data > 0) parts.Add(Strings.F("hud.cost.data", data));
+            return parts.Count == 0 ? Strings.T("hud.cost.free") : string.Join(Strings.T("hud.cost.join"), parts);
         }
 
         private bool CanPay(long credits, long alloy, long data)
@@ -178,10 +179,10 @@ namespace Frontier.Client
         private void BuildResourceBar(VisualElement top)
         {
             var bar = Add(top, "resbar");
-            Resource(bar, "Credits", new Color(1f, 0.84f, 0.42f), () => Format.Amount(G.State.Credits, Res.Credits));
-            Resource(bar, "Ore", new Color(0.96f, 0.65f, 0.14f), () => Format.Amount(G.State.Station.Ore, Res.Ore));
-            Resource(bar, "Alloy", new Color(0.55f, 0.75f, 1f), () => Format.Amount(G.State.Station.Alloy, Res.Alloy));
-            Resource(bar, "Data", new Color(0.21f, 0.82f, 0.78f), () => Format.Amount(G.State.ResearchData, Res.Data));
+            Resource(bar, Strings.T("res.credits"), new Color(1f, 0.84f, 0.42f), () => Format.Amount(G.State.Credits, Res.Credits));
+            Resource(bar, Strings.T("res.ore"), new Color(0.96f, 0.65f, 0.14f), () => Format.Amount(G.State.Station.Ore, Res.Ore));
+            Resource(bar, Strings.T("res.alloy"), new Color(0.55f, 0.75f, 1f), () => Format.Amount(G.State.Station.Alloy, Res.Alloy));
+            Resource(bar, Strings.T("res.data"), new Color(0.21f, 0.82f, 0.78f), () => Format.Amount(G.State.ResearchData, Res.Data));
         }
 
         private readonly List<Action> _always = new List<Action>();
@@ -311,6 +312,20 @@ namespace Frontier.Client
             return _root.panel != null && root.width > 100 && root.height > 100 && tabs.height > 20 && tabs.yMax <= root.yMax + 2 && !float.IsNaN(tabs.y);
         }
 
+        /// <summary>
+        /// Texts of every label and button in the HUD (world labels and toasts included) that show a
+        /// missing string-table key ("[hud.something]"). Used by the scripted smoke run; empty when all is well.
+        /// </summary>
+        public List<string> FindMissingKeys()
+        {
+            var missing = new List<string>();
+            _root.Query<TextElement>().ForEach(e =>
+            {
+                if (StringTable.IsMissing(e.text) && !missing.Contains(e.text)) missing.Add(e.text);
+            });
+            return missing;
+        }
+
         /// <summary>True if an element with this name is in the HUD. Used by the scripted smoke run.</summary>
         public bool Has(string name) { return _root.Q(name) != null; }
 
@@ -336,26 +351,26 @@ namespace Frontier.Client
             var card = Add(_contractHost, "card card-gold");
             if (contract == null)
             {
-                Text(card, "ALL CONTRACTS COMPLETE", "eyebrow");
-                Text(card, "Every contract is fulfilled. Keep expanding your colonies; new contracts arrive with future updates.", "sub");
+                Text(card, Strings.T("hud.contract.all_done"), "eyebrow");
+                Text(card, Strings.T("hud.contract.all_done_text"), "sub");
                 return;
             }
             var head = Add(card, "row");
             Text(head, contract.IsCommission
-                ? "COMMISSION " + (contract.Index - G.Config.Contracts.Count + 1)
-                : "CONTRACT " + (contract.Index + 1) + " OF " + G.Config.Contracts.Count, "eyebrow");
-            Text(head, "Reward " + Cost(contract.RewardCredits, 0, contract.RewardData), "sub gold");
-            Text(card, contract.Title, "h2");
-            Text(card, contract.Goal, "sub");
+                ? Strings.F("hud.contract.commission", contract.Index - G.Config.Contracts.Count + 1)
+                : Strings.F("hud.contract.number", contract.Index + 1, G.Config.Contracts.Count), "eyebrow");
+            Text(head, Strings.F("hud.contract.reward", Cost(contract.RewardCredits, 0, contract.RewardData)), "sub gold");
+            Text(card, Strings.ContractTitle(contract), "h2");
+            Text(card, Strings.ContractGoal(contract), "sub");
 
             var row = Add(card, "row");
             var barHost = Add(row, "grow");
             Bar(barHost, "bar-gold", () => { var p = contract.Progress(G); return p[1] <= 0 ? 1f : (float)Math.Min(p[0], p[1]) / p[1]; });
             var count = Text(row, "", "sub");
             count.style.marginLeft = 14;
-            Live(count, () => { var p = contract.Progress(G); return Math.Min(p[0], p[1]) + " / " + p[1]; });
+            Live(count, () => { var p = contract.Progress(G); return Strings.F("hud.common.of_cap", Math.Min(p[0], p[1]), p[1]); });
 
-            var claim = Btn(card, "contract-claim", "Claim reward", "btn-gold", () => _app.Run(G.ClaimContract(Now), Sfx.Reward));
+            var claim = Btn(card, "contract-claim", Strings.T("hud.contract.claim"), "btn-gold", () => _app.Run(G.ClaimContract(Now), Sfx.Reward));
             _live.Add(() =>
             {
                 var show = G.ContractReady() ? DisplayStyle.Flex : DisplayStyle.None;
@@ -368,16 +383,17 @@ namespace Frontier.Client
         private void BuildTabs()
         {
             _tabbar.Clear();
-            TabButton(Tab.Map, "Map");
-            TabButton(Tab.Colonies, "Colonies");
-            TabButton(Tab.Fleet, "Fleet");
-            TabButton(Tab.Research, "Research");
-            TabButton(Tab.Command, "Command");
+            TabButton(Tab.Map, "map");
+            TabButton(Tab.Colonies, "colonies");
+            TabButton(Tab.Fleet, "fleet");
+            TabButton(Tab.Research, "research");
+            TabButton(Tab.Command, "command");
         }
 
-        private void TabButton(Tab tab, string text)
+        /// <summary>A bottom tab. The element name ("tab-map") is fixed; only the caption is translated.</summary>
+        private void TabButton(Tab tab, string id)
         {
-            var b = new Button(() => { AudioDirector.Fx(Sfx.Tap); _app.SetTab(tab); }) { text = text, name = "tab-" + text.ToLowerInvariant() };
+            var b = new Button(() => { AudioDirector.Fx(Sfx.Tap); _app.SetTab(tab); }) { text = Strings.T("hud.tab." + id), name = "tab-" + id };
             b.AddToClassList("tab");
             if (_app.Tab == tab) b.AddToClassList("tab-on");
             _tabbar.Add(b);
@@ -424,9 +440,9 @@ namespace Frontier.Client
             host.pickingMode = PickingMode.Ignore;
             host.style.alignItems = Align.Center;
             var system = G.GetSystem(_app.ViewSystem);
-            var hint = Text(host, G.SystemName(_app.ViewSystem) + " system  -  tap a world to inspect it", "hint");
+            var hint = Text(host, Strings.F("hud.map.hint", G.SystemName(_app.ViewSystem)), "hint");
             hint.pickingMode = PickingMode.Ignore;
-            var galaxy = Btn(host, "act-galaxy", "Galaxy map", "btn-small btn-ghost", () => _app.OpenGalaxy());
+            var galaxy = Btn(host, "act-galaxy", Strings.T("hud.map.galaxy"), "btn-small btn-ghost", () => _app.OpenGalaxy());
             galaxy.style.marginBottom = 14;
         }
 
@@ -438,10 +454,10 @@ namespace Frontier.Client
             host.pickingMode = PickingMode.Ignore;
             host.style.alignItems = Align.Center;
             int open = G.State.Systems.Count, sectors = G.Galaxy.SectorCount;
-            string across = sectors > 1 ? " across " + sectors + " sectors" : "";
-            var hint = Text(host, "Galaxy map  -  " + open + (open == 1 ? " system open" : " systems open") + across + ". Tap a star.", "hint");
+            string key = (open == 1 ? "hud.galaxy.hint_one" : "hud.galaxy.hint_many") + (sectors > 1 ? "_sectors" : "");
+            var hint = Text(host, Strings.F(key, open, sectors), "hint");
             hint.pickingMode = PickingMode.Ignore;
-            var back = Btn(host, "act-galaxy-back", "Back to " + G.SystemName(_app.ViewSystem), "btn-small btn-ghost", () => _app.CloseGalaxy());
+            var back = Btn(host, "act-galaxy-back", Strings.F("hud.galaxy.back", G.SystemName(_app.ViewSystem)), "btn-small btn-ghost", () => _app.CloseGalaxy());
             back.style.marginBottom = 14;
         }
 
@@ -454,19 +470,19 @@ namespace Frontier.Client
 
             var head = Add(sheet, "row");
             var title = Add(head, "row-left grow");
-            Text(title, state == StarState.Uncharted ? "Uncharted star" : node.Name, "h1");
-            Text(title, index == 0 ? "Home" : state == StarState.Open ? "Open" : state == StarState.Charted ? "Charted" : "Unknown", "chip");
-            Btn(head, "act-galaxy-close", "Back", "btn-ghost btn-small btn-inline", () => _app.CloseGalaxy());
+            Text(title, state == StarState.Uncharted ? Strings.T("hud.star.uncharted") : node.Name, "h1");
+            Text(title, Strings.T(index == 0 ? "hud.star.home" : state == StarState.Open ? "hud.star.open" : state == StarState.Charted ? "hud.star.charted" : "hud.star.unknown"), "chip");
+            Btn(head, "act-galaxy-close", Strings.T("hud.star.back"), "btn-ghost btn-small btn-inline", () => _app.CloseGalaxy());
 
             if (state == StarState.Uncharted)
             {
-                Text(sheet, "No jump lane from an open system reaches this star yet. Open one of its neighbours first.", "sub");
+                Text(sheet, Strings.T("hud.star.uncharted_text"), "sub");
                 return;
             }
 
             var system = G.GetSystem(index);
-            string where = map.SectorCount > 1 ? " in Sector " + (map.SectorOf(index) + 1) : "";
-            Text(sheet, WorldView.StarKindName(node.StarKind) + " with " + system.Layout.Bodies.Count + " worlds" + where + ".", "sub");
+            Text(sheet, Strings.F(map.SectorCount > 1 ? "hud.star.summary_sector" : "hud.star.summary",
+                WorldView.StarKindName(node.StarKind), system.Layout.Bodies.Count, map.SectorOf(index) + 1), "sub");
 
             if (state == StarState.Open)
             {
@@ -478,9 +494,9 @@ namespace Frontier.Client
                     if (G.FindColonyOnBody(b.Id) != null) colonies++;
                 }
                 var stats = Add(sheet, "inner");
-                StatRow(stats, "Worlds surveyed", surveyed + " of " + system.Layout.Bodies.Count);
-                StatRow(stats, "Colonies", colonies.ToString());
-                Btn(sheet, "act-open-system", "Open " + node.Name, "btn-primary", () => _app.OpenSystem(index));
+                StatRow(stats, Strings.T("hud.star.surveyed"), Strings.F("hud.star.surveyed_value", surveyed, system.Layout.Bodies.Count));
+                StatRow(stats, Strings.T("hud.star.colonies"), colonies.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                Btn(sheet, "act-open-system", Strings.F("hud.common.open_named", node.Name), "btn-primary", () => _app.OpenSystem(index));
                 return;
             }
 
@@ -488,21 +504,21 @@ namespace Frontier.Client
             if (mission != null && mission.State == MissionState.Traveling)
             {
                 var status = Text(sheet, "", "sub");
-                Live(status, () => "Scout jumping. Arrives in " + Format.Duration(mission.EndMs - Now));
+                Live(status, () => Strings.F("hud.star.jumping", Format.Duration(mission.EndMs - Now)));
                 Bar(sheet, "", () => Mathf.InverseLerp(mission.StartMs, mission.EndMs, Now));
                 return;
             }
             if (mission != null)
             {
-                Text(sheet, "The scout has charted a safe approach. Collect its findings to open the system.", "sub");
+                Text(sheet, Strings.T("hud.star.charted_ready"), "sub");
                 int missionId = mission.Id;
-                Btn(sheet, "act-claim-jump", "Open " + node.Name, "btn-gold", () => _app.Run(G.ClaimMission(missionId, Now)));
+                Btn(sheet, "act-claim-jump", Strings.F("hud.common.open_named", node.Name), "btn-gold", () => _app.Run(G.ClaimMission(missionId, Now)));
                 return;
             }
             if (!G.IsResearched(GameConfig.ResearchJumpDrive))
             {
-                Text(sheet, "Scouts need the Jump Drive to travel between stars.", "sub warn");
-                Btn(sheet, "act-goto-research", "Open research", "btn-ghost btn-small", () => _app.SetTab(Tab.Research));
+                Text(sheet, Strings.T("hud.star.needs_jump_drive"), "sub warn");
+                Btn(sheet, "act-goto-research", Strings.T("hud.common.open_research"), "btn-ghost btn-small", () => _app.SetTab(Tab.Research));
                 return;
             }
 
@@ -510,18 +526,17 @@ namespace Frontier.Client
             int sectorNumber = map.SectorOf(index) + 1;
             if (gate && !G.HasSectorGates())
             {
-                Text(sheet, "This star lies across a sector gate. Scouts need the Sector Gate research to cross into Sector " + sectorNumber + ".", "sub warn");
-                Btn(sheet, "act-goto-research", "Open research", "btn-ghost btn-small", () => _app.SetTab(Tab.Research));
+                Text(sheet, Strings.F("hud.star.needs_gate", sectorNumber), "sub warn");
+                Btn(sheet, "act-goto-research", Strings.T("hud.common.open_research"), "btn-ghost btn-small", () => _app.SetTab(Tab.Research));
                 return;
             }
 
             long credits = G.JumpCostCredits(index), alloy = G.JumpCostAlloy(index);
             if (gate)
-                Text(sheet, "A gate jump crosses into Sector " + sectorNumber + " and opens this system. It costs " + G.Config.GateCostMultiplier
-                    + " times a normal jump and takes " + Format.Duration(G.Config.GateExtraSeconds * 1000L) + " longer.", "sub");
+                Text(sheet, Strings.F("hud.star.gate_text", sectorNumber, G.Config.GateCostMultiplier, Format.Duration(G.Config.GateExtraSeconds * 1000L)), "sub");
             else
-                Text(sheet, "A jump expedition opens this system so your scouts can survey its worlds. It also brings back research data.", "sub");
-            var jump = Btn(sheet, "act-jump", (gate ? "Jump through the gate  -  " : "Send jump expedition  -  ") + Cost(credits, alloy, 0) + "  -  " + Format.Duration(G.JumpSeconds(index) * 1000L), "btn-primary",
+                Text(sheet, Strings.T("hud.star.jump_text"), "sub");
+            var jump = Btn(sheet, "act-jump", Strings.F(gate ? "hud.star.gate_button" : "hud.star.jump_button", Cost(credits, alloy, 0), Format.Duration(G.JumpSeconds(index) * 1000L)), "btn-primary",
                 () => _app.Run(G.StartJump(index, Now), Sfx.Launch));
             var reason = Text(sheet, "", "sub warn");
             _live.Add(() =>
@@ -530,8 +545,8 @@ namespace Frontier.Client
                 bool allowed = G.CanJumpTo(index, out why);
                 bool ok = allowed && CanPay(credits, alloy, 0);
                 if (jump.enabledSelf != ok) jump.SetEnabled(ok);
-                string text = !allowed ? (why == Err.Busy ? "All your scouts are busy." : Format.ErrorText(why))
-                    : !CanPay(credits, alloy, 0) ? "Not enough credits or alloy yet." : "";
+                string text = !allowed ? (why == Err.Busy ? Strings.T("hud.common.scouts_busy") : Format.ErrorText(why))
+                    : !CanPay(credits, alloy, 0) ? Strings.T("hud.star.cannot_pay") : "";
                 if (reason.text != text) reason.text = text;
             });
         }
@@ -542,13 +557,13 @@ namespace Frontier.Client
         {
             switch (t)
             {
-                case BodyType.Rocky: return "Rich, easy ore. Weak sunlight means more generators.";
-                case BodyType.Desert: return "Blazing sun makes power cheap. Thin ore deposits.";
-                case BodyType.Frozen: return "Cold and dim, but its ice cores boost laboratories by 50%.";
-                case BodyType.Ocean: return "Gentle and roomy: five building sites and a 20% lab bonus. Little ore.";
-                case BodyType.Volcanic: return "The richest ore and 30% faster smelting, but everything draws 30% more power.";
-                case BodyType.GasGiant: return "No surface to build on. Orbital platforms arrive in a later update.";
-                default: return "Nothing is known about this world yet.";
+                case BodyType.Rocky: return Strings.T("body.blurb.rocky");
+                case BodyType.Desert: return Strings.T("body.blurb.desert");
+                case BodyType.Frozen: return Strings.T("body.blurb.frozen");
+                case BodyType.Ocean: return Strings.T("body.blurb.ocean");
+                case BodyType.Volcanic: return Strings.T("body.blurb.volcanic");
+                case BodyType.GasGiant: return Strings.T("body.blurb.gasgiant");
+                default: return Strings.T("body.blurb.unknown");
             }
         }
 
@@ -562,28 +577,28 @@ namespace Frontier.Client
 
             var head = Add(sheet, "row");
             Text(head, layout.Name, "h1");
-            Text(head, body.Surveyed ? WorldView.TypeName(body.Type) : "Unsurveyed", "chip");
+            Text(head, body.Surveyed ? WorldView.TypeName(body.Type) : Strings.T("body.unsurveyed"), "chip");
 
             if (!body.Surveyed)
             {
                 if (mission == null)
                 {
-                    Text(sheet, "Nothing is known about this world yet. A scout survey reveals its deposits, sunlight and building sites, and brings back research data.", "sub");
-                    var send = Btn(sheet, "act-survey", "Send scout  -  " + G.SurveySeconds(bodyId) + "s", "btn-primary", () => _app.Run(G.StartSurvey(bodyId, Now), Sfx.Launch));
+                    Text(sheet, Strings.T("hud.body.unknown_text"), "sub");
+                    var send = Btn(sheet, "act-survey", Strings.F("hud.body.send_scout", G.SurveySeconds(bodyId)), "btn-primary", () => _app.Run(G.StartSurvey(bodyId, Now), Sfx.Launch));
                     EnableWhen(send, () => G.IdleScout() != null);
                     var busy = Text(sheet, "", "sub warn");
-                    Live(busy, () => G.IdleScout() == null ? "All your scouts are busy." : "");
+                    Live(busy, () => G.IdleScout() == null ? Strings.T("hud.common.scouts_busy") : "");
                 }
                 else if (mission.State == MissionState.Traveling)
                 {
                     var status = Text(sheet, "", "sub");
-                    Live(status, () => "Scout en route. Arrives in " + Format.Duration(mission.EndMs - Now));
+                    Live(status, () => Strings.F("hud.body.en_route", Format.Duration(mission.EndMs - Now)));
                     Bar(sheet, "", () => Mathf.InverseLerp(mission.StartMs, mission.EndMs, Now));
                 }
                 else
                 {
-                    Text(sheet, "The scout is in orbit and has finished scanning.", "sub");
-                    Btn(sheet, "act-claim-survey", "Collect survey results", "btn-gold", () => _app.Run(G.ClaimMission(mission.Id, Now)));
+                    Text(sheet, Strings.T("hud.body.in_orbit"), "sub");
+                    Btn(sheet, "act-claim-survey", Strings.T("hud.common.collect_survey"), "btn-gold", () => _app.Run(G.ClaimMission(mission.Id, Now)));
                 }
                 return;
             }
@@ -592,23 +607,23 @@ namespace Frontier.Client
             if (body.Colonizable)
             {
                 var stats = Add(sheet, "inner");
-                StatRow(stats, "Ore richness", Format.Percent(body.OreRichness), body.OreRichness >= 1200 ? "good" : body.OreRichness < 800 ? "warn" : null);
-                StatRow(stats, "Sunlight", Format.Percent(body.Solar), body.Solar >= 1200 ? "good" : body.Solar < 800 ? "warn" : null);
-                StatRow(stats, "Building sites", body.Slots.ToString());
+                StatRow(stats, Strings.T("hud.body.ore_richness"), Format.Percent(body.OreRichness), body.OreRichness >= 1200 ? "good" : body.OreRichness < 800 ? "warn" : null);
+                StatRow(stats, Strings.T("hud.body.sunlight"), Format.Percent(body.Solar), body.Solar >= 1200 ? "good" : body.Solar < 800 ? "warn" : null);
+                StatRow(stats, Strings.T("hud.body.sites"), body.Slots.ToString(System.Globalization.CultureInfo.InvariantCulture));
             }
 
             if (colony != null)
             {
-                Btn(sheet, "act-view-colony", "View " + WorldView.TierName(colony.Tier).ToLowerInvariant(), "btn-primary", () => _app.FocusBody(bodyId));
+                Btn(sheet, "act-view-colony", Strings.T("hud.body.view_tier." + WorldView.TierKey(colony.Tier)), "btn-primary", () => _app.FocusBody(bodyId));
             }
             else if (body.Colonizable)
             {
                 long credits = G.Config.OutpostCostCredits(G.State.Colonies.Count), alloy = G.Config.OutpostCostAlloy(G.State.Colonies.Count);
                 if (G.State.Colonies.Count >= G.MaxColonies())
-                    Text(sheet, "You already run the maximum of " + G.MaxColonies() + " colonies.", "sub warn");
+                    Text(sheet, Strings.F("hud.body.max_colonies", G.MaxColonies()), "sub warn");
                 else
                 {
-                    var b = Btn(sheet, "act-outpost", "Establish outpost  -  " + Cost(credits, alloy, 0), "btn-amber", () => _app.Run(G.EstablishOutpost(bodyId, Now)));
+                    var b = Btn(sheet, "act-outpost", Strings.F("hud.body.establish", Cost(credits, alloy, 0)), "btn-amber", () => _app.Run(G.EstablishOutpost(bodyId, Now)));
                     EnableWhen(b, () => CanPay(credits, alloy, 0));
                 }
             }
@@ -622,18 +637,18 @@ namespace Frontier.Client
             long output = G.Config.Output(def, level);
             switch (type)
             {
-                case FacilityType.Generator: return Format.Compact(output * body.Solar / 1000, 1000) + " power";
-                case FacilityType.Extractor: return Format.PerMinute(output * body.OreRichness / 1000, Res.Ore) + " ore";
-                case FacilityType.Refinery: return Format.PerMinute(output * body.RefineBonus / 1000 * G.Config.RefineRatio, Res.Alloy) + " alloy";
-                case FacilityType.Laboratory: return Format.PerMinute(output * body.LabBonus / 1000, Res.Data) + " data";
-                default: return "+" + (G.Config.DepotOrePerLevel * level) + " ore, +" + (G.Config.DepotAlloyPerLevel * level) + " alloy storage";
+                case FacilityType.Generator: return Strings.F("hud.stat.power", Format.Compact(output * body.Solar / 1000, 1000));
+                case FacilityType.Extractor: return Strings.F("hud.stat.ore", Format.PerMinute(output * body.OreRichness / 1000, Res.Ore));
+                case FacilityType.Refinery: return Strings.F("hud.stat.alloy", Format.PerMinute(output * body.RefineBonus / 1000 * G.Config.RefineRatio, Res.Alloy));
+                case FacilityType.Laboratory: return Strings.F("hud.stat.data", Format.PerMinute(output * body.LabBonus / 1000, Res.Data));
+                default: return Strings.F("hud.stat.depot", G.Config.DepotOrePerLevel * level, G.Config.DepotAlloyPerLevel * level);
             }
         }
 
         private string PowerNeed(FacilityType type, int level, BodyState body)
         {
             long p = G.Config.Power(G.Config.Facilities[type], level) * body.PowerUpkeep / 1000;
-            return p == 0 ? "no power needed" : "uses " + Format.Compact(p, 1000) + " power";
+            return p == 0 ? Strings.T("hud.stat.no_power") : Strings.F("hud.stat.uses_power", Format.Compact(p, 1000));
         }
 
         private void BuildColonyView(VisualElement sheet, int bodyId)
@@ -647,89 +662,93 @@ namespace Frontier.Client
             var title = Add(head, "row-left grow");
             Text(title, G.BodyName(bodyId), "h1");
             Text(title, WorldView.TierName(colony.Tier), "chip");
-            Btn(head, "act-back", "System view", "btn-ghost btn-small btn-inline", () => _app.BackToSystem());
+            Btn(head, "act-back", Strings.T("hud.colony.system_view"), "btn-ghost btn-small btn-inline", () => _app.BackToSystem());
 
             if (_app.SelectedSlot >= 0) { BuildSlot(sheet, colony, body, _app.SelectedSlot); return; }
 
-            Text(sheet, WorldView.TypeName(body.Type) + ". Tap a site on the planet to build or upgrade.", "sub");
+            Text(sheet, Strings.F("hud.colony.tap_site", WorldView.TypeName(body.Type)), "sub");
 
             // Power
             var power = Add(sheet, "inner");
             var powerRow = Add(power, "row");
-            Text(powerRow, "Power", "h2");
+            Text(powerRow, Strings.T("hud.colony.power"), "h2");
             var powerText = Text(powerRow, "", "sub");
             Live(powerText, () =>
             {
                 var p = G.Plan.FindColony(colonyId);
                 if (p == null) return "";
-                string t = Format.Compact(p.PowerSupply, 1000) + " made / " + Format.Compact(p.PowerDemand, 1000) + " needed";
-                return p.PowerPermille < 1000 ? t + "  -  machines at " + Format.Percent(p.PowerPermille) : t;
+                string made = Format.Compact(p.PowerSupply, 1000), needed = Format.Compact(p.PowerDemand, 1000);
+                return p.PowerPermille < 1000 ? Strings.F("hud.colony.power_short", made, needed, Format.Percent(p.PowerPermille))
+                                              : Strings.F("hud.colony.power_line", made, needed);
             });
             Bar(power, "bar-gold", () => { var p = G.Plan.FindColony(colonyId); return p == null || p.PowerDemand == 0 ? 1f : Mathf.Min(1f, (float)p.PowerSupply / p.PowerDemand); });
 
             // Production and storage, with the current bottleneck in plain words.
             var prod = Add(sheet, "inner");
             var oreRow = Add(prod, "row");
-            Text(oreRow, "Ore", "h2");
+            Text(oreRow, Strings.T("res.ore"), "h2");
             var oreText = Text(oreRow, "", "sub");
-            Live(oreText, () => Format.Amount(colony.Inv.Ore, Res.Ore) + " / " + Format.Amount(G.LocCap(colonyId, Res.Ore), Res.Ore));
+            Live(oreText, () => Strings.F("hud.common.of_cap", Format.Amount(colony.Inv.Ore, Res.Ore), Format.Amount(G.LocCap(colonyId, Res.Ore), Res.Ore)));
             Bar(prod, "bar-amber", () => Ratio(colony.Inv.Ore, G.LocCap(colonyId, Res.Ore)));
             var oreStatus = Text(prod, "", "sub");
             Live(oreStatus, () =>
             {
                 var p = G.Plan.FindColony(colonyId);
-                if (p == null || p.ExtractRate == 0) return "No extractor running yet.";
-                string t = "Mining " + Format.PerMinute(p.LastExtract, Res.Ore) + " of " + Format.PerMinute(p.ExtractRate, Res.Ore);
-                return p.ExtractLimit == LimitReason.StorageFull ? t + "  -  storage full, haul ore away faster" : t;
+                if (p == null || p.ExtractRate == 0) return Strings.T("hud.colony.no_extractor");
+                return Strings.F(p.ExtractLimit == LimitReason.StorageFull ? "hud.colony.mining_full" : "hud.colony.mining",
+                    Format.PerMinute(p.LastExtract, Res.Ore), Format.PerMinute(p.ExtractRate, Res.Ore));
             });
 
             var alloyRow = Add(prod, "row");
             alloyRow.style.marginTop = 10;
-            Text(alloyRow, "Alloy", "h2");
+            Text(alloyRow, Strings.T("res.alloy"), "h2");
             var alloyText = Text(alloyRow, "", "sub");
-            Live(alloyText, () => Format.Amount(colony.Inv.Alloy, Res.Alloy) + " / " + Format.Amount(G.LocCap(colonyId, Res.Alloy), Res.Alloy));
+            Live(alloyText, () => Strings.F("hud.common.of_cap", Format.Amount(colony.Inv.Alloy, Res.Alloy), Format.Amount(G.LocCap(colonyId, Res.Alloy), Res.Alloy)));
             Bar(prod, "bar-steel", () => Ratio(colony.Inv.Alloy, G.LocCap(colonyId, Res.Alloy)));
             var alloyStatus = Text(prod, "", "sub");
             Live(alloyStatus, () =>
             {
                 var p = G.Plan.FindColony(colonyId);
-                if (p == null || p.RefineOutRate == 0) return "No refinery running yet.";
-                string t = "Smelting " + Format.PerMinute(p.LastRefineOut, Res.Alloy) + " of " + Format.PerMinute(p.RefineOutRate, Res.Alloy);
-                if (p.RefineLimit == LimitReason.NoInput) return t + "  -  short of ore";
-                if (p.RefineLimit == LimitReason.OutputFull) return t + "  -  alloy storage full";
-                return t;
+                if (p == null || p.RefineOutRate == 0) return Strings.T("hud.colony.no_refinery");
+                string key = p.RefineLimit == LimitReason.NoInput ? "hud.colony.smelting_short"
+                           : p.RefineLimit == LimitReason.OutputFull ? "hud.colony.smelting_full" : "hud.colony.smelting";
+                return Strings.F(key, Format.PerMinute(p.LastRefineOut, Res.Alloy), Format.PerMinute(p.RefineOutRate, Res.Alloy));
             });
             var labStatus = Text(prod, "", "sub");
-            Live(labStatus, () => { var p = G.Plan.FindColony(colonyId); return p != null && p.LabRate > 0 ? "Research " + Format.PerMinute(p.LabRate, Res.Data) + " data" : ""; });
+            Live(labStatus, () => { var p = G.Plan.FindColony(colonyId); return p != null && p.LabRate > 0 ? Strings.F("hud.colony.lab", Format.PerMinute(p.LabRate, Res.Data)) : ""; });
 
             // Focus
             var focus = Add(sheet, "inner");
-            Text(focus, "Colony focus", "h2");
-            string focusRule = "+" + G.Config.FocusBonusPermille / 10 + "% to the chosen work, -" + G.Config.FocusPenaltyPermille / 10 + "% to the other two.";
-            Text(focus, colony.Focus == Focus.None ? "Pick a speciality: " + focusRule + " The first choice is free."
-                                                   : focusRule + " Changing costs " + G.Config.FocusChangeCost + " cr.", "sub");
+            Text(focus, Strings.T("hud.colony.focus"), "h2");
+            string focusRule = Strings.F("hud.colony.focus_rule", G.Config.FocusBonusPermille / 10, G.Config.FocusPenaltyPermille / 10);
+            Text(focus, colony.Focus == Focus.None ? Strings.F("hud.colony.focus_first", focusRule)
+                                                   : Strings.F("hud.colony.focus_change", focusRule, G.Config.FocusChangeCost), "sub");
             var focusRow = Add(focus, "row");
-            FocusButton(focusRow, colony, Focus.Mining, "Mining");
-            FocusButton(focusRow, colony, Focus.Industry, "Industry");
-            FocusButton(focusRow, colony, Focus.Science, "Science");
+            FocusButton(focusRow, colony, Focus.Mining);
+            FocusButton(focusRow, colony, Focus.Industry);
+            FocusButton(focusRow, colony, Focus.Science);
 
             if (colony.Tier < G.Config.MaxTier)
             {
                 long credits = G.Config.TierCostCredits[colony.Tier + 1], alloy = G.Config.TierCostAlloy[colony.Tier + 1];
                 int nextSlots = Math.Min(G.Config.TierSlots[colony.Tier + 1], body.Slots);
-                string gain = nextSlots > G.UnlockedSlots(colony) ? "one more building site and more storage" : "more storage";
-                var up = Option(sheet, "act-tier", "Grow to " + WorldView.TierName(colony.Tier + 1) + "  -  " + Cost(credits, alloy, 0), "Adds " + gain + ".", "btn-amber", () => _app.Run(G.UpgradeTier(colonyId, Now)));
+                string gain = Strings.T(nextSlots > G.UnlockedSlots(colony) ? "hud.colony.grow_site" : "hud.colony.grow_storage");
+                var up = Option(sheet, "act-tier", Strings.F("hud.colony.grow", WorldView.TierName(colony.Tier + 1), Cost(credits, alloy, 0)), gain, "btn-amber", () => _app.Run(G.UpgradeTier(colonyId, Now)));
                 EnableWhen(up, () => CanPay(credits, alloy, 0));
             }
         }
 
+        /// <summary>"focus.mining", "focus.industry", "focus.science".</summary>
+        private static string FocusKey(Focus focus) { return "focus." + focus.ToString().ToLowerInvariant(); }
+
         private static float Ratio(long value, long cap) { return cap <= 0 ? 0f : Mathf.Clamp01((float)((double)value / cap)); }
 
-        private void FocusButton(VisualElement row, Colony colony, Focus focus, string text)
+        /// <summary>A focus button. The element name ("focus-mining") comes from the enum; only the caption is translated.</summary>
+        private void FocusButton(VisualElement row, Colony colony, Focus focus)
         {
             bool on = colony.Focus == focus;
             int id = colony.Id;
-            var b = Btn(row, "focus-" + text.ToLowerInvariant(), text, "btn-small btn-flex " + (on ? "btn-on" : "btn-ghost"), () => _app.Run(G.SetFocus(id, focus, Now)));
+            var b = Btn(row, "focus-" + focus.ToString().ToLowerInvariant(), Strings.T(FocusKey(focus)), "btn-small btn-flex " + (on ? "btn-on" : "btn-ghost"), () => _app.Run(G.SetFocus(id, focus, Now)));
             b.SetEnabled(!on);
         }
 
@@ -737,34 +756,38 @@ namespace Frontier.Client
         {
             int colonyId = colony.Id;
             if (_confirmDemolishSlot != slot) _confirmDemolishSlot = -1;
-            var back = Btn(sheet, "act-slot-back", "Back to colony overview", "btn-ghost btn-small", () => _app.SelectSlot(-1));
+            var back = Btn(sheet, "act-slot-back", Strings.T("hud.slot.back"), "btn-ghost btn-small", () => _app.SelectSlot(-1));
             back.style.alignSelf = Align.FlexStart;
 
             if (slot >= G.UnlockedSlots(colony))
             {
-                Text(sheet, "Site " + (slot + 1) + " is locked", "h2");
-                Text(sheet, "Grow the colony to its next tier to open this site.", "sub");
+                Text(sheet, Strings.F("hud.slot.locked", slot + 1), "h2");
+                Text(sheet, Strings.T("hud.slot.locked_text"), "sub");
                 return;
             }
 
             var f = G.FindFacility(colony, slot);
             if (f == null)
             {
-                Text(sheet, "Site " + (slot + 1) + "  -  choose what to build", "h2");
+                Text(sheet, Strings.F("hud.slot.choose", slot + 1), "h2");
                 foreach (var type in new[] { FacilityType.Generator, FacilityType.Extractor, FacilityType.Refinery, FacilityType.Laboratory, FacilityType.Depot })
                 {
                     var def = G.Config.Facilities[type];
                     long credits = G.FacilityCostCredits(def, 1);
-                    string detail = def.Blurb + "  " + FacilityStat(type, 1, body) + ", " + PowerNeed(type, 1, body) + ".";
+                    string name = Strings.FacilityName(type);
+                    string detail = Strings.F("hud.slot.option_detail", Strings.FacilityBlurb(type), FacilityStat(type, 1, body), PowerNeed(type, 1, body));
                     var kind = type;
                     if (!G.IsFacilityUnlocked(type))
                     {
                         // Opening guard: only the two starter facilities until the first contracts are done.
-                        var locked = Option(sheet, "build-" + type, def.Name + "  -  locked", "Available once you claim the \"Power Up\" contract. Start with a Generator and an Extractor.", "btn-ghost", () => { });
+                        // The opening guard lifts when the contract before StarterOnlyUntilContract ("Power Up") is claimed.
+                        string unlockedBy = Strings.ContractTitle(G.Config.Contracts[Math.Max(0, Math.Min(G.Config.StarterOnlyUntilContract, G.Config.Contracts.Count) - 1)]);
+                        var locked = Option(sheet, "build-" + type, Strings.F("hud.slot.option_locked", name),
+                            Strings.F("hud.slot.option_locked_detail", unlockedBy, Strings.FacilityWithArticle(FacilityType.Generator), Strings.FacilityWithArticle(FacilityType.Extractor)), "btn-ghost", () => { });
                         locked.SetEnabled(false);
                         continue;
                     }
-                    var b = Option(sheet, "build-" + type, def.Name + "  -  " + Cost(credits, 0, 0) + "  -  " + Format.Duration(G.BuildMs(def, 1)), detail,
+                    var b = Option(sheet, "build-" + type, Strings.F("hud.slot.option", name, Cost(credits, 0, 0), Format.Duration(G.BuildMs(def, 1))), detail,
                         type == FacilityType.Laboratory ? "btn-primary" : "", () => _app.Run(G.Build(colonyId, slot, kind, Now)));
                     EnableWhen(b, () => CanPay(credits, 0, 0));
                 }
@@ -772,34 +795,35 @@ namespace Frontier.Client
             }
 
             var fdef = G.Config.Facilities[f.Type];
-            Text(sheet, fdef.Name + (f.Level > 0 ? "  -  level " + f.Level : ""), "h2");
-            Text(sheet, fdef.Blurb, "sub");
+            Text(sheet, f.Level > 0 ? Strings.F("hud.slot.title_level", Strings.FacilityName(f.Type), f.Level) : Strings.FacilityName(f.Type), "h2");
+            Text(sheet, Strings.FacilityBlurb(f.Type), "sub");
 
             if (f.UpgradeEndMs > 0)
             {
                 long total = G.BuildMs(fdef, f.Level + 1);
                 var status = Text(sheet, "", "sub warn");
-                Live(status, () => (f.Level == 0 ? "Under construction. Ready in " : "Upgrading to level " + (f.Level + 1) + ". Ready in ") + Format.Duration(f.UpgradeEndMs - Now));
+                Live(status, () => f.Level == 0 ? Strings.F("hud.slot.constructing", Format.Duration(f.UpgradeEndMs - Now))
+                                                : Strings.F("hud.common.upgrading", f.Level + 1, Format.Duration(f.UpgradeEndMs - Now)));
                 Bar(sheet, "bar-amber", () => 1f - Mathf.Clamp01((float)(f.UpgradeEndMs - Now) / Mathf.Max(1, total)));
             }
             if (f.Level > 0)
             {
                 var stats = Add(sheet, "inner");
-                StatRow(stats, "Now", FacilityStat(f.Type, f.Level, body) + ", " + PowerNeed(f.Type, f.Level, body));
-                if (f.Level < fdef.MaxLevel) StatRow(stats, "Level " + (f.Level + 1), FacilityStat(f.Type, f.Level + 1, body) + ", " + PowerNeed(f.Type, f.Level + 1, body), "good");
+                StatRow(stats, Strings.T("hud.slot.now"), Strings.F("hud.stat.line", FacilityStat(f.Type, f.Level, body), PowerNeed(f.Type, f.Level, body)));
+                if (f.Level < fdef.MaxLevel) StatRow(stats, Strings.F("hud.slot.level", f.Level + 1), Strings.F("hud.stat.line", FacilityStat(f.Type, f.Level + 1, body), PowerNeed(f.Type, f.Level + 1, body)), "good");
             }
             if (f.UpgradeEndMs == 0 && f.Level < fdef.MaxLevel)
             {
                 int target = f.Level + 1;
                 long credits = G.FacilityCostCredits(fdef, target), alloy = G.Config.CostAlloy(fdef, target);
-                var up = Btn(sheet, "act-upgrade", "Upgrade  -  " + Cost(credits, alloy, 0) + "  -  " + Format.Duration(G.BuildMs(fdef, target)), "btn-amber", () => _app.Run(G.Upgrade(colonyId, slot, Now)));
+                var up = Btn(sheet, "act-upgrade", Strings.F("hud.slot.upgrade", Cost(credits, alloy, 0), Format.Duration(G.BuildMs(fdef, target))), "btn-amber", () => _app.Run(G.Upgrade(colonyId, slot, Now)));
                 EnableWhen(up, () => CanPay(credits, alloy, 0));
             }
-            else if (f.Level >= fdef.MaxLevel) Text(sheet, "Maximum level reached.", "sub good");
+            else if (f.Level >= fdef.MaxLevel) Text(sheet, Strings.T("hud.slot.max_level"), "sub good");
 
             if (_confirmDemolishSlot == slot)
             {
-                Btn(sheet, "act-demolish-confirm", "Confirm: demolish with no refund", "btn-ghost warn", () =>
+                Btn(sheet, "act-demolish-confirm", Strings.T("hud.slot.demolish_confirm"), "btn-ghost warn", () =>
                 {
                     _confirmDemolishSlot = -1;
                     _app.Run(G.Demolish(colonyId, slot, Now));
@@ -807,7 +831,7 @@ namespace Frontier.Client
             }
             else
             {
-                Btn(sheet, "act-demolish", "Demolish to free this site", "btn-ghost btn-small", () => { _confirmDemolishSlot = slot; _app.StructureVersion++; });
+                Btn(sheet, "act-demolish", Strings.T("hud.slot.demolish"), "btn-ghost btn-small", () => { _confirmDemolishSlot = slot; _app.StructureVersion++; });
             }
         }
 
@@ -815,11 +839,11 @@ namespace Frontier.Client
 
         private void BuildColonies(VisualElement sheet)
         {
-            Text(sheet, "Colonies", "h1");
-            Text(sheet, G.State.Colonies.Count + " of " + G.MaxColonies() + " colony slots in use", "sub");
+            Text(sheet, Strings.T("hud.colonies.title"), "h1");
+            Text(sheet, Strings.F("hud.colonies.slots", G.State.Colonies.Count, G.MaxColonies()), "sub");
             if (G.State.Colonies.Count == 0)
             {
-                Text(sheet, "No colonies yet. Send your scout to survey a world, then establish an outpost there.", "body");
+                Text(sheet, Strings.T("hud.colonies.none"), "body");
                 return;
             }
             foreach (var colony in G.State.Colonies)
@@ -831,12 +855,12 @@ namespace Frontier.Client
                 var left = Add(head, "row-left grow");
                 Text(left, G.BodyName(bodyId), "h2");
                 Text(left, WorldView.TierName(colony.Tier), "chip");
-                if (colony.Focus != Focus.None) Text(left, colony.Focus.ToString(), "chip");
-                Btn(head, "colony-open-" + colonyId, "Open", "btn-primary btn-small btn-inline", () => _app.FocusBody(bodyId));
-                Text(card, WorldView.TypeName(body.Type) + " in the " + G.SystemName(WorldGenerator.SystemOf(bodyId)) + " system", "sub");
+                if (colony.Focus != Focus.None) Text(left, Strings.T(FocusKey(colony.Focus)), "chip");
+                Btn(head, "colony-open-" + colonyId, Strings.T("hud.colonies.open"), "btn-primary btn-small btn-inline", () => _app.FocusBody(bodyId));
+                Text(card, Strings.F("hud.colonies.where", WorldView.TypeName(body.Type), G.SystemName(WorldGenerator.SystemOf(bodyId))), "sub");
                 var stock = Text(card, "", "body");
-                Live(stock, () => "Ore " + Format.Amount(colony.Inv.Ore, Res.Ore) + " / " + Format.Amount(G.LocCap(colonyId, Res.Ore), Res.Ore)
-                                  + "    Alloy " + Format.Amount(colony.Inv.Alloy, Res.Alloy) + " / " + Format.Amount(G.LocCap(colonyId, Res.Alloy), Res.Alloy));
+                Live(stock, () => Strings.F("hud.colonies.stock", Format.Amount(colony.Inv.Ore, Res.Ore), Format.Amount(G.LocCap(colonyId, Res.Ore), Res.Ore),
+                                            Format.Amount(colony.Inv.Alloy, Res.Alloy), Format.Amount(G.LocCap(colonyId, Res.Alloy), Res.Alloy)));
                 var status = Text(card, "", "sub");
                 Live(status, () => ColonyStatus(colonyId));
             }
@@ -847,11 +871,11 @@ namespace Frontier.Client
             var p = G.Plan.FindColony(colonyId);
             if (p == null) return "";
             var parts = new List<string>();
-            if (p.PowerPermille < 1000) parts.Add("Short of power (" + Format.Percent(p.PowerPermille) + ")");
-            if (p.ExtractRate > 0) parts.Add(p.ExtractLimit == LimitReason.StorageFull ? "Ore storage full" : "Mining " + Format.PerMinute(p.LastExtract, Res.Ore));
-            if (p.RefineOutRate > 0) parts.Add(p.RefineLimit == LimitReason.NoInput ? "Refinery short of ore" : p.RefineLimit == LimitReason.OutputFull ? "Alloy storage full" : "Smelting " + Format.PerMinute(p.LastRefineOut, Res.Alloy));
-            if (p.LabRate > 0) parts.Add("Research " + Format.PerMinute(p.LabRate, Res.Data));
-            return parts.Count == 0 ? "Nothing built yet." : string.Join("  -  ", parts);
+            if (p.PowerPermille < 1000) parts.Add(Strings.F("hud.status.short_power", Format.Percent(p.PowerPermille)));
+            if (p.ExtractRate > 0) parts.Add(p.ExtractLimit == LimitReason.StorageFull ? Strings.T("hud.status.ore_full") : Strings.F("hud.status.mining", Format.PerMinute(p.LastExtract, Res.Ore)));
+            if (p.RefineOutRate > 0) parts.Add(p.RefineLimit == LimitReason.NoInput ? Strings.T("hud.status.refinery_short") : p.RefineLimit == LimitReason.OutputFull ? Strings.T("hud.status.alloy_full") : Strings.F("hud.status.smelting", Format.PerMinute(p.LastRefineOut, Res.Alloy)));
+            if (p.LabRate > 0) parts.Add(Strings.F("hud.status.research", Format.PerMinute(p.LabRate, Res.Data)));
+            return parts.Count == 0 ? Strings.T("hud.status.nothing") : string.Join(Strings.T("hud.status.join"), parts);
         }
 
         // ---------- fleet tab
@@ -877,7 +901,7 @@ namespace Frontier.Client
 
         private void BuildFleet(VisualElement sheet)
         {
-            Text(sheet, "Fleet", "h1");
+            Text(sheet, Strings.T("hud.fleet.title"), "h1");
             int haulerNumber = 0, scoutNumber = 0;
             foreach (var ship in G.State.Ships)
             {
@@ -886,42 +910,42 @@ namespace Frontier.Client
                 if (ship.Role == ShipRole.Scout)
                 {
                     scoutNumber++;
-                    Text(card, "Scout " + scoutNumber, "h2");
+                    Text(card, Strings.F("hud.fleet.scout", scoutNumber), "h2");
                     var mission = G.FindMissionByShip(shipId);
                     bool jump = mission != null && mission.Kind == MissionKind.Jump;
                     string target = mission == null ? "" : jump ? G.SystemName(mission.TargetSystem) : G.BodyName(mission.TargetBodyId);
-                    if (mission == null) Text(card, "Idle. Tap an unsurveyed world, or a star on the galaxy map, to send it out.", "sub");
+                    if (mission == null) Text(card, Strings.T("hud.fleet.scout_idle"), "sub");
                     else if (mission.State == MissionState.Traveling)
                     {
                         var status = Text(card, "", "sub");
-                        Live(status, () => (jump ? "Jumping to " : "Surveying ") + target + ". Arrives in " + Format.Duration(mission.EndMs - Now));
+                        Live(status, () => Strings.F(jump ? "hud.fleet.jumping" : "hud.fleet.surveying", target, Format.Duration(mission.EndMs - Now)));
                         Bar(card, "", () => Mathf.InverseLerp(mission.StartMs, mission.EndMs, Now));
                     }
                     else
                     {
-                        Text(card, (jump ? "Arrived at " : "In orbit around ") + target + " with results ready.", "sub");
+                        Text(card, Strings.F(jump ? "hud.fleet.arrived" : "hud.fleet.in_orbit", target), "sub");
                         int missionId = mission.Id;
-                        Btn(card, "fleet-claim-" + scoutNumber, jump ? "Open " + target : "Collect survey results", "btn-gold", () => _app.Run(G.ClaimMission(missionId, Now)));
+                        Btn(card, "fleet-claim-" + scoutNumber, jump ? Strings.F("hud.common.open_named", target) : Strings.T("hud.common.collect_survey"), "btn-gold", () => _app.Run(G.ClaimMission(missionId, Now)));
                     }
                     continue;
                 }
 
                 haulerNumber++;
                 var head = Add(card, "row");
-                Text(head, "Hauler " + haulerNumber, "h2");
-                Text(head, "Level " + ship.Level + "  -  holds " + G.Config.HaulerCapacity(ship.Level) * (1000 + G.Bonus(EffectKind.HaulPermille)) / 1000, "sub");
+                Text(head, Strings.F("hud.fleet.hauler", haulerNumber), "h2");
+                Text(head, Strings.F("hud.fleet.hauler_level", ship.Level, G.Config.HaulerCapacity(ship.Level) * (1000 + G.Bonus(EffectKind.HaulPermille)) / 1000), "sub");
                 var route = G.FindRouteByShip(shipId);
-                if (route == null) Text(card, "No route. An idle hauler moves nothing.", "sub warn");
+                if (route == null) Text(card, Strings.T("hud.fleet.no_route"), "sub warn");
                 else
                 {
                     Res res = route.Resource;
-                    Text(card, G.LocName(route.FromLoc) + " to " + G.LocName(route.ToLoc) + "  -  " + (res == Res.Ore ? "ore" : "alloy") + "  -  round trip " + G.TravelSeconds(route.FromLoc, route.ToLoc) + "s", "body");
+                    Text(card, Strings.F("hud.fleet.route", G.LocName(route.FromLoc), G.LocName(route.ToLoc), Strings.T(res == Res.Ore ? "cargo.ore" : "cargo.alloy"), G.TravelSeconds(route.FromLoc, route.ToLoc)), "body");
                     var status = Text(card, "", "sub");
                     Live(status, () =>
                     {
                         var rp = G.Plan.FindRouteByShip(shipId);
                         if (rp == null) return "";
-                        return "Moving " + Format.PerMinute(rp.LastMoved, res) + " of " + Format.PerMinute(rp.Rate, res) + "  -  " + Format.LimitText(rp.Limit);
+                        return Strings.F("hud.fleet.moving", Format.PerMinute(rp.LastMoved, res), Format.PerMinute(rp.Rate, res), Format.LimitText(rp.Limit));
                     });
                 }
 
@@ -929,7 +953,7 @@ namespace Frontier.Client
                 else
                 {
                     var buttons = Add(card, "row");
-                    Btn(buttons, "route-edit-" + haulerNumber, route == null ? "Set route" : "Change route", "btn-primary btn-small btn-flex", () =>
+                    Btn(buttons, "route-edit-" + haulerNumber, Strings.T(route == null ? "hud.fleet.set_route" : "hud.fleet.change_route"), "btn-primary btn-small btn-flex", () =>
                     {
                         _routeShip = shipId;
                         var existing = G.FindRouteByShip(shipId);
@@ -942,7 +966,7 @@ namespace Frontier.Client
                     if (ship.Level < G.Config.HaulerMaxLevel)
                     {
                         long credits = G.Config.HaulerUpgradeCredits(ship.Level + 1), alloy = G.Config.HaulerUpgradeAlloy(ship.Level + 1);
-                        var up = Btn(buttons, "hauler-upgrade-" + haulerNumber, "Upgrade  -  " + Cost(credits, alloy, 0), "btn-amber btn-small btn-flex", () => _app.Run(G.UpgradeHauler(shipId, Now)));
+                        var up = Btn(buttons, "hauler-upgrade-" + haulerNumber, Strings.F("hud.fleet.upgrade", Cost(credits, alloy, 0)), "btn-amber btn-small btn-flex", () => _app.Run(G.UpgradeHauler(shipId, Now)));
                         EnableWhen(up, () => CanPay(credits, alloy, 0));
                     }
                 }
@@ -952,7 +976,7 @@ namespace Frontier.Client
             if (scouts < G.MaxScouts())
             {
                 long credits = G.ScoutBuyCredits(), alloy = G.ScoutBuyAlloy();
-                var buyScout = Btn(sheet, "scout-buy", "Buy another scout  -  " + Cost(credits, alloy, 0), "btn-amber", () => _app.Run(G.BuyScout(Now)));
+                var buyScout = Btn(sheet, "scout-buy", Strings.F("hud.fleet.buy_scout", Cost(credits, alloy, 0)), "btn-amber", () => _app.Run(G.BuyScout(Now)));
                 EnableWhen(buyScout, () => CanPay(credits, alloy, 0));
             }
 
@@ -960,7 +984,7 @@ namespace Frontier.Client
             if (owned < G.MaxHaulers())
             {
                 long credits = G.Config.HaulerBuyCredits(owned), alloy = G.Config.HaulerBuyAlloy(owned);
-                var buy = Btn(sheet, "hauler-buy", "Buy another hauler  -  " + Cost(credits, alloy, 0), "btn-amber", () => _app.Run(G.BuyHauler(Now)));
+                var buy = Btn(sheet, "hauler-buy", Strings.F("hud.fleet.buy_hauler", Cost(credits, alloy, 0)), "btn-amber", () => _app.Run(G.BuyHauler(Now)));
                 EnableWhen(buy, () => CanPay(credits, alloy, 0));
             }
         }
@@ -971,49 +995,42 @@ namespace Frontier.Client
             var locations = Locations();
             if (locations.Count < 2)
             {
-                Text(card, "Routes need a colony. Establish an outpost first.", "sub warn");
-                Btn(card, "route-cancel", "Close", "btn-ghost btn-small", () => { _routeShip = -1; _app.StructureVersion++; });
+                Text(card, Strings.T("hud.route.needs_colony"), "sub warn");
+                Btn(card, "route-cancel", Strings.T("hud.common.close"), "btn-ghost btn-small", () => { _routeShip = -1; _app.StructureVersion++; });
                 return;
             }
             if (!G.LocExists(_routeFrom)) _routeFrom = locations[1];
             if (!G.LocExists(_routeTo) || _routeTo == _routeFrom) _routeTo = NextLocation(_routeFrom, _routeFrom);
 
             var editor = Add(card, "inner");
-            Text(editor, "Tap a line to change it", "sub");
-            Btn(editor, "route-from", "Pick up at:  " + G.LocName(_routeFrom), "btn-ghost btn-small", () => { _routeFrom = NextLocation(_routeFrom, _routeTo); _app.StructureVersion++; });
-            Btn(editor, "route-to", "Deliver to:  " + G.LocName(_routeTo), "btn-ghost btn-small", () => { _routeTo = NextLocation(_routeTo, _routeFrom); _app.StructureVersion++; });
-            Btn(editor, "route-res", "Cargo:  " + (_routeRes == Res.Ore ? "Ore" : "Alloy"), "btn-ghost btn-small", () => { _routeRes = _routeRes == Res.Ore ? Res.Alloy : Res.Ore; _app.StructureVersion++; });
-            Text(editor, "Carries up to " + Format.PerMinute(G.RouteRate(ship.Level, _routeRes, _routeFrom, _routeTo), _routeRes) + ", round trip " + G.TravelSeconds(_routeFrom, _routeTo) + "s.", "sub good");
+            Text(editor, Strings.T("hud.route.tap_line"), "sub");
+            Btn(editor, "route-from", Strings.F("hud.route.from", G.LocName(_routeFrom)), "btn-ghost btn-small", () => { _routeFrom = NextLocation(_routeFrom, _routeTo); _app.StructureVersion++; });
+            Btn(editor, "route-to", Strings.F("hud.route.to", G.LocName(_routeTo)), "btn-ghost btn-small", () => { _routeTo = NextLocation(_routeTo, _routeFrom); _app.StructureVersion++; });
+            Btn(editor, "route-res", Strings.F("hud.route.cargo", Strings.T(_routeRes == Res.Ore ? "res.ore" : "res.alloy")), "btn-ghost btn-small", () => { _routeRes = _routeRes == Res.Ore ? Res.Alloy : Res.Ore; _app.StructureVersion++; });
+            Text(editor, Strings.F("hud.route.carries", Format.PerMinute(G.RouteRate(ship.Level, _routeRes, _routeFrom, _routeTo), _routeRes), G.TravelSeconds(_routeFrom, _routeTo)), "sub good");
 
             var buttons = Add(editor, "row");
-            Btn(buttons, "route-assign", "Assign", "btn-primary btn-small btn-flex", () =>
+            Btn(buttons, "route-assign", Strings.T("hud.route.assign"), "btn-primary btn-small btn-flex", () =>
             {
                 if (_app.Run(G.AssignRoute(shipId, _routeFrom, _routeTo, _routeRes, Now))) _routeShip = -1;
             });
             if (G.FindRouteByShip(shipId) != null)
-                Btn(buttons, "route-clear", "Stop route", "btn-ghost btn-small btn-flex", () => { if (_app.Run(G.ClearRoute(shipId, Now))) _routeShip = -1; });
-            Btn(buttons, "route-cancel", "Cancel", "btn-ghost btn-small btn-flex", () => { _routeShip = -1; _app.StructureVersion++; });
+                Btn(buttons, "route-clear", Strings.T("hud.route.stop"), "btn-ghost btn-small btn-flex", () => { if (_app.Run(G.ClearRoute(shipId, Now))) _routeShip = -1; });
+            Btn(buttons, "route-cancel", Strings.T("hud.common.cancel"), "btn-ghost btn-small btn-flex", () => { _routeShip = -1; _app.StructureVersion++; });
         }
 
         // ---------- research tab
 
         private static readonly ResearchBranch[] Branches = { ResearchBranch.Propulsion, ResearchBranch.Industry, ResearchBranch.Development };
 
-        private static string BranchBlurb(ResearchBranch branch)
-        {
-            switch (branch)
-            {
-                case ResearchBranch.Propulsion: return "Scouts, haulers and jump expeditions.";
-                case ResearchBranch.Industry: return "Power, mining, refining and construction.";
-                default: return "Colonies, storage, trade and time away.";
-            }
-        }
+        /// <summary>"branch.propulsion", "branch.industry", "branch.development".</summary>
+        private static string BranchKey(ResearchBranch branch) { return "branch." + branch.ToString().ToLowerInvariant(); }
 
         private void BuildResearch(VisualElement sheet)
         {
-            Text(sheet, "Research", "h1");
+            Text(sheet, Strings.T("hud.research.title"), "h1");
             var balance = Text(sheet, "", "sub");
-            Live(balance, () => Format.Amount(G.State.ResearchData, Res.Data) + " data available. Surveys, contracts and laboratories produce data. One project runs at a time.");
+            Live(balance, () => Strings.F("hud.research.balance", Format.Amount(G.State.ResearchData, Res.Data)));
 
             foreach (var branch in Branches)
             {
@@ -1021,8 +1038,8 @@ namespace Frontier.Client
                 if (projects.Count == 0) continue;
                 int done = 0;
                 foreach (var def in projects) if (G.IsResearched(def.Id)) done++;
-                Text(sheet, branch.ToString().ToUpperInvariant() + "  -  " + done + " OF " + projects.Count, "eyebrow");
-                Text(sheet, BranchBlurb(branch), "sub");
+                Text(sheet, Strings.F("hud.research.branch", Strings.T(BranchKey(branch) + ".name").ToUpperInvariant(), done, projects.Count), "eyebrow");
+                Text(sheet, Strings.T(BranchKey(branch) + ".blurb"), "sub");
 
                 foreach (var def in projects) BuildResearchCard(sheet, def);
             }
@@ -1034,15 +1051,15 @@ namespace Frontier.Client
             int id = def.Id;
             var card = Add(sheet, "inner");
             var head = Add(card, "row");
-            Text(head, def.Name, "h2");
-            if (state.Status == ResearchStatus.Done) Text(head, "Done", "sub good");
-            else Text(head, Cost(0, def.CostAlloy, def.CostData) + "  -  " + Format.Duration(def.Seconds * 1000L), "sub");
-            Text(card, def.Blurb, "sub");
+            Text(head, Strings.ResearchName(id), "h2");
+            if (state.Status == ResearchStatus.Done) Text(head, Strings.T("hud.research.done"), "sub good");
+            else Text(head, Strings.F("hud.research.cost", Cost(0, def.CostAlloy, def.CostData), Format.Duration(def.Seconds * 1000L)), "sub");
+            Text(card, Strings.ResearchBlurb(id), "sub");
 
             if (state.Status == ResearchStatus.InProgress)
             {
                 var status = Text(card, "", "sub warn");
-                Live(status, () => "In progress. Done in " + Format.Duration(state.EndMs - Now));
+                Live(status, () => Strings.F("hud.research.in_progress", Format.Duration(state.EndMs - Now)));
                 Bar(card, "", () => 1f - Mathf.Clamp01((float)(state.EndMs - Now) / (def.Seconds * 1000f)));
             }
             else if (state.Status == ResearchStatus.NotStarted)
@@ -1050,12 +1067,12 @@ namespace Frontier.Client
                 if (!G.ResearchAvailable(def))
                 {
                     var names = new List<string>();
-                    foreach (int p in def.Prereqs) if (!G.IsResearched(p)) names.Add(G.Config.FindResearch(p).Name);
-                    Text(card, "Needs " + string.Join(" and ", names) + " first.", "sub warn");
+                    foreach (int p in def.Prereqs) if (!G.IsResearched(p)) names.Add(Strings.ResearchName(p));
+                    Text(card, Strings.F("hud.research.needs", string.Join(Strings.T("hud.common.and"), names)), "sub warn");
                 }
                 else
                 {
-                    var b = Btn(card, "research-" + id, "Start research", "btn-primary btn-small", () => _app.Run(G.StartResearch(id, Now)));
+                    var b = Btn(card, "research-" + id, Strings.T("hud.research.start"), "btn-primary btn-small", () => _app.Run(G.StartResearch(id, Now)));
                     EnableWhen(b, () => G.ActiveResearch() == null && CanPay(0, def.CostAlloy, def.CostData));
                 }
             }
@@ -1065,52 +1082,53 @@ namespace Frontier.Client
 
         private void BuildCommand(VisualElement sheet)
         {
-            Text(sheet, "Command station", "h1");
-            Text(sheet, "Everything your haulers deliver arrives here. Alloy kept in stock pays for upgrades and research.", "sub");
+            Text(sheet, Strings.T("hud.command.title"), "h1");
+            Text(sheet, Strings.T("hud.command.intro"), "sub");
 
             BuildStationCard(sheet);
 
             var stock = Add(sheet, "inner");
-            StockLine(stock, "Ore", Res.Ore, "bar-amber");
+            StockLine(stock, Strings.T("res.ore"), Res.Ore, "bar-amber");
             var sellOre = Btn(stock, "sell-ore", "", "btn-small btn-amber", () => _app.Run(G.Sell(Res.Ore, -1, Now)));
-            _live.Add(() => { sellOre.text = "Sell all ore  (+" + Format.Compact(G.State.Station.Ore * G.MarketPrice(Res.Ore), Units.Credits) + " cr)"; sellOre.SetEnabled(G.State.Station.Ore > 0); });
-            Btn(stock, "auto-ore", "Sell ore on arrival: " + (G.State.AutoSellOre ? "ON" : "OFF"), "btn-small " + (G.State.AutoSellOre ? "btn-on" : "btn-ghost"), () => _app.Run(G.SetAutoSell(Res.Ore, !G.State.AutoSellOre, Now)));
+            _live.Add(() => { sellOre.text = Strings.F("hud.command.sell_ore", Format.Compact(G.State.Station.Ore * G.MarketPrice(Res.Ore), Units.Credits)); sellOre.SetEnabled(G.State.Station.Ore > 0); });
+            Btn(stock, "auto-ore", Strings.F("hud.command.auto_ore", OnOff(G.State.AutoSellOre)), "btn-small " + (G.State.AutoSellOre ? "btn-on" : "btn-ghost"), () => _app.Run(G.SetAutoSell(Res.Ore, !G.State.AutoSellOre, Now)));
 
             var alloy = Add(sheet, "inner");
-            StockLine(alloy, "Alloy", Res.Alloy, "bar-steel");
+            StockLine(alloy, Strings.T("res.alloy"), Res.Alloy, "bar-steel");
             var sellAlloy = Btn(alloy, "sell-alloy", "", "btn-small btn-amber", () => _app.Run(G.Sell(Res.Alloy, -1, Now)));
-            _live.Add(() => { sellAlloy.text = "Sell all alloy  (+" + Format.Compact(G.State.Station.Alloy * G.MarketPrice(Res.Alloy), Units.Credits) + " cr)"; sellAlloy.SetEnabled(G.State.Station.Alloy > 0); });
-            Btn(alloy, "auto-alloy", "Sell alloy on arrival: " + (G.State.AutoSellAlloy ? "ON" : "OFF"), "btn-small " + (G.State.AutoSellAlloy ? "btn-on" : "btn-ghost"), () => _app.Run(G.SetAutoSell(Res.Alloy, !G.State.AutoSellAlloy, Now)));
+            _live.Add(() => { sellAlloy.text = Strings.F("hud.command.sell_alloy", Format.Compact(G.State.Station.Alloy * G.MarketPrice(Res.Alloy), Units.Credits)); sellAlloy.SetEnabled(G.State.Station.Alloy > 0); });
+            Btn(alloy, "auto-alloy", Strings.F("hud.command.auto_alloy", OnOff(G.State.AutoSellAlloy)), "btn-small " + (G.State.AutoSellAlloy ? "btn-on" : "btn-ghost"), () => _app.Run(G.SetAutoSell(Res.Alloy, !G.State.AutoSellAlloy, Now)));
 
             var info = Add(sheet, "inner");
-            Text(info, "While you are away", "h2");
-            Text(info, "Colonies and haulers keep working for up to " + (G.AccrualCapTicks() / 3600) + " hours after you close the game. Research, construction and surveys always finish on time.", "sub");
-            Text(info, "If your credits ever fall below " + G.Config.ReliefFloorCredits + ", the station tops them back up slowly, so you can never be stuck with nothing to build.", "sub");
-            StatRow(info, "Market price", "ore " + Format.Compact(G.MarketPrice(Res.Ore) * Units.Ore, Units.Credits) + " cr, alloy " + Format.Compact(G.MarketPrice(Res.Alloy) * Units.Alloy, Units.Credits) + " cr");
+            Text(info, Strings.T("hud.command.away"), "h2");
+            Text(info, Strings.F("hud.command.away_text", G.AccrualCapTicks() / 3600), "sub");
+            Text(info, Strings.F("hud.command.relief", G.Config.ReliefFloorCredits), "sub");
+            StatRow(info, Strings.T("hud.command.market"), Strings.F("hud.command.market_value", Format.Compact(G.MarketPrice(Res.Ore) * Units.Ore, Units.Credits), Format.Compact(G.MarketPrice(Res.Alloy) * Units.Alloy, Units.Credits)));
 
             {
                 var systems = Add(sheet, "inner");
-                Text(systems, "Star systems", "h2");
-                Btn(systems, "cmd-galaxy", "Galaxy map", "btn-small btn-primary", () => _app.OpenGalaxy());
+                Text(systems, Strings.T("hud.command.systems"), "h2");
+                Btn(systems, "cmd-galaxy", Strings.T("hud.map.galaxy"), "btn-small btn-primary", () => _app.OpenGalaxy());
                 foreach (var s in G.State.Systems)
                 {
                     int index = s.Index;
-                    Btn(systems, "cmd-system-" + index, "View " + G.SystemName(index), "btn-small " + (index == _app.ViewSystem ? "btn-on" : "btn-ghost"), () => { _app.SwitchSystem(index); _app.SetTab(Tab.Map); });
+                    Btn(systems, "cmd-system-" + index, Strings.F("hud.command.view_system", G.SystemName(index)), "btn-small " + (index == _app.ViewSystem ? "btn-on" : "btn-ghost"), () => { _app.SwitchSystem(index); _app.SetTab(Tab.Map); });
                 }
             }
 
             BuildSettings(sheet);
 
             var about = Add(sheet, "inner");
-            Text(about, "About", "h2");
-            Text(about, "Project Frontier " + Application.version + ". Progress is saved on this device only and is not backed up online.", "sub");
+            Text(about, Strings.T("hud.about.title"), "h2");
+            Text(about, Strings.F("hud.about.text", Application.version), "sub");
             if (_confirmReset)
             {
-                Btn(about, "reset-confirm", "Confirm: erase all progress", "btn-ghost warn", () => { _confirmReset = false; _app.StartNewGame(); });
-                Btn(about, "reset-cancel", "Keep my progress", "btn-small btn-primary", () => { _confirmReset = false; _app.StructureVersion++; });
+                Btn(about, "reset-confirm", Strings.T("hud.about.reset_confirm"), "btn-ghost warn", () => { _confirmReset = false; _app.StartNewGame(); });
+                Btn(about, "reset-cancel", Strings.T("hud.about.keep"), "btn-small btn-primary", () => { _confirmReset = false; _app.StructureVersion++; });
             }
-            else Btn(about, "reset", "Start over", "btn-ghost btn-small", () => { _confirmReset = true; _app.StructureVersion++; });
+            else Btn(about, "reset", Strings.T("hud.about.reset"), "btn-ghost btn-small", () => { _confirmReset = true; _app.StructureVersion++; });
 
+            // Developer tools, shown only in the Editor: deliberately left out of the string table.
             if (_app.DebugTools)
             {
                 var debug = Add(sheet, "inner");
@@ -1131,13 +1149,13 @@ namespace Frontier.Client
             card.name = "station-card";
             var head = Add(card, "row");
             var title = Add(head, "row-left grow");
-            Text(title, "Station", "h2");
-            Text(title, "Level " + level + " of " + max, "chip");
-            Text(card, "Now: " + StationSummary(level) + ".", "sub");
+            Text(title, Strings.T("hud.station.title"), "h2");
+            Text(title, Strings.F("hud.station.level", level, max), "chip");
+            Text(card, Strings.F("hud.station.now", StationSummary(level)), "sub");
 
             if (level >= max)
             {
-                Text(card, "Fully upgraded.", "sub good");
+                Text(card, Strings.T("hud.station.full"), "sub good");
                 return;
             }
 
@@ -1146,16 +1164,16 @@ namespace Frontier.Client
             {
                 long total = G.StationUpgradeMs(target);
                 var status = Text(card, "", "sub warn");
-                Live(status, () => "Upgrading to level " + target + ". Ready in " + Format.Duration(G.State.StationUpgradeEndMs - Now));
+                Live(status, () => Strings.F("hud.common.upgrading", target, Format.Duration(G.State.StationUpgradeEndMs - Now)));
                 Bar(card, "bar-amber", () => 1f - Mathf.Clamp01((float)(G.State.StationUpgradeEndMs - Now) / Mathf.Max(1, total)));
             }
 
-            Text(card, (G.StationUpgrading() ? "Level " + target + " will give:" : "Level " + target + " gives:"), "body");
+            Text(card, Strings.F(G.StationUpgrading() ? "hud.station.will_give" : "hud.station.gives", target), "body");
             foreach (string line in StationGains(level, target)) Text(card, line, "sub good");
 
             long credits = G.Config.StationUpgradeCredits(target), alloy = G.Config.StationUpgradeAlloy(target);
-            string label = G.StationUpgrading() ? "Upgrade under way"
-                : "Upgrade to level " + target + "  -  " + Cost(credits, alloy, 0) + "  -  " + Format.Duration(G.StationUpgradeMs(target));
+            string label = G.StationUpgrading() ? Strings.T("hud.station.under_way")
+                : Strings.F("hud.station.upgrade", target, Cost(credits, alloy, 0), Format.Duration(G.StationUpgradeMs(target)));
             var up = Btn(card, "act-station-upgrade", label, "btn-amber", () => _app.Run(G.UpgradeStation(Now)));
             EnableWhen(up, () => !G.StationUpgrading() && CanPay(credits, alloy, 0));
         }
@@ -1163,33 +1181,30 @@ namespace Frontier.Client
         /// <summary>One line on what the station does at a level.</summary>
         private string StationSummary(int level)
         {
-            string text = "stores " + Format.Amount(G.StationCap(Res.Ore, level), Res.Ore) + " ore and " + Format.Amount(G.StationCap(Res.Alloy, level), Res.Alloy) + " alloy";
-            text += ", room for " + G.MaxHaulers() + " haulers";
-            if (level > 1)
-                text += ", station round trips " + Format.Percent(G.StationRouteCutPermille(level)) + " shorter, ore sells for +" + Format.Percent(G.StationMarketPermille(level));
-            return text;
+            return Strings.F(level > 1 ? "hud.station.summary_upgraded" : "hud.station.summary",
+                Format.Amount(G.StationCap(Res.Ore, level), Res.Ore), Format.Amount(G.StationCap(Res.Alloy, level), Res.Alloy), G.MaxHaulers(),
+                Format.Percent(G.StationRouteCutPermille(level)), Format.Percent(G.StationMarketPermille(level)));
         }
 
         /// <summary>What going from one station level to the next adds, in plain words with numbers.</summary>
         private List<string> StationGains(int level, int target)
         {
             var lines = new List<string>();
-            lines.Add("Storage: " + Format.Amount(G.StationCap(Res.Ore, target), Res.Ore) + " ore (now " + Format.Amount(G.StationCap(Res.Ore, level), Res.Ore) + ") and "
-                      + Format.Amount(G.StationCap(Res.Alloy, target), Res.Alloy) + " alloy (now " + Format.Amount(G.StationCap(Res.Alloy, level), Res.Alloy) + ").");
-            lines.Add("Docking: hauler round trips to and from the station " + Format.Percent(G.StationRouteCutPermille(target)) + " shorter (now "
-                      + Format.Percent(G.StationRouteCutPermille(level)) + "), so those routes carry more.");
-            string market = "Market: ore sells for +" + Format.Percent(G.MarketBonusPermille(target)) + " (now +" + Format.Percent(G.MarketBonusPermille(level)) + ")";
+            lines.Add(Strings.F("hud.station.gain_storage", Format.Amount(G.StationCap(Res.Ore, target), Res.Ore), Format.Amount(G.StationCap(Res.Ore, level), Res.Ore),
+                                Format.Amount(G.StationCap(Res.Alloy, target), Res.Alloy), Format.Amount(G.StationCap(Res.Alloy, level), Res.Alloy)));
+            lines.Add(Strings.F("hud.station.gain_docking", Format.Percent(G.StationRouteCutPermille(target)), Format.Percent(G.StationRouteCutPermille(level))));
             // Alloy is priced in whole internal units, so its price only moves every few levels.
             long alloyNow = G.MarketPriceAt(Res.Alloy, level) * Units.Alloy, alloyNext = G.MarketPriceAt(Res.Alloy, target) * Units.Alloy;
-            if (alloyNext != alloyNow) market += ", alloy for " + Format.Compact(alloyNext, Units.Credits) + " cr (now " + Format.Compact(alloyNow, Units.Credits) + " cr)";
-            lines.Add(market + ".");
+            lines.Add(Strings.F(alloyNext != alloyNow ? "hud.station.gain_market_alloy" : "hud.station.gain_market",
+                                Format.Percent(G.MarketBonusPermille(target)), Format.Percent(G.MarketBonusPermille(level)),
+                                Format.Compact(alloyNext, Units.Credits), Format.Compact(alloyNow, Units.Credits)));
             int bays = G.StationHaulerSlots(target) - G.StationHaulerSlots(level);
-            if (bays > 0) lines.Add("Hauler bay: room for " + (G.MaxHaulers() + bays) + " haulers (now " + G.MaxHaulers() + ").");
+            if (bays > 0) lines.Add(Strings.F("hud.station.gain_bay", G.MaxHaulers() + bays, G.MaxHaulers()));
             else
             {
                 int nextBay = level + 1;
                 while (nextBay <= G.Config.StationMaxLevel && G.StationHaulerSlots(nextBay) == G.StationHaulerSlots(level)) nextBay++;
-                if (nextBay <= G.Config.StationMaxLevel) lines.Add("Next hauler bay at level " + nextBay + ".");
+                if (nextBay <= G.Config.StationMaxLevel) lines.Add(Strings.F("hud.station.next_bay", nextBay));
             }
             return lines;
         }
@@ -1202,8 +1217,8 @@ namespace Frontier.Client
         {
             var card = Add(sheet, "inner");
             card.name = "settings-card";
-            Text(card, "Settings", "h2");
-            Text(card, "Kept on this device, separately from your progress.", "sub");
+            Text(card, Strings.T("hud.settings.title"), "h2");
+            Text(card, Strings.T("hud.settings.text"), "sub");
 
             Action refresh = null;
             // The press that turns sound on was silent (Tap plays before the handler), so tap again after it.
@@ -1227,17 +1242,17 @@ namespace Frontier.Client
 
             refresh = () =>
             {
-                SetToggle(sound, "Sound: " + (Settings.Sound ? "ON" : "OFF"), Settings.Sound);
-                fxText.text = "Effects volume  " + Settings.EffectsVolume + "%";
-                ambText.text = "Ambience volume  " + Settings.AmbienceVolume + "%";
+                SetToggle(sound, Strings.F("hud.settings.sound", OnOff(Settings.Sound)), Settings.Sound);
+                fxText.text = Strings.F("hud.settings.effects", Settings.EffectsVolume);
+                ambText.text = Strings.F("hud.settings.ambience", Settings.AmbienceVolume);
                 fxDown.SetEnabled(Settings.EffectsVolume > 0);
                 fxUp.SetEnabled(Settings.EffectsVolume < 100);
                 ambDown.SetEnabled(Settings.AmbienceVolume > 0);
                 ambUp.SetEnabled(Settings.AmbienceVolume < 100);
-                SetToggle(motion, "Reduced motion: " + (Settings.ReducedMotion ? "ON" : "OFF"), Settings.ReducedMotion);
+                SetToggle(motion, Strings.F("hud.settings.motion", OnOff(Settings.ReducedMotion)), Settings.ReducedMotion);
                 bool high = Settings.Quality == GraphicsQuality.High;
-                SetToggle(quality, "Graphics quality: " + (high ? "High" : "Low"), high);
-                qualityNote.text = high ? "Glow effects at full resolution." : "No glow effects, lower resolution, 30 fps. Saves battery.";
+                SetToggle(quality, Strings.F("hud.settings.quality", Strings.T(high ? "hud.settings.high" : "hud.settings.low")), high);
+                qualityNote.text = Strings.T(high ? "hud.settings.high_note" : "hud.settings.low_note");
             };
             refresh();
         }
@@ -1252,6 +1267,9 @@ namespace Frontier.Client
             up.style.minWidth = 84;
         }
 
+        /// <summary>"ON" or "OFF" for a toggle caption.</summary>
+        private static string OnOff(bool on) { return Strings.T(on ? "hud.common.on" : "hud.common.off"); }
+
         private static void SetToggle(Button b, string text, bool on)
         {
             b.text = text;
@@ -1264,7 +1282,7 @@ namespace Frontier.Client
             var row = Add(parent, "row");
             Text(row, name, "h2");
             var text = Text(row, "", "sub");
-            Live(text, () => Format.Amount(G.State.Station.Get(res), res) + " / " + Format.Amount(G.LocCap(0, res), res));
+            Live(text, () => Strings.F("hud.common.of_cap", Format.Amount(G.State.Station.Get(res), res), Format.Amount(G.LocCap(0, res), res)));
             Bar(parent, barClass, () => Ratio(G.State.Station.Get(res), G.LocCap(0, res)));
         }
 
@@ -1279,31 +1297,31 @@ namespace Frontier.Client
 
             var bg = Add(_modalHost, "modal-bg");
             var modal = Add(bg, "modal");
-            Text(modal, "WELCOME BACK", "eyebrow");
-            Text(modal, "Away for " + Format.Duration(report.ElapsedMs), "h1");
-            Text(modal, "Here is what your colonies did while you were gone.", "sub");
+            Text(modal, Strings.T("hud.away.eyebrow"), "eyebrow");
+            Text(modal, Strings.F("hud.away.title", Format.Duration(report.ElapsedMs)), "h1");
+            Text(modal, Strings.T("hud.away.text"), "sub");
 
             var stats = Add(modal, "inner");
-            StatRow(stats, "Credits earned", "+" + Format.Amount(report.CreditsEarned, Res.Credits), "gold");
-            StatRow(stats, "Ore mined", "+" + Format.Amount(report.OreExtracted, Res.Ore));
-            StatRow(stats, "Alloy smelted", "+" + Format.Amount(report.AlloyProduced, Res.Alloy));
-            StatRow(stats, "Research data", "+" + Format.Amount(report.DataProduced, Res.Data));
+            StatRow(stats, Strings.T("hud.away.credits"), Strings.F("hud.common.plus", Format.Amount(report.CreditsEarned, Res.Credits)), "gold");
+            StatRow(stats, Strings.T("hud.away.ore"), Strings.F("hud.common.plus", Format.Amount(report.OreExtracted, Res.Ore)));
+            StatRow(stats, Strings.T("hud.away.alloy"), Strings.F("hud.common.plus", Format.Amount(report.AlloyProduced, Res.Alloy)));
+            StatRow(stats, Strings.T("hud.away.data"), Strings.F("hud.common.plus", Format.Amount(report.DataProduced, Res.Data)));
 
             if (report.Completed.Count > 0)
             {
                 var done = Add(modal, "inner");
-                Text(done, "Finished while away", "h2");
+                Text(done, Strings.T("hud.away.finished"), "h2");
                 int shown = 0;
                 foreach (string line in report.Completed)
                 {
-                    if (shown++ == 5) { Text(done, "and " + (report.Completed.Count - 5) + " more", "sub"); break; }
+                    if (shown++ == 5) { Text(done, Strings.F("hud.away.more", report.Completed.Count - 5), "sub"); break; }
                     Text(done, line, "sub good");
                 }
             }
             if (report.CapReached)
-                Text(modal, "Production paused after " + Format.Duration(report.ProductionTicks * Units.TickMs) + " away. That is the current away-time limit; research can extend it.", "sub warn");
+                Text(modal, Strings.F("hud.away.cap", Format.Duration(report.ProductionTicks * Units.TickMs)), "sub warn");
 
-            Btn(modal, "offline-ok", "Continue", "btn-primary", () => { _app.OfflineReport = null; _app.StructureVersion++; });
+            Btn(modal, "offline-ok", Strings.T("hud.away.continue"), "btn-primary", () => { _app.OfflineReport = null; _app.StructureVersion++; });
         }
 
         // ------------------------------------------------------------------ world labels

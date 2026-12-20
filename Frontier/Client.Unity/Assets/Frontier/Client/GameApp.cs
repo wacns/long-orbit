@@ -141,8 +141,8 @@ namespace Frontier.Client
             Hud = gameObject.AddComponent<Hud>();
             Hud.Init(this);
             _started = true;
-            if (RecoveredFromBackup) Hud.Toast("Your latest save could not be read. The previous one was restored.");
-            else if (UnreadableSaveCopy != null && !LoadedFromSave) Hud.Toast("Your save could not be read. It was kept safe and a new game was started.");
+            if (RecoveredFromBackup) Hud.Toast(Strings.T("app.save_restored"));
+            else if (UnreadableSaveCopy != null && !LoadedFromSave) Hud.Toast(Strings.T("app.save_unreadable"));
 
             if (SmokeMode)
             {

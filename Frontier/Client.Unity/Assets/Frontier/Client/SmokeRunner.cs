@@ -576,6 +576,9 @@ namespace Frontier.Client
             Check(hud.LayoutLooksValid(), "HUD has a valid layout at the end");
             yield return MeasureText();
             Check(_textPixels > 110, "HUD text is legible at the end (" + _textPixels + " bright pixels in the resource bar)");
+            // Every text on the final screen came from the string table: none shows a missing key as "[key]".
+            var missingKeys = hud.FindMissingKeys();
+            Check(missingKeys.Count == 0, "no missing string keys on the final screen" + (missingKeys.Count > 0 ? " (" + string.Join(", ", missingKeys) + ")" : ""));
             _summary = "loop finished in " + Format.Duration(loopMs) + " of game time";
         }
 

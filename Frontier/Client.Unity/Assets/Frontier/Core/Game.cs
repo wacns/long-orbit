@@ -274,14 +274,14 @@ namespace Frontier.Core
         public string BodyName(int bodyId)
         {
             var b = GetBodyLayout(bodyId);
-            return b != null ? b.Name : "Unknown";
+            return b != null ? b.Name : Strings.T("loc.unknown");
         }
 
         public string LocName(int loc)
         {
-            if (loc == 0) return "Station";
+            if (loc == 0) return Strings.T("loc.station");
             var c = FindColony(loc);
-            return c != null ? BodyName(c.BodyId) : "Unknown";
+            return c != null ? BodyName(c.BodyId) : Strings.T("loc.unknown");
         }
 
         public bool LocExists(int loc) { return loc == 0 || FindColony(loc) != null; }
@@ -525,42 +525,48 @@ namespace Frontier.Core
             int round = Math.Min(n / 4, Config.CommissionMaxSteps);
             CommissionKind kind = KindOf(contractIndex);
             long target, credits, data;
-            string title, goal;
+            string textKey;
             switch (kind)
             {
                 case CommissionKind.Alloy:
                     target = GameConfig.GrowCeil(150, Config.CommissionGrowthPermille, round);
-                    title = "Alloy Shipment"; goal = "Deliver " + target + " alloy to the station.";
+                    textKey = "commission.alloy";
                     credits = 1200; data = 40;
                     break;
                 case CommissionKind.Ore:
                     target = GameConfig.GrowCeil(2500, Config.CommissionGrowthPermille, round);
-                    title = "Ore Quota"; goal = "Mine " + target + " ore across your colonies.";
+                    textKey = "commission.ore";
                     credits = 1000; data = 30;
                     break;
                 case CommissionKind.Credits:
                     target = GameConfig.GrowCeil(6000, Config.CommissionGrowthPermille, round);
-                    title = "Trade Drive"; goal = "Earn " + target + " credits from sales.";
+                    textKey = "commission.credits";
                     credits = 0; data = 80;
                     break;
                 default:
                     target = GameConfig.GrowCeil(150, Config.CommissionGrowthPermille, round);
-                    title = "Research Push"; goal = "Produce " + target + " research data in your laboratories.";
+                    textKey = "commission.data";
                     credits = 1500; data = 0;
                     break;
             }
             credits = credits == 0 ? 0 : GameConfig.GrowCeil(credits, Config.CommissionRewardGrowthPermille, round);
             data = data == 0 ? 0 : GameConfig.GrowCeil(data, Config.CommissionRewardGrowthPermille, round);
-            return new ContractDef
+            var def = new ContractDef
             {
                 Index = contractIndex,
-                Title = title + (round > 0 ? " " + ToRoman(round + 1) : ""),
-                Goal = goal,
                 RewardCredits = credits,
                 RewardData = data,
                 IsCommission = true,
+                TextKey = textKey,
+                Round = round,
+                Target = target,
                 Progress = g => new[] { g.CommissionProgress(kind), target },
             };
+            // Title and Goal in the language current now, for tools and tests; the HUD asks Strings
+            // at display time, so a language change shows at once.
+            def.Title = Strings.ContractTitle(def);
+            def.Goal = Strings.ContractGoal(def);
+            return def;
         }
 
         private long CommissionProgress(CommissionKind kind)
@@ -576,17 +582,6 @@ namespace Frontier.Core
             if (!InCommissions || State.CommissionFor == State.ContractIndex + 1) return;
             State.CommissionFor = State.ContractIndex + 1;
             State.CommissionBase = CommissionStat(KindOf(State.ContractIndex));
-        }
-
-        private static string ToRoman(int number)
-        {
-            if (number <= 0 || number > 3999) return number.ToString();
-            int[] values = { 1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1 };
-            string[] numerals = { "M", "CM", "D", "CD", "C", "XC", "L", "XL", "X", "IX", "V", "IV", "I" };
-            var sb = new System.Text.StringBuilder();
-            for (int i = 0; i < values.Length; i++)
-                while (number >= values[i]) { sb.Append(numerals[i]); number -= values[i]; }
-            return sb.ToString();
         }
 
         // ------------------------------------------------------------------ plan
@@ -854,7 +849,7 @@ namespace Frontier.Core
                         f.Level++;
                         f.UpgradeEndMs = 0;
                         changed = true;
-                        report.Completed.Add(Config.Facilities[f.Type].Name + " Lv " + f.Level + " ready on " + BodyName(c.BodyId));
+                        report.Completed.Add(Strings.F("job.facility_ready", Strings.FacilityName(f.Type), f.Level, BodyName(c.BodyId)));
                     }
                 }
             }
@@ -865,8 +860,7 @@ namespace Frontier.Core
                     r.Status = ResearchStatus.Done;
                     r.EndMs = 0;
                     changed = true;
-                    var def = Config.FindResearch(r.Id);
-                    report.Completed.Add("Research complete: " + def.Name);
+                    report.Completed.Add(Strings.F("job.research_complete", Strings.ResearchName(r.Id)));
                 }
             }
             foreach (var m in State.Missions)
@@ -874,8 +868,8 @@ namespace Frontier.Core
                 if (m.State == MissionState.Traveling && m.EndMs <= timeMs)
                 {
                     m.State = MissionState.Arrived;
-                    if (m.Kind == MissionKind.Jump) report.Completed.Add("Scout arrived at " + SystemName(m.TargetSystem));
-                    else report.Completed.Add("Scout reached " + BodyName(m.TargetBodyId));
+                    if (m.Kind == MissionKind.Jump) report.Completed.Add(Strings.F("job.scout_arrived", SystemName(m.TargetSystem)));
+                    else report.Completed.Add(Strings.F("job.scout_reached", BodyName(m.TargetBodyId)));
                 }
             }
             if (State.StationUpgradeEndMs > 0 && State.StationUpgradeEndMs <= timeMs)
@@ -884,7 +878,7 @@ namespace Frontier.Core
                 State.StationLevel = StationLevel() + 1;
                 State.StationUpgradeEndMs = 0;
                 changed = true;
-                report.Completed.Add("Command station upgraded to level " + State.StationLevel);
+                report.Completed.Add(Strings.F("job.station_upgraded", State.StationLevel));
             }
             return changed;
         }

@@ -2,11 +2,15 @@ using System.Globalization;
 
 namespace Frontier.Core
 {
-    /// <summary>Display formatting for fixed-point amounts. Presentation only; never used by rules.</summary>
+    /// <summary>
+    /// Display formatting for fixed-point amounts. Presentation only; never used by rules. Digits are
+    /// culture-invariant; units, suffixes and messages come from the string table (Strings).
+    /// </summary>
     public static class Format
     {
         private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
-        private static readonly string[] Suffix = { "", "K", "M", "B", "T" };
+        /// <summary>String table keys of the thousand, million, ... suffixes (tier 0 has none).</summary>
+        private static readonly string[] SuffixKeys = { null, "fmt.suffix.thousand", "fmt.suffix.million", "fmt.suffix.billion", "fmt.suffix.trillion" };
 
         /// <summary>Whole units of an internal amount, rounded down.</summary>
         public static long Whole(long internalAmount, Res r) { return internalAmount / Units.Scale(r); }
@@ -20,7 +24,7 @@ namespace Frontier.Core
         public static string PerMinute(long perTickInternal, Res r)
         {
             long perMinute = perTickInternal * (60000 / Units.TickMs);
-            return Compact(perMinute, Units.Scale(r)) + "/min";
+            return Strings.F("fmt.per_minute", Compact(perMinute, Units.Scale(r)));
         }
 
         public static string Compact(long value, long scale)
@@ -31,62 +35,68 @@ namespace Frontier.Core
             long tenths = value / scale * 10 + value % scale * 10 / scale;
             int tier = 0;
             // Plain numbers up to 9999, then K/M/B/T with at most three digits before the suffix.
-            while (tier < Suffix.Length - 1 && tenths >= (tier == 0 ? 100000 : 10000)) { tenths /= 1000; tier++; }
+            while (tier < SuffixKeys.Length - 1 && tenths >= (tier == 0 ? 100000 : 10000)) { tenths /= 1000; tier++; }
             // One decimal below 100 of the shown unit, whole numbers above: 12.5, 480, 9999, 12.5K, 150K, 3.2M.
             string text = (tenths / 10).ToString(Inv);
             if (tenths < 1000 && tenths % 10 != 0) text += "." + (tenths % 10).ToString(Inv);
-            return (negative ? "-" : "") + text + Suffix[tier];
+            return (negative ? "-" : "") + text + (tier == 0 ? "" : Strings.T(SuffixKeys[tier]));
         }
 
         public static string Duration(long ms)
         {
             if (ms < 0) ms = 0;
             long s = (ms + 999) / 1000;
-            if (s < 60) return s.ToString(Inv) + "s";
+            if (s < 60) return Strings.F("fmt.seconds", s.ToString(Inv));
             long m = s / 60;
-            if (m < 60) return m.ToString(Inv) + "m " + (s % 60).ToString("00", Inv) + "s";
+            if (m < 60) return Strings.F("fmt.minutes_seconds", m.ToString(Inv), (s % 60).ToString("00", Inv));
             long h = m / 60;
-            if (h < 48) return h.ToString(Inv) + "h " + (m % 60).ToString("00", Inv) + "m";
-            return (h / 24).ToString(Inv) + "d " + (h % 24).ToString(Inv) + "h";
+            if (h < 48) return Strings.F("fmt.hours_minutes", h.ToString(Inv), (m % 60).ToString("00", Inv));
+            return Strings.F("fmt.days_hours", (h / 24).ToString(Inv), (h % 24).ToString(Inv));
         }
 
         public static string Percent(int permille)
         {
-            return (permille / 10).ToString(Inv) + "%";
+            return Strings.F("fmt.percent", (permille / 10).ToString(Inv));
         }
 
-        public static string ErrorText(Err e)
+        public static string ErrorText(Err e) { return Strings.T(ErrorKey(e)); }
+
+        /// <summary>String table key of a command result ("err.insufficient_credits").</summary>
+        public static string ErrorKey(Err e)
         {
             switch (e)
             {
-                case Err.Ok: return "Done";
-                case Err.InsufficientCredits: return "Not enough credits";
-                case Err.InsufficientAlloy: return "Not enough alloy at the station";
-                case Err.InsufficientData: return "Not enough research data";
-                case Err.UnknownTarget: return "That is no longer available";
-                case Err.Busy: return "Already busy";
-                case Err.NotAllowed: return "Not possible here";
-                case Err.PrerequisiteMissing: return "Requirements not met yet";
-                case Err.AlreadyDone: return "Already done";
-                case Err.SlotOccupied: return "That site is already in use";
-                case Err.MaxLevel: return "Already at the maximum level";
-                case Err.LimitReached: return "Limit reached";
-                case Err.NothingToDo: return "Nothing to do";
-                default: return "Invalid request";
+                case Err.Ok: return "err.ok";
+                case Err.InsufficientCredits: return "err.insufficient_credits";
+                case Err.InsufficientAlloy: return "err.insufficient_alloy";
+                case Err.InsufficientData: return "err.insufficient_data";
+                case Err.UnknownTarget: return "err.unknown_target";
+                case Err.Busy: return "err.busy";
+                case Err.NotAllowed: return "err.not_allowed";
+                case Err.PrerequisiteMissing: return "err.prerequisite_missing";
+                case Err.AlreadyDone: return "err.already_done";
+                case Err.SlotOccupied: return "err.slot_occupied";
+                case Err.MaxLevel: return "err.max_level";
+                case Err.LimitReached: return "err.limit_reached";
+                case Err.NothingToDo: return "err.nothing_to_do";
+                default: return "err.invalid";
             }
         }
 
-        public static string LimitText(LimitReason r)
+        public static string LimitText(LimitReason r) { return Strings.T(LimitKey(r)); }
+
+        /// <summary>String table key of a production or hauling limit ("limit.storage_full").</summary>
+        public static string LimitKey(LimitReason r)
         {
             switch (r)
             {
-                case LimitReason.StorageFull: return "Storage full";
-                case LimitReason.NoInput: return "Out of ore";
-                case LimitReason.OutputFull: return "Alloy storage full";
-                case LimitReason.HaulerCapacity: return "Hauler at capacity";
-                case LimitReason.SourceEmpty: return "Waiting for cargo";
-                case LimitReason.DestinationFull: return "Destination full";
-                default: return "Running";
+                case LimitReason.StorageFull: return "limit.storage_full";
+                case LimitReason.NoInput: return "limit.no_input";
+                case LimitReason.OutputFull: return "limit.output_full";
+                case LimitReason.HaulerCapacity: return "limit.hauler_capacity";
+                case LimitReason.SourceEmpty: return "limit.source_empty";
+                case LimitReason.DestinationFull: return "limit.destination_full";
+                default: return "limit.running";
             }
         }
     }
