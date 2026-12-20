@@ -3,7 +3,7 @@
 Every release is listed here, newest first. The text under a version heading becomes that
 release's notes on GitHub.
 
-## v0.28.0 - Feel it
+## v0.28.0 - 2026-12-21
 
 Feedback you can see and hear, numbers you can read, and a goal always in view. No change to the economy or to saves.
 
@@ -16,25 +16,29 @@ Feedback you can see and hear, numbers you can read, and a goal always in view. 
 - Full storage no longer reads as a failure. "Storage full" and "Hauler at capacity" are now plain lines that say what clears them, for example "Haulers move 48 of 78/min: another hauler clears this". Amber is kept for real stalls: a refinery out of ore, a colony short of power, or a route with nothing to carry or nowhere to put it.
 - A reached milestone arrives as a gold banner under the top bar with its reward; tap it to go to the Command tab. With Reduced motion it appears and goes without moving.
 - Collect all, at the top of the Command tab, claims every milestone and weekly event reward waiting there in one press, with one sound and one line saying what came in.
-- Things you cannot use yet wait until they matter: the Research tab appears with your first research data, the Megaprojects card when your station reaches level 6, Colony focus with your second colony, and Grow to Settlement once alloy has started to arrive. The Research tab and the Megaprojects card each open with one short card. Saves from earlier versions show at once everything they already use.
-- Haulers docking at the station pop up what they earned, and dockings close together play a rising chime.
-- A survey ends with a reveal: the world's name plate stamps on as its surface appears.
-- The status markers in front of world labels are replaced by icons. The text markers are still there as an accessibility setting, now off by default.
-- The Fleet tab frames your ships against the system instead of filling the view with the star.
+- Things you cannot use yet wait until they matter: the Research tab appears with your first research data, the Megaprojects card when your station reaches level 6, Colony focus with your second colony, and Grow to Settlement once alloy has started to arrive. The Research tab and the Megaprojects card each open with one short card, which waits until a survey's name plate has gone. Saves from earlier versions show at once everything they already use.
+- In the view of your home system, haulers docking at the station pop up what they earned, and dockings close together play a rising chime.
+- A survey ends with a reveal: the world fades in from dark and its name plate shows its name and type for a moment.
+- The text markers in front of world labels are replaced by icons, and rich or poor ore and sunlight get an up or down arrow, so colour is never the only sign. The text markers are still there as an accessibility setting, now off by default.
+- On the Fleet tab the camera pulls back so the star, the station and the worlds your routes serve fit in the space above the panel, and it goes back to where it was when you leave the tab, unless you moved it meanwhile. A colony close-up now settles into place at once after time away instead of drifting there.
 - The introduction is one card instead of three. Replay the introduction is still in Settings.
-- A Calm mode setting: a flat chime and quieter pops and plates for players who prefer less going on. Later updates extend it.
+- A Calm mode setting: a flat chime, and smaller, shorter pops and name plates, for players who prefer less going on. Later updates extend it.
 - High contrast, the text sizes, Reduced motion and the graphics quality setting cover everything new.
 
 ### Scripted checks
 
 New checks: the peek strip and its income, Next host and toggle on a new game; the sheet starting at peek; the Research tab held back on a fresh game and shown, with its reveal card, once the first survey brings data; Now, Soon and Horizon present with titles after contract 1; the income readouts and the Now goal filled once ore sells; Colony focus and Grow held back on the first outpost and offered with two colonies and delivered alloy; the sheet toggle moving Half, Full, Peek and back, with the free band reaching the peek strip at Peek; the contract pill stepping aside during commissions; the milestone banner from a milestone reached in play, milestone lines kept out of the toasts, and the banner ending by itself; Collect all claiming every milestone and event tier with one summary line; the Full sheet and the peek strip fitting at Larger text; and new shots 03b_reveal_research, 05a_colony_peek, 25c_accessibility_full_sheet, 33_milestone_banner, 33b_collect_all and hud_peek.
 
+New checks in SmokeRunner.Story: text marks off by default with every action and good-news label still showing its icon; the arrow on a rated value; a forced docking giving a pop in the effects layer worth one trip of the route's sales, and a Dock chime; the chime ladder climbing, and staying flat in Calm mode; the Fleet tab keeping the star under a fifth of the screen height and the station and every home-system route end in view, and leaving the tab restoring the framing; a colony close-up still on screen three frames after a 150 s skip; a second survey on the fresh game fading the world in with its name plate in the effects layer and the reveal sound, both gone about 2.7 s later; the intro card naming the home star and the first world; and new shots 33_dock_pop, 33a_fleet_camera, 33b_closeup_after_skip and 33c_survey_reveal.
+
 Checks changed on purpose:
 - "Research tab opens" now also requires the tab to be shown, since a hidden tab could still be pressed by name. Labs and data exist by then.
 - Tabs and selections open the sheet at Half, so the shots that showed a full-height sheet (05_colony_empty, 06_build_menu to 11_facility_panel, 15_colonies, 16_research, 17_command, 22a_station_card_upgrading, 24_empire_milestones, 25_accessibility_larger_text, 26a_megaproject_card, 28_weekly_event, 29a_terraform_card, 30_build_queue and the hud_* shots) now show a half-height sheet, and the Larger text layout check runs at Half. The Full sheet at Larger text has its own check and shot (25c).
 - The contract pill and its Claim button are gone during commissions; no earlier step pressed them there.
-- The introduction checks follow the single intro card (SmokeRunner.Story).
 - The galaxy map's "Open research" shortcut on a locked star is left out while the Research tab is held back (shot 01c).
+- The introduction is one card: the checks "Next moves to the station card", "the second card frames the station", "Next moves to the last card", "the last card pulls back to the system view" and "the last card offers Begin and no Skip" are gone, with shots 31e_intro_card_2 and 31a_intro_card_3. The first intro check now expects one card with Begin and Skip and no Next, "Begin starts a pull back" is new, and "after Begin the camera returns to the system view" waits 2.8 s for the pull. Shots 31_intro_card_1 and 31f_intro_larger show the single card, and the Settings replay is checked to be the same card with Close instead of Begin.
+- The sound check now counts 8 sounds (Dock and Reveal are new); it still requires every one to be synthesised.
+- World drawers with rich or poor values (shots 04, 12, 25 and others) show the new arrows, and close-ups taken right after a time skip are placed at once rather than easing in.
 
 ## v0.27.1 - 2026-12-20
 

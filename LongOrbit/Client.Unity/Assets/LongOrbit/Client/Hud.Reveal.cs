@@ -32,6 +32,9 @@ namespace LongOrbit.Client
         private const int MegaRevealStationLevel = 6;
         /// <summary>A gap between frames longer than this (seconds) is time away: the rules are read again without a card.</summary>
         private const float RevealAwayGap = 1.5f;
+        /// <summary>Frames a queued reveal waits, so a survey name plate started by the same claim is up first.</summary>
+        private const int RevealSettleFrames = 3;
+        private int _revealQueuedFrame;
 
         private readonly bool[] _revealWas = new bool[2];
         private bool _revealBaseline;
@@ -146,13 +149,21 @@ namespace LongOrbit.Client
         {
             if (_revealShowing == kind || _revealQueue.Contains(kind)) return;
             _revealQueue.Add(kind);
+            _revealQueuedFrame = Time.frameCount;
         }
 
-        /// <summary>The next waiting reveal takes the overlay slot once nothing else is using it.</summary>
+        /// <summary>
+        /// The next waiting reveal takes the overlay slot once nothing else is using it. It also lets
+        /// a survey's name plate (Hud.Feel) finish first: the first home survey brings the data that
+        /// opens the Research tab, and the card would otherwise cover that survey's reveal. The plate
+        /// starts a frame or two after the claim (the world notices the new look in its LateUpdate),
+        /// hence the few frames of settling.
+        /// </summary>
         private void TryShowReveal()
         {
             if (_revealShowing >= 0 || _revealQueue.Count == 0) return;
             if (OverlayOpen || IntroOpen || StoryCardShown >= 0 || HandbookOpen) return;
+            if (Time.frameCount - _revealQueuedFrame < RevealSettleFrames || FeelPlateBody >= 0) return;
             int kind = _revealQueue[0];
             _revealQueue.RemoveAt(0);
             // A rule that turned false again meanwhile (Start over) has nothing to show.
