@@ -12,8 +12,11 @@ namespace LongOrbit.Client
     ///     panel's scale, so layouts keep their proportions; the sheet and the toast stack get
     ///     a lower cap at Larger so a 9:16 screen still fits everything.
     ///   - High contrast puts the "hc" class on the root (rules at the end of LongOrbit.uss).
-    ///   - Status markers put a mark before world labels whose status is otherwise only a colour,
-    ///     and words after coloured values in the panels.
+    ///   - Status is never told by colour alone: world labels that need an action or show a good
+    ///     state carry an icon (an exclamation triangle or a tick), and rated values an up or down
+    ///     arrow. Since v0.28.0 the text marks (a mark before those labels and "high"/"low" after
+    ///     coloured values) are an opt-in setting, off by default ("Text marks").
+    ///   - Calm mode (v0.28.0 groundwork) softens the feedback of Hud.Feel and the docking chime.
     ///   - Greyed-out buttons get a reason line saying why, and a lock icon.
     ///   - Reduced motion puts "reduced-motion" on the root (USS transitions off); HudMotion
     ///     checks the setting itself for the HUD's entrances, slides, flares and count-ups.
@@ -83,15 +86,16 @@ namespace LongOrbit.Client
 
         // ------------------------------------------------------------------ settings card buttons
 
-        /// <summary>Text size, high contrast and status marker buttons for the Settings card; they update in place.</summary>
+        /// <summary>Text size, high contrast, text mark and calm mode buttons for the Settings card; they update in place.</summary>
         private void AccessibilityButtons(VisualElement card)
         {
-            Button size = null, contrast = null, markers = null;
+            Button size = null, contrast = null, markers = null, calm = null;
             Action refresh = () =>
             {
                 SetToggle(size, Strings.F("hud.settings.text_size", TextSizeName(Settings.TextSize)), Settings.TextSize != TextSize.Normal);
                 SetToggle(contrast, Strings.F("hud.settings.contrast", OnOff(Settings.HighContrast)), Settings.HighContrast);
                 SetToggle(markers, Strings.F("hud.settings.markers", OnOff(Settings.StatusMarkers)), Settings.StatusMarkers);
+                SetToggle(calm, Strings.F("hud.settings.calm", OnOff(Settings.CalmMode)), Settings.CalmMode);
             };
             size = Btn(card, "set-text-size", "", "btn-small", () =>
             {
@@ -101,6 +105,8 @@ namespace LongOrbit.Client
             contrast = Btn(card, "set-contrast", "", "btn-small", () => { Settings.HighContrast = !Settings.HighContrast; refresh(); });
             markers = Btn(card, "set-markers", "", "btn-small", () => { Settings.StatusMarkers = !Settings.StatusMarkers; refresh(); });
             Text(card, Strings.T("hud.settings.markers_note"), "sub");
+            calm = Btn(card, "set-calm", "", "btn-small", () => { Settings.CalmMode = !Settings.CalmMode; refresh(); });
+            Text(card, Strings.T("hud.settings.calm_note"), "sub");
             refresh();
             CreditsButton(card);   // Hud.Credits
         }
@@ -154,6 +160,24 @@ namespace LongOrbit.Client
             return tone == 1 ? Strings.T("hud.marker.action") : tone == 2 ? Strings.T("hud.marker.good") : null;
         }
 
+        /// <summary>
+        /// World labels on screen with an action-needed or good tone, and how many of them show
+        /// their status icon. Used by the scripted smoke run: with the text marks off, the icon
+        /// alone must carry the status.
+        /// </summary>
+        public Vector2Int StatusIconLabels()
+        {
+            int toned = 0, iconed = 0;
+            foreach (var kv in _labels)
+            {
+                var v = kv.Value;
+                if (!v.Used || (v.Tone != 1 && v.Tone != 2)) continue;
+                toned++;
+                if (v.Icon != null && v.Icon.style.display != DisplayStyle.None) iconed++;
+            }
+            return new Vector2Int(toned, iconed);
+        }
+
         /// <summary>World labels on screen whose text starts with a status mark. Used by the scripted smoke run.</summary>
         public int MarkedLabelCount()
         {
@@ -171,13 +195,36 @@ namespace LongOrbit.Client
 
         // ------------------------------------------------------------------ values told by colour
 
-        /// <summary>A stat row for a permille rating (ore richness, sunlight): teal and "(high)" when rich, amber and "(low)" when poor.</summary>
+        /// <summary>
+        /// A stat row for a permille rating (ore richness, sunlight): teal with an up arrow when rich,
+        /// amber with a down arrow when poor, so the colour is never the only sign; with the text
+        /// marks on, "(high)" or "(low)" follows the value as well.
+        /// </summary>
         private static void RatedRow(VisualElement parent, string name, int permille)
         {
             bool high = permille >= 1200, low = permille < 800;
             string value = Format.Percent(permille);
             if (Settings.StatusMarkers && (high || low)) value = Strings.F(high ? "hud.value.high" : "hud.value.low", value);
-            StatRow(parent, name, value, high ? "good" : low ? "warn" : null);
+            if (!high && !low)
+            {
+                StatRow(parent, name, value, null);
+                return;
+            }
+            var row = Add(parent, "stat-row");
+            Text(row, name, "sub");
+            var right = Add(row, null);
+            right.pickingMode = PickingMode.Ignore;
+            right.style.flexDirection = FlexDirection.Row;
+            right.style.alignItems = Align.Center;
+            // The chevron points right; turned a quarter it points up (high) or down (low).
+            bool contrast = Settings.HighContrast;
+            Color tint = contrast ? Color.white : high ? HudSkin.Teal : new Color32(255, 182, 64, 255);
+            var arrow = HudIcons.Make(IconId.Chevron, 22f, tint, tint);
+            arrow.name = high ? "rated-high" : "rated-low";
+            arrow.style.rotate = new StyleRotate(new Rotate(new Angle(high ? -90f : 90f, AngleUnit.Degree)));
+            arrow.style.marginRight = 6f;
+            right.Add(arrow);
+            Text(right, value, "body " + (high ? "good" : "warn"));
         }
 
         // ------------------------------------------------------------------ why a button is greyed out

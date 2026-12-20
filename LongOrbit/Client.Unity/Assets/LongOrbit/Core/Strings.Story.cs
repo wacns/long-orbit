@@ -1,7 +1,7 @@
 namespace LongOrbit.Core
 {
     /// <summary>
-    /// The story and the briefing (v0.26.0): the introduction cards, the story cards and the away
+    /// The story and the briefing (v0.26.0): the introduction card (one since v0.28.0), the story cards and the away
     /// line, the briefing notes, the Handbook, and the lines that explain a greyed-out choice in the
     /// opening. Copy rules (checked by StoryTests): titles of at most 28 characters, bodies of at most
     /// 160 with at most two sentences, ASCII only, no exclamation marks, no apostrophes, and every
@@ -13,23 +13,24 @@ namespace LongOrbit.Core
         {
             t.Add("story.mission", "Long Orbit Expedition");
 
-            // The introduction: three tap-paced cards.
+            // The introduction (v0.28.0): one card, the arrival and the charter together.
             t.Add("intro.arrival.title", "Arrival")
              .Add("intro.arrival.body", "Commander, your expedition has reached the star {0}. Nobody has charted it yet.")
              .Add("intro.replay.note", "From the expedition record: day one.")
-             .Add("intro.station.eyebrow", "THE STATION")
-             .Add("intro.station.title", "Where everything comes home")
-             .Add("intro.station.body", "Your scout and your hauler fly from this station, and all they gather comes back here. The Charter Office buys what you sell and sets your contracts.")
-             .Add("intro.charter.eyebrow", "YOUR CHARTER")
-             .Add("intro.charter.title", "Start with one world")
              .Add("intro.charter.body", "Find worlds worth settling, put them to work and link them up. Begin by sending the scout to the world {0}.")
              .Add("intro.charter.note", "Take your time. Work carries on for hours after you close the game, and nothing you build is lost.")
-             .Add("intro.next", "Next")
              .Add("intro.skip", "Skip")
              .Add("intro.begin", "Begin")
              .Add("intro.close", "Close")
-             .Add("intro.page", "{0} of {1}")
              .Add("hud.settings.replay_intro", "Replay the introduction");
+
+            // Feedback (v0.28.0, Hud.Feel): the number that floats up from the station when a hauler
+            // docks ({0} is Format.Amount: K, M, B, T), and the name plate of a world the scout has
+            // just surveyed. Warmer wording is kept for this moment of discovery.
+            t.Add("feel.pop.credits", "+{0}")
+             .Add("feel.pop.ore", "+{0} ore")
+             .Add("feel.pop.alloy", "+{0} alloy")
+             .Add("feel.reveal.eyebrow", "NEW WORLD CHARTED");
 
             // Story cards. Each stands alone; none refers to another.
             t.Add("story.outpost.title", "The first outpost")

@@ -6,6 +6,12 @@ namespace LongOrbit.Client
     /// Plays the synthesised sounds: one source for one-shots and one looping source for the
     /// ambience. Follows the device settings (sound on/off, effects and ambience volume) and
     /// pauses the ambience while the app is paused or in the background. Added by GameApp.
+    ///
+    /// The docking chime (v0.28.0, <see cref="Dock"/>) climbs a pentatonic ladder: each docking within
+    /// <see cref="DockLadderSeconds"/> of the one before plays one step higher (up to the top of
+    /// SoundBank.DockSteps), and a longer gap starts again from the bottom. Calm mode keeps it at
+    /// the base pitch. The steps are separate clips, so a ringing chime never changes pitch. The
+    /// docking and reveal sounds stay silent while the app is paused or in the background.
     /// </summary>
     public sealed class AudioDirector : MonoBehaviour
     {
@@ -21,7 +27,13 @@ namespace LongOrbit.Client
             0.65f,   // Complete
             0.70f,   // Reward
             0.55f,   // Launch
+            0.30f,   // Dock: light, it plays on every docking
+            0.60f,   // Reveal
         };
+        /// <summary>A docking this soon after the previous one climbs the ladder; a longer gap starts again at the bottom.</summary>
+        public const float DockLadderSeconds = 8f;
+        /// <summary>Dockings closer together than this share one chime, so a convoy is one note, not a flam.</summary>
+        private const float DockMinGapSeconds = 0.15f;
         private const float AmbienceMax = 0.22f;      // at 100% ambience volume
         private const float AmbienceFadeSeconds = 1.5f;
 
@@ -29,11 +41,30 @@ namespace LongOrbit.Client
         private readonly int[] _lastFrame = new int[SoundBank.SfxCount];
         private float _ambienceLevel, _ambienceTarget;
         private bool _background;
+        private float _lastDockAt = -1000f;
+        private int _dockStep = -1;
+        private static readonly int[] Requests = new int[SoundBank.SfxCount];
+
+        /// <summary>How many times a sound was asked for since the app started (heard or not). Used by the scripted smoke run.</summary>
+        public static int RequestCount(Sfx sfx)
+        {
+            int i = (int)sfx;
+            return i >= 0 && i < Requests.Length ? Requests[i] : 0;
+        }
+
+        /// <summary>The ladder step of the last docking chime (0 is the base pitch), or -1 before the first. Used by the scripted smoke run.</summary>
+        public static int LastDockStep { get { return I != null ? I._dockStep : -1; } }
 
         /// <summary>Plays a sound if the director exists and sound is on. Safe to call from anywhere.</summary>
         public static void Fx(Sfx sfx)
         {
             if (I != null) I.Play(sfx);
+        }
+
+        /// <summary>The docking chime, one step up its ladder (see the class summary). Safe to call from anywhere.</summary>
+        public static void Dock()
+        {
+            if (I != null) I.PlayDock();
         }
 
         private void Awake()
@@ -75,12 +106,32 @@ namespace LongOrbit.Client
         public void Play(Sfx sfx)
         {
             int i = (int)sfx;
+            if (sfx == Sfx.Dock) { PlayDock(); return; }   // counts its own requests
+            if (i >= 0 && i < Requests.Length) Requests[i]++;
+            if (sfx == Sfx.Reveal && _background) return;
             if (!Settings.Sound || Settings.EffectsVolume <= 0 || i < 0 || i >= Gain.Length) return;
             if (_lastFrame[i] == Time.frameCount) return;
             var clip = SoundBank.Get(sfx);
             if (clip == null) return;
             _lastFrame[i] = Time.frameCount;
             _fx.PlayOneShot(clip, Gain[i]);
+        }
+
+        private void PlayDock()
+        {
+            int i = (int)Sfx.Dock;
+            if (_lastFrame[i] == Time.frameCount) return;   // once a frame, like every sound
+            float now = Time.unscaledTime;
+            if (now - _lastDockAt < DockMinGapSeconds) return;
+            Requests[i]++;
+            _lastFrame[i] = Time.frameCount;
+            // The ladder moves whether or not the chime is heard, so it is the same with sound off.
+            bool climb = _dockStep >= 0 && now - _lastDockAt <= DockLadderSeconds;
+            _dockStep = Settings.CalmMode ? 0 : climb ? Mathf.Min(_dockStep + 1, SoundBank.DockSteps - 1) : 0;
+            _lastDockAt = now;
+            if (_background || !Settings.Sound || Settings.EffectsVolume <= 0) return;
+            var clip = SoundBank.DockStep(_dockStep);
+            if (clip != null) _fx.PlayOneShot(clip, Gain[i]);
         }
 
         private void Apply()
