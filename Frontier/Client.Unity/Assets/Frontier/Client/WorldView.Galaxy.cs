@@ -29,6 +29,8 @@ namespace Frontier.Client
         private sealed class LaneView
         {
             public int A, B;
+            /// <summary>A sector gate lane: drawn thicker and violet.</summary>
+            public bool Gate;
             public LineRenderer Line;
             public int Shown = -1;
         }
@@ -40,6 +42,11 @@ namespace Frontier.Client
         private readonly List<LaneView> _laneViews = new List<LaneView>();
         private readonly List<Transform> _jumpShips = new List<Transform>();
         private long _galaxySeed = long.MinValue;
+        /// <summary>Sectors in the built view; the map grows when an exit star opens, and the view is rebuilt.</summary>
+        private int _galaxySectors = -1;
+        /// <summary>Distance from the map origin to the farthest star, in map units.</summary>
+        private float _galaxyExtent = 22f;
+        private StarState[] _starStates = new StarState[0];
 
         private static readonly string[] StarKindNames = { "Yellow star", "Orange dwarf", "Blue-white star", "Red dwarf" };
 
@@ -76,18 +83,25 @@ namespace Frontier.Client
             var game = _app.Game;
             var map = game.Galaxy;
             _galaxySeed = game.State.UniverseSeed;
+            _galaxySectors = map.SectorCount;
             _galaxyRoot = new GameObject("Galaxy").transform;
             _galaxyRoot.SetParent(transform, false);
 
             foreach (var lane in map.Lanes)
             {
-                var lv = new LaneView { A = lane[0], B = lane[1] };
-                lv.Line = NewLine("Lane " + lane[0] + "-" + lane[1], _galaxyRoot, 0.09f, Color.white, false);
+                bool gate = map.IsGateLane(lane[0], lane[1]);
+                var lv = new LaneView { A = lane[0], B = lane[1], Gate = gate };
+                lv.Line = NewLine((gate ? "Gate " : "Lane ") + lane[0] + "-" + lane[1], _galaxyRoot, 0.09f, Color.white, false);
                 lv.Line.positionCount = 2;
                 lv.Line.SetPosition(0, StarPosition(lane[0]));
                 lv.Line.SetPosition(1, StarPosition(lane[1]));
                 _laneViews.Add(lv);
             }
+
+            _galaxyExtent = 22f;
+            foreach (var node in map.Stars)
+                _galaxyExtent = Mathf.Max(_galaxyExtent, new Vector2(node.X, node.Z).magnitude * GalaxyScale);
+            ApplyGalaxyLimits();
 
             foreach (var node in map.Stars)
             {
@@ -125,7 +139,7 @@ namespace Frontier.Client
         private bool UpdateViewMode()
         {
             bool galaxy = _app.GalaxyOpen;
-            if (galaxy && (_galaxyRoot == null || _galaxySeed != _app.Game.State.UniverseSeed)) BuildGalaxy();
+            if (galaxy && (_galaxyRoot == null || _galaxySeed != _app.Game.State.UniverseSeed || _galaxySectors != _app.Game.Galaxy.SectorCount)) BuildGalaxy();
             if (_root != null && _root.gameObject.activeSelf == galaxy) _root.gameObject.SetActive(!galaxy);
             if (_galaxyRoot != null && _galaxyRoot.gameObject.activeSelf != galaxy) _galaxyRoot.gameObject.SetActive(galaxy);
             return galaxy;
@@ -140,8 +154,7 @@ namespace Frontier.Client
             Shader.SetGlobalVector("_FrontierSunPos", new Vector4(0f, 30f, 0f, 0f));
             Shader.SetGlobalColor("_FrontierSunColor", Color.white);
 
-            var states = new StarState[_starViews.Count];
-            for (int i = 0; i < _starViews.Count; i++) states[i] = StateOf(game, i);
+            var states = StarStates(game);
 
             foreach (var sv in _starViews)
             {
@@ -172,16 +185,62 @@ namespace Frontier.Client
                     : (a == StarState.Open || b == StarState.Open) ? 1 : 0;
                 if (kind == lv.Shown) continue;
                 lv.Shown = kind;
-                Color c = kind == 2 ? new Color(0.37f, 0.94f, 0.9f, 0.55f)
-                    : kind == 1 ? new Color(1f, 0.75f, 0.3f, 0.5f)
-                    : new Color(0.7f, 0.75f, 1f, 0.07f);
+                Color c;
+                if (lv.Gate)
+                {
+                    // Sector gates are violet and heavier than any lane, crossed or not.
+                    c = kind == 2 ? new Color(0.72f, 0.5f, 1f, 0.75f)
+                        : kind == 1 ? new Color(0.78f, 0.45f, 1f, 0.6f)
+                        : new Color(0.7f, 0.5f, 1f, 0.25f);
+                    lv.Line.widthMultiplier = kind == 0 ? 0.14f : 0.24f;
+                }
+                else
+                {
+                    c = kind == 2 ? new Color(0.37f, 0.94f, 0.9f, 0.55f)
+                        : kind == 1 ? new Color(1f, 0.75f, 0.3f, 0.5f)
+                        : new Color(0.7f, 0.75f, 1f, 0.07f);
+                    lv.Line.widthMultiplier = kind == 0 ? 0.05f : 0.1f;
+                }
                 lv.Line.startColor = c;
                 lv.Line.endColor = c;
-                lv.Line.widthMultiplier = kind == 0 ? 0.05f : 0.1f;
             }
 
+            AddSectorLabels(game);
             UpdateJumpShips(game);
             UpdateGalaxySelection(cam);
+        }
+
+        /// <summary>
+        /// Open, charted or uncharted for every star, in one pass over the lanes. Same result as
+        /// StateOf for each star, but the cost per frame grows with the map, not with its square.
+        /// </summary>
+        private StarState[] StarStates(Game game)
+        {
+            int n = _starViews.Count;
+            if (_starStates.Length != n) _starStates = new StarState[n];
+            for (int i = 0; i < n; i++) _starStates[i] = StarState.Uncharted;
+            foreach (var s in game.State.Systems)
+                if (s.Index >= 0 && s.Index < n) _starStates[s.Index] = StarState.Open;
+            foreach (var lv in _laneViews)
+            {
+                if (_starStates[lv.A] == StarState.Open && _starStates[lv.B] == StarState.Uncharted) _starStates[lv.B] = StarState.Charted;
+                else if (_starStates[lv.B] == StarState.Open && _starStates[lv.A] == StarState.Uncharted) _starStates[lv.A] = StarState.Charted;
+            }
+            return _starStates;
+        }
+
+        /// <summary>"Sector 2", "Sector 3", ... under each later sector's entry star, and "Sector 1" at home once there are several.</summary>
+        private void AddSectorLabels(Game game)
+        {
+            var map = game.Galaxy;
+            if (map.SectorCount < 2) return;
+            for (int s = 0; s < map.SectorCount && s < _galaxySectors; s++)
+            {
+                int entry = map.Sectors[s].EntryStar;
+                if (entry < 0 || entry >= _starViews.Count) continue;
+                // A negative lift puts the label below the star, clear of the star's own name.
+                Labels.Add(new WorldLabel { Id = "sector" + s, World = _starViews[entry].Root.position, Title = "Sector " + (s + 1), Tone = 3, Lift = -52 });
+            }
         }
 
         private void AddStarLabel(Game game, StarView sv, StarState state)
@@ -202,9 +261,18 @@ namespace Frontier.Client
                 if (mission != null && mission.State == MissionState.Traveling) { label.Sub = "Scout jumping " + Format.Duration(mission.EndMs - _app.NowMs); label.Tone = 0; }
                 else if (mission != null) { label.Sub = "Jump complete"; label.Tone = 1; }
                 else if (!game.IsResearched(GameConfig.ResearchJumpDrive)) { label.Sub = "Needs Jump Drive"; label.Tone = 3; }
+                else if (IsGateTarget(game, index) && !game.HasSectorGates()) { label.Sub = "Needs Sector Gate"; label.Tone = 3; }
+                else if (IsGateTarget(game, index)) { label.Sub = "Sector gate"; label.Tone = 1; }
                 else { label.Sub = "Reachable"; label.Tone = 1; }
             }
             Labels.Add(label);
+        }
+
+        /// <summary>Game.IsGateJump, skipped for stars that cannot be a gate's arrival end (only a later sector's entry star can).</summary>
+        private static bool IsGateTarget(Game game, int index)
+        {
+            int size = GalaxyGenerator.SectorSize;
+            return index >= size && index % size == 0 && game.IsGateJump(index);
         }
 
         private void UpdateJumpShips(Game game)
@@ -269,12 +337,35 @@ namespace Frontier.Client
             var rig = _app.Rig;
             rig.AllowPan = true;
             rig.FrameYaw = 0f;
-            rig.MinDistance = 18f; rig.MaxDistance = 120f; rig.PanLimit = 26f;
             rig.MinPitch = 30f; rig.MaxPitch = 85f;
             rig.Distance = 74f; rig.Pitch = 62f; rig.Yaw = 0f;
             rig.Lift = 0.12f;
+            ApplyGalaxyLimits();
             Vector3 focus = StarPosition(_app.SelectedStar >= 0 ? _app.SelectedStar : _app.ViewSystem);
-            rig.Target = new Vector3(focus.x, 0f, focus.z) * 0.5f;
+            if (_galaxySectors > 1)
+            {
+                // Several sectors: centre on the chosen star, wherever it is along the chain.
+                rig.Target = new Vector3(focus.x, 0f, focus.z);
+            }
+            else
+            {
+                // The home sector alone: halfway to the chosen star keeps the whole disc in view.
+                rig.Target = new Vector3(focus.x, 0f, focus.z) * 0.5f;
+            }
+        }
+
+        /// <summary>
+        /// Zoom and pan limits that cover every generated sector. The rig clamps panning to a disc
+        /// around the origin, so the limit is the farthest star plus a margin. The home sector alone
+        /// keeps the original limits.
+        /// </summary>
+        private void ApplyGalaxyLimits()
+        {
+            var rig = _app.Rig;
+            rig.MinDistance = 18f;
+            rig.MaxDistance = Mathf.Max(120f, _galaxyExtent * 1.6f + 40f);
+            rig.PanLimit = Mathf.Max(26f, _galaxyExtent + 4f);
+            if (rig.Distance > rig.MaxDistance) rig.Distance = rig.MaxDistance;
         }
 
         private void HandleGalaxyTap(Vector2 screen)

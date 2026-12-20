@@ -24,6 +24,7 @@ namespace Frontier.Core.Tests
             EffectKind.SurveyTimePermille, EffectKind.RouteTimePermille, EffectKind.JumpTimePermille,
             EffectKind.JumpCostPermille, EffectKind.ScoutSlots, EffectKind.BuildTimePermille,
             EffectKind.FacilityCostPermille, EffectKind.MarketPermille, EffectKind.ColonySlots,
+            EffectKind.SectorGates,   // probed in SectorTests
         };
 
         // ------------------------------------------------------------------ helpers
@@ -88,7 +89,7 @@ namespace Frontier.Core.Tests
         {
             var config = GameConfig.CreateDefault();
             Assert.Null(config.ValidateResearch());
-            Assert.InRange(config.Research.Count, 18, 20);
+            Assert.InRange(config.Research.Count, 18, 24);
 
             var seen = new HashSet<int>();
             foreach (ResearchBranch branch in Enum.GetValues(typeof(ResearchBranch)))
@@ -167,7 +168,8 @@ namespace Frontier.Core.Tests
             foreach (var def in c.Research)
             {
                 Assert.True(def.CostData > 0, def.Name);
-                Assert.InRange(def.Seconds, 30, 3600);
+                // The Sector Gate (v0.7.0) is the deepest project at 90 minutes.
+                Assert.InRange(def.Seconds, 30, 5400);
                 // Alloy is paid from the station, whose base storage must be able to hold it.
                 Assert.True(def.CostAlloy <= c.StationAlloyCap, def.Name + " costs more alloy than the station can store");
                 foreach (int p in def.Prereqs)

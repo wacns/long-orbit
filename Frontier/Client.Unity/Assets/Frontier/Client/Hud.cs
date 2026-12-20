@@ -435,8 +435,9 @@ namespace Frontier.Client
             var host = Add(_sheetHost, null);
             host.pickingMode = PickingMode.Ignore;
             host.style.alignItems = Align.Center;
-            int open = G.State.Systems.Count;
-            var hint = Text(host, "Galaxy map  -  " + open + (open == 1 ? " system open" : " systems open") + ". Tap a star.", "hint");
+            int open = G.State.Systems.Count, sectors = G.Galaxy.SectorCount;
+            string across = sectors > 1 ? " across " + sectors + " sectors" : "";
+            var hint = Text(host, "Galaxy map  -  " + open + (open == 1 ? " system open" : " systems open") + across + ". Tap a star.", "hint");
             hint.pickingMode = PickingMode.Ignore;
             var back = Btn(host, "act-galaxy-back", "Back to " + G.SystemName(_app.ViewSystem), "btn-small btn-ghost", () => _app.CloseGalaxy());
             back.style.marginBottom = 14;
@@ -462,7 +463,8 @@ namespace Frontier.Client
             }
 
             var system = G.GetSystem(index);
-            Text(sheet, WorldView.StarKindName(node.StarKind) + " with " + system.Layout.Bodies.Count + " worlds.", "sub");
+            string where = map.SectorCount > 1 ? " in Sector " + (map.SectorOf(index) + 1) : "";
+            Text(sheet, WorldView.StarKindName(node.StarKind) + " with " + system.Layout.Bodies.Count + " worlds" + where + ".", "sub");
 
             if (state == StarState.Open)
             {
@@ -502,9 +504,22 @@ namespace Frontier.Client
                 return;
             }
 
-            long credits = G.JumpCostCredits(), alloy = G.JumpCostAlloy();
-            Text(sheet, "A jump expedition opens this system so your scouts can survey its worlds. It also brings back research data.", "sub");
-            var jump = Btn(sheet, "act-jump", "Send jump expedition  -  " + Cost(credits, alloy, 0) + "  -  " + Format.Duration(G.JumpSeconds(index) * 1000L), "btn-primary",
+            bool gate = G.IsGateJump(index);
+            int sectorNumber = map.SectorOf(index) + 1;
+            if (gate && !G.HasSectorGates())
+            {
+                Text(sheet, "This star lies across a sector gate. Scouts need the Sector Gate research to cross into Sector " + sectorNumber + ".", "sub warn");
+                Btn(sheet, "act-goto-research", "Open research", "btn-ghost btn-small", () => _app.SetTab(Tab.Research));
+                return;
+            }
+
+            long credits = G.JumpCostCredits(index), alloy = G.JumpCostAlloy(index);
+            if (gate)
+                Text(sheet, "A gate jump crosses into Sector " + sectorNumber + " and opens this system. It costs " + G.Config.GateCostMultiplier
+                    + " times a normal jump and takes " + Format.Duration(G.Config.GateExtraSeconds * 1000L) + " longer.", "sub");
+            else
+                Text(sheet, "A jump expedition opens this system so your scouts can survey its worlds. It also brings back research data.", "sub");
+            var jump = Btn(sheet, "act-jump", (gate ? "Jump through the gate  -  " : "Send jump expedition  -  ") + Cost(credits, alloy, 0) + "  -  " + Format.Duration(G.JumpSeconds(index) * 1000L), "btn-primary",
                 () => _app.Run(G.StartJump(index, Now), Sfx.Launch));
             var reason = Text(sheet, "", "sub warn");
             _live.Add(() =>

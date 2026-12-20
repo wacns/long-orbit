@@ -84,7 +84,12 @@ namespace Frontier.Core
             return g;
         }
 
-        /// <summary>The star systems of this universe and the jump lanes between them. Built on first use.</summary>
+        /// <summary>
+        /// The star systems of this universe and the jump lanes between them. Built on first use and
+        /// extended in place: a sector is generated only once it is reachable, that is when the exit
+        /// star of the sector before it is open. Nothing about sectors is saved; the open systems
+        /// decide how many exist, so the map can never grow past the player's frontier.
+        /// </summary>
         public GalaxyMap Galaxy
         {
             get
@@ -93,9 +98,23 @@ namespace Frontier.Core
                 {
                     int version = State.GalaxyVersion > 0 ? State.GalaxyVersion : 1;
                     _galaxy = GalaxyGenerator.Generate(State.UniverseSeed, version);
+                    _galaxyCheckedSystems = -1;
                 }
+                ExtendGalaxy();
                 return _galaxy;
             }
+        }
+
+        private int _galaxyCheckedSystems = -1;
+
+        /// <summary>Generates every sector that has become reachable since the last check.</summary>
+        private void ExtendGalaxy()
+        {
+            // Systems only open by being added to the list, so a changed count is the only moment a
+            // new sector can become reachable. Each pass needs another open system, so this is bounded.
+            if (_galaxy == null || _galaxyCheckedSystems == State.Systems.Count) return;
+            _galaxyCheckedSystems = State.Systems.Count;
+            while (IsSystemUnlocked(GalaxyGenerator.ExitStarOf(_galaxy.SectorCount - 1))) GalaxyGenerator.AddSector(_galaxy);
         }
 
         public bool IsSystemUnlocked(int index)
@@ -104,7 +123,7 @@ namespace Frontier.Core
             return false;
         }
 
-        /// <summary>Display name of a star system; unique within the sector.</summary>
+        /// <summary>Display name of a star system; unique within the generated map.</summary>
         public string SystemName(int index)
         {
             var stars = Galaxy.Stars;
@@ -775,6 +794,8 @@ namespace Frontier.Core
             State.Systems.Add(sys);
             var gen = GetSystem(index);
             foreach (var b in gen.Layout.Bodies) sys.Bodies.Add(new BodyState { Id = b.Id });
+            // Opening a sector's exit star brings the next sector onto a map that is already built.
+            ExtendGalaxy();
         }
 
         // ------------------------------------------------------------------ commands
@@ -899,8 +920,49 @@ namespace Frontier.Core
             return false;
         }
 
+        /// <summary>True once a research with the Sector Gates effect is complete.</summary>
+        public bool HasSectorGates()
+        {
+            foreach (var def in Config.Research)
+                if (def.Effect == EffectKind.SectorGates && IsResearched(def.Id)) return true;
+            return false;
+        }
+
+        /// <summary>
+        /// True when the system can only be reached from an open system through a sector gate: it is
+        /// linked to at least one open system, and every such link is a gate lane.
+        /// </summary>
+        public bool IsGateJump(int systemIndex)
+        {
+            var map = Galaxy;
+            if (systemIndex < 0 || systemIndex >= map.Stars.Count) return false;
+            bool gate = false;
+            foreach (int n in map.Neighbours(systemIndex))
+            {
+                if (!IsSystemUnlocked(n)) continue;
+                if (!map.IsGateLane(n, systemIndex)) return false;
+                gate = true;
+            }
+            return gate;
+        }
+
         /// <summary>Credits for the next jump: 1200 with only the home system open, doubling with each open system, less research.</summary>
         public long JumpCostCredits() { return Reduce(Config.JumpCostCredits(SystemsOpenOrOpening()), EffectKind.JumpCostPermille, 1); }
+
+        /// <summary>Credits for the next jump to this system: as JumpCostCredits(), times GateCostMultiplier through a sector gate.</summary>
+        public long JumpCostCredits(int systemIndex)
+        {
+            long credits = Config.JumpCostCredits(SystemsOpenOrOpening());
+            if (IsGateJump(systemIndex)) credits = checked(credits * Config.GateCostMultiplier);
+            return Reduce(credits, EffectKind.JumpCostPermille, 1);
+        }
+
+        /// <summary>Station alloy for the next jump to this system: as JumpCostAlloy(), times GateCostMultiplier through a sector gate.</summary>
+        public long JumpCostAlloy(int systemIndex)
+        {
+            long alloy = JumpCostAlloy();
+            return IsGateJump(systemIndex) ? checked(alloy * Config.GateCostMultiplier) : alloy;
+        }
 
         /// <summary>Open systems plus jumps already under way, so parallel jumps each pay the next price.</summary>
         public int SystemsOpenOrOpening()
@@ -914,8 +976,9 @@ namespace Frontier.Core
         public long JumpCostAlloy() { return Config.JumpCostAlloy(SystemsOpenOrOpening()); }
 
         /// <summary>
-        /// Flight time to a system along its shortest lane from an open system: 90 seconds plus 30 per
-        /// whole map unit of lane, less research. Returns -1 when no open system is linked to it.
+        /// Flight time to a system along its quickest lane from an open system: 90 seconds plus 30 per
+        /// whole map unit of lane, plus GateExtraSeconds through a sector gate, less research.
+        /// Returns -1 when no open system is linked to it.
         /// </summary>
         public int JumpSeconds(int systemIndex)
         {
@@ -926,11 +989,12 @@ namespace Frontier.Core
             {
                 if (!IsSystemUnlocked(n)) continue;
                 long len = map.LaneLengthMilli(n, systemIndex);
-                if (best < 0 || len < best) best = len;
+                long seconds = checked(Config.JumpBaseSeconds + Config.JumpSecondsPerUnit * (len / 1000));
+                if (map.IsGateLane(n, systemIndex)) seconds = checked(seconds + Config.GateExtraSeconds);
+                if (best < 0 || seconds < best) best = seconds;
             }
             if (best < 0) return -1;
-            int seconds = checked(Config.JumpBaseSeconds + Config.JumpSecondsPerUnit * (int)(best / 1000));
-            return (int)Reduce(seconds, EffectKind.JumpTimePermille, Config.MinJobSeconds);
+            return (int)Reduce(best, EffectKind.JumpTimePermille, Config.MinJobSeconds);
         }
 
         /// <summary>True when a jump to the system could start now, ignoring cost. Changes nothing.</summary>
@@ -946,25 +1010,33 @@ namespace Frontier.Core
             if (systemIndex < 0 || systemIndex >= map.Stars.Count) return Err.UnknownTarget;
             if (!HasJumpDrive()) return Err.PrerequisiteMissing;
             if (IsSystemUnlocked(systemIndex)) return Err.AlreadyDone;
-            bool linked = false;
-            foreach (int n in map.Neighbours(systemIndex)) if (IsSystemUnlocked(n)) linked = true;
-            if (!linked) return Err.NotAllowed;
+            bool linked = false, throughGate = false;
+            foreach (int n in map.Neighbours(systemIndex))
+            {
+                if (!IsSystemUnlocked(n)) continue;
+                if (map.IsGateLane(n, systemIndex)) throughGate = true;
+                else linked = true;
+            }
+            if (!linked && !throughGate) return Err.NotAllowed;
+            // A gate lane opens from the previous sector's exit star, and only with the Sector Gate research.
+            if (!linked && !HasSectorGates()) return Err.PrerequisiteMissing;
             if (FindMissionForSystem(systemIndex) != null) return Err.Busy;
             if (IdleScout() == null) return Err.Busy;
             return Err.Ok;
         }
 
         /// <summary>
-        /// Sends an idle scout through a jump lane. The system opens when the arrived mission is
-        /// claimed with ClaimMission.
+        /// Sends an idle scout through a jump lane, or through a sector gate at the gate price. The
+        /// system opens when the arrived mission is claimed with ClaimMission; opening a sector's exit
+        /// star brings the next sector onto the map.
         /// </summary>
         public Err StartJump(int systemIndex, long nowMs)
         {
             Begin(nowMs);
             var check = CheckJump(systemIndex);
             if (check != Err.Ok) return check;
-            long credits = JumpCostCredits();
-            long alloy = JumpCostAlloy();
+            long credits = JumpCostCredits(systemIndex);
+            long alloy = JumpCostAlloy(systemIndex);
             var funds = CheckFunds(credits, alloy, 0);
             if (funds != Err.Ok) return funds;
 

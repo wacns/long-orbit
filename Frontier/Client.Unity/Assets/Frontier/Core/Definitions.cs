@@ -55,6 +55,11 @@ namespace Frontier.Core
         MarketPermille = 16,
         /// <summary>Raises the colony limit by Value colonies.</summary>
         ColonySlots = 17,
+
+        // Added in rules version 4 (v0.7.0).
+
+        /// <summary>Lets scouts jump through a sector gate into the next sector.</summary>
+        SectorGates = 18,
     }
 
     /// <summary>The three branches of the research tree (spec: propulsion, industry, development).</summary>
@@ -158,7 +163,8 @@ namespace Frontier.Core
     public sealed class GameConfig
     {
         // 3: the research tree grew to three branches (v0.5.0).
-        public int RulesVersion = 3;
+        // 4: sector gates lead to further sectors (v0.7.0).
+        public int RulesVersion = 4;
         public int GenVersion = 1;
 
         public long StartCredits = 400;
@@ -236,6 +242,10 @@ namespace Frontier.Core
         public int JumpBaseSeconds = 90;
         public int JumpSecondsPerUnit = 30;
         public long JumpData = 30;
+        // Sector gates: a jump through the gate lane into the next sector costs this many times a
+        // normal jump (credits and alloy, before research) and takes this much longer (before research).
+        public int GateCostMultiplier = 3;
+        public int GateExtraSeconds = 300;
 
         public int MaxScouts = 3;
         /// <summary>Price of the next scout, indexed by the number already owned.</summary>
@@ -254,6 +264,7 @@ namespace Frontier.Core
         public readonly List<ContractDef> Contracts = new List<ContractDef>();
 
         public const int ResearchJumpDrive = 6;
+        public const int ResearchSectorGate = 21;
 
         public static GameConfig CreateDefault()
         {
@@ -310,6 +321,8 @@ namespace Frontier.Core
             c.Research.Add(new ResearchDef { Id = 11, Branch = P, Name = "Lane Plotting", Blurb = "Jump expeditions take 35% less time.", CostData = 140, CostAlloy = 40, Seconds = 600, Prereqs = new[] { ResearchJumpDrive, 9 }, Effect = EffectKind.JumpTimePermille, Value = 350 });
             c.Research.Add(new ResearchDef { Id = 12, Branch = P, Name = "Scout Wing", Blurb = "Lets you commission a fourth scout.", CostData = 260, CostAlloy = 80, Seconds = 1500, Prereqs = new[] { 11 }, Effect = EffectKind.ScoutSlots, Value = 1 });
             c.Research.Add(new ResearchDef { Id = 13, Branch = P, Name = "Folded Space", Blurb = "Jump expeditions cost 30% fewer credits.", CostData = 450, CostAlloy = 150, Seconds = 3600, Prereqs = new[] { 10, 11 }, Effect = EffectKind.JumpCostPermille, Value = 300 });
+            // Added in v0.7.0: the way out of the home sector.
+            c.Research.Add(new ResearchDef { Id = ResearchSectorGate, Branch = P, Name = "Sector Gate", Blurb = "Lets your scouts cross a sector gate into the next sector. Gate jumps cost three times as much and take 5 minutes longer.", CostData = 800, CostAlloy = 300, Seconds = 5400, Prereqs = new[] { 11, 13 }, Effect = EffectKind.SectorGates, Value = 0 });
 
             // Industry: building and producing.
             c.Research.Add(new ResearchDef { Id = 14, Branch = I, Name = "Modular Construction", Blurb = "Facility construction and upgrades take 25% less time.", CostData = 50, Seconds = 240, Prereqs = new[] { 3 }, Effect = EffectKind.BuildTimePermille, Value = 250 });
@@ -496,7 +509,21 @@ namespace Frontier.Core
         }
 
         /// <summary>Credits for a jump when <paramref name="systems"/> star systems are open.</summary>
-        public long JumpCostCredits(int systems) { return JumpBaseCredits << Math.Max(0, systems - 1); }
+        /// <remarks>
+        /// The doubling stops after 30 steps (over a trillion credits), so the price of a gate jump
+        /// in internal units never overflows however many systems an endless universe has open.
+        /// </remarks>
+        /// <summary>
+        /// Credits for the next jump when <paramref name="systems"/> systems are open or opening.
+        /// Grows quadratically (1200, 2400, 3600, 6000, 8400, ... about 34K at ten systems and 280K
+        /// at thirty) so an endless chain of sectors stays affordable as income grows. It used to
+        /// double with every system, which put the fourth sector out of reach.
+        /// </summary>
+        public long JumpCostCredits(int systems)
+        {
+            long n = Math.Max(1, systems);
+            return JumpBaseCredits * (1 + (n - 1) * (n + 2) / 4);
+        }
 
         public long JumpCostAlloy(int systems) { return JumpAlloyPerSystem * systems; }
     }

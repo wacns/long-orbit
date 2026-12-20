@@ -3,6 +3,18 @@
 Every release is listed here, newest first. The text under a version heading becomes that
 release's notes on GitHub.
 
+## v0.7.0 - 2026-12-20
+
+An endless universe.
+
+### What's Changed
+
+- Beyond your home sector lie more: once you open a sector's farthest star, a gate lane leads to a new sector of fourteen stars, and so on without end. Each new sector is placed further out on the galaxy map.
+- New research, Sector Gate (Propulsion), lets scouts jump through gate lanes. Gate jumps cost three times a normal jump and take five minutes longer.
+- The galaxy map shows every sector you have reached, with violet gate lanes and sector labels.
+- Jump prices now grow steadily instead of doubling with every system, so distant sectors stay within reach. The first two jumps cost the same as before; later ones cost far less.
+- Haulers can run routes across sector gates.
+
 ## v0.6.0 - 2026-12-20
 
 Sound, and settings to suit your device.
