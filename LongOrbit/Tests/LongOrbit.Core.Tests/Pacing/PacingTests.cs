@@ -6,7 +6,8 @@ namespace LongOrbit.Core.Tests.Pacing
     /// <summary>
     /// Locks in the pacing of the v0.14.0 balance pass, the v0.16.0 late game (megaprojects,
     /// auto-sell above a reserve, a later Autonomous Operations), the v0.19.0 anomalies and the
-    /// v0.20.0 weekly events, v0.21.0 terraforming and the v0.24.0 build queue (docs/BALANCE.md). The simulated player
+    /// v0.20.0 weekly events, v0.21.0 terraforming, the v0.24.0 build queue and the v0.29.0 opening
+    /// (breakpoints; its own first-hour curve is TargetCurveTests) (docs/BALANCE.md). The simulated player
     /// (PacingSim) plays 30 days of game time; these tests check broad bands, not exact numbers,
     /// so ordinary tuning passes but a change that makes a ladder race or stall again fails.
     /// Bands come from five seeds per profile, with margin; each run happens once and is shared.

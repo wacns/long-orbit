@@ -447,6 +447,8 @@ namespace LongOrbit.Core.Tests.Pacing
     /// limit and its credits (after the usual reserve), alloy and data allow: a daily player fills
     /// both lines for the day, an engaged one seldom needs to. With the queue off (the v0.23.0 rules)
     /// it plays exactly as before.
+    /// Since v0.29.0 RunOpening plays the same player with a new player's first hour (the target
+    /// curve, TargetCurveTests): see RunOpening and docs/BALANCE.md. Run keeps the habits above.
     /// </summary>
     public sealed class PacingSim
     {
