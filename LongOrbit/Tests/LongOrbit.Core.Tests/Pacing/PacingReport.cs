@@ -8,7 +8,7 @@ namespace LongOrbit.Core.Tests.Pacing
 {
     /// <summary>
     /// Writes the full pacing report behind docs/BALANCE.md: five seeds, three player profiles,
-    /// 30 days, before and after the v0.14.0 balance pass. Off by default (it takes about a
+    /// 30 days, before and after the latest balance change (v0.24.0: the build queue). Off by default (it takes about a
     /// minute); run it with LONGORBIT_PACING_REPORT set to an output file:
     ///   $env:LONGORBIT_PACING_REPORT = "$PWD\pacing.txt"; dotnet test Tests\LongOrbit.Core.Tests --filter PacingReport
     /// LONGORBIT_PACING_DAYS shortens the run.
@@ -41,6 +41,17 @@ namespace LongOrbit.Core.Tests.Pacing
             ao.CostData = 80; ao.CostAlloy = 20; ao.Seconds = 300; ao.Prereqs = new[] { 5 };
             var watch = c.FindResearch(19);
             watch.CostData = 300; watch.CostAlloy = 100; watch.Seconds = 2400;
+            return c;
+        }
+
+        /// <summary>
+        /// The rules of v0.23.0, before the build queue: one megaproject stage and one terraforming
+        /// stage at a time and nothing behind them, so the current bot plays as the v0.23.0 player did.
+        /// </summary>
+        public static GameConfig V023Config()
+        {
+            var c = GameConfig.CreateDefault();
+            c.BuildQueueLimit = 0;
             return c;
         }
 
@@ -90,14 +101,14 @@ namespace LongOrbit.Core.Tests.Pacing
             {
                 foreach (bool before in new[] { true, false })
                 {
-                    w.WriteLine(before ? "######## BEFORE (v0.20.0: no terraforming)" : "######## AFTER (v0.21.0)");
+                    w.WriteLine(before ? "######## BEFORE (v0.23.0: no build queue)" : "######## AFTER (v0.24.0)");
                     var summaries = new System.Text.StringBuilder();
                     foreach (var profile in new[] { PlayerProfile.Engaged, PlayerProfile.Casual, PlayerProfile.Daily })
                         foreach (long seed in new long[] { 2026, 7, 12345, 99, 31337 })
                         {
                             var sw = Stopwatch.StartNew();
                             bool detail = seed == 2026 && profile != PlayerProfile.Daily;
-                            var r = before ? PacingSim.Run(seed, days, profile, V020Config(), detail)
+                            var r = before ? PacingSim.Run(seed, days, profile, V023Config(), detail)
                                            : PacingSim.Run(seed, days, profile, GameConfig.CreateDefault(), detail);
                             w.WriteLine(r.Describe(detail));
                             w.WriteLine("(" + sw.ElapsedMilliseconds + " ms)");
@@ -122,7 +133,9 @@ namespace LongOrbit.Core.Tests.Pacing
             var variants = new System.Collections.Generic.List<Tuple<string, Action<GameConfig>>>
             {
                 Tuple.Create<string, Action<GameConfig>>("current", c => { }),
-                Tuple.Create<string, Action<GameConfig>>("v0.20.0", c => c.Research.RemoveAll(r => r.Id == GameConfig.ResearchTerraforming)),
+                Tuple.Create<string, Action<GameConfig>>("v0.23.0", c => c.BuildQueueLimit = 0),
+                Tuple.Create<string, Action<GameConfig>>("limit 2", c => c.BuildQueueLimit = 2),
+                Tuple.Create<string, Action<GameConfig>>("limit 5", c => c.BuildQueueLimit = 5),
             };
             string only = Environment.GetEnvironmentVariable("LONGORBIT_PACING_SWEEP_VARIANT");
             using (var w = new StreamWriter(path))
@@ -131,7 +144,7 @@ namespace LongOrbit.Core.Tests.Pacing
                 {
                     if (!string.IsNullOrEmpty(only) && only != v.Item1) continue;
                     w.WriteLine("== " + v.Item1);
-                    foreach (var run in new[] { Tuple.Create(2026L, PlayerProfile.Engaged), Tuple.Create(7L, PlayerProfile.Engaged), Tuple.Create(99L, PlayerProfile.Engaged), Tuple.Create(2026L, PlayerProfile.Casual), Tuple.Create(7L, PlayerProfile.Casual), Tuple.Create(2026L, PlayerProfile.Daily) })
+                    foreach (var run in new[] { Tuple.Create(12345L, PlayerProfile.Engaged), Tuple.Create(2026L, PlayerProfile.Engaged), Tuple.Create(7L, PlayerProfile.Engaged), Tuple.Create(99L, PlayerProfile.Engaged), Tuple.Create(2026L, PlayerProfile.Casual), Tuple.Create(7L, PlayerProfile.Casual), Tuple.Create(2026L, PlayerProfile.Daily), Tuple.Create(7L, PlayerProfile.Daily), Tuple.Create(31337L, PlayerProfile.Daily) })
                     {
                         var config = GameConfig.CreateDefault();
                         v.Item2(config);
@@ -193,7 +206,15 @@ namespace LongOrbit.Core.Tests.Pacing
             if (r.Weeks.Count > 0) sb.AppendLine().Append("    weekly events ").Append(r.DescribeWeeks());
             sb.AppendLine().Append("    terraforming stages/worlds");
             foreach (int d in new[] { 7, 10, 14, 21, 29 }) sb.Append(" d").Append(d).Append('=').Append(r.DayStats[d].TerraformStages).Append('/').Append(r.DayStats[d].WorldsTerraformed);
+            sb.Append(" | first stage ").Append(Day(r.FirstHours("terraform"))).Append(", first world ").Append(Day(r.FirstHours("terraformed", 1)));
+            sb.Append(" | first mega ").Append(Day(r.FirstHours("mega", 1))).Append(", first project ").Append(Day(r.FirstHours("megaproject", 1)));
+            sb.Append(" | queued in the month: ").Append(r.MegaQueued).Append(" mega, ").Append(r.TerraformQueued).Append(" terraforming");
             return sb.ToString();
+        }
+
+        private static string Day(double hours)
+        {
+            return hours < 0 ? "never" : "d" + (hours / 24).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture);
         }
     }
 }

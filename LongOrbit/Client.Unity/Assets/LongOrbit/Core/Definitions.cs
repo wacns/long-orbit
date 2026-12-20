@@ -206,7 +206,8 @@ namespace LongOrbit.Core
         // 10: anomalies and research vessels (v0.19.0).
         // 11: weekly events (v0.20.0).
         // 12: terraforming (v0.21.0).
-        public int RulesVersion = 12;
+        // 13: the build queue for megaproject and terraforming stages (v0.24.0).
+        public int RulesVersion = 13;
         public int GenVersion = 1;
 
         public long StartCredits = 400;
@@ -462,6 +463,13 @@ namespace LongOrbit.Core
         /// refining and laboratory groups on that world only, under the same ceiling as research.
         /// </summary>
         public int TerraformStageBonusPermille = 100;
+
+        // The build queue (v0.24.0, BuildQueue.cs): stages queued behind the megaproject stage and
+        // the terraforming stage under way, paid when queued and started by the rules the moment the
+        // stage ahead finishes, so a player who looks in once a day keeps both building. See
+        // docs/BALANCE.md.
+        /// <summary>Most stages waiting behind each of the two lines (megaprojects, terraforming). 0 turns the queue off (the v0.23.0 rules, for the pacing report).</summary>
+        public int BuildQueueLimit = 3;
 
         public readonly Dictionary<FacilityType, FacilityDef> Facilities = new Dictionary<FacilityType, FacilityDef>();
         public readonly List<ResearchDef> Research = new List<ResearchDef>();

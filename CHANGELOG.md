@@ -3,6 +3,21 @@
 Every release is listed here, newest first. The text under a version heading becomes that
 release's notes on GitHub.
 
+## v0.24.0 - 2026-12-20
+
+Keep building while you're away.
+
+### What's Changed
+
+- Build queue: while a megaproject stage is being built, the Megaprojects card offers Queue next instead of Start. Up to three more stages can wait behind it, and they start by themselves, one after another, the moment the stage ahead finishes, even while the game is closed.
+- Terraforming has its own queue: queue the next stage of the world under way, or of another world, from its Terraforming card. Up to three stages wait there too.
+- A queued stage is paid when you queue it, at the price it will have when it starts: the stages ahead of it count, and so does a megaproject or world that will be complete by then.
+- The new Build queue card on the Command tab lists every waiting stage in order, with when it starts and is ready and what you paid. Cancel gives back everything it cost; alloy the station has no room for is sold, and the message says so.
+- Credits for a queued stage count for Colony Development weeks when the stage starts.
+- If you look in once a day, your credits no longer pile up into the hundreds of millions: they go into megaprojects and terraforming while you're away.
+- Fixed: changing an auto-sell reserve just as a stage finished could leave the Megaprojects card showing the old stage and prices.
+- Saves from earlier versions load with an empty queue.
+
 ## v0.23.0 - 2026-12-20
 
 Long Orbit, all the way through.

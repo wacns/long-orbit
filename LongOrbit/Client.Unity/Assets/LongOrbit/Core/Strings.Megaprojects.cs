@@ -101,7 +101,7 @@ namespace LongOrbit.Core
              .Add("hud.mega.next", "Stage {0} adds {1}.")
              .Add("hud.mega.start", "Start stage {0}  -  {1}  -  {2}")
              .Add("hud.mega.building", "Building stage {0}. Ready in {1}")
-             .Add("hud.mega.busy", "Another megaproject stage is under way. One stage is built at a time.")
+             .Add("hud.mega.busy", "A stage is under way. One stage is built at a time: queue the next ones and they start by themselves, one after another.")
              .Add("hud.mega.join", ", ");
 
             // The landmark's label in the system view

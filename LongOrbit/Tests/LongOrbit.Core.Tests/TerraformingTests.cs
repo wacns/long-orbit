@@ -356,8 +356,9 @@ namespace LongOrbit.Core.Tests
             Assert.Empty(loaded.State.Terraforms);
             Assert.Equal(0, loaded.TerraformBonusPermille(colony.BodyId));
             Assert.Equal(4, loaded.UnlockedSlots(loaded.FindColony(colony.Id)));
-            Assert.Equal(12, loaded.Config.RulesVersion);
-            Assert.Equal(12, loaded.State.RulesVersion);
+            // Rules version 12 brought terraforming; later versions (13: the build queue) keep it.
+            Assert.True(loaded.Config.RulesVersion >= 12);
+            Assert.Equal(loaded.Config.RulesVersion, loaded.State.RulesVersion);
         }
 
         [Fact]

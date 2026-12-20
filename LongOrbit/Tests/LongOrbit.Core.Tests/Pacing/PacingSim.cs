@@ -22,7 +22,8 @@ namespace LongOrbit.Core.Tests.Pacing
         /// <summary>
         /// v0.21.0: sells alloy above a reserve, saves for and builds megaprojects, buys research
         /// vessels to analyse anomalies, claims weekly event rewards as soon as they are reached,
-        /// and terraforms its colony worlds one after another once the station is finished.
+        /// and terraforms its colony worlds one after another once the station is finished. Since
+        /// v0.24.0 it queues stages behind those under way when the rules have a build queue.
         /// </summary>
         Current = 0,
         /// <summary>
@@ -120,6 +121,17 @@ namespace LongOrbit.Core.Tests.Pacing
         /// <summary>Hours each commission took from the claim before it to its own claim.</summary>
         public readonly List<double> CommissionHours = new List<double>();
         public Game Game;
+        /// <summary>Stages the player queued behind one under way (v0.24.0), megaprojects and terraforming.</summary>
+        public int MegaQueued, TerraformQueued;
+
+        /// <summary>True once every megaproject and every world the player could terraform is done: nothing is left to spend on.</summary>
+        public bool EverythingBuilt()
+        {
+            if (Game.MegaprojectsCompleted() < Game.Config.Megaprojects.Count) return false;
+            foreach (var c in Game.State.Colonies)
+                if (Game.CanBeTerraformed(Game.FindBody(c.BodyId)) && !Game.TerraformComplete(c.BodyId)) return false;
+            return true;
+        }
         /// <summary>{game time in ms, lifetime credits from production} at every check-in.</summary>
         public readonly List<long[]> Production = new List<long[]>();
 
@@ -354,6 +366,11 @@ namespace LongOrbit.Core.Tests.Pacing
     /// but while saving for a megaproject stage only a stage costing at most a quarter of its
     /// credits; it keeps the alloy and data for the next stage, and builds on the site a finished
     /// world opens like on any other (the templates have a sixth entry for a terraformed ocean world).
+    /// Since v0.24.0, on leaving, it queues the next megaproject and terraforming stages (QueueStages)
+    /// while the stages under way and queued would finish before it looks again, as far as the queue
+    /// limit and its credits (after the usual reserve), alloy and data allow: a daily player fills
+    /// both lines for the day, an engaged one seldom needs to. With the queue off (the v0.23.0 rules)
+    /// it plays exactly as before.
     /// </summary>
     public sealed class PacingSim
     {
@@ -431,6 +448,7 @@ namespace LongOrbit.Core.Tests.Pacing
         private void Play(int days, PlayerProfile profile)
         {
             var dayStats = new PacingDay { Day = 0 };
+            _gap = DayMs / Slots(profile).Length;
             long firstSessionEnd = 2 * Hour;
             for (long t = 0; t < 20 * Minute; t += 15 * Second) CheckIn(t, dayStats, 15 * Second);
             for (long t = 20 * Minute; t <= firstSessionEnd; t += 10 * Minute) CheckIn(t, dayStats, 10 * Minute);
@@ -477,6 +495,7 @@ namespace LongOrbit.Core.Tests.Pacing
             _r.Production.Add(new[] { t, _g.State.Stats.CreditsIncome });
 
             _didSomething = false;
+            _away = away;
             for (int pass = 0; pass < 12; pass++)
             {
                 bool any = Step(abs);
@@ -566,7 +585,7 @@ namespace LongOrbit.Core.Tests.Pacing
             d.Data = st.ResearchData / Units.Data;
             d.AnomaliesFound = st.Stats.AnomaliesFound;
             d.AnomaliesAnalysed = st.Stats.AnomaliesAnalysed;
-            d.Waiting = _waiting;
+            d.Waiting = _queueNote.Length > 0 ? _waiting + "; queue: " + _queueNote : _waiting;
             _r.DayStats.Add(d);
         }
 
@@ -587,6 +606,7 @@ namespace LongOrbit.Core.Tests.Pacing
             any |= Station(now);
             any |= Terraforming(now);
             any |= Megaprojects(now);
+            any |= QueueStages(now);
             any |= Anomalies(now);
             any |= Upgrades(now);
             return any;
@@ -627,8 +647,7 @@ namespace LongOrbit.Core.Tests.Pacing
                 reserve += def.CostData;
                 break;
             }
-            int mega = NextMegaproject();
-            if (mega != 0 && _g.MegaprojectsUnlocked() && _g.StationLevel() >= 8) reserve += _g.MegaStageData(_g.MegaNextStage(mega));
+            reserve += MegaDataWanted();
             reserve += TerraformDataWanted();
             // The most valuable one the data allows: the furthest sector first (bigger rewards),
             // falling back to cheaper ones nearer home when data is short.
@@ -727,6 +746,32 @@ namespace LongOrbit.Core.Tests.Pacing
         /// </summary>
         private long MegaAlloyWanted()
         {
+            if (Queueing)
+            {
+                // The stages that would start before it looks again, after the line's stage under way
+                // and queue (at least the next one, at most a full queue's worth), so the station
+                // fills up for all of them. A player back within hours (engaged), or still building the
+                // station, keeps alloy for the next one only, as before: keeping more sells less alloy
+                // and slows its first week (casual seed 7 reached station level 10 three days later).
+                if (!_g.MegaprojectsUnlocked() || _g.StationLevel() < 8) return 0;
+                long sum = 0, ms = BusyFor(BuildKind.Megaproject);
+                int n = 0;
+                var underWay = _g.ActiveMegaproject();
+                foreach (int mega in MegaOrder)
+                {
+                    var def = _g.Config.FindMegaproject(mega);
+                    if (def == null) continue;
+                    int planned = _g.MegaStagesDone(mega) + (underWay != null && underWay.Id == mega ? 1 : 0) + _g.MegaStagesQueued(mega);
+                    for (int st = planned + 1; st <= def.StageCount; st++)
+                    {
+                        if (n > 0 && (ms >= _gap || n > _g.BuildQueueLimit() || !KeepsAlloyAhead)) return sum;
+                        sum += _g.MegaStageAlloy(st);
+                        ms += _g.MegaStageMs(st);
+                        n++;
+                    }
+                }
+                return sum;
+            }
             int id = NextMegaproject();
             if (id == 0 || !_g.MegaprojectsUnlocked() || _g.StationLevel() < 8) return 0;
             int stage = _g.MegaNextStage(id);
@@ -746,17 +791,173 @@ namespace LongOrbit.Core.Tests.Pacing
             return _g.MegaStageAlloy(stage);
         }
 
+        /// <summary>Research data (whole units) for the megaproject stage the player will start or queue next, 0 before megaprojects.</summary>
+        private long MegaDataWanted()
+        {
+            if (!Queueing)
+            {
+                int mega = NextMegaproject();
+                return mega != 0 && _g.MegaprojectsUnlocked() && _g.StationLevel() >= 8 ? _g.MegaStageData(_g.MegaNextStage(mega)) : 0;
+            }
+            if (!_g.MegaprojectsUnlocked() || _g.StationLevel() < 8) return 0;
+            var next = NextMegaPlanned();
+            return next != null ? next.Data : 0;
+        }
+
         private bool Megaprojects(long now)
         {
             if (MegaGoal() == 0) return false;
             int id = NextMegaproject();
-            if (!Did(_g.StartMegaproject(id, now))) return false;
-            _megaEnds[id] = _g.FindMegaproject(id).EndMs - StartMs;
-            return true;
+            return Did(_g.StartMegaproject(id, now));
         }
 
-        private readonly Dictionary<int, long> _megaEnds = new Dictionary<int, long>();
         private int _megaStages, _megaComplete, _anomalies;
+
+        // ------------------------------------------------------------------ the build queue (v0.24.0)
+
+        /// <summary>True when the rules have a build queue and this player uses it.</summary>
+        private bool Queueing { get { return _bot == PacingBot.Current && _g.BuildQueueLimit() > 0; } }
+
+        /// <summary>Roughly how long until the player looks again (set at each check-in).</summary>
+        private long _away;
+
+        /// <summary>The usual time between two visits of this player (a day divided by its check-ins).</summary>
+        private long _gap;
+
+        /// <summary>From this gap between visits on (casual, daily) the player keeps alloy for more than the next stage.</summary>
+        private const long LongGap = 6 * Hour;
+
+        /// <summary>True when the player keeps alloy for the stages it will queue, not only the next: away for long and the station finished.</summary>
+        private bool KeepsAlloyAhead { get { return _gap >= LongGap && _g.StationLevel() >= _g.Config.StationMaxLevel; } }
+
+        /// <summary>The first project in MegaOrder with a stage left to start or queue, or 0.</summary>
+        private int NextMegaToQueueId()
+        {
+            foreach (int id in MegaOrder)
+                if (_g.Config.FindMegaproject(id) != null && _g.NextMegaToQueue(id) != null) return id;
+            return 0;
+        }
+
+        /// <summary>The megaproject stage the player starts or queues next, priced, or null.</summary>
+        private PlannedBuild NextMegaPlanned()
+        {
+            int id = NextMegaToQueueId();
+            return id != 0 ? _g.NextMegaToQueue(id) : null;
+        }
+
+        /// <summary>The colony whose world the player queues next: the one started (or queued) first, else the best new one (as TerraformColony). 0 when none.</summary>
+        private int TerraformQueueColony()
+        {
+            if (!_g.HasTerraforming()) return 0;
+            Colony best = null;
+            long bestScore = -1;
+            foreach (var c in _g.State.Colonies)
+            {
+                Err why;
+                if (!_g.CanTerraform(c.Id, out why) && why != Err.Busy) continue;
+                if (_g.NextTerraformToQueue(c.Id) == null) continue;
+                var cp = _g.Plan.FindColony(c.Id);
+                Role role;
+                _roles.TryGetValue(c.Id, out role);
+                var ts = _g.FindTerraform(c.BodyId);
+                bool started = ts != null && (ts.Stages > 0 || ts.EndMs > 0) || _g.TerraformStagesQueued(c.BodyId) > 0;
+                long score = started ? long.MaxValue
+                           : cp == null ? 0 : role == Role.Industry ? 1_000_000_000L + cp.ExtractRate : cp.LabRate / 1000;
+                if (score > bestScore) { best = c; bestScore = score; }
+            }
+            return best != null ? best.Id : 0;
+        }
+
+        private string _queueNote = "";
+
+        /// <summary>
+        /// Hours of income the player keeps after paying for a queued stage. Without it an engaged
+        /// player pays stages hours early that it would have started at its next look, and builds
+        /// fewer (seed 2026: 14 stages by day 29 instead of 19; with it 22).
+        /// </summary>
+        private const long QueueKeepHours = 4;
+
+        /// <summary>What a stage the player wants to queue is short of, for the day table.</summary>
+        private string Need(PlannedBuild p)
+        {
+            var sb = new StringBuilder();
+            long reserve = Reserve();
+            if (_g.State.Credits - p.Credits * Units.Credits < reserve) sb.Append("credits ").Append(PacingResult.Short(p.Credits * Units.Credits + reserve)).Append(' ');
+            if (_g.State.Station.Alloy < p.Alloy * Units.Alloy) sb.Append("alloy ").Append(p.Alloy).Append('/').Append(_g.State.Station.Alloy / Units.Alloy).Append(" cap ").Append(_g.Plan.StationAlloyCap / Units.Alloy).Append(' ');
+            if (_g.State.ResearchData < p.Data * Units.Data) sb.Append("data ").Append(p.Data).Append('/').Append(_g.State.ResearchData / Units.Data);
+            return sb.ToString().Trim();
+        }
+
+        /// <summary>How long a line stays busy from now with its stage under way and queue, in ms (0 when idle).</summary>
+        private long BusyFor(BuildKind kind)
+        {
+            long until = LineBusyUntil(kind);
+            return until > 0 ? Math.Max(0, until - (StartMs + _now)) : 0;
+        }
+
+        /// <summary>When a line's stage under way and everything queued behind it will be done (epoch ms), or 0 when it is idle.</summary>
+        private long LineBusyUntil(BuildKind kind)
+        {
+            long until = 0;
+            if (kind == BuildKind.Megaproject) { var ms = _g.ActiveMegaproject(); if (ms != null) until = ms.EndMs; }
+            else { var ts = _g.ActiveTerraform(); if (ts != null) until = ts.EndMs; }
+            if (until == 0) return 0;
+            foreach (var p in _g.PlanBuildQueue()) if (p.Kind == kind && p.EndMs > until) until = p.EndMs;
+            return until;
+        }
+
+        /// <summary>
+        /// On leaving (the check-in's last action), queues stages behind those under way so each line
+        /// keeps building until the player is back: megaprojects first, then terraforming. A stage is
+        /// queued only when its credits leave the usual reserve (a station level or jump being saved
+        /// for) and four hours of income, and its alloy and data are at the station; megaproject
+        /// stages wait while the next station level is being saved for, as a Start does. While a megaproject stage is wanted but
+        /// not affordable, a terraforming stage only goes ahead at a quarter of the credits, as at a Start.
+        /// </summary>
+        private bool QueueStages(long now)
+        {
+            if (!Queueing || _g.StationLevel() < 8) return false;
+            bool any = false;
+            long back = now + _away;
+            bool megaWaits = false;
+            _queueNote = "";
+            // Credits kept back: the usual reserve, and a few hours of income for upgrades.
+            long keep = Math.Max(Reserve(), QueueKeepHours * IncomePerHour());
+            // As at a Start (MegaGoal): a station level being saved for comes first.
+            while (_g.MegaprojectsUnlocked() && StationGoal() == 0 && _g.BuildLineBusy(BuildKind.Megaproject) && !_g.QueueFull(BuildKind.Megaproject))
+            {
+                if (LineBusyUntil(BuildKind.Megaproject) >= back) break;
+                int id = NextMegaToQueueId();
+                if (id == 0) break;
+                var p = _g.NextMegaToQueue(id);
+                if (!Affordable(p.Credits, p.Alloy, keep) || _g.State.ResearchData < p.Data * Units.Data)
+                {
+                    megaWaits = true;
+                    _queueNote = "mega " + _g.Config.FindMegaproject(id).Name + " " + p.Stage + " " + Need(p);
+                    break;
+                }
+                if (!Did(_g.QueueMegaproject(id, now))) break;
+                _r.MegaQueued++;
+                any = true;
+            }
+            while (_g.StationLevel() >= _g.Config.StationMaxLevel && _g.BuildLineBusy(BuildKind.Terraform) && !_g.QueueFull(BuildKind.Terraform))
+            {
+                if (LineBusyUntil(BuildKind.Terraform) >= back) break;
+                int colony = TerraformQueueColony();
+                if (colony == 0) break;
+                var p = _g.NextTerraformToQueue(colony);
+                if (megaWaits && p.Credits * Units.Credits > _g.State.Credits / 4) { _queueNote += ", terraforming waits for it"; break; }
+                if (!Affordable(p.Credits, p.Alloy, keep) || _g.State.ResearchData < p.Data * Units.Data)
+                {
+                    _queueNote += (_queueNote.Length > 0 ? ", " : "") + "terraform " + p.Stage + " " + Need(p);
+                    break;
+                }
+                if (!Did(_g.QueueTerraform(colony, now))) break;
+                _r.TerraformQueued++;
+                any = true;
+            }
+            return any;
+        }
 
         // ------------------------------------------------------------------ terraforming (v0.21.0)
 
@@ -805,6 +1006,12 @@ namespace LongOrbit.Core.Tests.Pacing
         {
             colonyId = 0;
             if (_g.StationLevel() < _g.Config.StationMaxLevel) return 0;
+            if (Queueing)
+            {
+                colonyId = TerraformQueueColony();
+                var next = colonyId != 0 ? _g.NextTerraformToQueue(colonyId) : null;
+                return next != null ? next.Stage : 0;
+            }
             colonyId = TerraformColony();
             if (colonyId == 0) return 0;
             var c = _g.FindColony(colonyId);
@@ -819,6 +1026,18 @@ namespace LongOrbit.Core.Tests.Pacing
         {
             int colony;
             int stage = TerraformStageWanted(out colony);
+            if (stage > 0 && Queueing)
+            {
+                // As for megaprojects: the stages of this world that would start before it is back.
+                long sum = 0, ms = BusyFor(BuildKind.Terraform);
+                for (int s = stage, n = 0; s <= TerraformCatalog.StageCount; s++, n++)
+                {
+                    if (n > 0 && (ms >= _gap || n > _g.BuildQueueLimit() || !KeepsAlloyAhead)) break;
+                    sum += _g.TerraformStageAlloy(s);
+                    ms += _g.TerraformStageMs(s);
+                }
+                return sum;
+            }
             return stage > 0 ? _g.TerraformStageAlloy(stage) : 0;
         }
 
@@ -827,6 +1046,7 @@ namespace LongOrbit.Core.Tests.Pacing
         {
             int colony;
             int stage = TerraformStageWanted(out colony);
+            if (stage > 0 && Queueing) return _g.NextTerraformToQueue(colony).Data;
             return stage > 0 ? _g.TerraformStageData(stage) : 0;
         }
 
@@ -838,12 +1058,9 @@ namespace LongOrbit.Core.Tests.Pacing
             // costs at most a quarter of the credits banked: megaprojects stay the main sink.
             if (MegaGoal() > 0 && cost > _g.State.Credits / 4) return false;
             var c = _g.FindColony(TerraformColony());
-            if (!Did(_g.StartTerraform(c.Id, now))) return false;
-            _terraformEnds[c.BodyId] = _g.FindTerraform(c.BodyId).EndMs - StartMs;
-            return true;
+            return Did(_g.StartTerraform(c.Id, now));
         }
 
-        private readonly Dictionary<int, long> _terraformEnds = new Dictionary<int, long>();
         private int _terraformStages, _worldsTerraformed;
 
         private bool Did(Err e)
@@ -1438,8 +1655,8 @@ namespace LongOrbit.Core.Tests.Pacing
         private bool DataWanted()
         {
             if (_g.InCommissions && _g.CurrentContract().TextKey == "commission.data") return true;
-            int mega = NextMegaproject();
-            if (mega != 0 && _g.MegaprojectsUnlocked() && _g.StationLevel() >= 8 && _g.State.ResearchData < _g.MegaStageData(_g.MegaNextStage(mega)) * Units.Data) return true;
+            long megaData = MegaDataWanted();
+            if (megaData > 0 && _g.State.ResearchData < megaData * Units.Data) return true;
             long terraformData = TerraformDataWanted();
             if (terraformData > 0 && _g.State.ResearchData < terraformData * Units.Data) return true;
             var next = NextResearch();
@@ -1494,51 +1711,81 @@ namespace LongOrbit.Core.Tests.Pacing
                 _station = _g.StationLevel();
                 _r.Events.Add(new PacingEvent { AtMs = _stationEnd > 0 ? _stationEnd : _now, Kind = "station", Label = "station level " + _station, Value = _station });
             }
+            // Megaproject and terraforming stages, logged when they finished. Since v0.24.0 several can
+            // finish between two looks (queued stages start by themselves), so the end of every stage
+            // under way or queued is remembered by project or world and stage.
             foreach (var ms in _g.State.Megaprojects)
-            {
-                if (ms.EndMs > 0) _megaEnds[ms.Id] = ms.EndMs - StartMs;
-            }
+                if (ms.EndMs > 0) _stageEnds[StageKey(BuildKind.Megaproject, ms.Id, ms.Stages + 1)] = ms.EndMs - StartMs;
+            foreach (var ts in _g.State.Terraforms)
+                if (ts.EndMs > 0) _stageEnds[StageKey(BuildKind.Terraform, ts.BodyId, ts.Stages + 1)] = ts.EndMs - StartMs;
+            if (_g.State.BuildQueue.Count > 0)
+                foreach (var p in _g.PlanBuildQueue())
+                    if (p.Stage > 0) _stageEnds[StageKey(p.Kind, p.Kind == BuildKind.Megaproject ? p.Target : p.BodyId, p.Stage)] = p.EndMs - StartMs;
+
             if (_g.MegaStagesTotal() > _megaStages)
             {
-                // At most one stage finishes between two looks (one is built at a time).
+                var done = new List<long[]>();   // {finished at, project, stage}
                 foreach (var ms in _g.State.Megaprojects)
                 {
-                    if (ms.EndMs > 0) continue;
-                    long at;
-                    if (!_megaEnds.TryGetValue(ms.Id, out at) || at < 0) continue;
-                    _megaEnds[ms.Id] = -1;
+                    int seen;
+                    _megaSeen.TryGetValue(ms.Id, out seen);
+                    for (int stage = seen + 1; stage <= ms.Stages; stage++) done.Add(new[] { StageEnd(BuildKind.Megaproject, ms.Id, stage), ms.Id, stage });
+                    _megaSeen[ms.Id] = ms.Stages;
+                }
+                done.Sort((a, b) => a[0] != b[0] ? a[0].CompareTo(b[0]) : a[1] != b[1] ? a[1].CompareTo(b[1]) : a[2].CompareTo(b[2]));
+                foreach (var d in done)
+                {
+                    int id = (int)d[1];
+                    var def = _g.Config.FindMegaproject(id);
                     _megaStages++;
-                    _r.Events.Add(new PacingEvent { AtMs = at, Kind = "mega", Label = _g.Config.FindMegaproject(ms.Id).Name + " stage " + ms.Stages, Value = _megaStages });
-                    if (_g.MegaprojectComplete(ms.Id))
+                    _r.Events.Add(new PacingEvent { AtMs = d[0], Kind = "mega", Label = def.Name + " stage " + d[2], Value = _megaStages });
+                    if (d[2] >= def.StageCount)
                     {
                         _megaComplete++;
-                        _r.Events.Add(new PacingEvent { AtMs = at, Kind = "megaproject", Label = _g.Config.FindMegaproject(ms.Id).Name + " complete", Value = _megaComplete });
+                        _r.Events.Add(new PacingEvent { AtMs = d[0], Kind = "megaproject", Label = def.Name + " complete", Value = _megaComplete });
                     }
                 }
                 _megaStages = _g.MegaStagesTotal();
             }
-            // Terraforming stages (v0.21.0), logged when they finished, like megaproject stages.
-            foreach (var ts in _g.State.Terraforms)
-                if (ts.EndMs > 0) _terraformEnds[ts.BodyId] = ts.EndMs - StartMs;
             if (_g.TerraformStagesTotal() > _terraformStages)
             {
+                var done = new List<long[]>();   // {finished at, world, stage}
                 foreach (var ts in _g.State.Terraforms)
                 {
-                    if (ts.EndMs > 0) continue;
-                    long at;
-                    if (!_terraformEnds.TryGetValue(ts.BodyId, out at) || at < 0) continue;
-                    _terraformEnds[ts.BodyId] = -1;
+                    int seen;
+                    _terraformSeen.TryGetValue(ts.BodyId, out seen);
+                    int stages = Math.Min(ts.Stages, TerraformCatalog.StageCount);
+                    for (int stage = seen + 1; stage <= stages; stage++) done.Add(new[] { StageEnd(BuildKind.Terraform, ts.BodyId, stage), ts.BodyId, stage });
+                    _terraformSeen[ts.BodyId] = stages;
+                }
+                done.Sort((a, b) => a[0] != b[0] ? a[0].CompareTo(b[0]) : a[1] != b[1] ? a[1].CompareTo(b[1]) : a[2].CompareTo(b[2]));
+                foreach (var d in done)
+                {
+                    int bodyId = (int)d[1];
                     _terraformStages++;
-                    string world = _g.BodyName(ts.BodyId) + " (" + _g.FindBody(ts.BodyId).Type + ")";
-                    _r.Events.Add(new PacingEvent { AtMs = at, Kind = "terraform", Label = world + " stage " + ts.Stages, Value = _terraformStages });
-                    if (_g.TerraformComplete(ts.BodyId))
+                    string world = _g.BodyName(bodyId) + " (" + _g.FindBody(bodyId).Type + ")";
+                    _r.Events.Add(new PacingEvent { AtMs = d[0], Kind = "terraform", Label = world + " stage " + d[2], Value = _terraformStages });
+                    if (d[2] >= TerraformCatalog.StageCount)
                     {
                         _worldsTerraformed++;
-                        _r.Events.Add(new PacingEvent { AtMs = at, Kind = "terraformed", Label = world + " terraformed", Value = _worldsTerraformed });
+                        _r.Events.Add(new PacingEvent { AtMs = d[0], Kind = "terraformed", Label = world + " terraformed", Value = _worldsTerraformed });
                     }
                 }
                 _terraformStages = _g.TerraformStagesTotal();
             }
+        }
+
+        private readonly Dictionary<long, long> _stageEnds = new Dictionary<long, long>();
+        private readonly Dictionary<int, int> _megaSeen = new Dictionary<int, int>();
+        private readonly Dictionary<int, int> _terraformSeen = new Dictionary<int, int>();
+
+        private static long StageKey(BuildKind kind, int target, int stage) { return ((long)kind * 1_000_000_000L + target) * 100 + stage; }
+
+        /// <summary>When a stage finished (game time), or now if its end was never seen.</summary>
+        private long StageEnd(BuildKind kind, int target, int stage)
+        {
+            long at;
+            return _stageEnds.TryGetValue(StageKey(kind, target, stage), out at) ? at : _now;
         }
 
         private void Observe()

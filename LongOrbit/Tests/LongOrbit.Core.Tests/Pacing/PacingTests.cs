@@ -6,7 +6,7 @@ namespace LongOrbit.Core.Tests.Pacing
     /// <summary>
     /// Locks in the pacing of the v0.14.0 balance pass, the v0.16.0 late game (megaprojects,
     /// auto-sell above a reserve, a later Autonomous Operations), the v0.19.0 anomalies and the
-    /// v0.20.0 weekly events and v0.21.0 terraforming (docs/BALANCE.md). The simulated player
+    /// v0.20.0 weekly events, v0.21.0 terraforming and the v0.24.0 build queue (docs/BALANCE.md). The simulated player
     /// (PacingSim) plays 30 days of game time; these tests check broad bands, not exact numbers,
     /// so ordinary tuning passes but a change that makes a ladder race or stall again fails.
     /// Bands come from five seeds per profile, with margin; each run happens once and is shared.
@@ -155,7 +155,7 @@ namespace LongOrbit.Core.Tests.Pacing
                 // Credits no longer pile up: an engaged player banked 50-110M from week two in v0.15.0.
                 Assert.True(MostBanked(r, 10) <= 50L * 1_000_000 * Units.Credits, Why(r) + ", most banked after day 10: " + PacingResult.Short(MostBanked(r, 10)));
             }
-            // Casual players build most of them (4-6 projects); daily players one stage a visit.
+            // Casual players build most of them (4-6 projects); daily players queue a day's worth (v0.24.0).
             Assert.True(Casual.Value.DayStats[Days - 1].MegaComplete >= 3, Why(Casual.Value));
             // 250M since v0.19.0 (was 150M). Casual megaprojects wait on alloy, and where the alloy
             // runs short is chaotic: across five seeds casual players banked 37-218M on day 29 in
@@ -258,6 +258,37 @@ namespace LongOrbit.Core.Tests.Pacing
             // ... a casual player has a stage done within ten days (day 4.7-7.1), a daily one a world within 16 (day 12.1-12.2).
             Assert.InRange(Casual.Value.FirstHours("terraform", 1), 0, 10 * 24);
             Assert.InRange(Daily.Value.FirstHours("terraformed", 1), 0, 16 * 24);
+        }
+
+        // ------------------------------------------------------------------ the build queue (v0.24.0)
+
+        [Fact]
+        public void TheBuildQueueStopsADailyPlayerBankingHundredsOfMillions()
+        {
+            // v0.23.0: daily players banked 227-411M on day 29, one stage of each kind a visit. With
+            // the queue (five seeds): 10-35M, or 237M for the one seed with every megaproject and
+            // world already done (nothing left to spend on).
+            var daily = Daily.Value;
+            long limit = 100L * 1_000_000 * Units.Credits;
+            Assert.True(daily.DayStats[Days - 1].Credits <= limit || daily.EverythingBuilt(), Why(daily) + ", banked on day 29: " + PacingResult.Short(daily.DayStats[Days - 1].Credits));
+            Assert.True(MostBanked(daily, 10) <= limit || daily.EverythingBuilt(), Why(daily) + ", most banked after day 10: " + PacingResult.Short(MostBanked(daily, 10)));
+            // It uses the queue (5-11 megaproject and 2-7 terraforming stages in the month; alloy for
+            // the dearer stages is what limits it), and builds more (17-23 megaproject stages by day
+            // 29 before, 27-30 now).
+            Assert.True(daily.MegaQueued >= 3 && daily.TerraformQueued >= 2, "daily queued " + daily.MegaQueued + " megaproject and " + daily.TerraformQueued + " terraforming stages");
+            Assert.True(daily.DayStats[Days - 1].MegaStages >= 25, Why(daily) + ", stages by day 30: " + daily.DayStats[Days - 1].MegaStages);
+            // ... without rushing: nothing queued before megaprojects open, no terraforming in the
+            // first days (TerraformingIsALongProjectForTheSecondWeekOn), and the last project not
+            // complete in the first two weeks.
+            Assert.True(daily.FirstHours("megaproject", 6) < 0 || daily.FirstHours("megaproject", 6) >= 14 * 24, Why(daily));
+
+            // Casual players bank less than before (17-59M on day 29 across five seeds; now 14-21M,
+            // or 294M for the seed that built everything, 304M before).
+            var casual = Casual.Value;
+            Assert.True(casual.DayStats[Days - 1].Credits <= limit || casual.EverythingBuilt(), Why(casual));
+            // Engaged players look in every few hours and seldom need it: they play as before
+            // (MegaprojectsAreTheLateGameCreditSink keeps them under 50M after day 10).
+            foreach (var r in EngagedRuns()) Assert.True(r.MegaQueued <= 20, "seed " + r.Seed + " queued " + r.MegaQueued + " megaproject stages");
         }
 
         // ------------------------------------------------------------------ no dead air

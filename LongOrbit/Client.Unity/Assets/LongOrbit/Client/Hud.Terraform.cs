@@ -7,7 +7,9 @@ namespace LongOrbit.Client
     /// The Terraforming card of the colony sheet (v0.21.0): stages done, the attributes this world's
     /// stages change ("Atmosphere 1 of 2"), the environment bonus so far, then either the stage under
     /// way with a progress bar or the next stage with its effect and a Start button
-    /// ("terraform-start"). The card appears once the research can be started; before it is done,
+    /// ("terraform-start"). While a stage is under way (here or on another world) the button queues
+    /// the next stage of this world instead ("terraform-queue", v0.24.0), and the stages of this
+    /// world already queued are listed. The card appears once the research can be started; before it is done,
     /// or while the colony is too small, one line says what is needed. Gas giants (orbital
     /// platforms) have no card. The world label in the system
     /// view and the Empire card on the Command tab show which world is being terraformed.
@@ -75,7 +77,17 @@ namespace LongOrbit.Client
                 status.name = "terraform-status";
                 Live(status, () => Strings.F("hud.terraform.working", stage, step, Format.Duration(end - Now)));
                 Bar(card, "bar-amber", () => WorldView.Progress(start, end, Now));
-                return;
+            }
+            // This world's stages waiting in the build queue, each with when it starts.
+            if (active != null && G.TerraformStagesQueued(bodyId) > 0)
+            {
+                foreach (var p in G.PlanBuildQueue())
+                {
+                    if (p.Kind != BuildKind.Terraform || p.BodyId != bodyId || p.Stage == 0) continue;
+                    var plan = p;
+                    var line = Text(card, "", "sub");
+                    Live(line, () => Strings.F("hud.terraform.queued", plan.Stage, Format.Duration(System.Math.Max(0, plan.StartMs - Now))));
+                }
             }
 
             int tier = G.TerraformTierNeeded(body);
@@ -85,17 +97,40 @@ namespace LongOrbit.Client
                 return;
             }
 
-            Text(card, Strings.F(stage == count ? "hud.terraform.next_last" : "hud.terraform.next", stage, step, Format.Percent(G.Config.TerraformStageBonusPermille)), "body");
-            long credits = G.TerraformStageCredits(stage), alloy = G.TerraformStageAlloy(stage), data = G.TerraformStageData(stage);
-            string label = Strings.F("hud.terraform.start", stage, Cost(credits, alloy, data), Format.Duration(G.TerraformStageMs(stage)));
-            var button = Btn(card, "terraform-start", label, "btn-amber btn-small", () =>
+            if (active == null)
             {
-                if (_app.Run(G.StartTerraform(colonyId, Now))) _terraformBackInView = true;
+                Text(card, Strings.F(stage == count ? "hud.terraform.next_last" : "hud.terraform.next", stage, step, Format.Percent(G.Config.TerraformStageBonusPermille)), "body");
+                long credits = G.TerraformStageCredits(stage), alloy = G.TerraformStageAlloy(stage), data = G.TerraformStageData(stage);
+                string label = Strings.F("hud.terraform.start", stage, Cost(credits, alloy, data), Format.Duration(G.TerraformStageMs(stage)));
+                var button = Btn(card, "terraform-start", label, "btn-amber btn-small", () =>
+                {
+                    if (_app.Run(G.StartTerraform(colonyId, Now))) _terraformBackInView = true;
+                });
+                EnableWhen(button, () => G.ActiveTerraform() == null && CanPay(credits, alloy, data));
+                ReasonLine(card, () => G.ActiveTerraform() != null ? "" : NeedText(credits, alloy, data));
+                return;
+            }
+
+            // A stage is under way (here or on another world): this world's next stage can be queued.
+            var next = G.NextTerraformToQueue(colonyId);
+            if (next == null)
+            {
+                Text(card, Strings.T("hud.terraform.all_queued"), "sub");
+                return;
+            }
+            if (active.BodyId != bodyId) Text(card, Strings.F("hud.terraform.busy", G.BodyName(active.BodyId)), "sub warn");
+            int nextStage = next.Stage;
+            string nextStep = Strings.TerraformStepName(body.Type, TerraformCatalog.StageAttribute(body.Type, nextStage));
+            Text(card, Strings.F(nextStage == count ? "hud.terraform.next_last" : "hud.terraform.next", nextStage, nextStep, Format.Percent(G.Config.TerraformStageBonusPermille)), "body");
+            long qc = next.Credits, qa = next.Alloy, qd = next.Data;
+            string queueLabel = Strings.F("hud.terraform.queue", nextStage, Cost(qc, qa, qd), Format.Duration(next.EndMs - next.StartMs));
+            var queue = Btn(card, "terraform-queue", queueLabel, "btn-amber btn-small", () =>
+            {
+                if (_app.Run(G.QueueTerraform(colonyId, Now))) _terraformBackInView = true;
             });
-            EnableWhen(button, () => G.ActiveTerraform() == null && CanPay(credits, alloy, data));
-            // Another world under way greys the button out for the whole stage; the line says which.
-            string busy = active != null ? Strings.F("hud.terraform.busy", G.BodyName(active.BodyId)) : "";
-            ReasonLine(card, () => G.ActiveTerraform() != null ? busy : NeedText(credits, alloy, data));
+            string fullText = Strings.F("hud.queue.full", G.BuildQueueLimit());
+            EnableWhen(queue, () => !G.QueueFull(BuildKind.Terraform) && CanPay(qc, qa, qd));
+            ReasonLine(card, () => G.QueueFull(BuildKind.Terraform) ? fullText : NeedText(qc, qa, qd));
         }
 
         /// <summary>The Empire card's terraforming line, once the research is done: the world under way and its stage, or how many are complete.</summary>

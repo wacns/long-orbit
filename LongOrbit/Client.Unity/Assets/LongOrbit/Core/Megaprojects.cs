@@ -134,10 +134,16 @@ namespace LongOrbit.Core
         public int MegaPricePermille() { return 1000 + Config.MegaCompletedPermille * MegaprojectsCompleted(); }
 
         /// <summary>Credits for megaproject stage <paramref name="stage"/> (1 for the first) at today's price, whole credits.</summary>
-        public long MegaStageCredits(int stage) { return checked(Config.MegaStageCredits(stage) * MegaPricePermille() / 1000); }
+        public long MegaStageCredits(int stage) { return MegaStageCredits(stage, MegaPricePermille()); }
 
         /// <summary>Research data for megaproject stage <paramref name="stage"/> at today's price, whole units.</summary>
-        public long MegaStageData(int stage) { return checked(Config.MegaStageData(stage) * MegaPricePermille() / 1000); }
+        public long MegaStageData(int stage) { return MegaStageData(stage, MegaPricePermille()); }
+
+        /// <summary>Credits for a stage at a price level (MegaPricePermille), for a stage that starts later (BuildQueue.cs).</summary>
+        public long MegaStageCredits(int stage, int permille) { return checked(Config.MegaStageCredits(stage) * permille / 1000); }
+
+        /// <summary>Research data for a stage at a price level (MegaPricePermille).</summary>
+        public long MegaStageData(int stage, int permille) { return checked(Config.MegaStageData(stage) * permille / 1000); }
 
         /// <summary>Station alloy for megaproject stage <paramref name="stage"/>, whole units (does not rise with completed projects).</summary>
         public long MegaStageAlloy(int stage) { return Config.MegaStageAlloy(stage); }
@@ -181,7 +187,7 @@ namespace LongOrbit.Core
         /// Starts the next stage of a megaproject: paid at once in credits, station alloy and
         /// research data, finished after a few hours through the settlement job loop. Only one stage
         /// across all projects is under way at a time, and only once the command station has
-        /// reached Config.MegaMinStationLevel.
+        /// reached Config.MegaMinStationLevel. Further stages can be queued behind it (BuildQueue.cs).
         /// </summary>
         public Err StartMegaproject(int id, long nowMs)
         {
@@ -201,6 +207,13 @@ namespace LongOrbit.Core
 
             Spend(credits, alloy, data);
             NoteInvested(credits);
+            BeginMegaStage(id, nowMs);
+            return Done();
+        }
+
+        /// <summary>Puts the next stage of a project under way from <paramref name="atMs"/> (already paid for).</summary>
+        private void BeginMegaStage(int id, long atMs)
+        {
             var ms = FindMegaproject(id);
             if (ms == null)
             {
@@ -210,8 +223,7 @@ namespace LongOrbit.Core
                 while (at < State.Megaprojects.Count && State.Megaprojects[at].Id < id) at++;
                 State.Megaprojects.Insert(at, ms);
             }
-            ms.EndMs = nowMs + MegaStageMs(stage);
-            return Done();
+            ms.EndMs = atMs + MegaStageMs(MegaNextStage(id));
         }
 
         /// <summary>On load: an older save has no megaproject list.</summary>

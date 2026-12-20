@@ -613,6 +613,7 @@ namespace LongOrbit.Client
             yield return RunAnomalies();
             yield return RunWeeklyEvent();
             yield return RunTerraforming();
+            yield return RunBuildQueue();
 
             _hudEnd = hud.Diagnostics();
             Check(hud.LayoutLooksValid(), "HUD has a valid layout at the end");
@@ -825,8 +826,10 @@ namespace LongOrbit.Client
             Check(active != null && active.Id == ring && active.EndMs > _app.NowMs, "the Orbital Ring's stage " + stage + " is under way");
             Check(G.StartMegaproject(MegaprojectCatalog.TradeConcourse, _app.NowMs) == Err.Busy, "only one megaproject stage builds at a time");
             yield return Frames(2);
+            // Since v0.24.0 the other projects offer Queue instead of Start while a stage builds.
             string other = "mega-start-" + MegaprojectCatalog.TradeConcourse;
-            Check(hud.Has(other) && !hud.Click(other), "another project's Start button is disabled while a stage builds");
+            Check(!hud.Has(other) && hud.Has("mega-queue-" + MegaprojectCatalog.TradeConcourse),
+                  "another project's Start button becomes a Queue button while a stage builds");
             hud.ScrollTo("mega-" + ring);
             yield return Shot("26a_megaproject_card");
             var missing = hud.FindMissingKeys();
@@ -1239,6 +1242,123 @@ namespace LongOrbit.Client
             Check(command.Count == 0, "no missing string keys on the Command tab with terraforming" + (command.Count > 0 ? " (" + string.Join(", ", command) + ")" : ""));
             _app.SetTab(Tab.Map);
             yield return Frames(2);
+        }
+
+        // ------------------------------------------------------------------ the build queue (v0.24.0)
+
+        /// <summary>
+        /// v0.24.0: with a megaproject stage under way, queues the next stage from the Megaprojects
+        /// card ("mega-queue-ID"), checks it is listed on the Build queue card and paid, cancels it
+        /// there ("queue-cancel-1") and checks the refund, queues two stages, advances the clock past
+        /// the stage under way and checks the first queued one started by itself, then takes the
+        /// shot of the Command tab with the queue. Test grants (each stage's price) are fine: the run
+        /// is in memory.
+        /// </summary>
+        private IEnumerator RunBuildQueue()
+        {
+            var hud = _app.Hud;
+            _app.SetTab(Tab.Command);
+            yield return Frames(2);
+
+            // A stage under way: the project with the most stages left (test grant of its price).
+            if (G.ActiveMegaproject() == null)
+            {
+                int pick = 0, left = 0;
+                foreach (var def in G.Config.Megaprojects)
+                {
+                    int l = def.StageCount - G.MegaStagesDone(def.Id);
+                    if (l > left) { pick = def.Id; left = l; }
+                }
+                Check(pick != 0, "a megaproject has stages left to build");
+                if (pick == 0) yield break;
+                GrantMegaStage(G.MegaNextStage(pick), G.MegaStageCredits(G.MegaNextStage(pick)), G.MegaStageData(G.MegaNextStage(pick)));
+                Check(G.StartMegaproject(pick, _app.NowMs) == Err.Ok, "a stage of " + Strings.MegaprojectName(pick) + " is under way for the queue");
+            }
+            var active = G.ActiveMegaproject();
+            if (active == null) yield break;
+            Check(G.State.BuildQueue.Count == 0, "nothing is queued yet");
+
+            // --- queue the next stage from the Megaprojects card
+            int target = NextQueueTarget(active.Id);
+            Check(target != 0, "a megaproject stage can be queued");
+            if (target == 0) yield break;
+            var next = G.NextMegaToQueue(target);
+            GrantMegaStage(next.Stage, next.Credits, next.Data);
+            _app.StructureVersion++;
+            yield return Frames(2);   // the rebuilt card enables the Queue button on its first update
+            string queueButton = "mega-queue-" + target;
+            hud.ScrollTo("mega-" + target);
+            Check(hud.Has(queueButton) && !hud.Has("mega-start-" + target), "the Megaprojects card offers Queue (" + queueButton + ") instead of Start while a stage builds");
+            long credits0 = G.State.Credits;
+            Check(hud.Click(queueButton), "Queue button queues stage " + next.Stage + " of " + Strings.MegaprojectName(target));
+            Check(G.State.BuildQueue.Count == 1 && G.ActiveMegaproject() == active, "the stage waits in the queue behind the one under way");
+            if (G.State.BuildQueue.Count != 1) yield break;
+            var item = G.State.BuildQueue[0];
+            Check(item.Credits == next.Credits && item.Alloy == next.Alloy && item.Data == next.Data && G.State.Credits < credits0 - next.Credits * Units.Credits / 2,
+                  "the queued stage was paid in full (" + item.Credits + " credits, " + item.Alloy + " alloy, " + item.Data + " data)");
+            yield return Frames(2);
+            hud.ScrollTo("build-queue-card");
+            Check(hud.Has("build-queue-card") && hud.Has("queue-item-1") && hud.Has("queue-cancel-1"), "the Build queue card lists it with a Cancel button");
+
+            // --- cancel it from the queue card: everything comes back
+            long credits1 = G.State.Credits, data1 = G.State.ResearchData, alloy1 = G.State.Station.Alloy;
+            Check(hud.Click("queue-cancel-1"), "Cancel button cancels the queued stage");
+            var refund = G.LastQueueRefund;
+            Check(G.State.BuildQueue.Count == 0, "the queue is empty after the cancel");
+            Check(refund != null && refund.Credits == item.Credits * Units.Credits && refund.Data == item.Data * Units.Data
+                  && refund.AlloyKept + refund.AlloySold == item.Alloy * Units.Alloy
+                  && G.State.Credits >= credits1 + refund.Credits && G.State.ResearchData >= data1 + refund.Data && G.State.Station.Alloy >= alloy1 + (refund != null ? refund.AlloyKept : 0),
+                  "the cancel gave back everything it cost" + (refund != null && refund.AlloySold > 0 ? " (" + Format.Amount(refund.AlloySold, Res.Alloy) + " alloy sold: the station was full)" : ""));
+            yield return Frames(2);
+
+            // --- queue two stages, then let the one under way finish: the first starts by itself
+            for (int n = 0; n < 2; n++)
+            {
+                int t = NextQueueTarget(active.Id);
+                if (t == 0) break;
+                var p = G.NextMegaToQueue(t);
+                GrantMegaStage(p.Stage, p.Credits, p.Data);
+                _app.StructureVersion++;
+                yield return Frames(2);
+                hud.ScrollTo("mega-" + t);
+                Check(hud.Click("mega-queue-" + t), "Queue button queues stage " + p.Stage + " of " + Strings.MegaprojectName(t) + " (" + (n + 1) + " waiting)");
+            }
+            Check(G.State.BuildQueue.Count == 2, "two stages wait in the queue (" + G.State.BuildQueue.Count + ")");
+            if (G.State.BuildQueue.Count == 0) yield break;
+            var plan = G.PlanBuildQueue();
+            int firstTarget = plan[0].Target, firstStage = plan[0].Stage;
+            long end = active.EndMs;
+            Check(plan[0].StartMs == end && plan[0].EndMs == end + G.MegaStageMs(firstStage), "the first queued stage is due to start when the one under way finishes");
+            Advance(end - _app.NowMs + 2000);
+            yield return Frames(2);
+            var started = G.ActiveMegaproject();
+            Check(started != null && started.Id == firstTarget && G.MegaNextStage(firstTarget) == firstStage && started.EndMs == end + G.MegaStageMs(firstStage),
+                  "the queued stage started by itself the moment the one ahead finished (" + Strings.MegaprojectName(firstTarget) + " stage " + firstStage + ")");
+            Check(G.State.BuildQueue.Count == plan.Count - 1, "the rest still waits (" + G.State.BuildQueue.Count + ")");
+
+            // --- the shot: the Command tab with the queue
+            hud.ScrollTo("build-queue-card");
+            yield return Shot("30_build_queue");
+            var missing = hud.FindMissingKeys();
+            Check(missing.Count == 0, "no missing string keys with the build queue" + (missing.Count > 0 ? " (" + string.Join(", ", missing) + ")" : ""));
+            _app.SetTab(Tab.Map);
+            yield return Frames(2);
+        }
+
+        /// <summary>The project whose next stage can be queued: the one under way first, then any other; 0 when none.</summary>
+        private int NextQueueTarget(int preferred)
+        {
+            if (G.NextMegaToQueue(preferred) != null) return preferred;
+            foreach (var def in G.Config.Megaprojects) if (G.NextMegaToQueue(def.Id) != null) return def.Id;
+            return 0;
+        }
+
+        /// <summary>Test grant: a megaproject stage's credits and data, and its alloy at the station.</summary>
+        private void GrantMegaStage(int stage, long credits, long data)
+        {
+            G.State.Credits += credits * Units.Credits;
+            G.State.Station.Alloy = System.Math.Max(G.State.Station.Alloy, G.MegaStageAlloy(stage) * Units.Alloy);
+            G.State.ResearchData += data * Units.Data;
         }
 
         private static string RewardText(long[] reward)

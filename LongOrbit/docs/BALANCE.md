@@ -3,8 +3,11 @@
 What the pacing simulator found when it played 30 days of Long Orbit, what was changed,
 and what is still open. All numbers are prototype tuning (spec section 2).
 
+- **v0.24.0 (rules version 13): the build queue.** Megaproject and terraforming stages can be
+  queued behind the one under way, so a player who looks in once a day keeps both building. See
+  the next section.
 - **v0.21.0 (rules version 12): terraforming.** A long project per colony world, four
-  stages, a bounded production bonus and one more building site. See the next section.
+  stages, a bounded production bonus and one more building site. See "Terraforming, v0.21.0" below.
 - **v0.20.0 (rules version 11): weekly events.** One event a week, four kinds in turn,
   goals and rewards from the player's own economy. See "Weekly events, v0.20.0" below.
 - **v0.19.0 (rules version 10): anomalies.** Exploration finds, research vessels, a use for
@@ -13,6 +16,98 @@ and what is still open. All numbers are prototype tuning (spec section 2).
   Autonomous Operations moved deeper. See "The late game, v0.16.0" below.
 - **v0.14.0 (rules version 8): the balance pass.** Long-term ladders priced for a built-up
   economy. See "Balance pass, v0.14.0" below.
+
+# The build queue, v0.24.0
+
+v0.23.0's daily players banked 227-411M credits by day 29 (casual 17-304M, engaged 3-39M).
+Megaproject stages (2-10 hours) and terraforming stages (4-16 hours) were built one at a time,
+so a player who looks in once a day could start at most one of each per visit, and the credits
+the late game is about had nowhere to go.
+
+## What changed (`Core/BuildQueue.cs`)
+
+- **Two lines, three waiting in each.** While a megaproject stage is under way, the next stages
+  of any project can be queued behind it; the same for terraforming, on any world. Up to
+  `BuildQueueLimit` (3) wait in each line. Three is what a daily player needs: the stage under way
+  and three behind it cover a day for every megaproject stage after the second and for a whole
+  world of terraforming (37 hours). The pacing runs with 2 and 5 gave the same results, because
+  alloy, not the limit, is what holds a daily player back (below).
+- **Paid when queued, at the price it will have.** A queued stage costs what a Start would charge
+  the moment it begins: the stages ahead of it in its line are counted (a project's fourth stage
+  costs a fourth stage's price), and so is a project or world that will be complete by then (+25%
+  per megaproject, +100% per world). Alloy comes from the station when it is queued.
+- **It starts by itself.** When the stage ahead finishes, the first queued item of that line starts
+  at that exact moment, through the settlement job loop, like a finished stage. After a long
+  absence a whole line runs through; settling in one piece or in many gives the same state
+  (`BuildQueueTests`, including a hand-off on the tick a week ends).
+- **Cancel gives everything back.** Credits, data, and alloy to the station; alloy the station
+  cannot hold is sold at the market price, and the HUD says so. The items behind it in its line
+  move up and are repriced (a later stage of the same project becomes the cancelled one; a project
+  no longer completed ahead of them no longer makes them dearer), and the difference is refunded
+  too. A refund is not income or a reward.
+- **Colony Development weeks count a stage when it starts,** queued or not, never when it is
+  queued: a queue, a tier reached and a cancel would otherwise earn a tier for nothing.
+- **Nothing can go invalid while the game runs:** colonies are never lost, research and tiers
+  never undone. Loading a save whose queue a rules change made impossible refunds those items.
+- **State:** `GameState.BuildQueue` (kind, target, what was paid, an id). Older saves load empty.
+
+## The bot (`PacingSim.QueueStages`)
+
+- On leaving, it queues megaproject stages, then terraforming stages, while its lines would run dry
+  before it is back, as far as the limit allows and while it keeps its usual reserve plus four
+  hours of income. Megaproject stages wait while the next station level is being saved for, and
+  terraforming stages for a megaproject stage it cannot pay yet, as at a Start.
+- A casual or daily player with the station finished keeps alloy at the station for the stages it
+  will queue, not only the next one. Without that the queue changed little: the bot arrived with
+  the alloy for one stage and banked the credits (daily day 29: 127-193M).
+- Engaged players look in every few hours and seldom need the queue. Keeping more alloy or less
+  income in hand made them slower (seed 2026: 14 megaproject stages by day 29 instead of 19), so
+  they keep their v0.23.0 habits and queue only terraforming, now and then.
+
+## Pacing before and after
+
+Five seeds × three profiles × 30 days. Before is v0.23.0 (`PacingReport.V023Config`: no queue).
+
+| | Engaged | Casual | Daily |
+|---|---|---|---|
+| **Credits banked, day 29** | **3-39M → 3-16M** | **17-59M (304M) → 10-43M (279M)** | **227-411M → 26-72M (242M)** |
+| **Megaproject stages by day 29** | 14-24 → 14-24 | 22-30 → 20-30 | **17-23 → 27-30** |
+| Megaprojects complete by day 29 | 2-4 → 2-4 | 4-6 → 4-6 | **3-4 → 5-6** |
+| Worlds terraformed by day 29 | 2-3 → 2-3 | 4-5 → 5 | 5 → 5 |
+| First terraforming stage | day 6.1-11.6, unchanged | day 4.7-7.1, unchanged | day 8.6, unchanged |
+| First world complete | day 9.6-15.9 → 9.6-15.1 | day 7.2-9.2 → 7.2-9.6 | day 12.1-12.2, unchanged |
+| First project complete | day 11.6-18.7 → 11.6-19.6 | day 6.4-11.0 → 8.4-11.4 | day 8.9-9.9, unchanged |
+| Every milestone | day 17-21 → 17-20 | day 16-17 | **day 25-29 → 23-28** |
+| Production per hour, day 29 | 1.51-1.93M, unchanged | 1.54-2.08M, unchanged | 1.53-2.08M, unchanged |
+| Stages queued in the month | 0-3 (terraforming) | 4-11 | 7-15 |
+
+- In brackets: seed 12345, which by day 29 has every megaproject complete and every world it can
+  terraform done (casual and daily alike). With nothing left to buy it banks again.
+- A daily player now builds 5-6 projects in the month instead of 3-4 and is within one or two
+  stages of the end by day 29, which is why its credits climb in the last days (seed 2026: 16M on
+  day 21, 72M on day 29).
+- The first week is unchanged for every profile: no megaproject stage is queued while a station
+  level is being saved for, and terraforming starts on day 4.7 at the earliest, as before.
+- Casual players spend more on terraforming earlier (five worlds by day 29 in every seed) and
+  build up to three fewer megaproject stages; where the credits run short first stays chaotic,
+  as in earlier releases (seed 99 banks 43M, was 24M; seed 2026 19M, was 59M).
+
+## Pacing tests changed
+
+- **New:** `TheBuildQueueStopsADailyPlayerBankingHundredsOfMillions`: daily credits at most 100M on
+  day 29 and on every day from day 10 (unless everything is built), at least 25 megaproject stages
+  by day 29, the queue used, the sixth project not complete in the first two weeks; casual credits
+  at most 100M on day 29; engaged players queue at most 20 megaproject stages.
+- No other band moved. **Test time:** the same four 30-day runs; the suite took 7-8 s before and
+  after (the new `BuildQueueTests` take well under a second).
+
+## Remaining concerns (v0.24.0)
+
+- **The ladders end.** A daily player now finishes the megaprojects and every world at the end of
+  the month, a casual one by day 21-29. After that credits pile up again: the next late-game sink
+  (more projects, a second ring of terraforming, or something new) is the open question.
+- **Alloy is the late-game limit for players who look in rarely.** The dearest stages need 4-6.5K
+  alloy each, paid when queued; a station that holds 16-25K cannot pay a whole day's queue at once.
 
 # Terraforming, v0.21.0
 

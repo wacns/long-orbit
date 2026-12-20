@@ -23,6 +23,7 @@ namespace LongOrbit.Core
             AddAnomalies(t, config);
             AddEvents(t);
             AddTerraforming(t);
+            AddBuildQueue(t);
             return t;
         }
 

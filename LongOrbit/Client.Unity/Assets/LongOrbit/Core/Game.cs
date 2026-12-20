@@ -73,6 +73,7 @@ namespace LongOrbit.Core
             game.LoadTerraforming();
             game.LoadMilestones();
             game.LoadMegaprojects();
+            game.LoadBuildQueue();
             game.LoadEvents();
             return game;
         }
@@ -955,6 +956,31 @@ namespace LongOrbit.Core
             return next;
         }
 
+        /// <summary>
+        /// A cheap fingerprint of every timed job (facilities, research, missions, the station,
+        /// megaproject and terraforming stages, the build queue, analyses, the week): it changes when
+        /// a settlement finishes or starts a job. The HUD compares it around a command that does not
+        /// rebuild its sheet, since a command's own settlement reports nothing. Changes nothing.
+        /// </summary>
+        public long JobSignature()
+        {
+            long h = 17;
+            foreach (var c in State.Colonies)
+                foreach (var f in c.Facilities) h = Mix(Mix(h, f.Level), f.UpgradeEndMs);
+            foreach (var r in State.Research) h = Mix(h, (long)r.Status);
+            h = Mix(h, State.Missions.Count);
+            foreach (var m in State.Missions) h = Mix(h, (long)m.State);
+            h = Mix(Mix(h, StationLevel()), State.StationUpgradeEndMs);
+            foreach (var ms in State.Megaprojects) h = Mix(Mix(Mix(h, ms.Id), ms.Stages), ms.EndMs);
+            foreach (var ts in State.Terraforms) h = Mix(Mix(Mix(h, ts.BodyId), ts.Stages), ts.EndMs);
+            h = Mix(h, State.BuildQueue != null ? State.BuildQueue.Count : 0);
+            foreach (var a in State.Anomalies) h = Mix(h, (long)a.Status);
+            h = Mix(h, State.EventNow != null ? State.EventNow.WeekPlus1 : 0);
+            return Mix(h, State.MilestonesUnlocked.Count);
+        }
+
+        private static long Mix(long h, long v) { return unchecked(h * 1_000_003 + v); }
+
         /// <summary>Completes every job whose end time has been reached. Returns true if rates may have changed.</summary>
         private bool ApplyDueJobs(long timeMs, SettleReport report)
         {
@@ -1003,8 +1029,8 @@ namespace LongOrbit.Core
                 changed = true;
                 report.Completed.Add(Strings.F("job.station_upgraded", State.StationLevel));
             }
-            if (ApplyDueMegaprojects(timeMs, report)) changed = true;
-            if (ApplyDueTerraforms(timeMs, report)) changed = true;
+            // Megaproject and terraforming stages, and the queued stages that follow them (BuildQueue.cs).
+            if (ApplyDueLongBuilds(timeMs, report)) changed = true;
             ApplyDueAnomalies(timeMs, report);   // no rate changes: results are chosen by a command
             return changed;
         }

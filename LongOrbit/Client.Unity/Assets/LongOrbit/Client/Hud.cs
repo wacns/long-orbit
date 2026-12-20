@@ -1132,6 +1132,7 @@ namespace LongOrbit.Client
             BuildStationCard(sheet);
             BuildEmpireCard(sheet);
             BuildMegaCard(sheet);
+            BuildQueueCard(sheet);   // Hud.Queue: the stages waiting behind those under way
 
             var stock = Add(sheet, "inner");
             StockLine(stock, Strings.T("res.ore"), Res.Ore, "bar-amber");

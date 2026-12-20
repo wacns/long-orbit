@@ -7,12 +7,14 @@ namespace LongOrbit.Client
     /// <summary>
     /// The Megaprojects card on the Command tab (v0.16.0): one block per great work with its
     /// stages, the bonus it gives now and when complete, and either the stage under way (with a
-    /// progress bar) or a Start button for the next stage. Also the auto-sell reserve buttons of
-    /// the station stock cards, which cycle in place.
+    /// progress bar) or a Start button for the next stage. While a stage is under way the Start
+    /// buttons become Queue buttons ("mega-queue-ID", v0.24.0) for the next stage of each project
+    /// after the stages already queued; the Build queue card below lists what waits. Also the
+    /// auto-sell reserve buttons of the station stock cards, which cycle in place.
     /// </summary>
     public sealed partial class Hud
     {
-        /// <summary>Set by a successful Start: the rebuilt sheet scrolls back to the Megaprojects card instead of the top.</summary>
+        /// <summary>Set by a successful Start or Queue: the rebuilt sheet scrolls back to the Megaprojects card instead of the top.</summary>
         private bool _megaBackInView;
 
         private void BuildMegaCard(VisualElement sheet)
@@ -34,11 +36,14 @@ namespace LongOrbit.Client
             }
 
             Text(card, Strings.F("hud.mega.summary", G.MegaStagesTotal(), MegaStagesAll()), "sub good");
-            // While a stage is under way, one line says why every Start is greyed out.
+            // While a stage is under way, one line says why the buttons queue rather than start.
             ReasonLine(card, () => G.ActiveMegaproject() != null ? Strings.T("hud.mega.busy") : "");
 
             var active = G.ActiveMegaproject();
-            foreach (var def in G.Config.Megaprojects) BuildMegaproject(card, def, active);
+            // The queue as it stands when the sheet was built (any change rebuilds it): which stage
+            // each project would queue next, and the stages of each already waiting.
+            var queued = active != null ? G.PlanBuildQueue() : new System.Collections.Generic.List<PlannedBuild>();
+            foreach (var def in G.Config.Megaprojects) BuildMegaproject(card, def, active, queued);
         }
 
         /// <summary>Stages across every megaproject.</summary>
@@ -49,8 +54,12 @@ namespace LongOrbit.Client
             return n;
         }
 
-        /// <summary>One project: name and stages, description, bonuses, then the stage under way or the Start button ("mega-start-ID").</summary>
-        private void BuildMegaproject(VisualElement card, MegaprojectDef def, MegaprojectState active)
+        /// <summary>
+        /// One project: name and stages, description, bonuses, then the stage under way, its queued
+        /// stages, and the Start button ("mega-start-ID") or, while any stage is under way, the Queue
+        /// button ("mega-queue-ID") for the next stage not yet under way or queued.
+        /// </summary>
+        private void BuildMegaproject(VisualElement card, MegaprojectDef def, MegaprojectState active, System.Collections.Generic.List<PlannedBuild> queued)
         {
             int id = def.Id, stages = def.StageCount, done = G.MegaStagesDone(id);
             bool complete = done >= stages;
@@ -72,36 +81,73 @@ namespace LongOrbit.Client
                 long total = G.MegaStageMs(stage);
                 var status = Text(item, "", "sub warn");
                 Live(status, () => Strings.F("hud.mega.building", stage, Format.Duration(state.EndMs - Now)));
-                Bar(item, "bar-amber", () => 1f - Mathf.Clamp01((float)(state.EndMs - Now) / Mathf.Max(1f, total)));
+                Bar(item, "bar-amber", () => WorldView.Progress(state.EndMs - total, state.EndMs, Now));
+            }
+            // Its stages waiting in the queue, each with when it starts.
+            foreach (var p in queued)
+            {
+                if (p.Kind != BuildKind.Megaproject || p.Target != id || p.Stage == 0) continue;
+                var plan = p;
+                var line = Text(item, "", "sub");
+                Live(line, () => Strings.F("hud.mega.queued", plan.Stage, Format.Duration(System.Math.Max(0, plan.StartMs - Now))));
+            }
+
+            if (active == null)
+            {
+                Text(item, Strings.F("hud.mega.next", stage, Strings.MegaEffect(def.Effects[stage - 1], def.Values[stage - 1])), "body");
+                long credits = G.MegaStageCredits(stage), alloy = G.MegaStageAlloy(stage), data = G.MegaStageData(stage);
+                string label = Strings.F("hud.mega.start", stage, Cost(credits, alloy, data), Format.Duration(G.MegaStageMs(stage)));
+                var start = Btn(item, "mega-start-" + id, label, "btn-amber btn-small", () =>
+                {
+                    if (_app.Run(G.StartMegaproject(id, Now))) _megaBackInView = true;
+                });
+                EnableWhen(start, () => G.ActiveMegaproject() == null && CanPay(credits, alloy, data));
+                // A stage that started meanwhile greys it out until the card is rebuilt.
+                ReasonLine(item, () => G.ActiveMegaproject() != null ? "" : NeedText(credits, alloy, data));
                 return;
             }
 
-            Text(item, Strings.F("hud.mega.next", stage, Strings.MegaEffect(def.Effects[stage - 1], def.Values[stage - 1])), "body");
-            long credits = G.MegaStageCredits(stage), alloy = G.MegaStageAlloy(stage), data = G.MegaStageData(stage);
-            string label = Strings.F("hud.mega.start", stage, Cost(credits, alloy, data), Format.Duration(G.MegaStageMs(stage)));
-            var start = Btn(item, "mega-start-" + id, label, "btn-amber btn-small", () =>
+            // A stage is under way somewhere: the next stage of this project can be queued.
+            var next = G.NextMegaToQueue(id);
+            if (next == null)
             {
-                if (_app.Run(G.StartMegaproject(id, Now))) _megaBackInView = true;
+                Text(item, Strings.T("hud.mega.all_queued"), "sub");
+                return;
+            }
+            int nextStage = next.Stage;
+            Text(item, Strings.F("hud.mega.next", nextStage, Strings.MegaEffect(def.Effects[nextStage - 1], def.Values[nextStage - 1])), "body");
+            long qc = next.Credits, qa = next.Alloy, qd = next.Data;
+            string queueLabel = Strings.F("hud.mega.queue", nextStage, Cost(qc, qa, qd), Format.Duration(next.EndMs - next.StartMs));
+            var queue = Btn(item, "mega-queue-" + id, queueLabel, "btn-amber btn-small", () =>
+            {
+                if (_app.Run(G.QueueMegaproject(id, Now))) _megaBackInView = true;
             });
-            EnableWhen(start, () => G.ActiveMegaproject() == null && CanPay(credits, alloy, data));
-            // While a stage is under way the card's single busy line explains the grey buttons.
-            ReasonLine(item, () => G.ActiveMegaproject() != null ? "" : NeedText(credits, alloy, data));
+            string fullText = Strings.F("hud.queue.full", G.BuildQueueLimit());
+            EnableWhen(queue, () => !G.QueueFull(BuildKind.Megaproject) && CanPay(qc, qa, qd));
+            ReasonLine(item, () => G.QueueFull(BuildKind.Megaproject) ? fullText : NeedText(qc, qa, qd));
         }
 
         /// <summary>
         /// Auto-sell reserve button for ore or alloy ("auto-ore-reserve", "auto-alloy-reserve"): each
         /// press moves to the next reserve option. It updates in place rather than rebuilding the
-        /// sheet, so the Command tab keeps its scroll position while the player cycles through.
+        /// sheet, so the Command tab keeps its scroll position while the player cycles through,
+        /// unless the press's settlement changed a job (Game.JobSignature): then the sheet is rebuilt.
         /// </summary>
         private void ReserveButton(VisualElement parent, string name, Res res)
         {
             Button button = null;
             button = Btn(parent, name, "", "btn-small", () =>
             {
+                // The command settles first. If that settlement finished or started a job (a
+                // megaproject stage ending in the last moments, a queued stage taking over), the cards
+                // show stale state and prices, so the sheet is rebuilt; otherwise it is not, and the
+                // Command tab keeps its scroll position.
+                long jobs = G.JobSignature();
                 var result = G.SetSellReserve(res, G.NextSellReserve(res), Now);
                 if (result != Err.Ok) { _app.Run(result); return; }
                 AudioDirector.Fx(Sfx.Confirm);
                 ShowReserve(button, res);
+                if (G.JobSignature() != jobs) _app.StructureVersion++;
             });
             ShowReserve(button, res);
         }

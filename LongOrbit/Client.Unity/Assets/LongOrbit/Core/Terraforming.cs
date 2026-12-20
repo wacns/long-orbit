@@ -152,9 +152,12 @@ namespace LongOrbit.Core
         public int TerraformPricePermille() { return 1000 + Config.TerraformCompletedPermille * WorldsTerraformed(); }
 
         /// <summary>Credits for terraforming stage <paramref name="stage"/> (1 for the first) at today's price, whole credits.</summary>
-        public long TerraformStageCredits(int stage)
+        public long TerraformStageCredits(int stage) { return TerraformStageCredits(stage, TerraformPricePermille()); }
+
+        /// <summary>Credits for a stage at a price level (TerraformPricePermille), for a stage that starts later (BuildQueue.cs).</summary>
+        public long TerraformStageCredits(int stage, int permille)
         {
-            return checked(GameConfig.GrowCeil(Config.TerraformBaseCredits, Config.TerraformCreditGrowthPermille, Math.Max(0, stage - 1)) * TerraformPricePermille() / 1000);
+            return checked(GameConfig.GrowCeil(Config.TerraformBaseCredits, Config.TerraformCreditGrowthPermille, Math.Max(0, stage - 1)) * permille / 1000);
         }
 
         /// <summary>Station alloy for terraforming stage <paramref name="stage"/>, whole units (does not rise with worlds complete).</summary>
@@ -164,9 +167,12 @@ namespace LongOrbit.Core
         }
 
         /// <summary>Research data for terraforming stage <paramref name="stage"/> at today's price, whole units.</summary>
-        public long TerraformStageData(int stage)
+        public long TerraformStageData(int stage) { return TerraformStageData(stage, TerraformPricePermille()); }
+
+        /// <summary>Research data for a stage at a price level (TerraformPricePermille).</summary>
+        public long TerraformStageData(int stage, int permille)
         {
-            return checked(GameConfig.GrowCeil(Config.TerraformBaseData, Config.TerraformDataGrowthPermille, Math.Max(0, stage - 1)) * TerraformPricePermille() / 1000);
+            return checked(GameConfig.GrowCeil(Config.TerraformBaseData, Config.TerraformDataGrowthPermille, Math.Max(0, stage - 1)) * permille / 1000);
         }
 
         /// <summary>How long terraforming stage <paramref name="stage"/> takes, in milliseconds (hours).</summary>
@@ -256,18 +262,24 @@ namespace LongOrbit.Core
 
             Spend(credits, alloy, data);
             NoteInvested(credits);
-            var ts = FindTerraform(c.BodyId);
+            BeginTerraformStage(c.BodyId, nowMs);
+            return Done();
+        }
+
+        /// <summary>Puts the next stage of a world under way from <paramref name="atMs"/> (already paid for).</summary>
+        private void BeginTerraformStage(int bodyId, long atMs)
+        {
+            var ts = FindTerraform(bodyId);
             if (ts == null)
             {
-                ts = new TerraformState { BodyId = c.BodyId };
+                ts = new TerraformState { BodyId = bodyId };
                 // Sorted by world, so the order worlds were started in never shows in the state.
                 int at = 0;
                 while (at < State.Terraforms.Count && State.Terraforms[at].BodyId < ts.BodyId) at++;
                 State.Terraforms.Insert(at, ts);
             }
-            ts.StartMs = nowMs;
-            ts.EndMs = nowMs + TerraformStageMs(stage);
-            return Done();
+            ts.StartMs = atMs;
+            ts.EndMs = atMs + TerraformStageMs(TerraformNextStage(bodyId));
         }
 
         // ------------------------------------------------------------------ hooks (called from Game.cs)

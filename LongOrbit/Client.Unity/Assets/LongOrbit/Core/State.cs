@@ -136,6 +136,26 @@ namespace LongOrbit.Core
     }
 
     /// <summary>
+    /// A stage waiting in the build queue (v0.24.0, BuildQueue.cs): the next stage of a megaproject
+    /// or of a world's terraforming, paid in full when it was queued. It starts by itself the moment
+    /// the stage ahead of it in its line finishes. Which stage it builds is not stored: it is the
+    /// next one of its project or world when it starts, and the price was worked out for exactly that.
+    /// </summary>
+    [Serializable]
+    public class QueuedBuild
+    {
+        /// <summary>From GameState.NextId, so a Cancel names this item even if the one ahead of it started meanwhile.</summary>
+        public int Id;
+        public BuildKind Kind;
+        /// <summary>The megaproject id, or the colony whose world is terraformed.</summary>
+        public int Target;
+        /// <summary>What was paid (whole credits, alloy and research data); a cancel gives exactly this back.</summary>
+        public long Credits;
+        public long Alloy;
+        public long Data;
+    }
+
+    /// <summary>
     /// An anomaly a research vessel has been sent to (v0.19.0). Anomalies themselves come from the
     /// universe seed (AnomalyGenerator) and show once a scout has surveyed the world they are near;
     /// an entry exists from the moment an analysis starts. What the generator said is copied here,
@@ -349,6 +369,13 @@ namespace LongOrbit.Core
         /// started. Empty in older saves. At most one entry has a stage under way.
         /// </summary>
         public List<TerraformState> Terraforms = new List<TerraformState>();
+
+        /// <summary>
+        /// Stages queued behind the megaproject stage and the terraforming stage under way (v0.24.0),
+        /// in the player's order. Megaprojects and terraforming are separate lines: an item waits only
+        /// for the stage ahead of it of its own kind. Empty in older saves.
+        /// </summary>
+        public List<QueuedBuild> BuildQueue = new List<QueuedBuild>();
     }
 
     /// <summary>What a settlement produced, for the return summary screen.</summary>

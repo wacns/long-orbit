@@ -59,7 +59,7 @@ namespace LongOrbit.Core
              .Add("hud.terraform.next_last", "Stage {0}: {1}. Adds +{2} to production here and opens a new building site.")
              .Add("hud.terraform.start", "Start stage {0}  -  {1}  -  {2}")
              .Add("hud.terraform.working", "Stage {0}: {1}. Ready in {2}")
-             .Add("hud.terraform.busy", "{0} is being terraformed. One world is terraformed at a time.");
+             .Add("hud.terraform.busy", "{0} is being terraformed. One stage is worked on at a time: queue this one and it starts by itself.");
 
             // Empire card (Command tab) and the world label in the system view
             t.Add("hud.empire.terraforming", "Terraforming")
