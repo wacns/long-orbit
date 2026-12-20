@@ -79,6 +79,7 @@ namespace Frontier.Client
             _starViews.Clear();
             _laneViews.Clear();
             _jumpShips.Clear();
+            _jumpStreaks.Clear();
 
             var game = _app.Game;
             var map = game.Galaxy;
@@ -129,6 +130,7 @@ namespace Frontier.Client
                 var ship = NewObject("Jump scout", _galaxyRoot, MeshFactory.Ship(ShipRole.Scout), _shipMat).transform;
                 ship.localScale = Vector3.one * 0.9f;
                 _jumpShips.Add(ship);
+                AddJumpStreak(ship);
             }
             return _jumpShips[i];
         }
@@ -151,6 +153,7 @@ namespace Frontier.Client
             var cam = _app.Cam;
             Labels.Clear();
             _stars.position = cam.transform.position;
+            UpdateSky(cam);
             Shader.SetGlobalVector("_FrontierSunPos", new Vector4(0f, 30f, 0f, 0f));
             Shader.SetGlobalColor("_FrontierSunColor", Color.white);
 
@@ -284,21 +287,24 @@ namespace Frontier.Client
                 if (mission.Kind != MissionKind.Jump) continue;
                 int from = NearestOpenNeighbour(game, mission.TargetSystem);
                 Vector3 start = StarPosition(from), end = StarPosition(mission.TargetSystem);
+                var ship = JumpShip(used);
+                ship.gameObject.SetActive(true);
                 Vector3 pos;
                 if (mission.State == MissionState.Traveling)
                 {
                     float p = Mathf.InverseLerp(mission.StartMs, mission.EndMs, _app.NowMs);
                     p = p * p * (3f - 2f * p);
                     Vector3 stop = end + (start - end).normalized * 1.3f;
-                    pos = Vector3.Lerp(start, stop, p) + Vector3.up * Mathf.Sin(p * Mathf.PI) * 1.5f;
+                    pos = JumpPath(start, stop, p);
+                    PlaceJumpStreak(used, start, stop, p);
                 }
                 else
                 {
-                    double turns = _app.NowMs / 9000.0;
-                    pos = end + new Vector3((float)System.Math.Cos(turns * 6.283) * 1.4f, 0.4f, (float)System.Math.Sin(turns * 6.283) * 1.4f);
+                    float angle = (float)(_app.NowMs % 9000L) / 9000f * Mathf.PI * 2f;
+                    pos = JumpOrbit(end, angle);
+                    PlaceJumpOrbitStreak(used, end, angle);
                 }
-                var ship = JumpShip(used++);
-                ship.gameObject.SetActive(true);
+                used++;
                 Vector3 move = pos - ship.position;
                 if (move.sqrMagnitude > 1e-7f) ship.rotation = Quaternion.Slerp(ship.rotation, Quaternion.LookRotation(move.normalized, Vector3.up), 0.25f);
                 ship.position = pos;

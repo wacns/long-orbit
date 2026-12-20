@@ -67,6 +67,7 @@ namespace Frontier.Client
             public Material Mat;
             public Material HaloMat;
             public BodyType ShownType = (BodyType)(-1);
+            public float CityShown = -1f;  // city-light level on Mat; -1 forces a refresh
             public string SiteSignature;
             public Vector3 ColonyDir;
             public readonly List<SiteView> Sites = new List<SiteView>();
@@ -88,6 +89,7 @@ namespace Frontier.Client
             public Transform Root;
             public Vector3 LastPos;
             public LineRenderer Line;
+            public TrailState Trail;
         }
 
         public const float StationOrbit = 2.5f;
@@ -158,8 +160,9 @@ namespace Frontier.Client
             // Shared by every producing building; only its emission strength breathes over time.
             _siteWorkMat = new Material(_siteMat);
 
-            var stars = NewObject("Stars", null, MeshFactory.StarField(7), Additive(Color.white, 1.4f, 2.5f));
+            var stars = NewObject("Stars", null, MeshFactory.StarField(7, _app.SkyMaterial == null), Additive(Color.white, 1.4f, 2.5f));
             _stars = stars.transform;
+            InitSky();
             Rebuild();
         }
 
@@ -237,6 +240,7 @@ namespace Frontier.Client
             sun.transform.localScale = Vector3.one * 1.15f;
             _sunGlow = NewObject("StarGlow", _root, MeshFactory.GlowQuad(), Additive(starColor, 0.8f, 2.4f)).transform;
             _sunGlow.localScale = Vector3.one * 7.5f;
+            BuildCorona(starColor);
 
             foreach (var layout in system.Layout.Bodies)
             {
@@ -406,10 +410,12 @@ namespace Frontier.Client
             Shader.SetGlobalColor("_FrontierSunColor", _sunColor);
 
             _stars.position = cam.transform.position;
+            UpdateSky(cam);
             _sunGlow.rotation = cam.transform.rotation;
             // In the planet close-up the camera can sit inside the glow billboard, so hide it there.
             bool glow = _app.FocusedBody < 0;
             if (_sunGlow.gameObject.activeSelf != glow) _sunGlow.gameObject.SetActive(glow);
+            UpdateCorona(cam, glow);
 
             // A long gap since the last frame (resume, time skip, back from the galaxy map) would flash
             // every job that finished meanwhile at once, so such frames only re-read the state.
@@ -433,6 +439,7 @@ namespace Frontier.Client
                     bv.HaloMat.SetColor("_BaseColor", PlanetLook.Atmosphere(type));
                     bv.HaloMat.SetFloat("_Intensity", PlanetLook.AtmosphereStrength(type));
                     bv.SiteSignature = null;   // the surface height changes with the type, so re-seat the sites
+                    bv.CityShown = -1f;        // Apply switched the city lights off
                 }
 
                 bv.Root.position = OrbitPosition(bv.Layout, seconds);
@@ -440,6 +447,7 @@ namespace Frontier.Client
                 bv.Globe.localRotation = Quaternion.Euler(0, -spin, 0);
 
                 var colony = game.FindColonyOnBody(bv.Layout.Id);
+                UpdateCityLights(bv, colony);
                 DetectCompletions(bv, game, colony, allowFlash, nowMs);
                 UpdateSites(bv, game);
                 UpdateColonyLife(bv, game, colony, nowMs);
@@ -861,6 +869,7 @@ namespace Frontier.Client
             view = new ShipView { ShipId = ship.Id };
             view.Root = NewObject("Ship " + ship.Id, _root, MeshFactory.Ship(ship.Role), _shipMat).transform;
             view.Root.localScale = Vector3.one * (ship.Role == ShipRole.Scout ? 0.46f : 0.52f);
+            view.Trail = NewShipTrail(view.Root, ship.Role);
             if (ship.Role == ShipRole.Hauler)
             {
                 view.Line = NewLine("Route " + ship.Id, _root, 0.045f, Color.white, false);
@@ -878,6 +887,7 @@ namespace Frontier.Client
                 var view = GetShip(ship);
                 Vector3 pos;
                 bool visible = true;
+                bool engines = true;   // trail on; off while parked at the station
 
                 if (ship.Role == ShipRole.Scout)
                 {
@@ -885,6 +895,7 @@ namespace Frontier.Client
                     if (mission == null)
                     {
                         visible = _builtSystem == 0;
+                        engines = false;
                         pos = StationPosition(seconds) + Circle(seconds / 14.0, 0.75f, 0.18f);
                     }
                     else if (mission.Kind == MissionKind.Jump)
@@ -922,6 +933,7 @@ namespace Frontier.Client
                     if (route == null)
                     {
                         visible = _builtSystem == 0;
+                        engines = false;
                         pos = StationPosition(seconds) + Circle(seconds / 18.0 + 0.3 + haulerIndex * 0.25, 1.0f + haulerIndex * 0.12f, -0.15f);
                         view.Line.enabled = false;
                     }
@@ -949,6 +961,7 @@ namespace Frontier.Client
                     view.Root.rotation = Quaternion.Slerp(view.Root.rotation, Quaternion.LookRotation(move.normalized, Vector3.up), 0.25f);
                 view.Root.position = pos;
                 view.LastPos = pos;
+                TickTrail(view.Trail, visible, engines, move, ship.Id);
             }
         }
 

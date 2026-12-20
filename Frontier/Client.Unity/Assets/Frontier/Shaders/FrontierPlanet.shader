@@ -30,6 +30,9 @@ Shader "Frontier/Planet"
         _Ambient ("Ambient", Range(0,1)) = 0.22
         _Desaturate ("Desaturate", Range(0,1)) = 0
         _SelfLit ("Self Lit (stars)", Range(0,4)) = 0
+        _Terminator ("Terminator Glow", Range(0,2)) = 0.6
+        _CityLights ("City Lights (colonised worlds)", Range(0,2)) = 0
+        _CityDir ("City Centre (object space) xyz, cos of spread w", Vector) = (0,1,0,0.7)
     }
     SubShader
     {
@@ -61,6 +64,9 @@ Shader "Frontier/Planet"
             half _Ambient;
             half _Desaturate;
             half _SelfLit;
+            half _Terminator;
+            half _CityLights;
+            float4 _CityDir;
         CBUFFER_END
 
         float4 _FrontierSunPos;
@@ -188,12 +194,43 @@ Shader "Frontier/Planet"
                 float cloud = smoothstep(_Cloud.x, _Cloud.x + 0.08, cloudField) * _Cloud.y;
                 surface = lerp(surface, _CloudColor.rgb * light, cloud);
 
+                // Night-side city lights on colonised worlds: warm dots in hashed direction cells,
+                // clustered round the colony and thinned by the grain noise. Uniform branch: only
+                // worlds with a colony pay for it. The pixel footprint is taken outside the branch,
+                // since screen-space derivatives must not be taken inside flow control.
+                float dirPx = length(fwidth(dir));
+                [branch] if (_CityLights > 0.001)
+                {
+                    float toCity = dot(dir, _CityDir.xyz);
+                    float spread = smoothstep(_CityDir.w, lerp(_CityDir.w, 1.0, 0.45), toCity);
+                    float3 cityP = dir * 46.0 + _Seed.xyz;
+                    float3 cell = floor(cityP);
+                    float pick = FrontierHash(cell);
+                    float3 centre = cell + 0.3 + 0.4 * frac(pick * float3(13.13, 71.71, 37.37));
+                    // The dot grows with the pixel footprint and dims to match, so far away it
+                    // becomes a faint warm haze instead of sparkling.
+                    float rad = 0.2 + dirPx * 46.0;
+                    float3 off = cityP - centre;
+                    off -= dir * dot(off, dir);   // across the surface only (see the sky's star cells)
+                    float spot = saturate(1.0 - length(off) / rad);
+                    float has = step(1.0 - spread * 0.3 * (0.4 + grain), frac(pick * 7.77 + 0.3));
+                    float night = 1.0 - smoothstep(-0.25, 0.02, ndl);
+                    float cityGlow = spot * spot * has * night * (1.0 - water) * (1.0 - cloud * 0.7) * (0.2 / rad);
+                    surface += half3(1.0, 0.72, 0.38) * cityGlow * _CityLights * 1.6;
+                }
+
                 // Atmosphere rim, strongest on the lit side.
-                float fresnel = pow(1.0 - saturate(dot(n, toEye)), _RimPower) * _RimStrength;
+                float ndv = saturate(dot(n, toEye));
+                float fresnel = pow(1.0 - ndv, _RimPower) * _RimStrength;
                 surface += _RimColor.rgb * fresnel * (0.2 + 0.8 * lit);
 
-                // Stars ignore external light and simply glow.
-                half3 star = col * _SelfLit * (0.75 + 0.5 * saturate(dot(n, toEye)));
+                // Terminator glow: the atmosphere colour bleeds a little into the night side along
+                // the day/night line. Scales with the rim strength, so airless rock barely shows it.
+                float term = saturate(1.0 - abs(ndl + 0.12) * 4.0);
+                surface += _RimColor.rgb * (term * term * _Terminator * _RimStrength * 0.35);
+
+                // Stars ignore external light and simply glow, with a hot rim at the limb.
+                half3 star = col * _SelfLit * (0.75 + 0.5 * ndv) + _ColD.rgb * (pow(1.0 - ndv, 3.0) * 0.35 * _SelfLit);
                 surface = lerp(surface, star, saturate(_SelfLit));
 
                 return half4(surface, 1.0);

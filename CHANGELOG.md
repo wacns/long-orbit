@@ -3,6 +3,18 @@
 Every release is listed here, newest first. The text under a version heading becomes that
 release's notes on GitHub.
 
+## v0.10.0 - 2026-12-20
+
+A richer universe to look at.
+
+### What's Changed
+
+- A new sky: layered nebula clouds in teal and violet, dark dust lanes, a faint galactic band and fine background stars, different in every universe.
+- Stars burn: an animated corona of rays and a bright limb around every sun.
+- Scouts and haulers leave glowing engine trails, cyan and amber; jump scouts leave a streak across the galaxy map.
+- Planets glow softly along the line between day and night, and colonised worlds show city lights on their night side that spread as the colony grows.
+- Low graphics quality uses a lighter sky and shorter trails; Reduced motion freezes the corona.
+
 ## v0.9.0 - 2026-12-20
 
 The game now shows you where to tap.
