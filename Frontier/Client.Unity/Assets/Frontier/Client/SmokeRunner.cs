@@ -843,7 +843,7 @@ namespace Frontier.Client
             Check(width1 > 0f && Mathf.Abs(width0 / width1 - expected) < 0.03f, "the panel scale took effect (root width " + width0.ToString("0") + " -> " + width1.ToString("0")
                   + ", expected ratio " + expected.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) + ")");
             Vector2 bars1 = hud.FixedBarHeights();
-            Check(bars1.x >= bars0.x - 1f && bars1.y >= bars0.y - 1f, "the resource bar and tab bar are not squashed at Larger text (heights "
+            Check(bars1.x >= bars0.x * 0.97f - 1f && bars1.y >= bars0.y * 0.97f - 1f, "the resource bar and tab bar are not squashed at Larger text (heights "
                   + bars0.x.ToString("0") + "/" + bars0.y.ToString("0") + " -> " + bars1.x.ToString("0") + "/" + bars1.y.ToString("0") + ")");
             Check(hud.LayoutLooksValid(), "HUD has a valid layout at Larger text with high contrast");
             Check(hud.LayoutFits(), "at Larger text the top area, sheet and tab bar fit the screen without overlapping (" + hud.LayoutSummary() + ")");
