@@ -174,6 +174,88 @@ namespace LongOrbit.Core.Tests
             finally { Thread.CurrentThread.CurrentCulture = saved; }
         }
 
+        /// <summary>The v0.28.0 keys the Next strip and the income readout use (defined in Strings.Feel.cs), with their English text.</summary>
+        private static readonly string[][] FeelKeys =
+        {
+            new[] { "fmt.per_second", "{0}/s" },
+            new[] { "income.rate", "+{0}/s" },
+            new[] { "next.cap.now", "NOW" },
+            new[] { "next.cap.soon", "SOON" },
+            new[] { "next.cap.horizon", "HORIZON" },
+            new[] { "next.eta", "in {0}" },
+            new[] { "next.eta.ready", "Ready" },
+            new[] { "next.eta.waiting", "Waiting on income" },
+            new[] { "next.celebrate", "Done: {0}" },
+            new[] { "next.claim", "Claim" },
+            new[] { "next.empty", "All caught up. Work carries on." },
+            new[] { "next.goal.contract", "{0}: {1} of {2}" },
+            new[] { "next.goal.build", "Build {0} on {1}" },
+            new[] { "next.goal.upgrade", "{0} Lv {1} on {2}" },
+            new[] { "next.goal.hauler", "Buy another hauler" },
+            new[] { "next.goal.hauler_route", "Put a hauler on a route" },
+            new[] { "next.goal.hauler_upgrade", "Hauler to Lv {0}" },
+            new[] { "next.goal.scout", "Buy another scout" },
+            new[] { "next.goal.survey", "Survey {0}" },
+            new[] { "next.goal.outpost", "Settle {0}" },
+            new[] { "next.goal.tier", "Grow {0} to {1}" },
+            new[] { "next.goal.research", "Research {0}" },
+            new[] { "next.goal.station", "Station Lv {0}" },
+            new[] { "next.goal.jump", "Jump to {0}" },
+            new[] { "next.goal.jump_drive", "Jump Drive, {0} data" },
+            new[] { "next.goal.megaproject", "{0}, stage {1}" },
+            new[] { "next.goal.horizon_none", "More of the galaxy to chart" },
+        };
+
+        [Fact]
+        public void EveryNextStripAndIncomeKeyResolvesWithItsTextAndFormats()
+        {
+            foreach (var pair in FeelKeys)
+            {
+                Assert.True(Strings.English.Has(pair[0]), pair[0] + " is not in the English table");
+                Assert.Equal(pair[1], Strings.English.T(pair[0]));
+                // Every template takes its arguments through StringTable.F with no braces left over.
+                string text = Strings.English.F(pair[0], "x", "y", "z");
+                Resolves(text, pair[0]);
+                Assert.DoesNotContain("{", text);
+            }
+            Assert.Equal("+1.6/s", Strings.F("income.rate", Format.Compact(1_600_000, Units.Credits)));
+            Assert.Equal("12.5K/s", Strings.F("fmt.per_second", Format.Compact(12_500, 1)));
+            Assert.Equal("in 2m 05s", Strings.F("next.eta", Format.Duration(125_000)));
+            Assert.Equal("Build an Extractor on Kepra", Strings.F("next.goal.build", Strings.FacilityWithArticle(FacilityType.Extractor), "Kepra"));
+            Assert.Equal("Ore Quota: 12.5K of 30K", Strings.F("next.goal.contract", "Ore Quota", Format.Compact(12_500, 1), Format.Compact(30_000, 1)));
+        }
+
+        [Fact]
+        public void FeelKeysOfTheHudResolveAndFormat()
+        {
+            foreach (string key in new[] { "hud.peek.open", "hud.peek.more", "hud.peek.hide", "hud.reveal.eyebrow", "hud.reveal.research.title",
+                                           "hud.reveal.research.text", "hud.reveal.mega.title", "hud.reveal.mega.text", "hud.reveal.ok",
+                                           "hud.banner.eyebrow", "hud.banner.claim", "hud.collect.join", "hud.collect.none" })
+                Resolves(Strings.T(key), key);
+            Assert.Equal("Collect all (6)", Strings.F("hud.collect.button", 6));
+            Assert.Equal("Collected 6 rewards: +45K credits, +120 data",
+                Strings.F("hud.collect.summary", 6, Strings.F("hud.collect.credits", Format.Compact(45_000, 1)) + Strings.T("hud.collect.join")
+                                                     + Strings.F("hud.collect.data", Format.Compact(120, 1))));
+            Assert.Equal("Contractor and 2 more", Strings.F("hud.banner.more", "Contractor", 2));
+            Assert.Equal("Haulers move 48 of 78/min: another hauler clears this", Strings.F("hud.fix.mining_haulers", "48", "78"));
+            Assert.Equal("Moving 48/min, full loads every trip", Strings.F("hud.fix.route_full", Format.PerMinute(800, Res.Ore)));
+            foreach (string key in new[] { "hud.fix.mining_no_route", "hud.fix.mining_full", "hud.fix.smelting_haulers", "hud.fix.smelting_no_route",
+                                           "hud.fix.smelting_full", "hud.fix.status_ore_full", "hud.fix.status_alloy_full", "hud.fix.route_behind" })
+                Resolves(Strings.F(key, "1/min", "2/min"), key);
+            // None of these keys belong to the other v0.28.0 parts' prefixes.
+            foreach (string key in Strings.English.Keys)
+                if (key.StartsWith("hud.peek.") || key.StartsWith("hud.reveal.") || key.StartsWith("hud.banner.") || key.StartsWith("hud.collect.") || key.StartsWith("hud.fix."))
+                    Resolves(Strings.F(key, "a", "b", "c"), key);
+        }
+
+        [Fact]
+        public void PerMinuteNumberIsThePerMinuteFigureWithoutItsUnit()
+        {
+            Assert.Equal("60", Format.PerMinuteNumber(1000, Res.Ore));
+            Assert.Equal("60/min", Format.PerMinute(1000, Res.Ore));
+            Assert.Equal("12K", Format.PerMinuteNumber(200_000, Res.Ore));
+        }
+
         [Fact]
         public void EveryLoadingStepHasItsOwnShortLine()
         {
