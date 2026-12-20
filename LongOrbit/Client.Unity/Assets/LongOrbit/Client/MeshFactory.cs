@@ -57,7 +57,8 @@ namespace LongOrbit.Client
 
         /// <summary>
         /// Uses <paramref name="hash"/> (0..1) as the part hash of the next primitive instead of the
-        /// seeded one: the blink phase of a nav light or strobe.
+        /// seeded one: the blink phase of a nav light or strobe, or a chosen paint (slot 0 takes the
+        /// second paint from 0.75 up). The part count still advances, so later hashes do not move.
         /// </summary>
         public void Phase(float hash) { _nextHash = Mathf.Clamp(hash - Mathf.Floor(hash), 0f, 0.9999f); }
 
@@ -581,8 +582,8 @@ namespace LongOrbit.Client
         /// its vertices), per vertex (in reach, in front of the surface, not containing the origin, so
         /// a buried beam end does not smear black along its length) and per ray.
         /// Cost (mesh build included), measured by running this file under desktop .NET with an
-        /// optimising JIT: about 19 ms for a tier 3 station (6,300 vertices, 4,200 distinct), 3-7 ms
-        /// for a tier 3 building, about 1.5 ms for a ship, under 1 ms for a pad. Unity's Mono JIT
+        /// optimising JIT (best of 5 runs): 10-20 ms for a tier 3 station (6,300 vertices, 4,200
+        /// distinct), 2-6 ms for a tier 3 building, about 1 ms for a ship, under 1 ms for a pad. Unity's Mono JIT
         /// may take up to about twice that; IL2CPP about the same. Paid once per cached mesh.
         /// </summary>
         private void BakeAo()
@@ -1076,20 +1077,22 @@ namespace LongOrbit.Client
         // | Mesh                 | t1   | t2   | t3   | | Mesh                    | Triangles |
         // |----------------------|------|------|------| |-------------------------|-----------|
         // | Station              | 1552 | 2904 | 3480 | | Ship Scout              |       444 |
-        // | Facility Generator   |  388 |  688 |  860 | | Ship Hauler             |       740 |
+        // | Facility Generator   |  388 |  688 |  860 | | Ship Hauler             |       600 |
         // | Facility Extractor   |  332 |  488 |  584 | | Ship Research           |       576 |
-        // | Facility Refinery    |  476 |  656 |  900 | | Pad (foundation)        |       210 |
+        // | Facility Refinery    |  476 |  656 |  900 | | Pad (foundation)        |       182 |
         // | Facility Laboratory  |  302 |  422 |  572 | | Pad (locked: 4 stakes)  |       112 |
-        // | Facility Depot       |  450 |  698 |  790 | | Rover                   |       364 |
-        // | Facility Harvester   |  476 |  686 |  934 | | Orbital platform        |       696 |
+        // | Facility Depot       |  450 |  698 |  790 | | Rover                   |       268 |
+        // | Facility Harvester   |  476 |  686 |  934 | | Orbital platform        |       668 |
         // | Construction site    |  448 |      |      | | Upgrade scaffold        |       216 |
         // |                      |      |      |      | | Station scaffold        |       484 |
         //
-        // Before this change a tier 3 building was about 250-400, the station 400-1000 and a pad 48.
-        // Scene: a late home system (4 globes at 5,120 with shells, star and sky: about 32.5k;
-        // station t3 3.5k; all six landmarks 6.2k; 6 ships 3.6k) with 12 tier 3 sites on pads
-        // (about 980 each) comes to about 58k. Filling 18 sites at tier 3 would reach about 63k
-        // (about 52k before this change); the globes are the place to save if that ever shows.
+        // Before this change a tier 3 building was 226-520, the station 344-1208, a ship 96-392 and
+        // a pad 48. Scene (system view): 4 globes at 5,120 with shells, star and sky are about 31k.
+        // A typical late home system (station t3, all six landmarks 6.2k, 4 haulers, 9 sites at a
+        // tier 2-3 mix on pads, 2 colonies' rovers) is about 53k. The theoretical maximum (3 surface
+        // colonies of 6 tier 3 sites, 4 platforms with tier 3 harvesters, 9 rovers, 10 ships) is
+        // about 72k, against about 54k before this change; past 60k the saving has to come from
+        // the view (cheaper site models at system-view size) or from the globes.
 
         private const int SlotPaint = 0, SlotMetal = 1, SlotDark = 2, SlotWindow = 3, SlotSolar = 4,
             SlotRadiator = 5, SlotLight = 6, SlotNav = 7, SlotStrobe = 8;
@@ -1575,7 +1578,9 @@ namespace LongOrbit.Client
             mb.SmoothFrustum(new Vector3(-0.22f, 0.52f, -0.24f), new Vector3(-0.22f, 0.55f, -0.24f), 0.154f, 0.154f, 12, WindowWarm, SlotWindow, false, false);
             Strut(mb, new Vector3(0.12f, 0.12f, 0.02f), new Vector3(0.12f, y - 0.06f, 0.06f), 0.03f);
             Strut(mb, new Vector3(0.12f, 0.12f, 0.28f), new Vector3(0.12f, y - 0.16f, 0.24f), 0.03f);
-            // The funnel is a capped cone, so the glowing intake sits just proud of its mouth.
+            // The funnel is a capped cone, so the glowing intake sits just proud of its mouth. It
+            // always takes the second paint (hash >= 0.75), as an accent.
+            mb.Phase(0.87f);
             mb.SmoothFrustum(new Vector3(0.12f, y, -0.06f), new Vector3(0.12f, y, 0.44f), 0.08f, 0.30f, 16, PaintBase, SlotPaint, true, true);
             mb.SmoothFrustum(new Vector3(0.12f, y, 0.44f), new Vector3(0.12f, y, 0.455f), 0.26f, 0.26f, 16, Glow(CyanGlow, 1f), SlotLight, false, true);
             mb.SmoothFrustum(new Vector3(0.12f, y, -0.06f), new Vector3(-0.10f, y, -0.20f), 0.045f, 0.045f, 8, Metal, SlotMetal, false, false);
@@ -1649,14 +1654,13 @@ namespace LongOrbit.Client
                 mb.BevelBox(new Vector3(0, 0.055f, 0), new Vector3(0.12f, 0.035f, 0.24f), Quaternion.identity, PaintBase, SlotPaint, 0.008f);
                 mb.BevelBox(new Vector3(0, 0.095f, 0.06f), new Vector3(0.11f, 0.05f, 0.08f), Quaternion.identity, PaintBase, SlotPaint, 0.008f);
                 SBox(mb, SlotWindow, new Vector3(0, 0.1f, 0.101f), new Vector3(0.09f, 0.025f, 0.006f), WindowWarm);
-                mb.BevelBox(new Vector3(0, 0.09f, -0.06f), new Vector3(0.1f, 0.035f, 0.1f), Quaternion.identity, Metal, SlotMetal, 0.006f);
+                SBox(mb, SlotMetal, new Vector3(0, 0.09f, -0.06f), new Vector3(0.1f, 0.035f, 0.1f), Metal);
                 for (int x = -1; x <= 1; x += 2)
                 {
                     SBox(mb, SlotLight, new Vector3(x * 0.035f, 0.06f, 0.122f), new Vector3(0.025f, 0.014f, 0.006f), Headlight);
                     for (int z = -1; z <= 1; z += 2)
                     {
-                        mb.SmoothFrustum(new Vector3(x * 0.06f, 0.03f, z * 0.075f), new Vector3(x * 0.085f, 0.03f, z * 0.075f), 0.03f, 0.03f, 10, Composite, SlotDark, true, true);
-                        mb.Disc(new Vector3(x * 0.0855f, 0.03f, z * 0.075f), Vector3.right * x, 0.014f, 6, Metal, SlotMetal);
+                        mb.SmoothFrustum(new Vector3(x * 0.06f, 0.03f, z * 0.075f), new Vector3(x * 0.085f, 0.03f, z * 0.075f), 0.03f, 0.03f, 10, Composite, SlotDark, false, true);
                     }
                 }
                 Blinker(mb, SlotNav, new Vector3(-0.035f, 0.126f, 0.05f), 0.012f, AmberGlow, 0.25f);
@@ -1717,21 +1721,24 @@ namespace LongOrbit.Client
         /// <paramref name="bottomR"/>) to (0.04, 0.47), a 45-degree chamfer to the top at (0.05, 0.46),
         /// the top ring in to the deck, and the deck from 0.34 at y = 0.05 to 0.30 at y = 0.07. With
         /// <paramref name="markings"/>, the paint is in the vertex colour: hazard dashes round the
-        /// rim and a white ring on the deck. No emission. 210 triangles (plus 14 with a bottom).
+        /// rim and two white approach marks. The deck, which a building covers, is plain. No emission.
+        /// 182 triangles (plus 14 with a bottom).
         /// </summary>
         private static void Foundation(MeshBuilder mb, float bottomY, float bottomR, bool markings, bool bottom)
         {
             int saved = mb.Slot;
             mb.Slot = SlotMetal;
+            // One part, so the plating detail runs on across the painted lines.
+            mb.BeginPart();
             FoundationSide(mb, bottomY, bottomR, 0.04f, 0.47f, Metal);
             FoundationSide(mb, 0.04f, 0.47f, 0.05f, 0.46f, Metal);
             FoundationRing(mb, 0.05f, 0.43f, 0.46f, i => markings && i % 2 == 0 ? Hazard : Metal);
-            FoundationRing(mb, 0.05f, 0.34f, 0.43f, i => Metal);
+            FoundationRing(mb, 0.05f, 0.40f, 0.43f, i => Metal);
+            FoundationRing(mb, 0.05f, 0.34f, 0.40f, i => markings && i % 7 == 3 ? MarkWhite : Metal);
             FoundationSide(mb, 0.05f, 0.34f, 0.07f, 0.30f, Metal);
-            FoundationRing(mb, 0.07f, 0.25f, 0.30f, i => Metal);
-            FoundationRing(mb, 0.07f, 0.225f, 0.25f, i => markings ? MarkWhite : Metal);
-            FoundationRing(mb, 0.07f, 0f, 0.225f, i => Metal);
+            FoundationRing(mb, 0.07f, 0f, 0.30f, i => Metal);
             if (bottom) mb.Disc(new Vector3(0, bottomY, 0), Vector3.down, bottomR, FoundationSides, Metal, SlotMetal);
+            mb.EndPart();
             mb.Slot = saved;
         }
 
@@ -2035,20 +2042,24 @@ namespace LongOrbit.Client
             // Cab with a window band, a spine carrying six bevelled containers (paint A or B each), an
             // engine block with radiator panels, two engines, nav lights and a strobe on the cab.
             mb.BevelBox(new Vector3(0, 0, 0.42f), new Vector3(0.30f, 0.24f, 0.30f), Quaternion.identity, PaintBase, SlotPaint, 0.03f);
-            mb.BevelBox(new Vector3(0, 0.05f, 0.575f), new Vector3(0.24f, 0.07f, 0.03f), Quaternion.identity, WindowWarm, SlotWindow, 0.01f);
-            mb.BevelBox(new Vector3(0, 0, 0), new Vector3(0.14f, 0.14f, 0.62f), Quaternion.identity, Metal, SlotMetal, 0.02f);
+            SBox(mb, SlotWindow, new Vector3(0, 0.05f, 0.575f), new Vector3(0.24f, 0.07f, 0.03f), WindowWarm);
+            SBox(mb, SlotMetal, new Vector3(0, 0, 0), new Vector3(0.14f, 0.14f, 0.62f), Metal);   // mostly hidden between the containers
+            // Container hashes are chosen, not seeded, so two of the six always take the second paint.
+            float[] containerHash = { 0.21f, 0.83f, 0.47f, 0.09f, 0.91f, 0.36f };
             for (int i = 0; i < 3; i++)
             {
                 float z = 0.2f - i * 0.22f;
+                mb.Phase(containerHash[i * 2]);
                 mb.BevelBox(new Vector3(0.19f, 0, z), new Vector3(0.22f, 0.26f, 0.19f), Quaternion.identity, PaintBase, SlotPaint, 0.02f);
+                mb.Phase(containerHash[i * 2 + 1]);
                 mb.BevelBox(new Vector3(-0.19f, 0, z), new Vector3(0.22f, 0.26f, 0.19f), Quaternion.identity, PaintBase, SlotPaint, 0.02f);
             }
             mb.BevelBox(new Vector3(0, 0, -0.42f), new Vector3(0.36f, 0.28f, 0.2f), Quaternion.identity, Metal, SlotMetal, 0.025f);
             for (int s = -1; s <= 1; s += 2)
             {
                 Strut(mb, new Vector3(0.17f * s, 0.08f, -0.42f), new Vector3(0.2f * s, 0.08f, -0.42f), 0.02f);
-                mb.BevelBox(new Vector3(0.29f * s, 0.08f, -0.42f), new Vector3(0.18f, 0.014f, 0.16f), Quaternion.identity, Radiator, SlotRadiator, 0.004f);
-                mb.SmoothFrustum(new Vector3(0.1f * s, 0, -0.52f), new Vector3(0.1f * s, 0, -0.535f), 0.065f, 0.065f, 12, Composite, SlotDark, false, true);
+                SBox(mb, SlotRadiator, new Vector3(0.29f * s, 0.08f, -0.42f), new Vector3(0.18f, 0.014f, 0.16f), Radiator);
+                mb.SmoothFrustum(new Vector3(0.1f * s, 0, -0.52f), new Vector3(0.1f * s, 0, -0.535f), 0.065f, 0.065f, 10, Composite, SlotDark, false, true);
                 EngineBell(mb, new Vector3(0.1f * s, 0, -0.535f), new Vector3(0.1f * s, 0, -0.60f), 0.035f, 0.05f, AmberGlow);
                 Blinker(mb, SlotNav, new Vector3(0.305f * s, 0.1f, 0.2f), 0.025f, s > 0 ? NavGreen : NavRed, 0f);
             }
