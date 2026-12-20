@@ -219,7 +219,9 @@ namespace LongOrbit.Core.Tests
             BuildStage(g, MegaprojectCatalog.DeepSpaceArray, ref now);
             Assert.Equal(150, g.Bonus(EffectKind.LabPermille));
             BuildStage(g, MegaprojectCatalog.DeepSpaceArray, ref now);
-            Assert.Equal(20 * 900 / 1000, g.SurveySeconds(g.State.Systems[0].Bodies[0].Id));   // 10% faster
+            // 10% faster. Measured on a world in another system: the very first home survey takes
+            // FirstSurveySeconds (5 s) since v0.29.0, and this game has surveyed nothing yet.
+            Assert.Equal(60 * 900 / 1000, g.SurveySeconds(WorldGenerator.BodyId(1, 1)));
             BuildStage(g, MegaprojectCatalog.StellarFoundry, ref now);
             Assert.Equal(150, g.Bonus(EffectKind.RefinePermille));
             BuildStage(g, MegaprojectCatalog.StellarFoundry, ref now);

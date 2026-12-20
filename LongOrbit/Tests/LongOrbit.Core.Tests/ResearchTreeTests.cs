@@ -202,6 +202,13 @@ namespace LongOrbit.Core.Tests
             long now;
             var g = NewGame(out now);
             int home = g.State.Systems[0].Bodies[0].Id;
+            // The very first survey of a home world is quick (v0.29.0); after it, 20 s.
+            Assert.Equal(g.Config.FirstSurveySeconds, g.SurveySeconds(home));
+            int other = g.State.Systems[0].Bodies[1].Id;
+            Assert.Equal(Err.Ok, g.StartSurvey(other, now));
+            now += g.Config.FirstSurveySeconds * 1000L;
+            g.Settle(now, true);
+            Assert.Equal(Err.Ok, g.ClaimMission(g.FindMissionForBody(other).Id, now));
             Assert.Equal(20, g.SurveySeconds(home));
             Assert.Equal(60, g.SurveySeconds(WorldGenerator.BodyId(1, 1)));
 
@@ -458,8 +465,9 @@ namespace LongOrbit.Core.Tests
             foreach (EffectKind kind in Enum.GetValues(typeof(EffectKind)))
                 if (kind != EffectKind.AccrualHours && kind != EffectKind.JumpDrive) Assert.Equal(3000, g.Bonus(kind));
 
-            // No reduction ever takes more than 75% off.
-            Assert.Equal(5, g.SurveySeconds(g.State.Systems[0].Bodies[0].Id));
+            // No reduction ever takes more than 75% off. (A far world: the first home survey is
+            // already a quick 5 s since v0.29.0, which the floor of 1 s would hide.)
+            Assert.Equal(15, g.SurveySeconds(WorldGenerator.BodyId(1, 1)));
             Assert.Equal(300, g.JumpCostCredits());
             var ext = g.Config.Facilities[FacilityType.Extractor];
             Assert.Equal(g.Config.CostCredits(ext, 1) / 4, g.FacilityCostCredits(ext, 1));
