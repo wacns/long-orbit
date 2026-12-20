@@ -20,7 +20,7 @@ namespace Frontier.Core.Tests.Pacing
     public enum PacingBot
     {
         /// <summary>
-        /// v0.18.0: sells alloy above a reserve, saves for and builds megaprojects, and buys research
+        /// v0.19.0: sells alloy above a reserve, saves for and builds megaprojects, and buys research
         /// vessels to analyse anomalies.
         /// </summary>
         Current = 0,
@@ -29,7 +29,7 @@ namespace Frontier.Core.Tests.Pacing
         /// megaprojects, and the old research order (Autonomous Operations eleventh).
         /// </summary>
         V015 = 1,
-        /// <summary>The v0.16.0 player, for the v0.18.0 "before" runs: everything but anomalies.</summary>
+        /// <summary>The v0.16.0 player, for the v0.19.0 "before" runs: everything but anomalies.</summary>
         V016 = 2,
     }
 
@@ -296,7 +296,7 @@ namespace Frontier.Core.Tests.Pacing
     /// hauler capacity). Credits for a jump, station level or megaproject stage that is within
     /// three hours of income are saved rather than spent on upgrades. Once the station is
     /// finished it also tops off any facility level costing at most eight hours of income.
-    /// Since v0.18.0 it also buys research vessels, analyses the furthest anomaly its spare data
+    /// Since v0.19.0 it also buys research vessels, analyses the furthest anomaly its spare data
     /// allows and picks a result at once (Anomalies, ChooseResult).
     /// </summary>
     public sealed class PacingSim
@@ -311,7 +311,7 @@ namespace Frontier.Core.Tests.Pacing
         // Research order: the onboarding projects, then the cheap bonuses, then the long ones.
         // Autonomous Operations (7) needs the Colonial Charter (20) since v0.16.0, so it comes last
         // with Long Watch (19); the v0.15.0 player researched it eleventh.
-        // Anomaly Science (23, v0.18.0) comes last. Research runs one project at a time and most
+        // Anomaly Science (23, v0.19.0) comes last. Research runs one project at a time and most
         // finish between check-ins, so a project earlier in the order moves every later one back a
         // check-in (Autonomous Operations by a night): see docs/BALANCE.md.
         private static readonly int[] ResearchOrderCurrent = { 1, 2, 3, 6, 5, 4, 8, 9, 10, 14, 18, 15, 16, 11, 22, 12, 13, 17, 20, 21, 7, 19, 23 };
@@ -518,10 +518,10 @@ namespace Frontier.Core.Tests.Pacing
             return any;
         }
 
-        // ------------------------------------------------------------------ anomalies (v0.18.0)
+        // ------------------------------------------------------------------ anomalies (v0.19.0)
 
         /// <summary>
-        /// The v0.18.0 player buys research vessels (the first at once, the second once it costs
+        /// The v0.19.0 player buys research vessels (the first at once, the second once it costs
         /// at most a quarter of the credits), sends each idle one to the furthest anomaly found
         /// that the data allows, keeping back the data the next research project and megaproject
         /// stage need, and picks a result as soon as an analysis is done (see ChooseResult).
@@ -724,7 +724,7 @@ namespace Frontier.Core.Tests.Pacing
                 Add("milestone", def.Name, def.Id);
             }
 
-            // Analyses with results waiting: pick one (v0.18.0).
+            // Analyses with results waiting: pick one (v0.19.0).
             if (_g.CountAnomaliesReady() > 0)
                 foreach (var st in new List<AnomalyState>(_g.State.Anomalies))
                 {

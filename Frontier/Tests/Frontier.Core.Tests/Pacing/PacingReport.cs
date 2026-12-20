@@ -68,7 +68,7 @@ namespace Frontier.Core.Tests.Pacing
             {
                 foreach (bool before in new[] { true, false })
                 {
-                    w.WriteLine(before ? "######## BEFORE (v0.16.0: no anomalies, no research vessels)" : "######## AFTER (v0.18.0)");
+                    w.WriteLine(before ? "######## BEFORE (v0.16.0: no anomalies, no research vessels)" : "######## AFTER (v0.19.0)");
                     var summaries = new System.Text.StringBuilder();
                     foreach (var profile in new[] { PlayerProfile.Engaged, PlayerProfile.Casual, PlayerProfile.Daily })
                         foreach (long seed in new long[] { 2026, 7, 12345, 99, 31337 })

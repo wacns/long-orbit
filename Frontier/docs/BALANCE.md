@@ -3,14 +3,14 @@
 What the pacing simulator found when it played 30 days of Project Frontier, what was changed,
 and what is still open. All numbers are prototype tuning (spec section 2).
 
-- **v0.18.0 (rules version 10): anomalies.** Exploration finds, research vessels, a use for
+- **v0.19.0 (rules version 10): anomalies.** Exploration finds, research vessels, a use for
   research data. See the next section.
 - **v0.16.0 (rules version 9): the late game.** Megaprojects, auto-sell above a reserve, and
   Autonomous Operations moved deeper. See "The late game, v0.16.0" below.
 - **v0.14.0 (rules version 8): the balance pass.** Long-term ladders priced for a built-up
   economy. See "Balance pass, v0.14.0" below.
 
-# Anomalies, v0.18.0
+# Anomalies, v0.19.0
 
 The v0.16.0 report left two problems this release takes on (its "Remaining concerns", below):
 
@@ -102,7 +102,7 @@ Costs grow 60% per sector, rewards 45%, both for twelve sectors (like commission
 
 ## Pacing before and after
 
-Five seeds × three profiles × 30 days. Before is v0.16.0; after is v0.18.0.
+Five seeds × three profiles × 30 days. Before is v0.16.0; after is v0.19.0.
 
 | | Engaged before → after | Casual before → after | Daily before → after |
 |---|---|---|---|
@@ -148,7 +148,7 @@ What it shows:
     extra research project. The band was one seed's draw, not the distribution.
 - **Test time:** the suite still runs the same four 30-day games. It takes about 8 seconds.
 
-## Remaining concerns (v0.18.0)
+## Remaining concerns (v0.19.0)
 
 - **Daily players barely use anomalies.** They find about 70 and analyse 45 in a month, and their
   data still piles up (4-7M). Their research tree ends on day 6, so Anomaly Science comes late

@@ -3,7 +3,7 @@
 Every release is listed here, newest first. The text under a version heading becomes that
 release's notes on GitHub.
 
-## v0.18.0 - 2026-12-20
+## v0.19.0 - 2026-12-20
 
 Anomalies: something to find out there.
 
