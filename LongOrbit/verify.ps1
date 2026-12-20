@@ -31,6 +31,7 @@ function Invoke-Player([string[]]$PlayerArgs) {
 # The shipped third-party art (v0.27.0): every file and folder under Assets/LongOrbit/Art (but the
 # ignored Source~ downloads) has a committed .meta, every shipped texture and font has a credits.json
 # entry with a CC0 or OFL-1.1 licence, and both OFL texts ship. Returns the problems found.
+# tools/check_art.py is the same check for the Release workflow: change both together.
 function Test-Art {
     $issues = @()
     $artRoot = Join-Path $root 'Client.Unity\Assets\LongOrbit\Art'
