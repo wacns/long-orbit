@@ -89,6 +89,10 @@ namespace LongOrbit.Client
             // Dust aprons under the slabs, dimmed with the colony's daylight (WorldView.Hardware).
             public readonly List<Renderer> Aprons = new List<Renderer>();
             public float ApronDay = -1f;   // daylight the aprons were last coloured for; -1 forces it
+            // This world's own copies of the site, working-glow and apron materials, with its paint,
+            // ground light and daylight set on them: no property blocks, so the SRP Batcher keeps
+            // every hull draw (WorldView.Hardware). Made on first use, destroyed on Rebuild.
+            public Material HullMat, WorkMat, ApronMat;
             public bool SitesNear;         // sites at full detail (focused or the camera close), else far (WorldView.Hardware)
 
             // Facility state seen on the previous frame, per slot, to spot completed builds.
@@ -113,6 +117,7 @@ namespace LongOrbit.Client
             public ShipRole Role;
             public bool Far;               // drawn with the far-detail mesh (WorldView.Hardware)
             public Color PaintA, PaintB;   // this ship's paint (WorldView.Hardware)
+            public Material Mat;           // this ship's own copy of the ship material, with its paint and ground light (WorldView.Hardware)
             public List<EngineFx> Engines;
             public float Speed;            // smoothed world units per second, for the plume length
         }
@@ -158,6 +163,7 @@ namespace LongOrbit.Client
         private const float PulseIntensity = 2.4f;
         private const float WorkEmissionBase = 2.25f, WorkEmissionSwing = 0.55f, WorkPulseSeconds = 2.6f;
         private const long ProduceHoldMs = 3000;
+        private float _workEmission = WorkEmissionBase;
         private static readonly int EmissionId = Shader.PropertyToID("_Emission");
         private static readonly int IntensityId = Shader.PropertyToID("_Intensity");
         private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
@@ -245,6 +251,7 @@ namespace LongOrbit.Client
 
         public void Rebuild()
         {
+            ReleaseOwnerMaterials();   // WorldView.Hardware: the per-world and per-ship hull materials
             if (_root != null) Destroy(_root.gameObject);
             _bodies.Clear();
             _ships.Clear();
@@ -315,7 +322,7 @@ namespace LongOrbit.Client
                 BuildOrbitLine("Orbit Station", 0.03f, new Color(0.35f, 0.95f, 0.9f, 0.14f), 64, StationOrbit);   // WorldView.Space
             }
 
-            var selMat = Additive(new Color(0.37f, 0.94f, 0.9f, 1f), 1.6f, 0f);
+            var selMat = Glow(Additive(new Color(0.37f, 0.94f, 0.9f, 1f), 1.6f, 0f));   // with the other glows (WorldView.Hardware)
             selMat.SetFloat("_Cull", 0f);
             _selection = NewObject("Selection", _root, MeshFactory.Ring(1.0f, 1.09f, Color.white, Color.white), selMat).transform;
             _selection.gameObject.SetActive(false);
@@ -436,7 +443,8 @@ namespace LongOrbit.Client
             _lastWorldMs = nowMs;
             double workPhase = (nowMs % (long)(WorkPulseSeconds * 1000f)) / (WorkPulseSeconds * 1000.0);
             float swing = Settings.ReducedMotion ? 0f : WorkEmissionSwing * Mathf.Sin((float)(workPhase * System.Math.PI * 2.0));   // reduced motion: steady glow
-            _siteWorkMat.SetFloat(EmissionId, WorkEmissionBase + swing);
+            _workEmission = WorkEmissionBase + swing;
+            _siteWorkMat.SetFloat(EmissionId, _workEmission);   // each world's copy follows (WorldView.Hardware)
             ApplyHullProfile(false);   // WorldView.Hardware: follows the art and quality settings
             UpdateSiteRings();
 
@@ -643,7 +651,7 @@ namespace LongOrbit.Client
             foreach (var p in _pulses) if (!p.Active) { pulse = p; break; }
             if (pulse == null)
             {
-                var mat = Additive(color, 0f, 0f);
+                var mat = Glow(Additive(color, 0f, 0f));   // with the other glows (WorldView.Hardware)
                 mat.SetFloat("_Cull", 0f);
                 pulse = new PulseView { Mat = mat };
                 pulse.Root = NewObject("Pulse", parent, MeshFactory.Shockwave(), mat).transform;
@@ -755,7 +763,7 @@ namespace LongOrbit.Client
             };
             long period = (long)((rv.TripSec + RoverPause) * 2000f);
             rv.OffsetMs = ((long)colony.Id * 7919L + index * 3371L + index * period / 3) % period;
-            rv.Root = NewObject("Rover " + index, bv.Globe, MeshFactory.Rover(SiteFar(bv)), _siteMat).transform;
+            rv.Root = NewObject("Rover " + index, bv.Globe, MeshFactory.Rover(SiteFar(bv)), SiteMat(bv)).transform;
             rv.Root.localScale = Vector3.one * (SiteScale * RoverScale);
             rv.Headlights = AddHeadlights(rv.Root, HeadlightMat());   // WorldView.Hardware
             bv.Parts.Add(new HullPart { Renderer = rv.Root.GetComponent<MeshRenderer>() });
@@ -794,7 +802,7 @@ namespace LongOrbit.Client
                     }
                 if (working == site.Working) continue;
                 site.Working = working;
-                site.Model.sharedMaterial = working ? _siteWorkMat : _siteMat;
+                site.Model.sharedMaterial = working ? SiteWorkMat(bv) : SiteMat(bv);
             }
 
             // Reduced motion: rovers stay parked.
@@ -939,7 +947,9 @@ namespace LongOrbit.Client
             ShipView view;
             if (_ships.TryGetValue(ship.Id, out view)) return view;
             view = new ShipView { ShipId = ship.Id };
-            view.Root = NewObject("Ship " + ship.Id, _root, MeshFactory.Ship(ship.Role), _shipMat).transform;
+            // Its own copy of the ship material (WorldView.Hardware: paint and ground light on it, no block).
+            view.Mat = new Material(_shipMat) { name = "Ship " + ship.Id };
+            view.Root = NewObject("Ship " + ship.Id, _root, MeshFactory.Ship(ship.Role), view.Mat).transform;
             view.Root.localScale = Vector3.one * (ship.Role == ShipRole.Scout ? 0.46f : ship.Role == ShipRole.Research ? 0.5f : 0.52f);
             view.Trail = NewShipTrail(view.Root, ship.Role);
             // WorldView.Hardware: this ship's paint and its engine flares, streaks and plumes.
@@ -1129,15 +1139,18 @@ namespace LongOrbit.Client
             {
                 // Orbital platforms: a fixed view looking down across the tilted orbit, which does
                 // not turn with the planet (see UpdateCamera), so the platforms are seen circling.
-                rig.Distance = r * PlatformViewDistance(view);
-                rig.MaxDistance = Mathf.Max(rig.MaxDistance, rig.Distance * 1.4f);
-                rig.Lift = PlatformViewLift;
+                // Distance and lift fit the whole orbit into the band the HUD leaves free
+                // (WorldView.Hardware BeginFit), so the near platforms clear the colony sheet.
+                rig.Target = view.Root.position;
+                rig.FrameYaw = 0f;
                 rig.Yaw = PlatformViewYaw;
                 rig.Pitch = PlatformViewPitch(view);
+                BeginFit(view);
                 return;
             }
-            // The colony close-up (v0.27.0, WorldView.Hardware): a low three-quarter view across the
-            // ground at the site cluster, turning with the planet; pinching out reaches the whole globe.
+            // The colony close-up (WorldView.Hardware): a three-quarter view down at the cap of the
+            // globe that holds the sites, fitted to the free band, turning with the planet; pinching
+            // out reaches the whole globe.
             FrameSurface(view);
         }
 
@@ -1166,6 +1179,8 @@ namespace LongOrbit.Client
             _app.Rig.Target = view.Root.position;
             // The surface turns with the globe; orbital platforms circle in a frame that does not spin.
             _app.Rig.FrameYaw = view.Orbital ? 0f : view.Globe.localRotation.eulerAngles.y;
+            // The platforms' view keeps to the HUD's free band (WorldView.Hardware).
+            if (view.Orbital) FollowBand(view);
         }
 
         // ------------------------------------------------------------------ picking

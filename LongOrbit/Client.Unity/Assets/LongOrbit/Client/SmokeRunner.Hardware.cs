@@ -149,21 +149,60 @@ namespace LongOrbit.Client
             foreach (int tier in new[] { 1, 3 })
             {
                 _app.World.ShowStationTier(tier);
+                yield return null;
+                // The side of the station the camera stands on: the star 55 degrees to one side
+                // behind the camera if that view is clear, else the first clear one of a few more
+                // (the landmarks round the star must not fill the foreground; the station's orbit
+                // brings it past them).
+                int blocked;
+                float offset = StationShotOffset(out blocked);
+                Check(blocked == 0, "the station art shot (tier " + tier + ") has no landmark in its foreground (camera "
+                      + Mathf.RoundToInt(180f - Mathf.Abs(offset)) + " degrees from the star, " + blocked + " landmark vertices in front)");
                 for (float until = Time.realtimeSinceStartup + 1.4f; Time.realtimeSinceStartup < until; )
                 {
                     Vector3 at = _app.World.StationWorld();
                     // Closer than the system view's zoom limit: Zoom() clamps, a direct value does not.
                     _app.Rig.Target = at;
-                    _app.Rig.Distance = 3.2f;
-                    _app.Rig.Pitch = 22f;
-                    _app.Rig.Yaw = Mathf.Atan2(-at.x, -at.z) * Mathf.Rad2Deg + 125f;   // the star 55 degrees to one side behind the camera
-                    _app.Rig.Lift = 0.12f;
+                    _app.Rig.Distance = StationShotDistance;
+                    _app.Rig.Pitch = StationShotPitch;
+                    _app.Rig.Yaw = Mathf.Atan2(-at.x, -at.z) * Mathf.Rad2Deg + offset;
+                    _app.Rig.Lift = StationShotLift;
                     yield return null;
                 }
                 if (tier == 3) yield return CheckSceneBudget("station view");
                 yield return HiShot("station_t" + tier);
             }
             yield return ResetArtView();
+        }
+
+        private const float StationShotDistance = 3.2f, StationShotPitch = 24f, StationShotLift = 0.12f;
+        /// <summary>
+        /// Camera yaws for the station shots, relative to the station-to-star bearing: 125 puts the
+        /// star 55 degrees to one side behind the camera (a three-quarter key light); the rest, both
+        /// sides, light it more from the side.
+        /// </summary>
+        private static readonly float[] StationShotOffsets = { 125f, -125f, 110f, -110f, 140f, -140f, 98f, -98f };
+
+        /// <summary>The first station shot yaw offset with no landmark vertex in front of the station, or the one with the fewest.</summary>
+        private float StationShotOffset(out int blocked)
+        {
+            Vector3 at = _app.World.StationWorld();
+            var cam = _app.Cam;
+            float tanHalf = Mathf.Tan((cam != null ? cam.fieldOfView : 50f) * 0.5f * Mathf.Deg2Rad);
+            float aspect = cam != null && cam.aspect > 0.01f ? cam.aspect : 0.5625f;
+            float best = StationShotOffsets[0];
+            blocked = int.MaxValue;
+            foreach (float offset in StationShotOffsets)
+            {
+                // The camera as CameraRig.Apply places it (system framing: no frame yaw).
+                Quaternion rot = Quaternion.Euler(StationShotPitch, Mathf.Atan2(-at.x, -at.z) * Mathf.Rad2Deg + offset, 0f);
+                Vector3 eye = at - rot * Vector3.forward * StationShotDistance - rot * Vector3.up * (StationShotDistance * tanHalf * StationShotLift);
+                // In front: nearer than the station's near side (it reaches about 0.5 from its centre).
+                int n = _app.World.LandmarkVerticesInFront(eye, rot, StationShotDistance - 0.4f, tanHalf, aspect);
+                if (n < blocked) { blocked = n; best = offset; }
+                if (n == 0) break;
+            }
+            return best;
         }
 
         /// <summary>A hauler on its route (engines firing) seen from behind and to the side.</summary>
@@ -235,6 +274,23 @@ namespace LongOrbit.Client
                 if (p.z > 0f && p.x >= 0f && p.x <= Screen.width && p.y >= 0f && p.y <= Screen.height) inside++;
             }
             Check(inside == ring, "the colony close-up shows every ring site on screen (" + inside + " of " + ring + ")");
+
+            // Tune 1: the close-up is fitted to the band the HUD leaves free, so every site (its
+            // anchor, just above the pad) sits between the top HUD and the colony sheet.
+            Vector2 band = _app.Hud.FreeBandPixels();
+            int count = G.ColonySites(colony), inBand = 0;
+            float highest = float.MaxValue, lowest = float.MinValue;
+            for (int s = 0; s < count; s++)
+            {
+                Vector3 p = _app.Cam.WorldToScreenPoint(_app.World.SitePosition(body, s));
+                float fromTop = Screen.height - p.y;
+                highest = Mathf.Min(highest, fromTop);
+                lowest = Mathf.Max(lowest, fromTop);
+                if (p.z > 0f && p.x >= 0f && p.x <= Screen.width && fromTop >= band.x && fromTop <= band.y) inBand++;
+            }
+            Check(inBand == count, "the colony close-up keeps every site in the free band (" + inBand + " of " + count + ", sites at "
+                  + Mathf.RoundToInt(highest) + "-" + Mathf.RoundToInt(lowest) + " px from the top, band " + Mathf.RoundToInt(band.x) + "-"
+                  + Mathf.RoundToInt(band.y) + " of " + Screen.height + ")");
         }
 
         /// <summary>Lets the world turn (game time, 2 s steps, at most one day) until the colony has the sun high, or is deep in the night.</summary>

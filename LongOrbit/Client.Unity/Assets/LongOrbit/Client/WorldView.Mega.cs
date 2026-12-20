@@ -34,6 +34,16 @@ namespace LongOrbit.Client
         private const float FoundryBeamEnd = 1.6f;                   // the draw beam stops here, at the lattice shell
         private const float BeaconBase = 1.75f, BeaconScale = 1.1f;  // above the star's north pole, clear of the lattice
 
+        // ---- the hull look (tune 1). Landmarks are built in system units (the station's mesh is
+        // scaled 0.42), so the detail tiles about 2.5 times as often per unit to match its panels.
+        private const float MegaHullTile = 5f, MegaWindowCell = 0.025f;
+        /// <summary>Lights on the landmarks: vertex colour x mask x this, about 2 HDR for a full mask.</summary>
+        private const float MegaEmission = 2f;
+        /// <summary>Hull-path ambient of the landmarks: more than a ship's, as the Ring and the Lattice show the camera their unlit side.</summary>
+        private const float MegaAmbient = 0.3f;
+        /// <summary>The fallback look keeps the values the landmarks always had.</summary>
+        private const float MegaLegacyAmbient = 0.5f, MegaLegacyRim = 0.35f;
+
         private readonly List<MegaView> _megaViews = new List<MegaView>();
         private Material _megaMat;
         private int _megaSignature = -1;
@@ -127,10 +137,16 @@ namespace LongOrbit.Client
             if (parent == null) return null;
             if (_megaMat == null)
             {
+                // The hull look (tune 1): panels, normals and the station's paint, as on the station
+                // (MeshFactory.MegaLook gives the parts their slots). One material, no property
+                // blocks, so every landmark stays in the SRP Batcher. ApplyHullProfile switches its
+                // ambient and rim with the path the shader takes.
                 _megaMat = new Material(_app.ToonMaterial);
-                _megaMat.SetFloat("_Ambient", 0.5f);
-                _megaMat.SetFloat("_RimStrength", 0.35f);
-                _megaMat.SetFloat("_Emission", 2.2f);
+                _megaMat.SetFloat("_Emission", MegaEmission);
+                SetHullValues(_megaMat, MegaHullTile, MegaWindowCell);
+                _megaMat.SetColor(PaintAId, _stationPaintA);
+                _megaMat.SetColor(PaintBId, _stationPaintB);
+                ApplyHullProfile(true);
             }
             var go = NewObject("Megaproject " + id, parent, MeshFactory.Megaproject(id, 1), _megaMat);
             var t = go.transform;
@@ -179,6 +195,32 @@ namespace LongOrbit.Client
         {
             float az = azimuthDeg * Mathf.Deg2Rad, el = elevationDeg * Mathf.Deg2Rad;
             return new Vector3(Mathf.Cos(el) * Mathf.Cos(az), Mathf.Sin(el), Mathf.Cos(el) * Mathf.Sin(az));
+        }
+
+        /// <summary>
+        /// How many vertices of the landmarks (the Trade Concourse aside: it is part of the station)
+        /// a camera at <paramref name="eye"/> looking along <paramref name="rot"/> would see closer
+        /// than <paramref name="nearDepth"/>: the scripted station shots use it to stand where no
+        /// landmark fills the foreground. Reads the cached meshes; not for per-frame use.
+        /// </summary>
+        public int LandmarkVerticesInFront(Vector3 eye, Quaternion rot, float nearDepth, float tanHalf, float aspect)
+        {
+            int count = 0;
+            Quaternion inverse = Quaternion.Inverse(rot);
+            foreach (var mv in _megaViews)
+            {
+                if (mv.Id == MegaprojectCatalog.TradeConcourse || mv.Root == null || !mv.Root.gameObject.activeInHierarchy || mv.Filter == null) continue;
+                var mesh = mv.Filter.sharedMesh;
+                if (mesh == null) continue;
+                var world = mv.Root.localToWorldMatrix;
+                foreach (var v in mesh.vertices)
+                {
+                    Vector3 c = inverse * (world.MultiplyPoint3x4(v) - eye);
+                    if (c.z < 0.05f || c.z > nearDepth) continue;
+                    if (Mathf.Abs(c.x) <= c.z * tanHalf * aspect * 1.1f && Mathf.Abs(c.y) <= c.z * tanHalf * 1.1f) count++;
+                }
+            }
+            return count;
         }
 
         /// <summary>Landmarks currently built in the system view (home system only). Used by the scripted smoke run.</summary>

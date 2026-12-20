@@ -41,6 +41,13 @@ namespace LongOrbit.Client
         /// <summary>Material slot written into UV0.x by the primitives that follow.</summary>
         public int Slot { get; set; }
 
+        /// <summary>
+        /// When set, every vertex takes its slot and colour from this instead of <see cref="Slot"/>
+        /// and the colour it was given: for meshes drawn in a palette of whole colours (the
+        /// megaproject landmarks), so they take the hull look without each part naming a slot.
+        /// </summary>
+        public System.Func<Color, (Color col, int slot)> Look { get; set; }
+
         /// <summary>When true, ToMesh bakes hemisphere occlusion into UV0.z (needs recorded hull primitives or a ground plane).</summary>
         public bool BakeOcclusion { get; set; }
 
@@ -118,8 +125,15 @@ namespace LongOrbit.Client
         private int Vert(Vector3 p, Vector3 normal, Color col)
         {
             int i = _v.Count;
+            int slot = Slot;
+            if (Look != null)
+            {
+                var look = Look(col);
+                col = look.col;
+                slot = look.slot;
+            }
             _v.Add(p); _n.Add(normal); _c.Add(col);
-            _uv.Add(new Vector4(Slot, _hash, 0f, 0f));
+            _uv.Add(new Vector4(slot, _hash, 0f, 0f));
             _vPart.Add(_partIndex);
             return i;
         }
@@ -1012,6 +1026,16 @@ namespace LongOrbit.Client
             return m;
         }
 
+        /// <summary>Like <see cref="Cached"/>, with a builder made by the caller (a seed, a look).</summary>
+        private static Mesh CachedBuilt(string key, MeshBuilder builder, System.Func<MeshBuilder, MeshBuilder> build)
+        {
+            Mesh m;
+            if (Cache.TryGetValue(key, out m)) return m;
+            m = build(builder).ToMesh(key);
+            Cache[key] = m;
+            return m;
+        }
+
         public static Mesh Sphere(int subdivisions, Color col)
         {
             return Cached("sphere:" + subdivisions + ":" + col, mb =>
@@ -1093,8 +1117,8 @@ namespace LongOrbit.Client
         /// <summary>Same colour with a different emission mask.</summary>
         private static Color Glow(Color c, float emission) { c.a = emission; return c; }
 
-        /// <summary>Emission of the Harvester's wide intake discs and rim (see BuildHarvester).</summary>
-        private const float IntakeGlow = 0.4f;
+        /// <summary>Emission mask of the Harvester's wide intake discs and rim (see BuildHarvester): about 1.2 HDR on the site material.</summary>
+        private const float IntakeGlow = 0.6f;
 
         /// <summary>A thin square strut between two points.</summary>
         private static void Beam(MeshBuilder mb, Vector3 a, Vector3 b, float radius, Color col)
@@ -1124,24 +1148,26 @@ namespace LongOrbit.Client
         //
         // | Mesh                 | t1         | t2         | t3         | | Mesh                    | Triangles |
         // |----------------------|------------|------------|------------| |-------------------------|-----------|
-        // | Station              | 1552       | 2904       | 3480       | | Ship Scout              | 444 / 192 |
-        // | Facility Generator   |  388 / 104 |  688 / 188 |  860 / 304 | | Ship Hauler             | 600 / 268 |
-        // | Facility Extractor   |  332 /  65 |  488 / 129 |  584 / 201 | | Ship Research           | 576 / 282 |
-        // | Facility Refinery    |  476 / 118 |  656 / 212 |  900 / 310 | | Pad (foundation)        |  182 / 91 |
-        // | Facility Laboratory  |  302 / 117 |  422 / 177 |  572 / 252 | | Pad (locked: 4 stakes)  |  112 / 32 |
-        // | Facility Depot       |  450 /  60 |  698 / 156 |  790 / 216 | | Rover                   | 268 / 156 |
-        // | Facility Harvester   |  476 / 138 |  686 / 224 |  934 / 348 | | Orbital platform        | 668 / 350 |
+        // | Station              | 1552       | 2928       | 3672       | | Ship Scout              | 444 / 192 |
+        // | Facility Generator   |  388 / 104 |  712 / 188 |  920 / 316 | | Ship Hauler             | 600 / 268 |
+        // | Facility Extractor   |  332 /  65 |  488 / 129 |  616 / 205 | | Ship Research           | 636 / 342 |
+        // | Facility Refinery    |  488 / 130 |  716 / 236 | 1008 / 358 | | Pad (foundation)        |  182 / 91 |
+        // | Facility Laboratory  |  302 / 117 |  482 / 189 |  672 / 272 | | Pad (locked: 4 stakes)  |  112 / 32 |
+        // | Facility Depot       |  450 /  60 |  746 / 168 |  886 / 240 | | Rover                   | 268 / 156 |
+        // | Facility Harvester   |  476 / 138 |  734 / 236 |  982 / 360 | | Orbital platform        | 668 / 350 |
         // | Construction site    |  448 / 116 |            |            | | Upgrade scaffold        | 216 / 168 |
         // | Dust apron           |  112 /  32 |            |            | | Station scaffold        |       484 |
         //
-        // Before this change a tier 3 building was 226-520, the station 344-1208, a ship 96-392 and
-        // a pad 48. Scene (system view): 4 globes at 5,120 with shells, star and sky are about 31k.
+        // Tune 1 turned the lit strips and rings into light points (LightPoints): counted by hand from
+        // the primitive costs above, a few dozen triangles more per mesh (the far detail keeps one
+        // light per group). Before the v0.27.0 change a tier 3 building was 226-520, the station
+        // 344-1208, a ship 96-392 and a pad 48. Scene (system view): 4 globes at 5,120 with shells, star and sky are about 31k.
         // A typical late home system (station t3, all six landmarks 6.2k, 4 haulers, 9 sites at a
         // tier 2-3 mix on pads, 2 colonies' rovers) is about 45k with the far detail (53k without).
         // The theoretical maximum (3 surface colonies of 6 tier 3 Refineries, the largest far surface
         // model, each on a pad with an apron; 4 platforms with tier 3 harvesters; 9 rovers; 10
-        // research vessels; the station upgrading) is about 31k + 4k station + 6.2k + 18 x 433 +
-        // 4 x 698 + 9 x 160 + 10 x 282 = 56.0k, plus 168 for each site being upgraded (about 77k at
+        // research vessels; the station upgrading) is about 31k + 4k station + 6.2k + 18 x 481 +
+        // 4 x 710 + 9 x 160 + 10 x 342 = 57.6k, plus 168 for each site being upgraded (about 80k at
         // full detail). The smoke run measures the system view (SmokeRunner.Hardware).
 
         private const int SlotPaint = 0, SlotMetal = 1, SlotDark = 2, SlotWindow = 3, SlotSolar = 4,
@@ -1240,6 +1266,58 @@ namespace LongOrbit.Client
         {
             mb.Phase(phase);
             SBox(mb, slot, center, new Vector3(size, size, size), col);
+        }
+
+        // Light points (tune 1): the lit strips, bands and trims of v0.27.0 bloomed into white bars,
+        // so a lit edge is now a few small steady lights (slot 6) on an unlit band or edge. Each
+        // replacement is one part (BeginPart/EndPart round it), as the strip it replaces was, so the
+        // part hashes of everything after it, and with them the paint, stay as they were. Far detail
+        // (a building a few pixels tall) keeps only the first light of each group: the rest would
+        // be sub-pixel and only cost triangles in the system view.
+        private const float LightPointSize = 0.035f;
+
+        /// <summary>Small steady lights (slot 6, cubes of <paramref name="size"/>) at <paramref name="points"/>, as one part. 12 triangles each (one group's first only at far detail).</summary>
+        private static void LightPoints(MeshBuilder mb, Color col, float size, params Vector3[] points)
+        {
+            mb.BeginPart();
+            for (int i = 0; i < points.Length && (i == 0 || !mb.Far); i++) SBox(mb, SlotLight, points[i], new Vector3(size, size, size), col);
+            mb.EndPart();
+        }
+
+        /// <summary>
+        /// An unlit band round a vertical cylinder (a <see cref="MeshBuilder.SmoothFrustum"/> in slot
+        /// <paramref name="bandSlot"/>) with <paramref name="count"/> light points spaced round it
+        /// just proud of its face, as one part: what a lit ring of v0.27.0 became.
+        /// </summary>
+        private static void BandWithLights(MeshBuilder mb, Vector3 from, Vector3 to, float radius, int sides, int count, Color light, float phase = 0.4f,
+                                           int bandSlot = SlotMetal)
+        {
+            mb.BeginPart();
+            mb.SmoothFrustum(from, to, radius, radius, sides, bandSlot == SlotMetal ? Metal : Composite, bandSlot, false, false);
+            Vector3 mid = (from + to) * 0.5f;
+            for (int i = 0; i < count && (i == 0 || !mb.Far); i++)
+            {
+                float a = phase + Mathf.PI * 2f * i / count;
+                SBox(mb, SlotLight, mid + new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a)) * (radius + 0.008f), new Vector3(0.03f, 0.03f, 0.03f), light);
+            }
+            mb.EndPart();
+        }
+
+        /// <summary>
+        /// A seam band round a crate (a thin metal plate <paramref name="size"/> square at the
+        /// crate's centre line) with a small light at each corner, as one part: the Depot's lit
+        /// bands of v0.27.0.
+        /// </summary>
+        private static void CrateLights(MeshBuilder mb, Vector3 centre, float size, Color light)
+        {
+            mb.BeginPart();
+            SBox(mb, SlotMetal, centre, new Vector3(size, 0.03f, size), Metal);
+            float h = size * 0.5f;
+            for (int x = -1; x <= 1; x += 2)
+                for (int z = -1; z <= 1; z += 2)
+                    if (!mb.Far || (x < 0 && z < 0))
+                        SBox(mb, SlotLight, centre + new Vector3(x * h, 0f, z * h), new Vector3(0.03f, 0.03f, 0.03f), light);
+            mb.EndPart();
         }
 
         private static float Bev(Vector3 size, float max = 0.025f) { return Mathf.Min(max, 0.18f * Mathf.Min(size.x, Mathf.Min(size.y, size.z))); }
@@ -1395,8 +1473,8 @@ namespace LongOrbit.Client
             Blinker(mb, SlotNav, new Vector3(0.34f, 0.63f, 0.34f), 0.05f, AmberBright, 0.1f);
         }
 
-        // Each builder draws tier 1, then adds the tier 2 and tier 3 parts. Light strips are slot 6
-        // (steady); tier 3 uses the paler, hotter accents so the top tier stands out when the
+        // Each builder draws tier 1, then adds the tier 2 and tier 3 parts. Lights are small points in
+        // slot 6 (steady; see LightPoints); tier 3 uses the paler, hotter accents so the top tier stands out when the
         // building is a few pixels; beacons blink (slot 7) with a fixed phase.
 
         private static void BuildGenerator(MeshBuilder mb, int tier)
@@ -1424,7 +1502,7 @@ namespace LongOrbit.Client
             for (int s = -1; s <= 1; s += 2)
             {
                 BBox(mb, new Vector3(0, 0.20f, s * 0.36f), new Vector3(0.64f, 0.16f, 0.12f), PaintBase, SlotPaint);
-                SBox(mb, SlotLight, new Vector3(0, 0.22f, s * 0.423f), new Vector3(0.52f, 0.035f, 0.012f), strip);
+                LightPoints(mb, strip, LightPointSize, new Vector3(-0.18f, 0.22f, s * 0.428f), new Vector3(0.18f, 0.22f, s * 0.428f));
                 int terminals = rng.Range(3, 4);
                 for (int k = 0; k < terminals; k++)
                     SBox(mb, SlotMetal, new Vector3(-0.24f + k * 0.48f / (terminals - 1), 0.29f, s * 0.36f), new Vector3(0.035f, 0.02f, 0.035f), Metal);
@@ -1446,11 +1524,12 @@ namespace LongOrbit.Client
             mb.Phase(0.15f);
             SFrustum(mb, SlotNav, new Vector3(0.40f, 1.42f, 0.40f), new Vector3(0.40f, 1.52f, 0.40f), 0.05f, 0f, 6, AmberBright);
             mb.SmoothFrustum(new Vector3(0, 0.12f, 0), new Vector3(0, 0.32f, 0), 0.13f, 0.12f, 12, Metal, SlotMetal, false, true);
-            mb.SmoothFrustum(new Vector3(0, 0.24f, 0), new Vector3(0, 0.27f, 0), 0.134f, 0.133f, 12, strip, SlotLight, false, false);
+            BandWithLights(mb, new Vector3(0, 0.24f, 0), new Vector3(0, 0.27f, 0), 0.134f, 12, 3, strip);
+            // Corner lights on the slab, one where each side's lit trim used to start.
             for (int s = -1; s <= 1; s += 2)
             {
-                SBox(mb, SlotLight, new Vector3(0, 0.125f, s * 0.435f), new Vector3(0.62f, 0.014f, 0.025f), strip);
-                SBox(mb, SlotLight, new Vector3(s * 0.435f, 0.125f, 0), new Vector3(0.025f, 0.014f, 0.62f), strip);
+                LightPoints(mb, strip, LightPointSize, new Vector3(s * 0.4f, 0.13f, s * 0.435f));
+                LightPoints(mb, strip, LightPointSize, new Vector3(s * 0.435f, 0.13f, -s * 0.4f));
             }
         }
 
@@ -1498,11 +1577,13 @@ namespace LongOrbit.Client
             Strut(mb, new Vector3(-0.36f, 0.16f, 0.36f), new Vector3(-0.07f, 0.85f, 0.07f), 0.035f);
             const float ringY = 0.92f;
             float ringR = Mathf.Lerp(0.30f, 0.09f, (ringY - 0.16f) / (top - 0.16f));
-            SFrustum(mb, SlotLight, new Vector3(0, ringY, 0), new Vector3(0, ringY + 0.05f, 0), ringR + 0.03f, ringR + 0.025f, 4, AmberBright);
+            // Four lights on the tower's corners (the tower is a diamond: corners on the X and Z axes).
+            LightPoints(mb, AmberBright, LightPointSize, new Vector3(ringR + 0.01f, ringY + 0.025f, 0), new Vector3(-ringR - 0.01f, ringY + 0.025f, 0),
+                        new Vector3(0, ringY + 0.025f, ringR + 0.01f), new Vector3(0, ringY + 0.025f, -ringR - 0.01f));
             for (int x = -1; x <= 1; x += 2)
                 SBox(mb, SlotLight, new Vector3(x * 0.15f, top + 0.12f, 0.15f), new Vector3(0.05f, 0.035f, 0.035f), AmberBright);
             Blinker(mb, SlotNav, new Vector3(0.34f, 0.38f, 0.2f), 0.06f, AmberBright, 0.6f);
-            SBox(mb, SlotLight, new Vector3(0.451f, 0.28f, 0.2f), new Vector3(0.012f, 0.04f, 0.24f), strip);
+            LightPoints(mb, strip, LightPointSize, new Vector3(0.455f, 0.3f, 0.1f));
         }
 
         private static void BuildRefinery(MeshBuilder mb, int tier)
@@ -1523,13 +1604,17 @@ namespace LongOrbit.Client
             }
             mb.SmoothFrustum(new Vector3(0.20f, 0.14f, -0.12f), new Vector3(0.20f, 0.52f, -0.12f), 0.17f, 0.17f, 12, PaintBase, SlotPaint, false, true, 0.08f);
             mb.SmoothFrustum(new Vector3(0.28f, 0.14f, 0.24f), new Vector3(0.28f, 1.05f, 0.24f), 0.08f, 0.06f, 12, Metal, SlotMetal, false, false, 0.08f);
-            mb.SmoothFrustum(new Vector3(0.28f, 1.05f, 0.24f), new Vector3(0.28f, 1.12f, 0.24f), 0.07f, 0.07f, 12, tier == 3 ? AmberBright : AmberGlow, SlotLight, true, true);
+            // The stack's tip: a metal cap with a small pilot light on top.
+            mb.BeginPart();
+            mb.SmoothFrustum(new Vector3(0.28f, 1.05f, 0.24f), new Vector3(0.28f, 1.12f, 0.24f), 0.07f, 0.07f, 12, Metal, SlotMetal, true, true);
+            SBox(mb, SlotLight, new Vector3(0.28f, 1.14f, 0.24f), new Vector3(0.04f, 0.04f, 0.04f), tier == 3 ? AmberBright : AmberGlow);
+            mb.EndPart();
             if (tier < 2) return;
 
             // Tier 2: a lit band round the main tank, a transfer pipe over the top of the second
             // tank, and a horizontal storage tank on a saddle along the front.
             rng = TierRng(FacilityType.Refinery, 2);
-            mb.SmoothFrustum(new Vector3(-0.22f, 0.46f, 0.05f), new Vector3(-0.22f, 0.49f, 0.05f), 0.226f, 0.226f, 16, strip, SlotLight, false, false);
+            BandWithLights(mb, new Vector3(-0.22f, 0.46f, 0.05f), new Vector3(-0.22f, 0.49f, 0.05f), 0.226f, 16, 4, strip);
             mb.SmoothFrustum(new Vector3(0.20f, 0.50f, -0.12f), new Vector3(0.20f, 0.66f, -0.12f), 0.025f, 0.025f, 8, Metal, SlotMetal, false, true);
             mb.SmoothFrustum(new Vector3(0.20f, 0.66f, -0.12f), new Vector3(-0.10f, 0.66f, 0.0f), 0.025f, 0.025f, 8, Metal, SlotMetal, true, true);
             mb.SmoothFrustum(new Vector3(-0.42f, 0.23f, -0.30f), new Vector3(-0.06f, 0.23f, -0.30f), 0.085f, 0.085f, 12, PaintBase, SlotPaint, true, true);
@@ -1539,10 +1624,13 @@ namespace LongOrbit.Client
             // Tier 3: a second, taller flare stack, a catwalk ring on the taller main tank, a domed
             // cap and a lit band on the second tank.
             mb.SmoothFrustum(new Vector3(0.04f, 0.14f, 0.31f), new Vector3(0.04f, 1.25f, 0.31f), 0.06f, 0.045f, 12, Metal, SlotMetal, false, false, 0.08f);
-            mb.SmoothFrustum(new Vector3(0.04f, 1.25f, 0.31f), new Vector3(0.04f, 1.31f, 0.31f), 0.055f, 0.055f, 12, AmberBright, SlotLight, true, true);
+            mb.BeginPart();
+            mb.SmoothFrustum(new Vector3(0.04f, 1.25f, 0.31f), new Vector3(0.04f, 1.31f, 0.31f), 0.055f, 0.055f, 12, Metal, SlotMetal, true, true);
+            SBox(mb, SlotLight, new Vector3(0.04f, 1.33f, 0.31f), new Vector3(0.04f, 0.04f, 0.04f), AmberBright);
+            mb.EndPart();
             mb.SmoothFrustum(new Vector3(-0.22f, 0.60f, 0.05f), new Vector3(-0.22f, 0.62f, 0.05f), 0.27f, 0.27f, 16, Metal, SlotMetal, true, true);
             mb.SmoothDome(new Vector3(0.20f, 0.52f, -0.12f), 0.17f, 12, 3, PaintBase, SlotPaint);
-            mb.SmoothFrustum(new Vector3(0.20f, 0.36f, -0.12f), new Vector3(0.20f, 0.39f, -0.12f), 0.176f, 0.176f, 12, strip, SlotLight, false, false);
+            BandWithLights(mb, new Vector3(0.20f, 0.36f, -0.12f), new Vector3(0.20f, 0.39f, -0.12f), 0.176f, 12, 3, strip);
         }
 
         private static void BuildLaboratory(MeshBuilder mb, int tier)
@@ -1568,7 +1656,7 @@ namespace LongOrbit.Client
             if (tier < 2) return;
 
             // Tier 2: a lit ring round the foot of the base and a dish on a short mast at the rim.
-            mb.SmoothFrustum(new Vector3(0, 0.015f, 0), new Vector3(0, 0.04f, 0), 0.4595f, 0.4565f, 16, tier == 3 ? CyanBright : CyanGlow, SlotLight, false, false);
+            BandWithLights(mb, new Vector3(0, 0.015f, 0), new Vector3(0, 0.04f, 0), 0.4595f, 16, 5, tier == 3 ? CyanBright : CyanGlow);
             var dishPos = new Vector3(-0.30f, 0.58f, 0.27f);
             Vector3 aim = new Vector3(-0.45f, 0.8f, 0.4f).normalized;
             Strut(mb, new Vector3(-0.30f, 0.2f, 0.27f), dishPos, 0.02f);
@@ -1580,10 +1668,10 @@ namespace LongOrbit.Client
             // Tier 3: an observatory spire on the dome with a lit ring and a blinking tip, a bright
             // halo round the dome and a second antenna.
             mb.SmoothFrustum(new Vector3(0, 0.55f, 0), new Vector3(0, 1.0f, 0), 0.06f, 0.025f, 12, PaintBase, SlotPaint, false, false);
-            mb.SmoothFrustum(new Vector3(0, 0.77f, 0), new Vector3(0, 0.80f, 0), 0.056f, 0.055f, 12, CyanBright, SlotLight, false, false);
+            BandWithLights(mb, new Vector3(0, 0.77f, 0), new Vector3(0, 0.80f, 0), 0.056f, 12, 1, CyanBright);
             mb.Phase(0.3f);
             SFrustum(mb, SlotNav, new Vector3(0, 1.0f, 0), new Vector3(0, 1.12f, 0), 0.04f, 0f, 6, CyanBright);
-            mb.SmoothFrustum(new Vector3(0, 0.43f, 0), new Vector3(0, 0.45f, 0), 0.345f, 0.345f, 16, CyanBright, SlotLight, true, true);
+            BandWithLights(mb, new Vector3(0, 0.43f, 0), new Vector3(0, 0.45f, 0), 0.345f, 16, 5, CyanBright, 1.1f);
             Strut(mb, new Vector3(0.33f, 0.2f, 0.25f), new Vector3(0.33f, 0.80f, 0.25f), 0.02f);
             SFrustum(mb, SlotLight, new Vector3(0.33f, 0.80f, 0.25f), new Vector3(0.33f, 0.86f, 0.25f), 0.04f, 0f, 5, CyanGlow);
         }
@@ -1610,7 +1698,7 @@ namespace LongOrbit.Client
             rng = TierRng(FacilityType.Depot, 2);
             BBox(mb, new Vector3(0.10f, 0.48f, 0.26f), new Vector3(0.26f, 0.2f, 0.26f), PaintBase, SlotPaint);
             BBox(mb, new Vector3(0.24f, 0.52f, -0.2f), new Vector3(0.26f, 0.2f, 0.26f), PaintBase, SlotPaint);
-            SBox(mb, SlotLight, new Vector3(-0.2f, 0.42f, -0.18f), new Vector3(0.43f, 0.03f, 0.43f), strip);
+            CrateLights(mb, new Vector3(-0.2f, 0.42f, -0.18f), 0.43f, strip);
             float craneTop = tier == 2 ? 0.95f : 1.2f;
             var jibEnd = new Vector3(0f, craneTop - 0.03f, 0f);
             Strut(mb, new Vector3(0.40f, 0.1f, 0.40f), new Vector3(0.40f, craneTop, 0.40f), 0.03f);
@@ -1624,7 +1712,7 @@ namespace LongOrbit.Client
             // Tier 3: the tallest stack, a lit band on the white crate and blinking landing beacons
             // on three corners of the plate (the crane stands on the fourth), in a chase.
             BBox(mb, new Vector3(-0.2f, 0.84f, -0.18f), new Vector3(0.24f, 0.2f, 0.24f), PaintBase, SlotPaint);
-            SBox(mb, SlotLight, new Vector3(0.24f, 0.30f, -0.2f), new Vector3(0.37f, 0.03f, 0.37f), strip);
+            CrateLights(mb, new Vector3(0.24f, 0.30f, -0.2f), 0.37f, strip);
             int beacon = 0;
             for (int x = -1; x <= 1; x += 2)
                 for (int z = -1; z <= 1; z += 2)
@@ -1655,8 +1743,8 @@ namespace LongOrbit.Client
             // always takes the second paint (hash >= 0.75), as an accent.
             mb.Phase(0.87f);
             mb.SmoothFrustum(new Vector3(0.12f, y, -0.06f), new Vector3(0.12f, y, 0.44f), 0.08f, 0.30f, 16, PaintBase, SlotPaint, true, true);
-            // A wide glowing disc: emission 0.4, so the hull path's x3 for lights gives about 2 HDR
-            // (a bright intake, not a blob that blooms over the funnel). Small lights keep 1.
+            // A wide glowing disc: emission 0.6 x the site material's 2 gives about 1.2 HDR, just over
+            // the bloom threshold (a lit intake, not a blob that blooms over the funnel). Small lights keep 1.
             mb.SmoothFrustum(new Vector3(0.12f, y, 0.44f), new Vector3(0.12f, y, 0.455f), 0.26f, 0.26f, 16, Glow(CyanGlow, IntakeGlow), SlotLight, false, true);
             mb.SmoothFrustum(new Vector3(0.12f, y, -0.06f), new Vector3(-0.10f, y, -0.20f), 0.045f, 0.045f, 8, Metal, SlotMetal, false, false);
             if (tier < 2) return;
@@ -1665,9 +1753,9 @@ namespace LongOrbit.Client
             // ring round the tank, and a smaller second intake above the first.
             rng = TierRng(FacilityType.Harvester, 2);
             BBox(mb, new Vector3(0.12f, 0.2f, -0.28f), new Vector3(0.32f, 0.16f, 0.22f), PaintBase, SlotPaint);
-            SBox(mb, SlotLight, new Vector3(0.12f, 0.24f, -0.394f), new Vector3(0.26f, 0.03f, 0.012f), strip);
+            LightPoints(mb, strip, LightPointSize, new Vector3(0.02f, 0.24f, -0.398f), new Vector3(0.22f, 0.24f, -0.398f));
             Greebles(mb, rng, new Vector3(0.28f, 0, -0.28f), Vector3.right, 0.07f, 0.14f, 0.26f, rng.Range(3, 4));
-            mb.SmoothFrustum(new Vector3(-0.22f, 0.40f, -0.24f), new Vector3(-0.22f, 0.43f, -0.24f), 0.154f, 0.154f, 12, strip, SlotLight, false, false);
+            BandWithLights(mb, new Vector3(-0.22f, 0.40f, -0.24f), new Vector3(-0.22f, 0.43f, -0.24f), 0.154f, 12, 3, strip);
             Strut(mb, new Vector3(0.12f, y + 0.08f, 0.0f), new Vector3(-0.08f, y + 0.30f, 0.02f), 0.025f);
             mb.SmoothFrustum(new Vector3(-0.08f, y + 0.30f, -0.02f), new Vector3(-0.08f, y + 0.30f, 0.26f), 0.05f, 0.16f, 12, PaintBase, SlotPaint, true, true);
             mb.SmoothFrustum(new Vector3(-0.08f, y + 0.30f, 0.26f), new Vector3(-0.08f, y + 0.30f, 0.272f), 0.135f, 0.135f, 12, Glow(CyanGlow, IntakeGlow), SlotLight, false, true);
@@ -1683,8 +1771,8 @@ namespace LongOrbit.Client
             SFrustum(mb, SlotNav, new Vector3(0.36f, 1.15f, -0.36f), new Vector3(0.36f, 1.25f, -0.36f), 0.05f, 0f, 6, CyanBright);
             for (int s = -1; s <= 1; s += 2)
             {
-                SBox(mb, SlotLight, new Vector3(0, 0.125f, s * 0.425f), new Vector3(0.62f, 0.014f, 0.025f), strip);
-                SBox(mb, SlotLight, new Vector3(s * 0.425f, 0.125f, 0), new Vector3(0.025f, 0.014f, 0.62f), strip);
+                LightPoints(mb, strip, LightPointSize, new Vector3(s * 0.39f, 0.13f, s * 0.425f));
+                LightPoints(mb, strip, LightPointSize, new Vector3(s * 0.425f, 0.13f, -s * 0.39f));
             }
         }
 
@@ -2041,8 +2129,8 @@ namespace LongOrbit.Client
                     Strut(mb, new Vector3(s * 0.12f, 0.6f, 0), new Vector3(s * 0.12f, 1.32f, 0), 0.02f);
                     Blinker(mb, SlotStrobe, new Vector3(s * 0.12f, 1.34f, 0), 0.04f, StrobeWhite, s > 0 ? 0f : 0.5f);
                 }
-                mb.SmoothFrustum(new Vector3(0, 0.40f, 0), new Vector3(0, 0.43f, 0), 0.226f, 0.226f, 16, CyanBright, SlotLight, false, false);
-                mb.SmoothFrustum(new Vector3(0, -0.42f, 0), new Vector3(0, -0.39f, 0), 0.226f, 0.226f, 16, CyanBright, SlotLight, false, false);
+                BandWithLights(mb, new Vector3(0, 0.40f, 0), new Vector3(0, 0.43f, 0), 0.226f, 16, 6, CyanBright);
+                BandWithLights(mb, new Vector3(0, -0.42f, 0), new Vector3(0, -0.39f, 0), 0.226f, 16, 6, CyanBright, 0.9f);
                 for (int i = 0; i < 4; i++)
                 {
                     float a = Mathf.PI * 0.5f * i + Mathf.PI / 12f;
@@ -2062,7 +2150,11 @@ namespace LongOrbit.Client
             Strut(mb, root, elbow, 0.035f);
             mb.SmoothFrustum(elbow, tip, 0.05f, 0.05f, 12, PaintBase, SlotPaint, true, false);
             mb.SmoothFrustum(tip, tip + dir * 0.06f, 0.075f, 0.075f, 12, Metal, SlotMetal, true, true);
-            mb.SmoothFrustum(tip + dir * 0.06f, tip + dir * 0.08f, 0.06f, 0.06f, 12, tier == 3 ? AmberBright : AmberGlow, SlotLight, false, true);
+            // The collar's rim: a dark ring with one small light on top.
+            mb.BeginPart();
+            mb.SmoothFrustum(tip + dir * 0.06f, tip + dir * 0.08f, 0.06f, 0.06f, 12, Composite, SlotDark, false, true);
+            SBox(mb, SlotLight, tip + dir * 0.07f + Vector3.up * 0.065f, new Vector3(0.03f, 0.03f, 0.03f), tier == 3 ? AmberBright : AmberGlow);
+            mb.EndPart();
         }
 
         /// <summary>
@@ -2189,7 +2281,9 @@ namespace LongOrbit.Client
             {
                 float a0 = Mathf.PI * 2f * i / sections, a1 = Mathf.PI * 2f * (i + 1) / sections;
                 Vector3 p0 = new Vector3(Mathf.Cos(a0) * 0.3f, Mathf.Sin(a0) * 0.3f, 0.02f), p1 = new Vector3(Mathf.Cos(a1) * 0.3f, Mathf.Sin(a1) * 0.3f, 0.02f);
-                SFrustum(mb, SlotLight, p0, p1, 0.022f, 0.022f, 4, violetGlow);
+                SFrustum(mb, SlotDark, p0, p1, 0.022f, 0.022f, 4, Composite);
+                // A small violet light at every other joint, not a glowing hoop.
+                if (i % 2 == 0) SBox(mb, SlotLight, p0 * 1.04f, new Vector3(0.03f, 0.03f, 0.03f), violetGlow);
             }
             mb.EndPart();
             for (int i = 0; i < 4; i++)
@@ -2231,6 +2325,24 @@ namespace LongOrbit.Client
         /// <summary>True for the megaprojects that have a landmark in the home system.</summary>
         public static bool HasMegaLandmark(int id) { return id >= MegaprojectCatalog.OrbitalRing && id <= MegaprojectCatalog.HyperlaneBeacon; }
 
+        /// <summary>Muted ochre for the landmarks' amber parts on the hull path: a painted marking, not a yellow block.</summary>
+        private static readonly Color MegaOchre = Hex("#a9813f");
+
+        /// <summary>
+        /// The landmarks' palette in hull slots (tune 1; LongOrbit/Toon's hull path, set on the
+        /// megaproject material in WorldView.Mega): white hull is painted (the station's paint, a
+        /// quarter of the parts the second one), steel and dark hull are bare metal, amber a
+        /// painted marking, and anything with an emission mask a steady light. On the fallback
+        /// look the slot is ignored and the colours are the ones the landmarks always had, but amber.
+        /// </summary>
+        private static (Color col, int slot) MegaLook(Color c)
+        {
+            if (c.a > 0.001f) return (c, SlotLight);
+            if (c == Hull) return (PaintBase, SlotPaint);
+            if (c == Amber) return (MegaOchre, SlotDark);
+            return (c, SlotMetal);
+        }
+
         /// <summary>
         /// The landmark of a megaproject with <paramref name="stages"/> stages finished (1 to 5), or
         /// null for an id without one. Each stage keeps the parts of the one before and adds more,
@@ -2242,7 +2354,13 @@ namespace LongOrbit.Client
         {
             if (!HasMegaLandmark(id)) return null;
             stages = Mathf.Clamp(stages, 1, 5);
-            return Cached("mega:" + id + ":" + stages, mb =>
+            string key = "mega:" + id + ":" + stages;
+            Mesh cached;
+            if (Cache.TryGetValue(key, out cached)) return cached;
+            // Seeded part hashes (a quarter of the hull parts take the second paint) and the hull
+            // slots from the palette (MegaLook); no occlusion bake, so a new stage costs no long frame.
+            var builder = new MeshBuilder(StableSeed("mega:" + id)) { Look = MegaLook };
+            return CachedBuilt(key, builder, mb =>
             {
                 switch (id)
                 {
