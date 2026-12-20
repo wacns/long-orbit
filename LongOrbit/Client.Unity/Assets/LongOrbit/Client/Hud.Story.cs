@@ -19,6 +19,12 @@ namespace LongOrbit.Client
     /// after any overlay closed and 60 after the last card, and never over the route editor or a
     /// confirmation. All of this is off while StoryAuto is false (the scripted checks), unless the
     /// smoke run switches it on for its story section.
+    ///
+    /// Look (v0.27.0): each card enters with HudMotion.Enter and its body text types itself out
+    /// (HudMotion.Typewriter, instant under Reduced motion, at Larger text and in scripted runs),
+    /// once per opening: a rebuild of the same card (any StructureVersion change) shows it
+    /// complete and still. The introduction marks its place with page dots. Under high contrast
+    /// the icons are white, like the text.
     /// </summary>
     public sealed partial class Hud
     {
@@ -48,6 +54,16 @@ namespace LongOrbit.Client
         private float _overlayClosedAt = -1000f, _storyClosedAt = -1000f, _storyPollAt;
         /// <summary>The safe-area insets ApplySafeArea worked out (left, top, right, bottom), in panel units.</summary>
         private Vector4 _safeInsets;
+
+        /// <summary>Cards in the introduction, one page dot each.</summary>
+        private const int IntroPages = 3;
+        /// <summary>Panel units of the small icon beside a card's eyebrow.</summary>
+        private const float OverlayIconSize = 28f;
+        /// <summary>
+        /// Raised each time an introduction card, a story card or the Handbook is opened; the overlay
+        /// that has already been revealed for this number is rebuilt without its entrance (see OverlayReveal).
+        /// </summary>
+        private int _overlayOpening, _overlayRevealed = -1;
 
         /// <summary>True while the introduction, the welcome-back summary, a story card, the Handbook or the credits cover the HUD.</summary>
         public bool OverlayOpen
@@ -127,6 +143,7 @@ namespace LongOrbit.Client
         private void EnterIntroPage(int page)
         {
             _introPage = page;
+            _overlayOpening++;
             _shotStart = Time.unscaledTime;
             _labelLayer.style.display = page < 2 ? DisplayStyle.None : DisplayStyle.Flex;
             var rig = _app.Rig;
@@ -277,13 +294,18 @@ namespace LongOrbit.Client
                     note = Strings.T("intro.charter.note");
                     break;
             }
-            Text(card, eyebrow, "eyebrow");
+            OverlayEyebrow(card, eyebrow, _introPage == 0 ? IconId.Star : _introPage == 1 ? IconId.Station : IconId.Planet);
             Text(card, title, "h1");
-            Text(card, body, "body intro-body");
+            var bodyLabel = Text(card, "", "body intro-body");
             if (note != null) Text(card, note, "sub good intro-note");
 
             var row = Add(card, "row intro-row");
-            Text(row, Strings.F("intro.page", _introPage + 1, 3), "sub");
+            // Page dots where "1 of 3" used to be (the key stays in the table).
+            var dots = Add(row, "page-dots");
+            dots.name = "intro-dots";
+            dots.pickingMode = PickingMode.Ignore;
+            for (int i = 0; i < IntroPages; i++) Add(dots, i == _introPage ? "page-dot page-dot-on" : "page-dot").pickingMode = PickingMode.Ignore;
+            OverlayReveal(card, bodyLabel, body);
             if (_introPage < 2) Btn(row, "intro-next", Strings.T("intro.next"), "btn-primary intro-button", NextIntroPage);
             else if (_introReplay) Btn(row, "intro-close", Strings.T("intro.close"), "btn-primary intro-button", () => CloseIntro(false));
             else Btn(row, "intro-begin", Strings.T("intro.begin"), "btn-primary intro-button", () => CloseIntro(true));
@@ -304,7 +326,7 @@ namespace LongOrbit.Client
         public string OverlayText()
         {
             var sb = new System.Text.StringBuilder();
-            _modalHost.Query<TextElement>().ForEach(e => { if (!string.IsNullOrEmpty(e.text)) sb.Append(e.text).Append('\n'); });
+            _modalHost.Query<TextElement>().ForEach(e => { if (!string.IsNullOrEmpty(e.text)) sb.Append(OverlayPlain(e.text)).Append('\n'); });
             return sb.ToString();
         }
 
@@ -314,10 +336,69 @@ namespace LongOrbit.Client
             bool found = false;
             _root.Query<TextElement>().ForEach(e =>
             {
-                if (!found && e.text == text && e.resolvedStyle.display != DisplayStyle.None && e.style.display != DisplayStyle.None) found = true;
+                if (!found && e.text != null && OverlayPlain(e.text) == text && e.resolvedStyle.display != DisplayStyle.None && e.style.display != DisplayStyle.None) found = true;
             });
             return found;
         }
+
+        /// <summary>The hidden-rest marker HudMotion.Typewriter puts in a text while it types it out.</summary>
+        private const string OverlayHiddenTag = "<alpha=#00>";
+
+        /// <summary>A text as it reads once fully shown: a typewriter's hidden-rest marker taken out.</summary>
+        private static string OverlayPlain(string text)
+        {
+            int at = text.IndexOf(OverlayHiddenTag, System.StringComparison.Ordinal);
+            return at < 0 ? text : text.Remove(at, OverlayHiddenTag.Length);
+        }
+
+        // ------------------------------------------------------------------ the cards' look
+
+        /// <summary>
+        /// The card's entrance and its body text. On the first build after an opening the card
+        /// enters (HudMotion.Enter; not in scripted runs, whose pinned screenshots are taken a few
+        /// frames after a card appears) and the body types itself out (HudMotion.Typewriter, which
+        /// is instant where it should be). Any later rebuild of the same card shows it complete.
+        /// </summary>
+        private void OverlayReveal(VisualElement card, Label body, string text)
+        {
+            bool fresh = _overlayRevealed != _overlayOpening;
+            _overlayRevealed = _overlayOpening;
+            if (!fresh)
+            {
+                if (body != null) body.text = text;
+                return;
+            }
+            if (!_app.SmokeMode) HudMotion.Enter(card);
+            if (body != null) HudMotion.Typewriter(body, text);
+        }
+
+        /// <summary>An eyebrow line led by a small icon: gold and teal, or white under high contrast.</summary>
+        private static Label OverlayEyebrow(VisualElement parent, string text, IconId icon)
+        {
+            var head = Add(parent, "row-left");
+            head.pickingMode = PickingMode.Ignore;
+            head.style.flexWrap = Wrap.NoWrap;
+            OverlayIcon(head, icon, OverlayIconSize);
+            var label = Text(head, text, "eyebrow");
+            label.style.flexShrink = 1;
+            label.style.whiteSpace = WhiteSpace.Normal;
+            return label;
+        }
+
+        /// <summary>A two-tone icon with a gap after it, white under high contrast (set when built, like every inline colour here).</summary>
+        private static VisualElement OverlayIcon(VisualElement parent, IconId id, float px)
+        {
+            bool contrast = Settings.HighContrast;
+            Color a = contrast ? Color.white : OverlaySkin(HudSkin.Gold, new Color32(255, 214, 107, 255));
+            Color b = contrast ? Color.white : OverlaySkin(HudSkin.Teal, new Color32(53, 208, 200, 255));
+            var icon = HudIcons.Make(id, px, a, b);
+            icon.style.marginRight = 12f;
+            parent.Add(icon);
+            return icon;
+        }
+
+        /// <summary>A HudSkin colour, or the old palette's when the skin has none.</summary>
+        private static Color OverlaySkin(Color skin, Color fallback) { return skin.a > 0f ? skin : fallback; }
 
         // ------------------------------------------------------------------ safe area for overlays
 
@@ -358,6 +439,7 @@ namespace LongOrbit.Client
             int beat = Story.NextBeat(G);
             if (beat < 0) return;
             _storyCard = beat;
+            _overlayOpening++;
             _app.StructureVersion++;
         }
 
@@ -369,11 +451,12 @@ namespace LongOrbit.Client
             modal.name = "story-card";
             var content = ModalScroll(modal);
             string key = Story.BeatKey(id);
-            Text(content, Strings.T("story.mission").ToUpperInvariant(), "eyebrow");
+            OverlayEyebrow(content, Strings.T("story.mission").ToUpperInvariant(), IconId.Event);
             Text(content, Strings.T(key + ".title"), "h1");
-            Text(content, Strings.F(key + ".body", Story.BeatName(G, id)), "body story-body");
+            var body = Text(content, "", "body story-body");
             if (id == Story.Jump && Settings.Guidance) Text(content, Strings.T("story.jump.guide"), "sub story-extra");
             Btn(modal, "story-ok", Strings.T("hud.away.continue"), "btn-primary", () => CloseStoryCard());
+            OverlayReveal(modal, body, Strings.F(key + ".body", Story.BeatName(G, id)));
         }
 
         private void CloseStoryCard()

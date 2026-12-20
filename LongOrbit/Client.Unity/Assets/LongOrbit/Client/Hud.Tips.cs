@@ -8,12 +8,15 @@ namespace LongOrbit.Client
     /// about. A note sits at the top of the bottom sheet, which already scrolls and has a height
     /// cap, so the layout never grows; it never blocks a tap. One at a time, only with Guidance on,
     /// and it goes away by itself once its job is done (Story.RetireTips) or when "Got it" is
-    /// pressed. It carries the word BRIEFING, so it is not told apart by colour alone.
+    /// pressed. It carries the word BRIEFING and the Info icon, so it is not told apart by colour
+    /// alone. A new note enters once (HudMotion.Enter); rebuilds of the sheet show it still.
     /// </summary>
     public sealed partial class Hud
     {
         /// <summary>The note in the sheet as last built, or 0.</summary>
         private int _tipBuilt;
+        /// <summary>The note that last made its entrance, so a rebuilt sheet does not replay it; 0 when none is up.</summary>
+        private int _tipEntered;
 
         /// <summary>The briefing note on screen, or 0. Used by the scripted smoke run.</summary>
         public int TipShown { get { return _tipBuilt; } }
@@ -47,10 +50,12 @@ namespace LongOrbit.Client
         {
             int id = TipNow();
             _tipBuilt = id;
+            bool fresh = id != _tipEntered;
+            _tipEntered = id;
             if (id == 0) return;
             var note = Add(content, "inner card-brief");
             note.name = "tip-card";
-            Text(note, Strings.T("tip.eyebrow"), "eyebrow");
+            OverlayEyebrow(note, Strings.T("tip.eyebrow"), IconId.Info);
             Text(note, Strings.T(Story.TipKey(id)), "body tip-text");
             var ok = Btn(note, "tip-ok", Strings.T("tip.ok"), "btn-small btn-ghost", () =>
             {
@@ -58,6 +63,8 @@ namespace LongOrbit.Client
                 _app.StructureVersion++;
             });
             ok.style.alignSelf = Align.FlexStart;
+            // Not in scripted runs: their screenshot of the note is taken a few frames after it appears.
+            if (fresh && !_app.SmokeMode) HudMotion.Enter(note);
         }
 
         /// <summary>

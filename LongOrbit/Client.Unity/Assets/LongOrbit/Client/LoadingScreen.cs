@@ -8,18 +8,24 @@ namespace LongOrbit.Client
 {
     /// <summary>
     /// The loading screen shown from the first frame after Unity's own splash until the game is
-    /// ready: the planet on deep indigo, the name, a progress bar with a whole-number percentage and
+    /// ready: the planet over a deep indigo sky gradient, the name as a glowing wordmark in the
+    /// display face, a progress bar with a bright leading edge and a whole-number percentage, and
     /// one short line naming the current startup step. GameApp owns it and drives it (GameApp.Startup).
     ///
     /// It is built in the HUD's UIDocument before the HUD exists, with inline styles only, so it
-    /// needs neither the HUD root's classes nor the style sheet. It covers the whole screen, is
-    /// opaque and takes every pointer event, so whatever is built or drawn beneath it stays unseen
-    /// and untouched until it has faded away.
+    /// needs neither the HUD root's classes nor the style sheet. Its fonts come from HudFonts and its
+    /// bar textures and colours from HudSkin; when either is missing it falls back to Unity's font
+    /// and flat colours. It covers the whole screen, is opaque (the deep indigo fill stays under the
+    /// gradient) and takes every pointer event, so whatever is built or drawn beneath it stays
+    /// unseen and untouched until it has faded away.
     ///
     /// Settings (read once, Settings.Load runs first): the text size scales the panel exactly as
-    /// the HUD does and is handed over to the HUD when that is created; high contrast brightens the
-    /// secondary text and the bar; reduced motion makes the bar jump instead of glide and removes
-    /// the fade. The content keeps inside the device safe area.
+    /// the HUD does and is handed over to the HUD when that is created; high contrast drops the
+    /// glow, the star dust and the bar textures for flat, brighter colours; reduced motion makes the
+    /// bar jump instead of glide and removes the fade. The content keeps inside the device safe area.
+    ///
+    /// <see cref="OpenPreview"/> draws the same screen, complete, over a running HUD (the scripted
+    /// art shots); a preview takes neither the panel scale nor the root.
     /// </summary>
     public sealed class LoadingScreen
     {
@@ -28,29 +34,33 @@ namespace LongOrbit.Client
 
         /// <summary>The screen stays at least this long once it can be seen, so it never just flashes by.</summary>
         public const float MinimumSeconds = 0.6f;
-        /// <summary>Length of the fade into the game. Reduced motion removes the screen at once instead.</summary>
-        public const float FadeSeconds = 0.3f;
+        /// <summary>Length of the fade into the game (the HUD's overlay fade). Reduced motion removes the screen at once instead.</summary>
+        public const float FadeSeconds = HudMotion.OverlayFadeSeconds;
         /// <summary>The bar glides to a new value at this many bar lengths per second at most (never backwards).</summary>
         private const float FillPerSecond = 2.5f;
 
         public const string OverlayName = "loading";
 
-        private static readonly Color TextColor = new Color32(233, 236, 255, 255);
-        private static readonly Color MutedColor = new Color32(154, 163, 214, 255);
+        private const float BarHeight = 20f, TipSize = 48f;
+
         private static readonly Color MutedColorContrast = new Color32(228, 232, 255, 255);
-        private static readonly Color FillColor = new Color32(53, 208, 200, 255);
+        private static readonly Color FillColorFlat = new Color32(53, 208, 200, 255);
         private static readonly Color FillColorContrast = new Color32(130, 255, 246, 255);
         private static readonly Color WarnColor = new Color32(255, 182, 64, 255);
         private static readonly Color WarnColorContrast = new Color32(255, 200, 110, 255);
+        private static readonly Color ActTextColor = new Color32(4, 32, 31, 255);
 
         private readonly UIDocument _document;
-        private readonly VisualElement _overlay, _content, _track, _fill, _errorBox;
+        private readonly VisualElement _overlay, _backdrop, _content, _barHost, _track, _fill, _tip, _errorBox;
         private readonly Label _title, _percent, _step, _errorLine;
         private readonly Button _retry;
         private readonly List<string> _missing = new List<string>();
+        private readonly bool _preview;
         private VisualElement _root;
         private PanelSettings _panel;
         private Action _onRetry;
+        /// <summary>High contrast as the screen was last styled: the backdrop leaves out its glow and star dust.</summary>
+        private bool _flatBackdrop;
 
         /// <summary>The panel asset's own scale while this screen has multiplied it by the text size; see HandOverToHud.</summary>
         private float _panelScale0 = 1f;
@@ -114,21 +124,38 @@ namespace LongOrbit.Client
         /// <summary>Every text this screen has shown that was a missing string-table key ("[loading.x]"). Empty when all is well.</summary>
         public IList<string> MissingKeys { get { return _missing; } }
 
-        public LoadingScreen(UIDocument document, Texture2D logo)
+        public LoadingScreen(UIDocument document, Texture2D logo) : this(document, logo, false) { }
+
+        private LoadingScreen(UIDocument document, Texture2D logo, bool preview)
         {
             _document = document;
             _logo = logo;
             _usesLogo = logo != null;
+            _preview = preview;
+            // Both are lazy and idempotent; the fonts are small and loaded synchronously, so the
+            // first painted frame already has them.
+            HudFonts.Init();
+            HudSkin.Init();
 
             _overlay = new VisualElement { name = OverlayName };
             _overlay.style.position = Position.Absolute;
             _overlay.style.left = 0; _overlay.style.top = 0; _overlay.style.right = 0; _overlay.style.bottom = 0;
+            // The opaque fill stays under the gradient, so the screen is opaque whatever the gradient's alpha.
             _overlay.style.backgroundColor = DeepIndigo;
-            _overlay.style.color = TextColor;
+            _overlay.style.color = Color.white;
             // The same choice as the HUD root makes (see Hud.Init): the standard generator has never scrambled text.
             _overlay.style.unityTextGenerator = TextGeneratorType.Standard;
             // Nothing beneath the screen can be pressed while it is up.
             _overlay.pickingMode = PickingMode.Position;
+
+            // The sky: a vertical gradient with two soft glows and a dusting of faint stars, drawn as
+            // one mesh (no texture), regenerated only when its size changes.
+            _backdrop = new VisualElement { name = "loading-backdrop" };
+            _backdrop.style.position = Position.Absolute;
+            _backdrop.style.left = 0; _backdrop.style.top = 0; _backdrop.style.right = 0; _backdrop.style.bottom = 0;
+            _backdrop.pickingMode = PickingMode.Ignore;
+            _backdrop.generateVisualContent += DrawBackdrop;
+            _overlay.Add(_backdrop);
 
             _content = new VisualElement();
             _content.style.flexGrow = 1;
@@ -140,33 +167,53 @@ namespace LongOrbit.Client
             _content.Add(BuildEmblem(logo));
 
             // On a short window only the planet gives way; the texts and the bar keep their size.
-            _title = NewLabel(76f, TextColor, true);
+            // The name and the percentage stay pure white: the scripted check counts their bright pixels.
+            _title = NewLabel(76f, Color.white, true);
+            _title.name = "loading-title";
             _title.style.letterSpacing = 6f;
             _title.style.marginBottom = 56f;
             _content.Add(_title);
 
-            _track = new VisualElement();
-            _track.style.width = 600f;
-            _track.style.maxWidth = Length.Percent(78f);
-            _track.style.height = 18f;
+            // The bar: a track with the fill inside (clipped to its rounded ends), and the glowing
+            // tip beside it in the same host, so the glow is not clipped.
+            _barHost = new VisualElement();
+            _barHost.style.width = 600f;
+            _barHost.style.maxWidth = Length.Percent(78f);
+            _barHost.style.height = BarHeight;
+            _barHost.style.flexShrink = 0;
+            _barHost.pickingMode = PickingMode.Ignore;
+            _content.Add(_barHost);
+
+            _track = new VisualElement { name = "loading-bar" };
+            _track.style.width = Length.Percent(100f);
+            _track.style.height = Length.Percent(100f);
             _track.style.overflow = Overflow.Hidden;
-            _track.style.flexShrink = 0;
-            Round(_track, 9f);
+            Round(_track, BarHeight * 0.5f);
             _track.pickingMode = PickingMode.Ignore;
-            _content.Add(_track);
+            _barHost.Add(_track);
 
             _fill = new VisualElement();
             _fill.style.height = Length.Percent(100f);
             _fill.style.width = Length.Percent(0f);
-            Round(_fill, 9f);
+            Round(_fill, BarHeight * 0.5f);
             _fill.pickingMode = PickingMode.Ignore;
             _track.Add(_fill);
 
-            _percent = NewLabel(36f, TextColor, true);
+            _tip = new VisualElement { name = "loading-bar-tip" };
+            _tip.style.position = Position.Absolute;
+            _tip.style.width = TipSize;
+            _tip.style.height = TipSize;
+            _tip.style.top = (BarHeight - TipSize) * 0.5f;
+            _tip.style.marginLeft = -TipSize * 0.5f;
+            _tip.style.left = Length.Percent(0f);
+            _tip.pickingMode = PickingMode.Ignore;
+            _barHost.Add(_tip);
+
+            _percent = NewLabel(36f, Color.white, true);
             _percent.style.marginTop = 22f;
             _content.Add(_percent);
 
-            _step = NewLabel(28f, MutedColor, false);
+            _step = NewLabel(28f, MutedColor(), false);
             _step.style.marginTop = 6f;
             _step.style.minHeight = 40f;
             _step.style.maxWidth = Length.Percent(86f);
@@ -190,17 +237,51 @@ namespace LongOrbit.Client
             _retry.style.minWidth = 320f;
             _retry.style.fontSize = 29f;
             _retry.style.unityFontStyleAndWeight = FontStyle.Bold;
-            _retry.style.color = Color.white;
-            _retry.style.backgroundColor = (Color)new Color32(42, 58, 140, 255);
             Round(_retry, 20f);
             Border(_retry, 0f, Color.clear);
             _errorBox.Add(_retry);
 
             SetText(_title, Strings.T("loading.title"));
+            ApplyFonts();
             ApplyLook();
             ShowProgress();
             _overlay.RegisterCallback<GeometryChangedEvent>(e => ApplySafeArea());
-            Attach();
+            if (preview) AttachPreview();
+            else Attach();
+        }
+
+        // ------------------------------------------------------------------ preview (scripted art shots)
+
+        /// <summary>
+        /// Draws the loading screen over the running HUD, complete at once: the bar at
+        /// <paramref name="progress"/> (0 to 1) with no glide, the step line, and no fade in. It
+        /// takes neither the panel scale nor the root's size (the HUD keeps both), sits on top of
+        /// everything in the document root and catches taps until <see cref="ClosePreview"/>. A null
+        /// <paramref name="logo"/> draws the plain planet. Used by the scripted art shots.
+        /// </summary>
+        public static LoadingScreen OpenPreview(UIDocument document, Texture2D logo, float progress, string stepLine)
+        {
+            var screen = new LoadingScreen(document, logo, true);
+            screen._target = Mathf.Clamp01(progress);
+            screen._shown = screen._target;
+            screen.ShowProgress();
+            screen.SetStep(stepLine);
+            return screen;
+        }
+
+        /// <summary>Takes a preview away at once. Removed is true afterwards.</summary>
+        public void ClosePreview()
+        {
+            Remove();
+        }
+
+        /// <summary>A preview's place in the panel: on top of the document root, nothing else taken.</summary>
+        private void AttachPreview()
+        {
+            _root = _document != null ? _document.rootVisualElement : null;
+            if (_root == null) return;
+            PutOnTop();
+            ApplySafeArea();
         }
 
         // ------------------------------------------------------------------ building blocks
@@ -284,16 +365,207 @@ namespace LongOrbit.Client
             return emblem;
         }
 
-        /// <summary>Colours that follow the high-contrast setting.</summary>
+        /// <summary>A HudSkin colour, or <paramref name="fallback"/> when the skin has none (the kit not there yet).</summary>
+        private static Color SkinColor(Color skin, Color fallback) { return skin.a > 0f ? skin : fallback; }
+
+        private static Color MutedColor() { return SkinColor(HudSkin.TextMid, new Color32(154, 163, 214, 255)); }
+        private static Color ActColor() { return SkinColor(HudSkin.Teal, FillColorFlat); }
+
+        /// <summary>
+        /// The faces: body on the whole overlay, the display face (bold) for the name, the percentage
+        /// and the Retry button. A face that the font files did not provide stays Unity's own, in
+        /// bold as before. Safe to call again: HudFonts re-creates its fonts after a Release (a
+        /// restart of the startup tears the HUD down).
+        /// </summary>
+        private void ApplyFonts()
+        {
+            HudFonts.Init();
+            HudFonts.ApplyBody(_overlay);
+            bool loaded = HudFonts.Loaded;
+            foreach (TextElement e in new TextElement[] { _title, _percent, _retry })
+            {
+                // The bold face carries its own weight: no synthetic bold on top of it.
+                e.style.unityFontStyleAndWeight = loaded ? FontStyle.Normal : FontStyle.Bold;
+                HudFonts.ApplyDisplayBold(e);
+            }
+        }
+
+        /// <summary>
+        /// Colours, glows and bar textures that follow the high-contrast setting: high contrast is flat
+        /// and brighter (no glow, no star dust, no textures), as every HUD skin is under high contrast.
+        /// </summary>
         private void ApplyLook()
         {
+            HudSkin.Init();
             bool contrast = Settings.HighContrast;
-            _step.style.color = contrast ? MutedColorContrast : MutedColor;
+            Color act = ActColor();
+            _step.style.color = contrast ? MutedColorContrast : MutedColor();
             _errorLine.style.color = contrast ? WarnColorContrast : WarnColor;
-            _fill.style.backgroundColor = contrast ? FillColorContrast : FillColor;
-            _track.style.backgroundColor = new Color(1f, 1f, 1f, contrast ? 0.28f : 0.12f);
-            Border(_track, contrast ? 2f : 0f, new Color32(200, 210, 255, 190));
-            Border(_retry, contrast ? 3f : 0f, new Color(1f, 1f, 1f, 0.6f));
+
+            // The wordmark's glow: a soft teal halo, or a tight dark edge under high contrast.
+            _title.style.textShadow = contrast
+                ? new TextShadow { offset = new Vector2(0f, 2f), blurRadius = 2f, color = new Color(0f, 0f, 0f, 0.9f) }
+                : new TextShadow { offset = Vector2.zero, blurRadius = 22f, color = new Color(act.r, act.g, act.b, 0.75f) };
+            _percent.style.textShadow = contrast
+                ? new TextShadow { offset = new Vector2(0f, 2f), blurRadius = 2f, color = new Color(0f, 0f, 0f, 0.9f) }
+                : new TextShadow { offset = Vector2.zero, blurRadius = 10f, color = new Color(act.r, act.g, act.b, 0.45f) };
+
+            // Track: a recessed near-opaque surface with a hairline; under high contrast a light track with a solid edge.
+            Color surface = SkinColor(HudSkin.Surface0, new Color(0.03f, 0.043f, 0.125f, 0.94f));
+            _track.style.backgroundColor = contrast ? new Color(1f, 1f, 1f, 0.28f) : new Color(surface.r, surface.g, surface.b, 1f);
+            Border(_track, contrast ? 3f : 1f, contrast ? new Color32(200, 210, 255, 230) : (Color)SkinColor(HudSkin.Border, new Color32(120, 150, 255, 90)));
+
+            Texture2D fill = contrast ? null : HudSkin.Get(SkinPart.BarFill);
+            Texture2D tip = contrast ? null : HudSkin.Get(SkinPart.BarTip);
+            if (fill != null)
+            {
+                _fill.style.backgroundImage = new StyleBackground(fill);
+                _fill.style.unityBackgroundImageTintColor = act;
+                _fill.style.backgroundColor = Color.clear;
+            }
+            else
+            {
+                _fill.style.backgroundImage = StyleKeyword.None;
+                _fill.style.backgroundColor = contrast ? FillColorContrast : act;
+            }
+            if (tip != null)
+            {
+                _tip.style.backgroundImage = new StyleBackground(tip);
+                _tip.style.unityBackgroundImageTintColor = Color.Lerp(act, Color.white, 0.55f);
+                _tip.style.display = DisplayStyle.Flex;
+            }
+            else
+            {
+                _tip.style.backgroundImage = StyleKeyword.None;
+                _tip.style.display = DisplayStyle.None;
+            }
+
+            // Retry is the screen's one action: teal with dark text, outlined under high contrast.
+            _retry.style.backgroundColor = contrast ? FillColorContrast : act;
+            _retry.style.color = ActTextColor;
+            Border(_retry, contrast ? 3f : 0f, Color.white);
+
+            if (_flatBackdrop != contrast)
+            {
+                _flatBackdrop = contrast;
+                _backdrop.MarkDirtyRepaint();
+            }
+        }
+
+        // ------------------------------------------------------------------ the sky behind it
+
+        private const int BackdropStars = 64, GlowSegments = 28;
+
+        /// <summary>
+        /// The backdrop mesh: a top-to-bottom gradient from the raised surface tone through the
+        /// game's deep indigo to the deepest surface tone; unless high contrast is on, two soft glows
+        /// (teal above the planet, violet low down) and faint fixed stars. Every colour stays well
+        /// below the bright-pixel threshold of the scripted check, which looks for the name, the
+        /// planet and the percentage.
+        /// </summary>
+        private void DrawBackdrop(MeshGenerationContext mgc)
+        {
+            Rect r = _backdrop.contentRect;
+            if (float.IsNaN(r.width) || r.width < 1f || r.height < 1f) return;
+            bool flat = _flatBackdrop;
+            Color top = Opaque(SkinColor(HudSkin.Surface1, new Color(0.078f, 0.102f, 0.267f, 1f)));
+            Color bottom = Opaque(SkinColor(HudSkin.Surface0, new Color(0.031f, 0.043f, 0.125f, 1f)));
+            Color mid = DeepIndigo;
+
+            int glows = flat ? 0 : 2, stars = flat ? 0 : BackdropStars;
+            int vertices = 6 + glows * (GlowSegments + 1) + stars * 4;
+            int indices = 12 + glows * GlowSegments * 3 + stars * 6;
+            MeshWriteData mesh = mgc.Allocate(vertices, indices);
+
+            // Gradient: two bands, top to the indigo at 55%, then down to the deep surface.
+            float y1 = r.yMin + r.height * 0.55f;
+            WriteBand(mesh, 0, r.xMin, r.xMax, r.yMin, y1, top, mid);
+            WriteBand(mesh, 3, r.xMin, r.xMax, y1, r.yMax, mid, bottom);
+            mesh.SetNextIndex(0); mesh.SetNextIndex(1); mesh.SetNextIndex(2);
+            mesh.SetNextIndex(2); mesh.SetNextIndex(3); mesh.SetNextIndex(0);
+            mesh.SetNextIndex(5); mesh.SetNextIndex(0); mesh.SetNextIndex(3);
+            mesh.SetNextIndex(3); mesh.SetNextIndex(4); mesh.SetNextIndex(5);
+            if (flat) return;
+
+            ushort next = 6;
+            Color act = ActColor();
+            float span = Mathf.Max(r.width, r.height);
+            next = WriteGlow(mesh, next, new Vector2(r.center.x, r.yMin + r.height * 0.36f), span * 0.42f, new Color(act.r * 0.5f, act.g * 0.5f, act.b * 0.5f, 0.22f));
+            next = WriteGlow(mesh, next, new Vector2(r.xMin + r.width * 0.2f, r.yMin + r.height * 0.86f), span * 0.38f, new Color(0.36f, 0.22f, 0.62f, 0.2f));
+
+            // Fixed stars from a small hash, so every launch shows the same sky; dim and tiny.
+            for (int i = 0; i < stars; i++)
+            {
+                float x = r.xMin + Hash01(i * 3 + 1) * r.width;
+                float y = r.yMin + Hash01(i * 3 + 2) * r.height;
+                float h = Hash01(i * 3 + 3);
+                float size = 1.5f + h * 2.5f;
+                float level = 0.28f + h * 0.3f;   // at most about 150 of 255
+                var c = new Color(level * 0.9f, level * 0.95f, level, 1f);
+                var c32 = (Color32)c;
+                mesh.SetNextVertex(new Vertex { position = new Vector3(x - size, y + size, Vertex.nearZ), tint = c32 });
+                mesh.SetNextVertex(new Vertex { position = new Vector3(x - size, y - size, Vertex.nearZ), tint = c32 });
+                mesh.SetNextVertex(new Vertex { position = new Vector3(x + size, y - size, Vertex.nearZ), tint = c32 });
+                mesh.SetNextVertex(new Vertex { position = new Vector3(x + size, y + size, Vertex.nearZ), tint = c32 });
+                mesh.SetNextIndex(next); mesh.SetNextIndex((ushort)(next + 1)); mesh.SetNextIndex((ushort)(next + 2));
+                mesh.SetNextIndex((ushort)(next + 2)); mesh.SetNextIndex((ushort)(next + 3)); mesh.SetNextIndex(next);
+                next += 4;
+            }
+        }
+
+        private static Color Opaque(Color c) { return new Color(c.r, c.g, c.b, 1f); }
+
+        /// <summary>
+        /// The gradient's vertices. The first band writes four (0 bottom-left, 1 top-left, 2 top-right,
+        /// 3 bottom-right); the second shares the first one's bottom edge (0 and 3) and adds its own
+        /// bottom edge (4 bottom-right, 5 bottom-left). Same clockwise order as Unity's examples.
+        /// </summary>
+        private static void WriteBand(MeshWriteData mesh, int first, float x0, float x1, float yTop, float yBottom, Color topColor, Color bottomColor)
+        {
+            if (first == 0)
+            {
+                // 0 bottom-left, 1 top-left, 2 top-right, 3 bottom-right
+                mesh.SetNextVertex(new Vertex { position = new Vector3(x0, yBottom, Vertex.nearZ), tint = bottomColor });
+                mesh.SetNextVertex(new Vertex { position = new Vector3(x0, yTop, Vertex.nearZ), tint = topColor });
+                mesh.SetNextVertex(new Vertex { position = new Vector3(x1, yTop, Vertex.nearZ), tint = topColor });
+                mesh.SetNextVertex(new Vertex { position = new Vector3(x1, yBottom, Vertex.nearZ), tint = bottomColor });
+            }
+            else
+            {
+                // The second band shares the first one's bottom edge (vertices 0 and 3): 4 bottom-right, 5 bottom-left.
+                mesh.SetNextVertex(new Vertex { position = new Vector3(x1, yBottom, Vertex.nearZ), tint = bottomColor });
+                mesh.SetNextVertex(new Vertex { position = new Vector3(x0, yBottom, Vertex.nearZ), tint = bottomColor });
+            }
+        }
+
+        /// <summary>A soft round glow: a fan from a tinted centre to a transparent rim.</summary>
+        private static ushort WriteGlow(MeshWriteData mesh, ushort first, Vector2 centre, float radius, Color color)
+        {
+            var rim = new Color(color.r, color.g, color.b, 0f);
+            mesh.SetNextVertex(new Vertex { position = new Vector3(centre.x, centre.y, Vertex.nearZ), tint = color });
+            for (int i = 0; i < GlowSegments; i++)
+            {
+                float a = i * Mathf.PI * 2f / GlowSegments;
+                mesh.SetNextVertex(new Vertex { position = new Vector3(centre.x + Mathf.Cos(a) * radius, centre.y + Mathf.Sin(a) * radius, Vertex.nearZ), tint = rim });
+            }
+            for (int i = 0; i < GlowSegments; i++)
+            {
+                mesh.SetNextIndex(first);
+                mesh.SetNextIndex((ushort)(first + 1 + i));
+                mesh.SetNextIndex((ushort)(first + 1 + (i + 1) % GlowSegments));
+            }
+            return (ushort)(first + 1 + GlowSegments);
+        }
+
+        /// <summary>A fixed pseudo-random number in [0, 1) for star <paramref name="n"/>.</summary>
+        private static float Hash01(int n)
+        {
+            unchecked
+            {
+                uint h = (uint)n * 0x9E3779B1u;
+                h ^= h >> 15; h *= 0x85EBCA77u; h ^= h >> 13; h *= 0xC2B2AE3Du; h ^= h >> 16;
+                return (h & 0xFFFFFF) / 16777216f;
+            }
         }
 
         private void SetText(TextElement element, string text)
@@ -375,12 +647,13 @@ namespace LongOrbit.Client
         /// </summary>
         public void Restart()
         {
-            if (Removed) return;
+            if (Removed || _preview) return;
             _fading = false;
             _overlay.style.opacity = 1f;
             _target = 0f;
             _shown = 0f;
             ShowProgress();
+            ApplyFonts();   // the HUD that was torn down may have released the fonts and the skin
             ApplyLook();
             Attach();
         }
@@ -447,6 +720,7 @@ namespace LongOrbit.Client
             Percent = percent;
             if (percent > PeakPercent) PeakPercent = percent;
             _fill.style.width = Length.Percent(Mathf.Clamp01(_shown) * 100f);
+            _tip.style.left = Length.Percent(Mathf.Clamp01(_shown) * 100f);
             SetText(_percent, Strings.F("loading.percent", percent));
         }
 
@@ -483,6 +757,7 @@ namespace LongOrbit.Client
         public void ShowError(Action retry)
         {
             _onRetry = retry;
+            ApplyFonts();
             SetText(_errorLine, Strings.T("loading.error"));
             SetText(_retry, Strings.T("loading.retry"));
             _errorBox.style.display = DisplayStyle.Flex;
