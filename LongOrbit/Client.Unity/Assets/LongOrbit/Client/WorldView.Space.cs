@@ -335,6 +335,11 @@ namespace LongOrbit.Client
             {
                 var tail = _spaceOrbits[i];
                 if (tail.Line == null) continue;
+                // In a planet close-up the camera sits near the orbit plane, where an orbit ring
+                // seen edge-on reads as a beam across the view: the rings belong to the overview.
+                bool overview = _app.FocusedBody < 0;
+                if (tail.Line.enabled != overview) tail.Line.enabled = overview;
+                if (!overview) continue;
                 Vector3 p;
                 if (tail.Body >= 0)
                 {

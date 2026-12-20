@@ -1069,6 +1069,17 @@ namespace LongOrbit.Client
                     haulerIndex++;
                 }
 
+                // In a planet close-up a ship between the camera and the world fills the foreground
+                // (with its engine glow): show ships only beside or beyond the world.
+                if (visible && _app.FocusedBody >= 0 && _app.Cam != null)
+                {
+                    var focused = FindView(_app.FocusedBody);
+                    if (focused != null)
+                    {
+                        Vector3 eye = _app.Cam.transform.position;
+                        visible = Vector3.Distance(eye, pos) > Vector3.Distance(eye, focused.Root.position) - ViewRadius(focused.Layout) * 0.5f;
+                    }
+                }
                 view.Root.gameObject.SetActive(visible);
                 Vector3 move = pos - view.LastPos;
                 if (move.sqrMagnitude > 1e-7f)
