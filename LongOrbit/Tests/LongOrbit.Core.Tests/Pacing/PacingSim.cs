@@ -151,6 +151,82 @@ namespace LongOrbit.Core.Tests.Pacing
         /// <summary>Bottleneck dumps (2 h, 6 h, days 1, 3 and 10) when requested; null otherwise.</summary>
         public StringBuilder Diagnostics;
 
+        // ------------------------------------------------------------------ the opening (v0.29.0)
+
+        /// <summary>True for a run with the opening schedule (PacingSim.RunOpening).</summary>
+        public bool Opening;
+        /// <summary>{game time in ms, Game.SalesPerTick(), credits, station alloy, alloy sell reserve (whole units, -1 keeps all), Stats.CreditsIncome} read right after the settlement of every check-in of an opening run.</summary>
+        public readonly List<long[]> Sales = new List<long[]>();
+        /// <summary>The first sales rate above zero (internal credits per tick) and when it was seen; R0 of the target curve.</summary>
+        public long R0;
+        public long FirstSaleMs = -1;
+        /// <summary>Check-ins (game time in ms) in which the player bought something: credits invested or a research project started.</summary>
+        public readonly List<long> PurchaseMs = new List<long>();
+        /// <summary>Big moments of an opening run: breakpoint, survey, system, colony, research, station.</summary>
+        public readonly List<PacingEvent> Moments = new List<PacingEvent>();
+        /// <summary>What the opening player bought or started at each check-in of its first two hours ("Extractor 3-5 Kepra", "hauler 2", ...), for the trace.</summary>
+        public readonly List<PacingEvent> Actions = new List<PacingEvent>();
+
+        /// <summary>
+        /// Income multiple at a minute of the opening: the mean sales rate of the check-ins in the
+        /// window ending then, over R0. 0 before the first sale.
+        /// </summary>
+        public double MultipleAt(double minutes, double windowMinutes)
+        {
+            if (R0 <= 0) return 0;
+            double sum = 0;
+            int n = 0;
+            long to = (long)(minutes * 60_000), from = (long)((minutes - windowMinutes) * 60_000);
+            foreach (var s in Sales)
+                if (s[0] > from && s[0] <= to) { sum += s[1]; n++; }
+            return n == 0 ? 0 : sum / n / R0;
+        }
+
+        /// <summary>
+        /// Income multiple at the end of day <paramref name="day"/>: production income (sales, gas,
+        /// no rewards) per second over the six hours around that moment, over R0.
+        /// </summary>
+        public double DayMultiple(int day)
+        {
+            if (R0 <= 0) return 0;
+            double hour = 24.0 * day;
+            long perHour = IncomeBetween(hour - 3, hour + 3);
+            return perHour * (double)Units.Credits / 3600.0 / R0;
+        }
+
+        /// <summary>Median seconds between consecutive purchase check-ins, for gaps ending in (fromMinutes, toMinutes]. -1 with none.</summary>
+        public double MedianPurchaseGap(double fromMinutes, double toMinutes)
+        {
+            var gaps = new List<double>();
+            for (int i = 1; i < PurchaseMs.Count; i++)
+            {
+                long t = PurchaseMs[i];
+                if (t <= fromMinutes * 60_000 || t > toMinutes * 60_000) continue;
+                gaps.Add((t - PurchaseMs[i - 1]) / 1000.0);
+            }
+            if (gaps.Count == 0) return -1;
+            gaps.Sort();
+            int m = gaps.Count / 2;
+            return gaps.Count % 2 == 1 ? gaps[m] : (gaps[m - 1] + gaps[m]) / 2;
+        }
+
+        /// <summary>Longest stretch (minutes) between big moments from <paramref name="fromMinutes"/> to <paramref name="toMinutes"/>, counting both ends.</summary>
+        public double LongestMomentGap(double fromMinutes, double toMinutes, out double startsAt)
+        {
+            double last = fromMinutes, longest = 0;
+            startsAt = fromMinutes;
+            foreach (var e in Moments)
+            {
+                double m = e.AtMs / 60_000.0;
+                if (m < fromMinutes) continue;
+                if (m > toMinutes) break;
+                if (m - last > longest) { longest = m - last; startsAt = last; }
+                last = m;
+            }
+            if (toMinutes - last > longest) { longest = toMinutes - last; startsAt = last; }
+            return longest;
+        }
+
         /// <summary>Every weekly event the player saw, by week (v0.20.0).</summary>
         public readonly SortedDictionary<int, PacingWeek> Weeks = new SortedDictionary<int, PacingWeek>();
 
@@ -421,6 +497,12 @@ namespace LongOrbit.Core.Tests.Pacing
         private readonly HashSet<int> _researchSeen = new HashSet<int>();
         private long _lastCommissionClaimMs = -1;
 
+        /// <summary>The opening player (RunOpening): checks in every few seconds for the first hour and buys several levels at once.</summary>
+        private bool _opening;
+        /// <summary>False for the v0.27 rules' opening player: one level per command and nothing queued, as v0.27 had no x10 / Max.</summary>
+        private bool _multiBuy;
+        private Rng _openRng;
+
         private PacingSim(long seed, PlayerProfile profile, int days, GameConfig config, PacingBot bot)
         {
             _bot = bot;
@@ -432,6 +514,28 @@ namespace LongOrbit.Core.Tests.Pacing
             _scouts = _g.CountScouts();
             _haulers = _g.CountHaulers();
             _station = 1;
+        }
+
+        /// <summary>
+        /// The opening player of the v0.29.0 target curve: the same habits as Run, but for the first
+        /// ten minutes it looks every 1-5 seconds and for the rest of the first hour every 5-15
+        /// seconds (an active new player with the game open), launches the waiting hauler as soon as
+        /// it can (hold to launch), and buys upgrades several levels at a time (x10 / Max, through
+        /// UpgradeLevels and UpgradeHaulerLevels), queueing behind a level under construction; with
+        /// <paramref name="legacyBuying"/> one level per command, as before v0.29.0. From
+        /// the second hour it looks in like <paramref name="profile"/>. Records the sales rate after
+        /// every settlement, the check-ins with a purchase and the big moments (PacingResult).
+        /// </summary>
+        public static PacingResult RunOpening(long seed, int days, PlayerProfile profile = PlayerProfile.Engaged, GameConfig config = null, bool legacyBuying = false)
+        {
+            var sim = new PacingSim(seed, profile, days, config, PacingBot.Current);
+            sim._opening = true;
+            sim._multiBuy = !legacyBuying;
+            sim._openRng = new Rng(Rng.Hash(seed, 0x4F50454E, (long)profile, 2));   // "OPEN"
+            sim._r.Opening = true;
+            sim.Play(days, profile);
+            sim._r.SortEvents();
+            return sim._r;
         }
 
         public static PacingResult Run(long seed, int days, PlayerProfile profile = PlayerProfile.Engaged, GameConfig config = null, bool diagnose = false, PacingBot bot = PacingBot.Current)
@@ -450,8 +554,18 @@ namespace LongOrbit.Core.Tests.Pacing
             var dayStats = new PacingDay { Day = 0 };
             _gap = DayMs / Slots(profile).Length;
             long firstSessionEnd = 2 * Hour;
-            for (long t = 0; t < 20 * Minute; t += 15 * Second) CheckIn(t, dayStats, 15 * Second);
-            for (long t = 20 * Minute; t <= firstSessionEnd; t += 10 * Minute) CheckIn(t, dayStats, 10 * Minute);
+            if (_opening)
+            {
+                long t = 0;
+                while (t < 10 * Minute) { long step = _openRng.Range(1, 6) * Second; CheckIn(t, dayStats, step); t += step; }
+                while (t < Hour) { long step = _openRng.Range(5, 16) * Second; CheckIn(t, dayStats, step); t += step; }
+                for (t = Hour; t <= firstSessionEnd; t += 10 * Minute) CheckIn(t, dayStats, 10 * Minute);
+            }
+            else
+            {
+                for (long t = 0; t < 20 * Minute; t += 15 * Second) CheckIn(t, dayStats, 15 * Second);
+                for (long t = 20 * Minute; t <= firstSessionEnd; t += 10 * Minute) CheckIn(t, dayStats, 10 * Minute);
+            }
 
             for (int day = 0; day < days; day++)
             {
@@ -493,6 +607,16 @@ namespace LongOrbit.Core.Tests.Pacing
             NoteWeek(_g.LastEvent());
             _earnings.Add(new[] { t, _g.CreditsEarnedTotal() });
             _r.Production.Add(new[] { t, _g.State.Stats.CreditsIncome });
+            long invested = _g.State.Stats.CreditsInvested;
+            int started = ResearchStarted();
+            var before = _opening && t <= 2 * Hour ? Holdings() : null;
+            if (_opening && t <= 2 * Hour)
+            {
+                // Read right after the settlement, before any command rebuilds the plan.
+                long sales = _g.SalesPerTick();
+                _r.Sales.Add(new[] { t, sales, _g.State.Credits, _g.State.Station.Alloy, _g.SellReserve(Res.Alloy), _g.State.Stats.CreditsIncome });
+                if (_r.R0 == 0 && sales > 0) { _r.R0 = sales; _r.FirstSaleMs = t; }
+            }
 
             _didSomething = false;
             _away = away;
@@ -503,6 +627,18 @@ namespace LongOrbit.Core.Tests.Pacing
             }
             Leave(abs, away);
             Observe();
+            if (_opening && t <= 2 * Hour)
+            {
+                if (_g.State.Stats.CreditsInvested > invested || ResearchStarted() > started) _r.PurchaseMs.Add(t);
+                NoteMoments(t);
+                var after = Holdings();
+                foreach (var kv in after)
+                {
+                    string old;
+                    if (before.TryGetValue(kv.Key, out old) && old == kv.Value) continue;
+                    _r.Actions.Add(new PacingEvent { AtMs = t, Kind = "action", Label = kv.Key + " " + (old ?? "-") + ">" + kv.Value });
+                }
+            }
             if (_r.Diagnostics != null && _diagnosed < DiagnoseHours.Length && t >= DiagnoseHours[_diagnosed] * Hour) { _diagnosed++; Diagnose(PacingResult.Stamp(t)); }
             return _didSomething;
         }
@@ -598,6 +734,8 @@ namespace LongOrbit.Core.Tests.Pacing
         {
             bool any = false;
             any |= Claims(now);
+            // The opening player holds Launch the moment the hauler is ready (v0.29.0).
+            if (_opening && _g.LaunchableHauler() != null) any |= Did(_g.LaunchFirstHauler(now));
             any |= Research(now);
             ManageAlloy(now);
             any |= Colonies(now);
@@ -1570,7 +1708,10 @@ namespace LongOrbit.Core.Tests.Pacing
             long income = IncomePerHour();
             _waiting = goal == long.MaxValue ? what : what + " " + PacingResult.Short(goal) + (income > 0 ? string.Format(CultureInfo.InvariantCulture, " ({0:0.0}h)", Math.Max(0, goal - _g.State.Credits) / (double)income) : "");
             if (goal == long.MaxValue) return 0;
-            if (goal <= _g.State.Credits + 3 * income) return goal;
+            // The opening player (v0.29.0) holds credits back in its first hour only for a goal within
+            // five minutes of income: with x10 / Max on screen it buys growth rather than save.
+            long horizon = _opening && _now < Hour ? income / 12 : 3 * income;
+            if (goal <= _g.State.Credits + horizon) return goal;
             return 0;
         }
 
@@ -1603,13 +1744,14 @@ namespace LongOrbit.Core.Tests.Pacing
                 Facility pick = null;
                 foreach (var f in c.Facilities)
                 {
-                    if (f.Type != want || f.UpgradeEndMs > 0 || f.Level <= 0) continue;
-                    if (f.Level >= _g.Config.Facilities[f.Type].MaxLevel) continue;
-                    if (pick == null || f.Level < pick.Level) pick = f;
+                    // The opening player queues levels behind one under construction (x10 / Max).
+                    if (f.Type != want || f.Level <= 0 || f.UpgradeEndMs > 0 && !_multiBuy) continue;
+                    if (Paid(f) >= _g.Config.Facilities[f.Type].MaxLevel) continue;
+                    if (pick == null || Paid(f) < Paid(pick)) pick = f;
                 }
                 if (pick == null) continue;
                 var def = _g.Config.Facilities[pick.Type];
-                candidates.Add(new[] { _g.FacilityCostCredits(def, pick.Level + 1), 0, c.Id, pick.Slot, _g.Config.CostAlloy(def, pick.Level + 1) });
+                candidates.Add(new[] { _g.FacilityCostCredits(def, Paid(pick) + 1), 0, c.Id, pick.Slot, _g.Config.CostAlloy(def, Paid(pick) + 1) });
             }
             foreach (var r in _g.State.Routes)
             {
@@ -1646,11 +1788,110 @@ namespace LongOrbit.Core.Tests.Pacing
             foreach (var cand in candidates)
             {
                 if (!Affordable(cand[0], cand[4], reserve)) continue;
-                Err e = cand[1] == 0 ? _g.Upgrade((int)cand[2], (int)cand[3], now) : _g.UpgradeHauler((int)cand[2], now);
+                Err e;
+                if (_multiBuy) e = BuyLevels(cand, reserve, now);
+                else e = cand[1] == 0 ? _g.Upgrade((int)cand[2], (int)cand[3], now) : _g.UpgradeHauler((int)cand[2], now);
                 if (Did(e)) any = true;
             }
             return any;
         }
+
+        /// <summary>The highest level paid for: the level, one under construction and those queued behind it.</summary>
+        private static int Paid(Facility f) { return f.Level + (f.UpgradeEndMs > 0 ? 1 : 0) + f.QueuedLevels; }
+
+        /// <summary>
+        /// The opening player's buy (v0.29.0): as many levels as the credits above the reserve pay
+        /// for, up to ten. With nothing held back that is the Max button (BuyMax), otherwise x1 to x10.
+        /// </summary>
+        private Err BuyLevels(long[] cand, long reserve, long now)
+        {
+            bool facility = cand[1] == 0;
+            int colony = (int)cand[2], slot = (int)cand[3], ship = (int)cand[2];
+            if (reserve <= 0)
+                return facility ? _g.UpgradeLevels(colony, slot, Game.BuyMax, now) : _g.UpgradeHaulerLevels(ship, Game.BuyMax, now);
+            int best = 0;
+            for (int n = 1; n <= 10; n++)
+            {
+                var q = facility ? _g.QuoteFacilityUpgrade(colony, slot, n) : _g.QuoteHaulerUpgrade(ship, n);
+                if (q.Levels < n || !Affordable(q.Credits, q.Alloy, reserve)) break;
+                best = n;
+            }
+            if (best == 0) return Err.InsufficientCredits;
+            return facility ? _g.UpgradeLevels(colony, slot, best, now) : _g.UpgradeHaulerLevels(ship, best, now);
+        }
+
+        /// <summary>What the player owns and has started, by name, for the opening trace's list of actions.</summary>
+        private Dictionary<string, string> Holdings()
+        {
+            var d = new Dictionary<string, string>();
+            var st = _g.State;
+            foreach (var c in st.Colonies)
+                foreach (var f in c.Facilities)
+                    d[_g.BodyName(c.BodyId) + "." + f.Slot + " " + f.Type] = Paid(f).ToString(CultureInfo.InvariantCulture);
+            int h = 0;
+            foreach (var s in st.Ships)
+                if (s.Role == ShipRole.Hauler)
+                {
+                    h++;
+                    var r = _g.FindRouteByShip(s.Id);
+                    d["hauler" + h] = "L" + s.Level + (r == null ? " idle" : " " + (r.FromLoc == 0 ? "station" : _g.LocName(r.FromLoc)) + ">" + (r.ToLoc == 0 ? "station" : _g.LocName(r.ToLoc)) + " " + r.Resource);
+                }
+            d["scouts"] = _g.CountScouts().ToString(CultureInfo.InvariantCulture);
+            d["station"] = _g.StationLevel() + (_g.StationUpgrading() ? "+" : "");
+            var active = _g.ActiveResearch();
+            d["research"] = active != null ? _g.Config.FindResearch(active.Id).Name : "-";
+            d["contract"] = st.ContractIndex.ToString(CultureInfo.InvariantCulture);
+            d["jumps"] = _g.SystemsOpenOrOpening().ToString(CultureInfo.InvariantCulture);
+            foreach (var c in st.Colonies) d[_g.BodyName(c.BodyId) + " tier"] = c.Tier + "/" + c.Focus;
+            return d;
+        }
+
+        private int ResearchStarted()
+        {
+            int n = 0;
+            foreach (var r in _g.State.Research) if (r.Status != ResearchStatus.NotStarted) n++;
+            return n;
+        }
+
+        // ------------------------------------------------------------------ big moments (v0.29.0)
+
+        private long _momentSurveys;
+        private int _momentSystems = 1, _momentColonies, _momentStation = 1;
+        private long _momentResearch;
+        private readonly Dictionary<long, int> _momentLevels = new Dictionary<long, int>();
+        private readonly Dictionary<int, int> _momentHaulers = new Dictionary<int, int>();
+
+        /// <summary>Logs what the opening player would notice as a big moment since the last look.</summary>
+        private void NoteMoments(long t)
+        {
+            var st = _g.State;
+            if (st.Stats.Surveys > _momentSurveys) { _momentSurveys = st.Stats.Surveys; Moment(t, "survey", "world revealed (" + _momentSurveys + ")"); }
+            if (st.Systems.Count > _momentSystems) { _momentSystems = st.Systems.Count; Moment(t, "system", _momentSystems + " systems open"); }
+            if (st.Colonies.Count > _momentColonies) { _momentColonies = st.Colonies.Count; Moment(t, "colony", _momentColonies + " colonies"); }
+            if (_g.CountResearchDone() > _momentResearch) { _momentResearch = _g.CountResearchDone(); Moment(t, "research", _momentResearch + " projects done"); }
+            if (_g.StationLevel() > _momentStation) { _momentStation = _g.StationLevel(); Moment(t, "station", "station level " + _momentStation); }
+            foreach (var c in st.Colonies)
+                foreach (var f in c.Facilities)
+                {
+                    long key = c.Id * 100L + f.Slot;
+                    int seen;
+                    _momentLevels.TryGetValue(key, out seen);
+                    for (int level = seen + 1; level <= f.Level; level++)
+                        if (_g.IsFacilityBreakpoint(f.Type, level)) Moment(t, "breakpoint", Strings.BreakpointName(f.Type, level) + " (" + f.Type + " " + level + ")");
+                    _momentLevels[key] = f.Level;
+                }
+            foreach (var s in st.Ships)
+            {
+                if (s.Role != ShipRole.Hauler) continue;
+                int seen;
+                if (!_momentHaulers.TryGetValue(s.Id, out seen)) seen = 1;
+                for (int level = seen + 1; level <= s.Level; level++)
+                    if (_g.IsHaulerBreakpoint(level)) Moment(t, "breakpoint", Strings.HaulerBreakpointName(level) + " (hauler " + level + ")");
+                _momentHaulers[s.Id] = s.Level;
+            }
+        }
+
+        private void Moment(long t, string kind, string label) { _r.Moments.Add(new PacingEvent { AtMs = t, Kind = kind, Label = label }); }
 
         private bool DataWanted()
         {

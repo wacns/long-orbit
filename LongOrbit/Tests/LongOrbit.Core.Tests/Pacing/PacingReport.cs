@@ -45,6 +45,27 @@ namespace LongOrbit.Core.Tests.Pacing
         }
 
         /// <summary>
+        /// The rules of v0.27.x, before the opening that grabs (v0.29.0): no quick first survey, no
+        /// wait for the first launch and no Autopilot, no breakpoints. The v0.29.0 tuning of the
+        /// definitions is undone too (UndoV029Tuning), so this is the v0.27.1 balance exactly.
+        /// </summary>
+        public static GameConfig V027Config()
+        {
+            var c = GameConfig.CreateDefault();
+            c.FirstSurveySeconds = 0;
+            c.AutopilotDelaySeconds = 0;
+            c.FacilityBreakpoints = new int[0];
+            c.HaulerBreakpoints = new int[0];
+            UndoV029Tuning(c);
+            return c;
+        }
+
+        /// <summary>Puts back the definitions' numbers the v0.29.0 tuning changed (docs/BALANCE.md).</summary>
+        public static void UndoV029Tuning(GameConfig c)
+        {
+        }
+
+        /// <summary>
         /// The rules of v0.23.0, before the build queue: one megaproject stage and one terraforming
         /// stage at a time and nothing behind them, so the current bot plays as the v0.23.0 player did.
         /// </summary>
@@ -155,6 +176,84 @@ namespace LongOrbit.Core.Tests.Pacing
                     w.Flush();
                 }
             }
+        }
+
+        /// <summary>
+        /// The v0.29.0 tuning aid (LONGORBIT_V029_SWEEP = output file): for each variant, the opening
+        /// player's target-curve numbers on five seeds and the 30-day bands (PacingTests.Bands) the
+        /// variant breaks. LONGORBIT_V029_SWEEP_VARIANT runs one variant only.
+        /// </summary>
+        [Fact]
+        public void SweepV029()
+        {
+            string path = Environment.GetEnvironmentVariable("LONGORBIT_V029_SWEEP");
+            if (string.IsNullOrEmpty(path)) return;
+            string only = Environment.GetEnvironmentVariable("LONGORBIT_V029_SWEEP_VARIANT");
+            using (var w = new StreamWriter(path))
+            {
+                foreach (var v in V029Variants())
+                {
+                    if (!string.IsNullOrEmpty(only) && only != v.Item1) continue;
+                    w.WriteLine("== " + v.Item1);
+                    Func<GameConfig> make = () => { var c = GameConfig.CreateDefault(); v.Item2(c); return c; };
+                    w.WriteLine("seed   R0/s   first sale   x1min  x10min  x60min  day1     day7     gap3-10  gap0-60  longest quiet 1-60");
+                    var runs = new PacingResult[5];
+                    long[] seeds = { 2026, 7, 12345, 99, 31337 };
+                    bool legacy = v.Item1 == "v0.27";
+                    System.Threading.Tasks.Parallel.For(0, seeds.Length, i => runs[i] = PacingSim.RunOpening(seeds[i], 8, PlayerProfile.Engaged, make(), legacy));
+                    foreach (var r in runs) w.WriteLine(OpeningTrace.Summary(r));
+                    var all = PacingTests.Runs.For(make);
+                    foreach (var band in PacingTests.Bands)
+                    {
+                        try { band.Item2(all); }
+                        catch (Exception e)
+                        {
+                            string msg = e.Message.Replace("\r", " ").Replace("\n", " ");
+                            // The run's ladders head the message; what failed is at its end.
+                            w.WriteLine("  FAIL " + band.Item1 + ": " + (msg.Length > 260 ? "..." + msg.Substring(msg.Length - 260) : msg));
+                        }
+                    }
+                    foreach (var r in new[] { all.Engaged, all.EngagedOther, all.Casual, all.Daily }) w.Write(Summary(r));
+                    w.WriteLine();
+                    w.Flush();
+                }
+            }
+        }
+
+        /// <summary>The variants SweepV029 compares. Edit while tuning.</summary>
+        public static System.Collections.Generic.List<Tuple<string, Action<GameConfig>>> V029Variants()
+        {
+            return new System.Collections.Generic.List<Tuple<string, Action<GameConfig>>>
+            {
+                Tuple.Create<string, Action<GameConfig>>("current", c => { }),
+                Tuple.Create<string, Action<GameConfig>>("A1", c => { Cheap(c, 1300, 4100, 4, 120); }),
+                Tuple.Create<string, Action<GameConfig>>("A2", c => { Cheap(c, 1300, 4100, 4, 120); Growth(c, 250, 175, 175, 200, 225); }),
+                Tuple.Create<string, Action<GameConfig>>("A3", c => { Cheap(c, 1300, 4100, 4, 120); Growth(c, 100, 50, 50, 50, 50); c.HaulerCapacityGrowthPermille = 100; }),
+                Tuple.Create<string, Action<GameConfig>>("A4", c => { Cheap(c, 1300, 4100, 4, 120); Growth(c, 150, 100, 100, 100, 100); c.HaulerCapacityGrowthPermille = 100; }),
+                Tuple.Create<string, Action<GameConfig>>("v0.27", c => { var o = V027Config(); c.FirstSurveySeconds = o.FirstSurveySeconds; c.AutopilotDelaySeconds = 0; c.FacilityBreakpoints = new int[0]; c.HaulerBreakpoints = new int[0]; UndoV029Tuning(c); }),
+            };
+        }
+
+        /// <summary>Cheaper levels 2-5 (cost growth), the same level 10 (steeper levels 6-10), alloy from a later level, cheaper hauler levels.</summary>
+        public static void Cheap(GameConfig c, int costGrowth, int steep, int alloyFrom, long haulerBase)
+        {
+            foreach (var d in c.Facilities.Values)
+            {
+                d.CostGrowthPermille = costGrowth;
+                if (d.Type != FacilityType.Harvester) d.AlloyFromLevel = alloyFrom;
+            }
+            c.UpgradeSteepGrowthPermille = steep;
+            c.HaulerUpgradeBaseCost = haulerBase;
+        }
+
+        /// <summary>Sets the output growth per level of the generator, extractor, refinery, laboratory and harvester (permille).</summary>
+        public static void Growth(GameConfig c, int generator, int extractor, int refinery, int laboratory, int harvester)
+        {
+            c.Facilities[FacilityType.Generator].OutputGrowthPermille = generator;
+            c.Facilities[FacilityType.Extractor].OutputGrowthPermille = extractor;
+            c.Facilities[FacilityType.Refinery].OutputGrowthPermille = refinery;
+            c.Facilities[FacilityType.Laboratory].OutputGrowthPermille = laboratory;
+            c.Facilities[FacilityType.Harvester].OutputGrowthPermille = harvester;
         }
 
         public static string Summary(PacingResult r)

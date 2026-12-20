@@ -163,10 +163,12 @@ namespace LongOrbit.Core
 
         /// <summary>
         /// Internal credits per tick the economy earns from market sales and gas harvests, as of the
-        /// last tick settled: what sold routes delivered times their price, plus every Gas Harvester.
-        /// No relief grants and no rewards. A route still filling the station up to its reserve
-        /// counts as selling nothing. Read it right after a Settle: a command rebuilds the plan, and
-        /// a route assigned since has moved nothing yet. Used by the pacing simulator (PacingSim).
+        /// last tick settled: what the sold routes (auto-sell on) delivered to the station, at the
+        /// market price, plus every Gas Harvester. No relief grants and no rewards. A delivery kept at
+        /// the station to fill its sell reserve counts at its market value too: it was earned, and
+        /// counting it as nothing would make the rate drop to zero whenever the player keeps alloy
+        /// for a purchase. Read it right after a Settle: a command rebuilds the plan, and a route
+        /// assigned since has moved nothing yet. Used by the pacing simulator (PacingSim).
         /// </summary>
         public long SalesPerTick()
         {
@@ -175,15 +177,7 @@ namespace LongOrbit.Core
             checked
             {
                 foreach (var rp in Plan.Routes)
-                {
-                    if (!rp.Sold || rp.LastMoved <= 0) continue;
-                    if (rp.Reserve > 0)
-                    {
-                        long stock = rp.Resource == Res.Ore ? State.Station.Ore : State.Station.Alloy;
-                        if (stock < rp.Reserve) continue;
-                    }
-                    total += rp.LastMoved * rp.Price;
-                }
+                    if (rp.Sold && rp.LastMoved > 0) total += rp.LastMoved * rp.Price;
                 foreach (var cp in Plan.Colonies) total += cp.HarvestRate;
             }
             return total;
