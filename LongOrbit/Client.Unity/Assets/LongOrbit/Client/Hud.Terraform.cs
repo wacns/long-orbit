@@ -40,6 +40,8 @@ namespace LongOrbit.Client
             var left = Add(head, "row-left grow");
             Text(left, Strings.T("hud.terraform.title"), "h2");
             Text(left, complete ? Strings.T("hud.terraform.complete") : Strings.F("hud.terraform.stages", done, count), "chip");
+            // Stages done as a segmented bar: one part per stage.
+            Bar(card, "bar-good", () => count <= 0 ? 1f : (float)done / count, count);
             Text(card, Strings.F("hud.terraform.intro", Format.Percent(G.Config.TerraformStageBonusPermille)), "sub");
 
             if (!G.HasTerraforming())
@@ -101,8 +103,7 @@ namespace LongOrbit.Client
             {
                 Text(card, Strings.F(stage == count ? "hud.terraform.next_last" : "hud.terraform.next", stage, step, Format.Percent(G.Config.TerraformStageBonusPermille)), "body");
                 long credits = G.TerraformStageCredits(stage), alloy = G.TerraformStageAlloy(stage), data = G.TerraformStageData(stage);
-                string label = Strings.F("hud.terraform.start", stage, Cost(credits, alloy, data), Format.Duration(G.TerraformStageMs(stage)));
-                var button = Btn(card, "terraform-start", label, "btn-amber btn-small", () =>
+                var button = CostButton(card, "terraform-start", Strings.F("hud.terraform.start_title", stage), credits, alloy, data, G.TerraformStageMs(stage), "btn-amber btn-small", () =>
                 {
                     if (_app.Run(G.StartTerraform(colonyId, Now))) _terraformBackInView = true;
                 });
@@ -123,8 +124,7 @@ namespace LongOrbit.Client
             string nextStep = Strings.TerraformStepName(body.Type, TerraformCatalog.StageAttribute(body.Type, nextStage));
             Text(card, Strings.F(nextStage == count ? "hud.terraform.next_last" : "hud.terraform.next", nextStage, nextStep, Format.Percent(G.Config.TerraformStageBonusPermille)), "body");
             long qc = next.Credits, qa = next.Alloy, qd = next.Data;
-            string queueLabel = Strings.F("hud.terraform.queue", nextStage, Cost(qc, qa, qd), Format.Duration(next.EndMs - next.StartMs));
-            var queue = Btn(card, "terraform-queue", queueLabel, "btn-amber btn-small", () =>
+            var queue = CostButton(card, "terraform-queue", Strings.F("hud.terraform.queue_title", nextStage), qc, qa, qd, next.EndMs - next.StartMs, "btn-amber btn-small", () =>
             {
                 if (_app.Run(G.QueueTerraform(colonyId, Now))) _terraformBackInView = true;
             });

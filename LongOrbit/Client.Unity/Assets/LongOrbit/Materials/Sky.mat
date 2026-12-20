@@ -25,12 +25,14 @@ Material:
     m_TexEnvs: []
     m_Ints: []
     m_Floats:
+    - _BandBoost: 3
     - _DustDark: 0.55
     - _Nebula: 1
     - _Octaves: 4
     - _StarAmount: 0.02
     - _StarBright: 0.55
     - _StarDensity: 170
+    - _StarSigmaPx: 0.7
     m_Colors:
     - _Band: {r: 0.94, g: 0.2, b: 0.28, a: 7}
     - _BaseColor: {r: 0.02, g: 0.026, b: 0.09, a: 1}

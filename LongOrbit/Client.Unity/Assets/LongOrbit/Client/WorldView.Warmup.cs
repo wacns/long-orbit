@@ -81,18 +81,24 @@ namespace LongOrbit.Client
             }
             yield return (float)++done / total;
 
-            foreach (var ship in game.State.Ships) MeshFactory.Ship(ship.Role);
+            foreach (var ship in game.State.Ships)
+            {
+                MeshFactory.Ship(ship.Role);
+                MeshFactory.Ship(ship.Role, true);   // the system view draws ships at far detail (WorldView.Hardware)
+            }
             yield return (float)++done / total;
 
-            // Colonies in view: pads, the buildings on them and what moves between them.
-            MeshFactory.Pad(false);
-            MeshFactory.Pad(true);
+            // Colonies in view: pads, the buildings on them and what moves between them, at the far
+            // detail the system view draws them with (WorldView.Hardware). A building going up shows
+            // its tier 1 model; the rest of the hull meshes are made one per frame after Ready.
+            MeshFactory.Pad(false, true);
+            MeshFactory.Pad(true, true);
             foreach (var colony in game.State.Colonies)
             {
                 if (WorldGenerator.SystemOf(colony.BodyId) != app.ViewSystem) continue;
                 foreach (var f in colony.Facilities)
-                    MeshFactory.Facility(f.Level == 0 ? FacilityType.None : f.Type, MeshFactory.FacilityTier(f.Level));
-                MeshFactory.Rover();
+                    MeshFactory.Facility(f.Type, f.Level == 0 ? 1 : MeshFactory.FacilityTier(f.Level), true);
+                MeshFactory.Rover(true);
             }
             yield return 1f;
         }

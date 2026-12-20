@@ -26,8 +26,12 @@ Material:
     m_Ints: []
     m_Floats:
     - _Ambient: 0.3
+    - _BuildCut: -1
+    - _BuildCutWidth: 0.04
     - _Desaturate: 0
     - _Emission: 1.5
+    - _HullDetail: 0
+    - _HullTile: 2
     - _NoiseScale: 5
     - _NoiseStrength: 0.07
     - _RimPower: 3
@@ -35,8 +39,15 @@ Material:
     - _SeamScale: 8
     - _SeamStrength: 0.2
     - _Unlit: 0
+    - _WindowBoost: 1
+    - _WindowCell: 0.06
     m_Colors:
     - _BaseColor: {r: 1, g: 1, b: 1, a: 1}
+    - _BuildCutColor: {r: 0.4, g: 1.6, b: 1.5, a: 1}
+    - _GroundColor: {r: 0.08, g: 0.07, b: 0.06, a: 0}
+    - _GroundPos: {r: 0, g: 0, b: 0, a: 0}
+    - _PaintA: {r: 0.55, g: 0.57, b: 0.6, a: 1}
+    - _PaintB: {r: 0.35, g: 0.37, b: 0.4, a: 1}
     - _RimColor: {r: 0.45, g: 0.7, b: 1, a: 1}
   m_BuildTextureStacks: []
   m_AllowLocking: 1

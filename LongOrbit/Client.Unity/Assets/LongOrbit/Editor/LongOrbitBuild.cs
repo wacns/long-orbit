@@ -95,10 +95,19 @@ namespace LongOrbit.EditorTools
             panel.match = 0f;   // portrait: scale with width
             // The Text size setting multiplies this at run time (Hud.Accessibility) and puts it back on exit.
             panel.scale = 1f;
-            // Text settings stay at Unity's default. This version draws HUD text with the Advanced
-            // Text Generator, which needs a dynamic font (a pre-baked static atlas is rejected) and
-            // is also what Arabic shaping will need in M7.
+            // Text settings stay at Unity's default (no PanelTextSettings asset). The HUD and the
+            // loading screen draw text with the Standard text generator (TextGeneratorType.Standard,
+            // set on their roots; the Advanced one scrambled text now and then), in the game's own
+            // faces: HudFonts turns the shipped TTFs into runtime dynamic SDF font assets and
+            // applies them inline (style.unityFontDefinition), so Release builds that skip Setup get
+            // them too. Arabic shaping (M7) will need the Advanced generator: revisit then.
             panel.textSettings = null;
+            // The generated panel textures (HudSkin: the 64 x 256 shimmer, the 256 x 32 bar fill)
+            // join the dynamic atlas, so they batch with the rest of the HUD. The committed
+            // LongOrbitPanel.asset carries the same value for builds that skip Setup.
+            var atlas = panel.dynamicAtlasSettings;
+            atlas.maxSubTextureSize = 256;
+            panel.dynamicAtlasSettings = atlas;
             AssetDatabase.DeleteAsset(Root + "/UI/LongOrbitFont.asset");
             AssetDatabase.DeleteAsset(Root + "/UI/LongOrbitText.asset");
             EditorUtility.SetDirty(panel);

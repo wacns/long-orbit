@@ -29,12 +29,15 @@ namespace LongOrbit.Client
             public MeshRenderer Model;     // built facility model (level 1+), null otherwise
             public bool Working;           // Model currently uses the pulsing working material
             public bool Orbital;           // a platform circling a gas giant (Root under BodyView.OrbitFrame), not a surface pad
+            public bool HasPad;            // a slab stands here (a building, built or under construction): rovers drive over it
+            public Transform Ring;         // the pulsing ring of an empty buildable site, or null
         }
 
         /// <summary>A colony rover shuttling along a great-circle arc between two built sites.</summary>
         private sealed class RoverView
         {
             public Transform Root;
+            public Transform[] Headlights; // camera-facing sprites at the front
             public Vector3 From, To;       // unit directions in the globe frame, trimmed to the pad edges
             public Vector3 Axis;           // rotation axis of the From -> To arc
             public float TripSec;
@@ -78,6 +81,15 @@ namespace LongOrbit.Client
             public Transform OrbitFrame;   // tilted, non-spinning frame the platforms circle in (unit globe scale), made on first use
             public readonly List<SiteView> Sites = new List<SiteView>();
             public readonly List<RoverView> Rovers = new List<RoverView>();
+            // Hull renderers on this world (slabs, buildings, scaffolds, platforms, rovers) whose
+            // property block is rewritten every frame (WorldView.Hardware), and the colony's paint.
+            public readonly List<HullPart> Parts = new List<HullPart>();
+            public Color PaintA, PaintB;
+            public bool PaintKnown;
+            // Dust aprons under the slabs, dimmed with the colony's daylight (WorldView.Hardware).
+            public readonly List<Renderer> Aprons = new List<Renderer>();
+            public float ApronDay = -1f;   // daylight the aprons were last coloured for; -1 forces it
+            public bool SitesNear;         // sites at full detail (focused or the camera close), else far (WorldView.Hardware)
 
             // Facility state seen on the previous frame, per slot, to spot completed builds.
             public readonly int[] PrevLevel = new int[TrackedSlots];
@@ -96,10 +108,21 @@ namespace LongOrbit.Client
             public Vector3 LastPos;
             public LineRenderer Line;
             public TrailState Trail;
+            public MeshRenderer Hull;
+            public MeshFilter Filter;
+            public ShipRole Role;
+            public bool Far;               // drawn with the far-detail mesh (WorldView.Hardware)
+            public Color PaintA, PaintB;   // this ship's paint (WorldView.Hardware)
+            public List<EngineFx> Engines;
+            public float Speed;            // smoothed world units per second, for the plume length
         }
 
         public const float StationOrbit = 2.5f;
-        public const float SiteScale = 0.42f;
+        /// <summary>
+        /// Site size in unit-globe units (v0.27.0: 0.3, was 0.42). With the close-up camera the
+        /// buildings still read larger on screen than before, while the world reads as huge.
+        /// </summary>
+        public const float SiteScale = 0.3f;
 
         // Sizes and distances are illustrative, not to scale: worlds are drawn larger and orbits
         // pushed outward so everything stays readable and tappable on a phone.
@@ -119,14 +142,17 @@ namespace LongOrbit.Client
         private int _builtSystem = -1;
         private long _builtSeed;
         private Material _lineMat, _shipMat, _siteMat, _siteWorkMat;
+        /// <summary>Angle of the ring sites (slots 1-4) from the colony centre, and of the outer site (slot 5): the v0.26.0 layout (34 and 60 degrees) scaled with SiteScale.</summary>
+        private const float RingSpread = 24f * Mathf.Deg2Rad, OuterSpread = 43f * Mathf.Deg2Rad;
         private Color _sunColor = Color.white;
 
         // Colony life: rovers, completion flashes and the working glow. Tunables are in one place.
-        private const float RoverScale = 0.7f;          // rover size relative to SiteScale (rover mesh is 0.25 long)
-        private const float RoverPark = 0.235f;         // radians from a site centre (unit globe) where rovers stop: just off the pad rim
+        private const float RoverScale = 1.26f;         // rover size relative to SiteScale (rover mesh is 0.25 long); 1.8x the v0.26.0 0.7
+        private const float RoverPark = 0.19f;          // radians from a site centre (unit globe) where rovers stop: just off the pad rim (0.15)
         private const float RoverPause = 1.0f;          // seconds parked at each end
         private const float RoverTripMin = 6f, RoverTripMax = 10f;
-        private const float RoverClearance = 0.27f;     // radians a route keeps from other buildings
+        private const float RoverTripShort = 0.07f, RoverTripLong = 0.36f;   // driven radians that get the shortest and longest trip times
+        private const float RoverClearance = 0.2f;      // radians a route keeps from other buildings
         private const float PulseSeconds = 1.2f;
         private const float PulseStartRadius = 0.2f, PulseEndRadius = 0.85f;   // times SiteScale, unit globe
         private const float PulseIntensity = 2.4f;
@@ -163,8 +189,10 @@ namespace LongOrbit.Client
             _siteMat.SetFloat("_Ambient", 0.5f);
             _siteMat.SetFloat("_RimStrength", 0.25f);
             _siteMat.SetFloat("_Emission", 2.0f);
+            InitHullMaterials();   // WorldView.Hardware: the hull path, its tiling, windows and construction cut
             // Shared by every producing building; only its emission strength breathes over time.
             _siteWorkMat = new Material(_siteMat);
+            ApplyHullProfile(true);
 
             _stars = BuildStarField();   // WorldView.Space
             InitSky();
@@ -275,14 +303,15 @@ namespace LongOrbit.Client
 
             if (_builtSystem == 0)
             {
-                var stationMat = new Material(_shipMat);
-                _stationTier = MeshFactory.StationTier(game.StationLevel());
+                var stationMat = NewStationMaterial();   // WorldView.Hardware
+                _stationTier = StationTierShown(game);
                 var stationObject = NewObject("Station", _root, MeshFactory.Station(_stationTier), stationMat);
                 _station = stationObject.transform;
                 _stationFilter = stationObject.GetComponent<MeshFilter>();
                 _station.localScale = Vector3.one * 0.42f;
                 _stationScaffold = NewObject("Scaffold", _station, MeshFactory.StationScaffold(), stationMat);
                 _stationScaffold.SetActive(game.StationUpgrading());
+                ApplyStationBlocks();   // WorldView.Hardware: the station's paint
                 BuildOrbitLine("Orbit Station", 0.03f, new Color(0.35f, 0.95f, 0.9f, 0.14f), 64, StationOrbit);   // WorldView.Space
             }
 
@@ -375,6 +404,7 @@ namespace LongOrbit.Client
         {
             if (_app == null || _app.Game == null) return;
             if (_systemHeld) return;   // startup only, one frame: see HoldSystem
+            PrebakeHullMeshes();       // WorldView.Hardware: one hull mesh per frame after Ready
             if (UpdateViewMode()) { UpdateGalaxy(); return; }
             if (_builtSystem != _app.ViewSystem || _builtSeed != _app.Game.State.UniverseSeed) Rebuild();
             else UpdateWorld(false);
@@ -407,6 +437,8 @@ namespace LongOrbit.Client
             double workPhase = (nowMs % (long)(WorkPulseSeconds * 1000f)) / (WorkPulseSeconds * 1000.0);
             float swing = Settings.ReducedMotion ? 0f : WorkEmissionSwing * Mathf.Sin((float)(workPhase * System.Math.PI * 2.0));   // reduced motion: steady glow
             _siteWorkMat.SetFloat(EmissionId, WorkEmissionBase + swing);
+            ApplyHullProfile(false);   // WorldView.Hardware: follows the art and quality settings
+            UpdateSiteRings();
 
             foreach (var bv in _bodies)
             {
@@ -431,9 +463,11 @@ namespace LongOrbit.Client
                 // Platforms in orbit have no night-side cities to light.
                 UpdateCityLights(bv, bv.Orbital ? null : colony);
                 DetectCompletions(bv, game, colony, allowFlash, nowMs);
+                UpdateSiteDetail(bv, cam);   // WorldView.Hardware: full or far detail for the sites
                 UpdateSites(bv, game);
                 PlacePlatforms(bv, seconds);
                 UpdateColonyLife(bv, game, colony, nowMs);
+                UpdateHullBlocks(bv, nowMs);   // WorldView.Hardware: paint, ground light, night windows, construction cut
                 AddBodyLabels(bv, state, game);
             }
             UpdatePulses(nowMs);
@@ -458,7 +492,7 @@ namespace LongOrbit.Client
         /// <summary>Swaps the station model when its level reaches a new look, and shows the scaffold while it upgrades.</summary>
         private void UpdateStationLook(Game game)
         {
-            int tier = MeshFactory.StationTier(game.StationLevel());
+            int tier = StationTierShown(game);
             if (tier != _stationTier && _stationFilter != null)
             {
                 _stationTier = tier;
@@ -466,6 +500,12 @@ namespace LongOrbit.Client
             }
             bool upgrading = game.StationUpgrading();
             if (_stationScaffold != null && _stationScaffold.activeSelf != upgrading) _stationScaffold.SetActive(upgrading);
+        }
+
+        /// <summary>The station tier drawn: its level's, unless a scripted art shot asked for another (ShowStationTier).</summary>
+        private int StationTierShown(Game game)
+        {
+            return _stationTierOverride > 0 ? _stationTierOverride : MeshFactory.StationTier(game.StationLevel());
         }
 
         /// <summary>World position of the command station, or zero when the home system is not shown.</summary>
@@ -483,7 +523,8 @@ namespace LongOrbit.Client
                 var body = game.FindBody(bv.Layout.Id);
                 // A terraformed world has one more site than it was generated with (v0.21.0).
                 int count = bv.Orbital ? game.SiteCount(body) : game.ColonySites(colony);
-                signature = (bv.Orbital ? "o" : "") + colony.Tier + "/" + count;
+                // Full detail on the focused world or close to the camera, far detail in the system view (WorldView.Hardware).
+                signature = (bv.Orbital ? "o" : "") + (SiteFar(bv) ? "f" : "n") + colony.Tier + "/" + count;
                 for (int s = 0; s < count; s++)
                 {
                     var f = game.FindFacility(colony, s);
@@ -498,11 +539,19 @@ namespace LongOrbit.Client
             bv.Sites.Clear();
             foreach (var rover in bv.Rovers) Destroy(rover.Root.gameObject);
             bv.Rovers.Clear();
-            if (colony == null) return;
+            bv.Parts.Clear();
+            bv.Aprons.Clear();
+            bv.ApronDay = -1f;
+            if (colony == null) { WriteSiteData(bv); return; }
 
             var state = game.FindBody(bv.Layout.Id);
             int unlocked = game.UnlockedSlots(colony);
-            if (bv.Orbital) { BuildPlatforms(bv, game, colony, game.SiteCount(state), unlocked); return; }
+            if (bv.Orbital)
+            {
+                BuildPlatforms(bv, game, colony, game.SiteCount(state), unlocked);
+                WriteSiteData(bv);
+                return;
+            }
             int sites = game.ColonySites(colony);
             for (int s = 0; s < sites; s++)
             {
@@ -516,28 +565,23 @@ namespace LongOrbit.Client
                 site.Root.localRotation = Quaternion.FromToRotation(Vector3.up, dir);
                 site.Root.localScale = Vector3.one * SiteScale;
 
-                bool locked = s >= unlocked;
-                NewObject("Pad", site.Root, MeshFactory.Pad(locked), _siteMat);
+                // WorldView.Hardware: survey stakes on a locked site, a slab and dust apron under a
+                // building, a pulsing ring on an empty site; the building (or its construction) on top.
                 var f = game.FindFacility(colony, s);
-                if (f != null)
-                {
-                    var model = NewObject("Model", site.Root, MeshFactory.Facility(f.Level == 0 ? FacilityType.None : f.Type, MeshFactory.FacilityTier(f.Level)), _siteMat);
-                    model.transform.localPosition = new Vector3(0, 0.05f, 0);
-                    model.transform.localScale = Vector3.one * 0.82f;
-                    // An upgrade in progress shows the current tier wrapped in scaffolding.
-                    if (f.Level > 0 && f.UpgradeEndMs > 0)
-                        NewObject("Scaffold", model.transform, MeshFactory.UpgradeScaffold(), _siteMat);
-                    if (f.Level > 0) site.Model = model.GetComponent<MeshRenderer>();
-                }
+                AddSiteBase(bv, site, s >= unlocked, f != null);
+                if (f != null) AddSiteModel(bv, site, game, f);
                 bv.Sites.Add(site);
             }
             BuildRovers(bv, game, colony);
+            WriteSiteData(bv);   // WorldView.Hardware: footprints for the planet's contact shadows
         }
 
         /// <summary>
         /// Direction of a building site in the globe frame: slot 0 at the colony centre, slots 1-4 in
         /// a ring round it, and slot 5 (the site a terraformed ocean world opens, v0.21.0) further out
         /// to the east, clear of the ring. A terraformed world of four sites opens slot 4, in the ring.
+        /// The spreads shrank with SiteScale in v0.27.0, so the close-up camera, looking across the
+        /// ground, sees every ring site above the horizon whichever way it faces.
         /// </summary>
         private static Vector3 SlotDir(Vector3 c, int s)
         {
@@ -546,12 +590,11 @@ namespace LongOrbit.Client
             Vector3 north = Vector3.Cross(c, east).normalized;
             if (s >= 5)
             {
-                float outer = 60f * Mathf.Deg2Rad, b = (s - 5) * Mathf.PI * 0.5f;
-                return (c * Mathf.Cos(outer) + (east * Mathf.Cos(b) + north * Mathf.Sin(b)) * Mathf.Sin(outer)).normalized;
+                float b = (s - 5) * Mathf.PI * 0.5f;
+                return (c * Mathf.Cos(OuterSpread) + (east * Mathf.Cos(b) + north * Mathf.Sin(b)) * Mathf.Sin(OuterSpread)).normalized;
             }
             float a = Mathf.PI * 0.5f * (s - 1) + Mathf.PI * 0.25f;
-            float spread = 34f * Mathf.Deg2Rad;
-            return (c * Mathf.Cos(spread) + (east * Mathf.Cos(a) + north * Mathf.Sin(a)) * Mathf.Sin(spread)).normalized;
+            return (c * Mathf.Cos(RingSpread) + (east * Mathf.Cos(a) + north * Mathf.Sin(a)) * Mathf.Sin(RingSpread)).normalized;
         }
 
         // ------------------------------------------------------------------ colony life
@@ -708,12 +751,14 @@ namespace LongOrbit.Client
                 From = Vector3.Slerp(a, b, trim).normalized,
                 To = Vector3.Slerp(a, b, 1f - trim).normalized,
                 Axis = Vector3.Cross(a, b).normalized,
-                TripSec = Mathf.Lerp(RoverTripMin, RoverTripMax, Mathf.InverseLerp(0.1f, 0.5f, angle - 2f * park)),
+                TripSec = Mathf.Lerp(RoverTripMin, RoverTripMax, Mathf.InverseLerp(RoverTripShort, RoverTripLong, angle - 2f * park)),
             };
             long period = (long)((rv.TripSec + RoverPause) * 2000f);
             rv.OffsetMs = ((long)colony.Id * 7919L + index * 3371L + index * period / 3) % period;
-            rv.Root = NewObject("Rover " + index, bv.Globe, MeshFactory.Rover(), _siteMat).transform;
+            rv.Root = NewObject("Rover " + index, bv.Globe, MeshFactory.Rover(SiteFar(bv)), _siteMat).transform;
             rv.Root.localScale = Vector3.one * (SiteScale * RoverScale);
+            rv.Headlights = AddHeadlights(rv.Root, HeadlightMat());   // WorldView.Hardware
+            bv.Parts.Add(new HullPart { Renderer = rv.Root.GetComponent<MeshRenderer>() });
             bv.Rovers.Add(rv);
         }
 
@@ -790,6 +835,8 @@ namespace LongOrbit.Client
             rv.Root.localPosition = p * Mathf.Max(GroundRadius(bv, p), Vector3.Dot(mid, p));
             Vector3 body = nose - tail;
             rv.Root.localRotation = body.sqrMagnitude > 1e-10f ? Quaternion.LookRotation(body, look * Vector3.up) : look;
+            if (rv.Headlights != null && _app.Cam != null)
+                foreach (var light in rv.Headlights) light.rotation = _app.Cam.transform.rotation;
         }
 
         /// <summary>Distance from the globe centre to the drivable ground along a unit direction: terrain or pad top.</summary>
@@ -799,6 +846,7 @@ namespace LongOrbit.Client
             float best = ground;
             foreach (var site in bv.Sites)
             {
+                if (!site.HasPad) continue;   // an empty or locked site has no slab to drive over
                 float d = Vector3.Dot(dir, site.LocalDir);
                 if (d <= PadBaseCos) continue;
                 // The pad top is a plane tangent to the globe, so it stands higher above the ground
@@ -894,6 +942,13 @@ namespace LongOrbit.Client
             view.Root = NewObject("Ship " + ship.Id, _root, MeshFactory.Ship(ship.Role), _shipMat).transform;
             view.Root.localScale = Vector3.one * (ship.Role == ShipRole.Scout ? 0.46f : ship.Role == ShipRole.Research ? 0.5f : 0.52f);
             view.Trail = NewShipTrail(view.Root, ship.Role);
+            // WorldView.Hardware: this ship's paint and its engine flares, streaks and plumes.
+            view.Hull = view.Root.GetComponent<MeshRenderer>();
+            view.Filter = view.Root.GetComponent<MeshFilter>();
+            view.Role = ship.Role;
+            ShipPaint(ship.Id, out view.PaintA, out view.PaintB);
+            int role = (int)ship.Role;
+            view.Engines = AddEngines(view.Root, ship.Role, FlareMat(role), StreakMat(role), PlumeMat(role));
             if (ship.Role == ShipRole.Hauler)
             {
                 view.Line = NewLine("Route " + ship.Id, _root, 0.045f, Color.white, false);
@@ -991,6 +1046,9 @@ namespace LongOrbit.Client
                 view.Root.position = pos;
                 view.LastPos = pos;
                 TickTrail(view.Trail, visible, engines, move, ship.Id);
+                TickEngines(view, visible && engines, move, _app.Cam);   // WorldView.Hardware
+                if (visible) UpdateShipDetail(view, _app.Cam);          // WorldView.Hardware
+                if (visible) UpdateShipBlock(view);
             }
         }
 
@@ -1038,6 +1096,10 @@ namespace LongOrbit.Client
         /// <summary>Re-aims the camera when entering or leaving the planet close-up.</summary>
         public void OnFocusChanged()
         {
+            // Every framing but the colony close-up uses the rig's world-up angles (the galaxy map,
+            // the introduction and the scripted shots write them directly).
+            _app.Rig.Surface = false;
+            _surfaceBody = -1;
             if (_app.GalaxyOpen)
             {
                 UpdateViewMode();
@@ -1074,11 +1136,9 @@ namespace LongOrbit.Client
                 rig.Pitch = PlatformViewPitch(view);
                 return;
             }
-            // Look straight at the colony site cluster, in the planet's own (spinning) frame.
-            Vector3 d = view.ColonyDir;
-            rig.Yaw = Mathf.Atan2(-d.x, -d.z) * Mathf.Rad2Deg;
-            // Look across the surface rather than straight down, so buildings show their sides.
-            rig.Pitch = Mathf.Asin(Mathf.Clamp(d.y, -1f, 1f)) * Mathf.Rad2Deg - 6f;
+            // The colony close-up (v0.27.0, WorldView.Hardware): a low three-quarter view across the
+            // ground at the site cluster, turning with the planet; pinching out reaches the whole globe.
+            FrameSurface(view);
         }
 
         /// <summary>
@@ -1096,6 +1156,13 @@ namespace LongOrbit.Client
         {
             var view = FindView(_app.FocusedBody);
             if (view == null) return;
+            // The colony close-up follows its own target and the HUD's free band (WorldView.Hardware);
+            // nothing here touches the rig outside a focused world.
+            if (_app.Rig.Surface && _surfaceBody == view.Layout.Id && !view.Orbital)
+            {
+                UpdateSurfaceCamera(view);
+                return;
+            }
             _app.Rig.Target = view.Root.position;
             // The surface turns with the globe; orbital platforms circle in a frame that does not spin.
             _app.Rig.FrameYaw = view.Orbital ? 0f : view.Globe.localRotation.eulerAngles.y;

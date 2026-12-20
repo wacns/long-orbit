@@ -22,18 +22,36 @@ Material:
   m_LockedProperties: 
   m_SavedProperties:
     serializedVersion: 3
-    m_TexEnvs: []
+    m_TexEnvs:
+    - _BiomeLut:
+        m_Texture: {fileID: 0}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _BlackbodyLut:
+        m_Texture: {fileID: 0}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _PlanetCube:
+        m_Texture: {fileID: 0}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _Airless: 0
     - _Ambient: 0.22
+    - _BakeMode: 0
+    - _Baked: 0
     - _BandFreq: 9
     - _Banding: 0
     - _CityLights: 0
     - _Desaturate: 0
     - _EmitLevel: 0
     - _EmitStrength: 0
+    - _GlintRoughness: 0.12
     - _Gloss: 1
+    - _PlanetCubeSize: 128
     - _PoleStart: 1.01
+    - _ReliefStrength: 1
     - _RimPower: 3
     - _RimStrength: 0.6
     - _Scale: 1.8
@@ -55,7 +73,11 @@ Material:
     - _CrackColor: {r: 1, g: 0.47999996, b: 0.11999995, a: 1}
     - _Cracks: {r: 0, g: 3, b: 0.02, a: 0}
     - _Craters: {r: 0, g: 5, b: 0.3, a: 0.2}
+    - _DetailFrame: {r: 0, g: 0, b: 0, a: 1}
+    - _DetailLayers: {r: 0, g: 4, b: 80, a: 0}
     - _Dunes: {r: 0, g: 18, b: 5, a: 0}
+    - _GasWind: {r: 0, g: 0, b: 0, a: 0}
+    - _LutTemp: {r: 0, g: 1, b: 0.15, a: 0}
     - _PoleColor: {r: 1, g: 1, b: 1, a: 1}
     - _RimColor: {r: 0.5, g: 0.7, b: 1, a: 1}
     - _Seed: {r: 0, g: 0, b: 0, a: 0}

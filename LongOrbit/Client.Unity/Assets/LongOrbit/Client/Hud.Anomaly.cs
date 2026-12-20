@@ -61,8 +61,8 @@ namespace LongOrbit.Client
                         detail += "  " + Strings.F("hud.anomaly.no_colony", G.BodyName(a.BodyId));
                     if (outcomes[i - 1] == AnomalyOutcome.Coordinates && !G.CoordinatesUsable(a.Sector))
                         detail += "  " + Strings.F("hud.anomaly.no_jump_left", a.Sector + 1);
-                    Option(sheet, "anomaly-choose-" + choice, Strings.AnomalyResultName(a.Kind, choice), detail, i == 1 ? "btn-gold" : "btn-primary",
-                        () => _app.Run(G.ChooseAnomalyOutcome(id, choice, Now), Sfx.Reward));
+                    Option(sheet, "anomaly-choose-" + choice, IconId.Anomaly, Strings.AnomalyResultName(a.Kind, choice), 0, 0, 0, 0, detail, null, i == 1 ? "btn-gold" : "btn-primary",
+                        () => { if (_app.Run(G.ChooseAnomalyOutcome(id, choice, Now), Sfx.Reward) && !Still) HudMotion.Flare(_resbar, HudSkin.Gold); });
                 }
                 return;
             }
@@ -105,7 +105,7 @@ namespace LongOrbit.Client
                 Btn(sheet, "anomaly-open-fleet", Strings.T("hud.anomaly.open_fleet"), "btn-ghost btn-small", () => _app.SetTab(Tab.Fleet));
                 return;
             }
-            var analyse = Btn(sheet, "anomaly-analyse-" + id, Strings.F("hud.anomaly.analyse", Strings.F("hud.cost.data", Format.Compact(data, 1)), Format.Duration(ms)), "btn-primary",
+            var analyse = CostButton(sheet, "anomaly-analyse-" + id, Strings.T("hud.anomaly.analyse_title"), 0, 0, data, ms, "btn-primary",
                 () => _app.Run(G.StartAnalysis(id, Now), Sfx.Launch));
             EnableWhen(analyse, () => G.IdleResearchVessel() != null && CanPay(0, 0, data));
             ReasonLine(sheet, () => G.IdleResearchVessel() == null ? Strings.T("hud.anomaly.vessels_busy") : NeedText(0, 0, data));
@@ -143,7 +143,7 @@ namespace LongOrbit.Client
             }
             if (G.CountResearchVessels() >= G.MaxResearchVessels()) return;
             long credits = G.ResearchVesselBuyCredits(), alloy = G.ResearchVesselBuyAlloy();
-            var buy = Btn(sheet, "vessel-buy", Strings.F("hud.fleet.buy_vessel", Cost(credits, alloy, 0)), "btn-amber", () => _app.Run(G.BuyResearchVessel(Now)));
+            var buy = CostButton(sheet, "vessel-buy", Strings.T("hud.fleet.buy_vessel_title"), credits, alloy, 0, 0, "btn-amber", () => _app.Run(G.BuyResearchVessel(Now)));
             EnableWhen(buy, () => CanPay(credits, alloy, 0));
             PayReason(sheet, credits, alloy, 0);
         }

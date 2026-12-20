@@ -63,17 +63,12 @@ namespace LongOrbit.Client
                 site.Root.localScale = Vector3.one * PlatformScale;
 
                 bool locked = s >= unlocked;
-                NewObject("Deck", site.Root, MeshFactory.OrbitalPlatform(locked), _siteMat);
+                var deck = NewObject("Deck", site.Root, MeshFactory.OrbitalPlatform(locked, SiteFar(bv)), _siteMat);
+                bv.Parts.Add(new HullPart { Renderer = deck.GetComponent<MeshRenderer>() });   // paint and night windows (WorldView.Hardware)
                 var f = game.FindFacility(colony, s);
-                if (f != null)
-                {
-                    var model = NewObject("Model", site.Root, MeshFactory.Facility(f.Level == 0 ? FacilityType.None : f.Type, MeshFactory.FacilityTier(f.Level)), _siteMat);
-                    model.transform.localPosition = new Vector3(0, 0.05f, 0);
-                    model.transform.localScale = Vector3.one * 0.82f;
-                    if (f.Level > 0 && f.UpgradeEndMs > 0)
-                        NewObject("Scaffold", model.transform, MeshFactory.UpgradeScaffold(), _siteMat);
-                    if (f.Level > 0) site.Model = model.GetComponent<MeshRenderer>();
-                }
+                // The facility stands on the deck (top at y = 0.07, as on a surface slab), revealed
+                // from the ground up while it is first built (WorldView.Hardware).
+                if (f != null) AddSiteModel(bv, site, game, f);
                 bv.Sites.Add(site);
             }
             // No rovers: there is no ground to drive on.
