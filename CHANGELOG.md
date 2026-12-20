@@ -3,6 +3,16 @@
 Every release is listed here, newest first. The text under a version heading becomes that
 release's notes on GitHub.
 
+## v0.17.0 - 2026-12-20
+
+A face for the home screen.
+
+### What's Changed
+
+- Frontier has its own app icon: a ringed gas giant with a scout in orbit on the deep-indigo nebula, rendered from the game's own planets and ships.
+- On Android the icon is an adaptive icon, so it fits your launcher's shape and moves with it.
+- The splash screen shows the same planet on the game's indigo before the game opens.
+
 ## v0.16.0 - 2026-12-20
 
 Megaprojects: great works for the late game.
