@@ -38,8 +38,8 @@ versions.
   carry orbital platforms. Every facility upgrades through ten levels.
 - **Haul and trade:** haulers run routes between colonies and the station. The station sells what
   you don't keep and grows through ten levels.
-- **Research:** a 23-project tree across propulsion, industry and development.
-- **Goals:** sixteen contracts teach the game, endless commissions follow, and 38 milestones mark
+- **Research:** a 24-project tree across propulsion, industry and development.
+- **Goals:** sixteen contracts teach the game, endless commissions follow, and 40 milestones mark
   the way. Weekly events set goals scaled to your own empire.
 - **Late game:** six five-stage megaprojects at the home star, and anomalies to analyse with research
   vessels. You choose each anomaly's result, with the numbers shown before you pick.
