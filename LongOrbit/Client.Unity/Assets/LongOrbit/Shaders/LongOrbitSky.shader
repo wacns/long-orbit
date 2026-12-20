@@ -8,7 +8,7 @@
 // into a dash. Gaussian cores of sigma _StarSigmaPx screen pixels (measured from fwidth of the
 // view direction), power-law magnitudes, blackbody colours from the global _LO_BlackbodyLut, 3x
 // _BandBoost density inside the _Band great circle, a twinkle of at most 3% (x _LO_MotionScale)
-// and a small dither. Stars in a face's outermost cells are dropped, so none spills over a seam.
+// and a small dither. Stars in a face's outermost cells sit 3 sigma (at most 0.45 cell) inside it, so none spills over a seam.
 // COST (baked): 1 cube fetch + 1 LUT fetch + 9 cells of about 25 instructions (hash and
 // tests) + about 30 more for each cell that holds a star (12% of cells, 36% in the band):
 // about 300 instructions on average, 540 at worst, against 720 (High) / 400 (Low) for the
@@ -143,6 +143,9 @@ Shader "LongOrbit/Sky"
                 float area = (1.0 + uv2.x) * (1.0 + uv2.y) * rsqrt(pow(1.0 + uv2.x + uv2.y, 3.0));
                 float share = saturate(_StarAmount * 6.0) * (1.0 + (max(_BandBoost, 1.0) - 1.0) * band) * area;
 
+                // Stars in a face's outermost cells are kept 3 sigma (0.15..0.45 cell) off the face's
+                // edge, so none is cut by the seam and the edge cells are not left empty.
+                float edgeInset = clamp(3.0 * sigma, 0.15, 0.45);
                 float salt = face * 97.0 + _LO_SkySeed * 613.0 + _Seed.x * 3.1 + _Seed.y * 0.37;
                 float twinkleTime = _Time.y * _LO_MotionScale;
                 float lum = 0.0;
@@ -152,12 +155,15 @@ Shader "LongOrbit/Sky"
                 {
                     float2 c = cell + float2(x, y);
                     float4 h = LOSHash43(float3(c, salt));
-                    // No star in a face's outermost cells: every star stays inside its own face.
-                    float inside = step(0.5, c.x) * step(c.x, cellsPerFace - 1.5) * step(0.5, c.y) * step(c.y, cellsPerFace - 1.5);
+                    // Only the face's own cells (not the neighbours past its edge, -1 and cellsPerFace):
+                    // every star stays inside its own face.
+                    float inside = step(-0.5, c.x) * step(c.x, cellsPerFace - 0.5) * step(-0.5, c.y) * step(c.y, cellsPerFace - 0.5);
                     // Most cells are empty (and neighbouring pixels share cells), so the rest is skipped.
                     [branch] if (h.x < share && inside > 0.5)
                     {
-                        float2 o = g - (c + 0.15 + 0.7 * h.yz);
+                        float2 edge = 1.0 - step(0.5, c) * step(c, cellsPerFace - 1.5);   // 1 on an outermost row/column
+                        float2 inset = lerp(float2(0.15, 0.15), float2(edgeInset, edgeInset), edge);
+                        float2 o = g - (c + inset + (1.0 - 2.0 * inset) * h.yz);
                         // Power law: N(>L) ~ L^-1.5, from 0.05 (barely there) up to 3, before _StarBright.
                         float L = min(0.05 * pow(max(h.w, 1e-4), -0.6667), 3.0);
                         float tw = 1.0 + 0.03 * sin(twinkleTime * (1.3 + 2.1 * frac(h.w * 7.31)) + h.w * 40.0);

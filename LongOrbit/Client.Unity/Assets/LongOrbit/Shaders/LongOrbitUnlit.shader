@@ -1,9 +1,10 @@
 // Unlit vertex-colour shader with configurable blending. Used for the star, glows, the star
 // field, orbit lines, route lines, selection rings and engine trails. _Soft > 0 fades a quad into a
 // soft disc. _EdgeSoft > 0 anti-aliases a line or trail across its width (uv.y 0 and 1): the
-// alpha ramps from each long edge over max(_EdgeSoft, one pixel) of the half-width, measured with
-// fwidth, so 1 is the old soft triangle profile, a small value a crisp line with a one-pixel
-// analytic edge, and 0 leaves the line as it was. _MainTex (white by default, so it changes
+// alpha ramps from each long edge (half covered on the edge itself) over max(_EdgeSoft, one
+// pixel) of the half-width, measured with screen derivatives, so 1 is the old soft triangle
+// profile, a small value (0.02) a crisp line with a one-pixel analytic edge, and 0 leaves the
+// line as it was. _MainTex (white by default, so it changes
 // nothing) multiplies rgba; _Scroll moves it along uv.x (per second, x _LO_MotionScale), for the
 // tiled engine-trail noise.
 Shader "LongOrbit/Unlit"
@@ -91,16 +92,19 @@ Shader "LongOrbit/Unlit"
                 half4 c = i.color * (half4)SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, i.uvTex);
                 c.rgb *= _Intensity;
                 // Distance to the nearer long edge (0 at the edges, 1 on the centre line) and its
-                // size on screen; the derivative is taken here, outside the branch.
+                // change per screen pixel (the gradient's length, the same in every direction); the
+                // derivatives are taken here, outside the branch.
                 float across = 1.0 - abs(i.uv.y * 2.0 - 1.0);
-                float acrossPx = fwidth(across);
+                float acrossPx = length(float2(ddx(across), ddy(across)));
                 if (_Soft > 0.0)
                 {
                     half d = saturate(1.0 - length(i.uv - 0.5) * 2.0);
                     c.a *= pow(d, _Soft);
                 }
+                // Coverage: a pixel centre on the edge is half covered (+ half a pixel), so thin
+                // lines keep their alpha instead of losing half a pixel on each side.
                 if (_EdgeSoft > 0.0)
-                    c.a *= (half)saturate(across / max((float)_EdgeSoft, acrossPx));
+                    c.a *= (half)saturate((across + 0.5 * acrossPx) / max(max((float)_EdgeSoft, acrossPx), 1e-5));
                 // Premultiply so additive (One, One) and alpha (One, OneMinusSrcAlpha) both fade correctly.
                 c.rgb *= c.a;
                 return c;

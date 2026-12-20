@@ -7,6 +7,10 @@
 // - Limb darkening I = 1 - _Limb.x (1 - mu) - _Limb.y (1 - mu)^2 with mu = dot(N, V), and a
 //   redder limb.
 // - Output _BaseColor * _Intensity * pattern: an HDR core of 3-6 so bloom makes the glow.
+//   DEVIATION from the luminance budget's sun 3-6 (GameApp.LuminanceBudget.SunResolved*): once
+//   the disc is big on screen (close up) it is held at 0.45 x _Intensity, about 1.6-2.5 HDR, on
+//   ACES's mid-slope so the granulation and limb darkening show (at 3-6 they all tone-map to
+//   near white); still above the bloom threshold. The system-view star keeps the full 3-6.
 // Detail fades to its mean by on-screen size (fwidth), so the small system-view star stays calm.
 // Animation is _Phase (seconds, advanced and held by the driver) times _LO_MotionScale.
 // COST per pixel (fxc counts): High about 640 instructions close up (2 x 8-cell Worley, one
@@ -89,9 +93,13 @@ Shader "LongOrbit/Star"
                 float3 gp = n * _Granule + _Seed.xyz;
                 float footprint = length(fwidth(gp));
                 half detail = (half)(1.0 - smoothstep(0.3, 0.85, footprint));
+                // Close up (well under half a cell per pixel; the star some 60+ px in radius and
+                // more) the disc steps down to the ACES mid-slope; the system-view star (about
+                // 45 px) keeps its full intensity and bloom.
+                half hot = _Intensity * lerp((half)1.0, (half)0.45, (half)(1.0 - smoothstep(0.12, 0.45, footprint)));
 
                 // Granulation: soft dark lanes along the cell walls (mean 0.44, so the pattern
-                // below averages 0.8 either way). Skipped where it has faded out; the second layer
+                // below averages 0.8 either way: lanes about 0.47, cell centres about 1.2). Skipped where it has faded out; the second layer
                 // only on High.
                 half gran = 0.44;
                 [branch] if (detail > 0.002)
@@ -107,7 +115,7 @@ Shader "LongOrbit/Star"
                     gran = g1 * 0.65 + g2 * 0.35;
                 }
                 half super = (half)(0.9 + 0.25 * LOSGrad(n * (_Granule * 0.18) + _Seed.zxy + float3(0.0, 0.0, t * 0.004)));
-                half pattern = lerp((half)0.8, (half)0.58 + (half)0.5 * gran, detail) * super;
+                half pattern = lerp((half)0.8, (half)0.47 + (half)0.75 * gran, detail) * super;
 
                 // Sunspots: up to four, seeded, at latitudes within +-32 degrees, turning slowly.
                 float turn = t * 0.012;
@@ -137,7 +145,7 @@ Shader "LongOrbit/Star"
                 half limb = max((half)0.0, (half)1.0 - _Limb.x * om - _Limb.y * om * om);
                 half3 color = pow(max(_BaseColor.rgb, (half)1e-3), (half)1.0 + (half)0.7 * om);
 
-                return half4(color * (_Intensity * pattern * spots * limb), 1.0);
+                return half4(color * (hot * pattern * spots * limb), 1.0);
             }
             ENDHLSL
         }

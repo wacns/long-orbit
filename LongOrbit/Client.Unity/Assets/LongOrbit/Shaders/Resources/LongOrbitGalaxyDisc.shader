@@ -157,14 +157,15 @@ Shader "LongOrbit/GalaxyDisc"
                 return lerp(lerp(a, b, u.x), lerp(c, d, u.x), u.y);
             }
 
-            // fbm with up to 8 octaves; octaves past _Octaves weigh 0 (a fixed loop, no dynamic branch).
+            // fbm with up to 8 octaves, stopping after the whole number `octaves` (uniform across the
+            // bake, so the loop exit is coherent and Low really does less work).
             float GxFbm(float2 p, float octaves)
             {
                 float sum = 0.0, amp = 0.5;
-                [unroll] for (int k = 0; k < 8; k++)
+                [loop] for (int k = 0; k < 8; k++)
                 {
-                    float w = saturate(octaves - (float)k);
-                    sum += amp * w * GxNoise(p);
+                    if ((float)k >= octaves) break;
+                    sum += amp * GxNoise(p);
                     p = float2(p.x * 1.6 - p.y * 1.2, p.x * 1.2 + p.y * 1.6) + float2(17.1, 9.3);   // turn and double
                     amp *= 0.5;
                 }
@@ -173,7 +174,7 @@ Shader "LongOrbit/GalaxyDisc"
 
             float4 fragBake(BakeVaryings i) : SV_Target
             {
-                float octaves = clamp(_Octaves, 2.0, 8.0);
+                float octaves = clamp(floor(_Octaves + 0.5), 2.0, 8.0);
                 float2 p = i.uv * 2.0 - 1.0;               // -1..1 across the texture
                 float r = length(p);
                 float theta = atan2(p.y, p.x) + _Seed.w;

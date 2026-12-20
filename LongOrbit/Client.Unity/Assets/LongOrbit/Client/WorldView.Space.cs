@@ -24,13 +24,14 @@ namespace LongOrbit.Client
     public sealed partial class WorldView
     {
         // ---- tunables (luminance budget: GameApp's LuminanceBudget)
-        private const float SpaceSunCoreMin = 3.5f, SpaceSunCoreMax = 5.5f;   // HDR, within the sun's 3..6
+        private const float SpaceSunCoreMin = 3.5f, SpaceSunCoreMax = 5.5f;   // HDR, within the sun's 3..6 (x0.45 close up: SunResolved)
         private const float SpaceSunGlow = 0.28f;                              // the glow quad, at most ~0.3: bloom makes the rest
         private const float SpaceSunGlowFallback = 0.8f;                       // today's glow, with the old sun
         private const float SpaceGranule = 18f;
         private const float SpaceOrbitBase = 0.08f, SpaceOrbitPeak = 0.35f;    // alpha round the loop and just behind the world
         private const float SpaceOrbitRefAlpha = 0.16f;                        // the alpha WorldView passes for a world's orbit
         private const float SpaceOrbitFadeNear = 25f, SpaceOrbitFadeFar = 80f, SpaceOrbitFarAlpha = 0.45f;
+        private const float SpaceOrbitEdgeSoft = 0.02f;                        // LongOrbit/Unlit _EdgeSoft: crisp, one-pixel edge
         private const float SpaceHeroTwinkle = 0.03f;
         private const float SpaceMidFollow = 0.95f;
         private const int SpaceMidSeed = 7;
@@ -116,10 +117,12 @@ namespace LongOrbit.Client
                     bool galaxy = _app.GalaxyOpen;
                     RebuildHeroStars(SpaceSkySeed(galaxy), galaxy);   // WorldView.Polish
 
-                    // One-pixel points: no spikes, no halo, and never above a pixel or two.
+                    // One-pixel points: no spikes, no halo. Held at the 1.5 px minimum like the hero
+                    // and galaxy stars, so the core (sigma about 0.53 px) is sampled stably by the
+                    // pixel centres as the layer drifts; a smaller one would flicker sub-pixel.
                     _spaceMidMat = new Material(spriteShader) { name = "Mid-depth stars" };
                     _spaceMidMat.SetFloat(SpaceSizeScaleId, 1f);
-                    _spaceMidMat.SetFloat(SpaceMinPixelsId, 0.5f);
+                    _spaceMidMat.SetFloat(SpaceMinPixelsId, 1.5f);
                     _spaceMidMat.SetFloat(SpaceTwinkleId, SpaceHeroTwinkle);
                     _spaceMidMat.SetFloat(SpaceSpikeLengthId, 0f);
                     _spaceMidMat.SetFloat(IntensityId, 1f);
@@ -250,14 +253,15 @@ namespace LongOrbit.Client
         /// <summary>
         /// The orbit lines' own copy of the line material. With the new LongOrbit/Unlit (it has
         /// _Scroll) its _EdgeSoft turns on the analytic edge anti-aliasing; the old shader would only
-        /// thin the lines, so there it stays off.
+        /// thin the lines, so there it stays off. A small value (not 1, the soft triangle profile)
+        /// keeps the line crisp: full alpha inside, a one-pixel coverage edge.
         /// </summary>
         private Material SpaceOrbitMaterial()
         {
             if (_spaceOrbitMat != null) return _spaceOrbitMat;
             if (_app.AlphaMaterial == null) return null;
             _spaceOrbitMat = new Material(_app.AlphaMaterial) { name = "Orbit lines" };
-            if (_spaceOrbitMat.HasProperty("_Scroll")) _spaceOrbitMat.SetFloat(SpaceEdgeSoftId, 1f);
+            if (_spaceOrbitMat.HasProperty("_Scroll")) _spaceOrbitMat.SetFloat(SpaceEdgeSoftId, SpaceOrbitEdgeSoft);
             return _spaceOrbitMat;
         }
 
@@ -321,7 +325,7 @@ namespace LongOrbit.Client
         /// <summary>
         /// The space look's warm-up objects, in front of the camera under the loading screen: a star
         /// sphere, a star sprite (the real sprite layout), and a quad each with the galaxy map's lane
-        /// and disc shaders. Whatever is missing is skipped. Their materials go into
+        /// and disc shaders, each in its real mesh's vertex layout (a pipeline state is per layout). Whatever is missing is skipped. Their materials go into
         /// <paramref name="mats"/>, so EndWarmup removes them; the meshes are shared and kept.
         /// The sky and the star field are not here: they are drawn in the first held frame.
         /// </summary>
@@ -350,14 +354,14 @@ namespace LongOrbit.Client
                 {
                     var m = new Material(lane);
                     mats.Add(m);
-                    Place(NewObject("Lane", root, SpaceMeshes.WarmQuad(), m).transform, slot++);
+                    Place(NewObject("Lane", root, SpaceMeshes.WarmLane(), m).transform, slot++);
                 }
                 var disc = SpaceShader("LongOrbitGalaxyDisc", "LongOrbit/GalaxyDisc");
                 if (disc != null)
                 {
                     var m = new Material(disc);
                     mats.Add(m);
-                    Place(NewObject("Galaxy disc", root, SpaceMeshes.WarmQuad(), m).transform, slot++);
+                    Place(NewObject("Galaxy disc", root, SpaceMeshes.WarmDisc(), m).transform, slot++);
                     // Pass 1 ("Bake") is never drawn by URP, only blitted when the galaxy map first
                     // opens; one blit into a tiny target here compiles it under the loading screen.
                     if (m.passCount > 1)

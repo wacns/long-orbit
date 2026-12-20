@@ -5,8 +5,8 @@ namespace LongOrbit.Client
 {
     /// <summary>
     /// Meshes and the one texture of the space look (v0.27.0): star-sprite meshes in the
-    /// LongOrbit/StarSprite vertex layout, a quad for warming the galaxy shaders, and the engine
-    /// trails' noise. Everything here is generated in code; nothing allocates per frame.
+    /// LongOrbit/StarSprite vertex layout, quads in the galaxy meshes' layouts for warming their
+    /// shaders, and the engine trails' noise. Everything here is generated in code; nothing allocates per frame.
     ///
     /// STAR-SPRITE VERTEX LAYOUT (the contract with LongOrbitStarSprite.shader): 4 vertices per star,
     /// all carrying the star's centre, indices 0,1,2 0,2,3.
@@ -33,7 +33,10 @@ namespace LongOrbit.Client
         // Mid-depth points: one pixel each, between the system and the sky, for a little parallax.
         public const int MidCount = 420;
         public const float MidDistance = 120f;
-        public const float MidCoreMin = 0.6f, MidCoreMax = 1.8f;   // below 2: the shader keeps soft blobs for cores of 2 and up (heroes)
+        // Below 2: the shader keeps soft blobs for cores of 2 and up (heroes). About 0.4 of the first
+        // tuning's 0.6-1.8, which was drawn with a core too thin to sample (_MinPixels 0.5): the
+        // 1.5 px points now have about 2.7 times its area, so this keeps their energy.
+        public const float MidCoreMin = 0.25f, MidCoreMax = 0.72f;
 
         private static readonly Vector2[] Corners = { new Vector2(-1f, -1f), new Vector2(1f, -1f), new Vector2(1f, 1f), new Vector2(-1f, 1f) };
 
@@ -44,7 +47,7 @@ namespace LongOrbit.Client
         private static readonly List<Color32> Colors = new List<Color32>();
         private static readonly List<int> Indices = new List<int>();
 
-        private static Mesh _warmSprite, _warmQuad;
+        private static Mesh _warmSprite, _warmLane, _warmDisc;
         private static Texture2D _trailNoise;
 
         /// <summary>A new empty mesh for <see cref="FillSprites"/> to fill.</summary>
@@ -151,7 +154,7 @@ namespace LongOrbit.Client
                 into.Add(new SpriteStar
                 {
                     Centre = RandomDir(rng) * MidDistance,
-                    Radius = 0.05f,   // below a pixel: the shader's _MinPixels sets the size
+                    Radius = 0.05f,   // below a pixel: the shader's _MinPixels (1.5) sets the size
                     Spikes = 0f,
                     LutU = Blackbody.LutU(RandomKelvin(rng)),
                     Core = Mathf.Lerp(MidCoreMin, MidCoreMax, m),
@@ -194,22 +197,39 @@ namespace LongOrbit.Client
             return _warmSprite;
         }
 
-        /// <summary>
-        /// A unit quad facing -z with positions, uv0 and uv1 (float4), colours and normals, for warming
-        /// shaders whose real meshes another part builds (the galaxy disc and the lanes). Made once.
-        /// </summary>
-        public static Mesh WarmQuad()
+        private static readonly Vector3[] WarmCorners =
         {
-            if (_warmQuad != null) return _warmQuad;
-            _warmQuad = new Mesh { name = "Warm-up quad", hideFlags = HideFlags.DontSave };
-            _warmQuad.SetVertices(new List<Vector3> { new Vector3(-0.5f, -0.5f, 0f), new Vector3(0.5f, -0.5f, 0f), new Vector3(0.5f, 0.5f, 0f), new Vector3(-0.5f, 0.5f, 0f) });
-            _warmQuad.SetNormals(new List<Vector3> { Vector3.back, Vector3.back, Vector3.back, Vector3.back });
-            _warmQuad.SetUVs(0, new List<Vector4> { new Vector4(0, 0, 0, 0), new Vector4(1, 0, 0, 0), new Vector4(1, 1, 0, 0), new Vector4(0, 1, 0, 0) });
-            _warmQuad.SetUVs(1, new List<Vector4> { Vector4.zero, Vector4.zero, Vector4.zero, Vector4.zero });
-            _warmQuad.SetColors(new List<Color32> { new Color32(255, 255, 255, 255), new Color32(255, 255, 255, 255), new Color32(255, 255, 255, 255), new Color32(255, 255, 255, 255) });
-            _warmQuad.SetTriangles(new[] { 0, 2, 1, 0, 3, 2 }, 0);
-            _warmQuad.RecalculateBounds();
-            return _warmQuad;
+            new Vector3(-0.5f, -0.5f, 0f), new Vector3(0.5f, -0.5f, 0f), new Vector3(0.5f, 0.5f, 0f), new Vector3(-0.5f, 0.5f, 0f),
+        };
+
+        /// <summary>
+        /// A unit quad in GalaxyArt's lane layout (positions, uv0 and uv1 float4, Color32; no normals),
+        /// so the warm-up builds the very pipeline state the lanes use. Colours are transparent black:
+        /// the premultiplied lane draws nothing. Made once.
+        /// </summary>
+        public static Mesh WarmLane()
+        {
+            if (_warmLane != null) return _warmLane;
+            _warmLane = new Mesh { name = "Warm-up lane", hideFlags = HideFlags.DontSave };
+            _warmLane.SetVertices(new List<Vector3>(WarmCorners));
+            _warmLane.SetUVs(0, new List<Vector4> { new Vector4(0.5f, 0.5f, 0f, -1f), new Vector4(0.5f, 0.5f, 0f, 1f), new Vector4(-0.5f, -0.5f, 0f, -2f), new Vector4(-0.5f, -0.5f, 0f, 2f) });
+            _warmLane.SetUVs(1, new List<Vector4> { Vector4.zero, Vector4.zero, Vector4.zero, Vector4.zero });
+            _warmLane.SetColors(new List<Color32> { new Color32(0, 0, 0, 0), new Color32(0, 0, 0, 0), new Color32(0, 0, 0, 0), new Color32(0, 0, 0, 0) });
+            _warmLane.SetTriangles(new[] { 0, 2, 1, 0, 3, 2 }, 0);
+            _warmLane.RecalculateBounds();
+            return _warmLane;
+        }
+
+        /// <summary>A unit quad in GalaxyArt's disc layout (positions and a float2 uv0 only), for the warm-up. Made once.</summary>
+        public static Mesh WarmDisc()
+        {
+            if (_warmDisc != null) return _warmDisc;
+            _warmDisc = new Mesh { name = "Warm-up disc", hideFlags = HideFlags.DontSave };
+            _warmDisc.SetVertices(new List<Vector3>(WarmCorners));
+            _warmDisc.SetUVs(0, new List<Vector2> { new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(0f, 1f) });
+            _warmDisc.SetTriangles(new[] { 0, 2, 1, 0, 3, 2 }, 0);
+            _warmDisc.RecalculateBounds();
+            return _warmDisc;
         }
 
         /// <summary>

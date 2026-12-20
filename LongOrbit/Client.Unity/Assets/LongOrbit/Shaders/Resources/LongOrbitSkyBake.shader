@@ -9,8 +9,9 @@
 // Luminance (linear HDR): deep space about 0.01, band about 0.2 * _BandStrength, nebula peak
 // _Nebula (0.5-0.8), emission cores up to _CoreBoost (1.1-1.4); anything brighter is scaled back
 // to max(_Nebula, _CoreBoost) by luminance, keeping the hue.
-// OUTPUT: rgb = HDR * 0.5 (readers decode x2), a = 1, linear, with +-0.5 LSB dither per texel so
-// the 8-bit cube does not band.
+// OUTPUT: rgb = HDR * 0.5 (readers decode x2), a = 1, linear, into an sRGB ARGB32 cube
+// (WorldView.Polish NewSkyCube: the GPU encodes on write and decodes on sample, so the deep-space
+// blacks keep 8-bit precision), with +-0.5 LSB of the stored value as dither so it does not band.
 // COST per texel (High, _Octaves 8): 6 warp fbms of 3 octaves + 1 fbm of 8 + 1 dust fbm of 6 +
 // 1 layout fbm of 3 = 35 gradient noises (8 hashes each) + one 27-cell Worley; about 6k ALU.
 // Low (_Octaves 6): warp fbms of 2 octaves, about 4.3k ALU. No texture fetches.
@@ -70,6 +71,21 @@ Shader "Hidden/LongOrbit/SkyBake"
                 float4 _GalaxyA;
                 float4 _GalaxyB;
             CBUFFER_END
+
+            // The exact sRGB curves (IEC 61966-2-1), per channel, without vector branches.
+            float3 SkyLinearToSrgb(float3 c)
+            {
+                float3 lo = c * 12.92;
+                float3 hi = 1.055 * pow(max(c, 1e-7), 1.0 / 2.4) - 0.055;
+                return lerp(lo, hi, step(0.0031308, c));
+            }
+
+            float3 SkySrgbToLinear(float3 c)
+            {
+                float3 lo = c / 12.92;
+                float3 hi = pow(max((c + 0.055) / 1.055, 1e-7), 2.4);
+                return lerp(lo, hi, step(0.04045, c));
+            }
 
             float3 SafeNormalize(float3 v, float3 fallback)
             {
@@ -175,10 +191,13 @@ Shader "Hidden/LongOrbit/SkyBake"
                 float cap = max(max(_CoreBoost, _Nebula), 0.05);
                 col *= min(1.0, cap / max(lum, 1e-5));
 
-                // Encode (x0.5) and dither by half an 8-bit step, different on every face.
+                // Encode (x0.5) and dither by half an 8-bit step of the stored (sRGB) value, different
+                // on every face: the cube is sRGB, so the GPU applies the sRGB curve on write and the
+                // dither has to be sized in that space (decoded again here, encoded by the GPU).
                 float faceSalt = dot(_LO_FaceForward.xyz, float3(1.0, 2.0, 3.0)) * 17.0;
                 float dither = (LOSIgn(i.positionCS.xy + faceSalt) - 0.5) / 255.0;
-                return float4(saturate(col * 0.5 + dither), 1.0);
+                float3 stored = SkyLinearToSrgb(saturate(col * 0.5));
+                return float4(SkySrgbToLinear(saturate(stored + dither)), 1.0);
             }
             ENDHLSL
         }

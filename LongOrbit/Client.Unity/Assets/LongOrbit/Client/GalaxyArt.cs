@@ -46,8 +46,12 @@ namespace LongOrbit.Client
         };
         private const float SpriteMinPixels = 1.5f, SpriteTwinkle = 0.03f;
         private const float StarBoundsPad = 12f;   // sprites grow to their pixel minimum when far away
+        // The sprites keep about their screen size while zooming: _SizeScale = camera distance / the
+        // map's opening distance, within these limits (so a zoom-in does not fill the screen with halos).
+        private const float SpriteZoomReference = 74f, SpriteZoomMin = 0.35f, SpriteZoomMax = 1.5f;
 
-        // ---- lanes: half widths in map units, colours (alpha = opacity) and patterns
+        // ---- lanes: half widths in map units, colours (sRGB as the HUD's accents, alpha = opacity; SetLane
+        // converts them to linear for the mesh) and patterns
         private const float LaneHalfFaint = 0.025f, LaneHalfCharted = 0.06f, LaneHalfOpen = 0.05f;
         private const float GateHalfFaint = 0.07f, GateHalf = 0.12f;
         private const float PatternFaint = 0f, PatternDashed = 1f, PatternOpen = 2f, PatternGate = 3f;
@@ -76,6 +80,7 @@ namespace LongOrbit.Client
         private static readonly int MaskTexId = Shader.PropertyToID("_MaskTex");
         private static readonly int MaskRectId = Shader.PropertyToID("_MaskRect");
         private static readonly int OctavesId = Shader.PropertyToID("_Octaves");
+        private static readonly int SizeScaleId = Shader.PropertyToID("_SizeScale");
 
         private static readonly float[] CornerX = { -1f, 1f, 1f, -1f };
         private static readonly float[] CornerY = { -1f, -1f, 1f, 1f };
@@ -100,6 +105,7 @@ namespace LongOrbit.Client
         private int _maskOpen = -1;
 
         private int _discSize;
+        private float _spriteScale = 1f;
         private GraphicsQuality _discQuality = (GraphicsQuality)(-1);
         private long _seed;
 
@@ -180,7 +186,7 @@ namespace LongOrbit.Client
             _starMesh.bounds = bounds;
 
             _spriteMat = new Material(_spriteShader) { name = "Galaxy star sprites" };
-            _spriteMat.SetFloat("_SizeScale", 1f);
+            _spriteMat.SetFloat("_SizeScale", _spriteScale);
             _spriteMat.SetFloat("_MinPixels", SpriteMinPixels);
             _spriteMat.SetFloat("_Twinkle", SpriteTwinkle);
             _spriteMat.SetFloat("_SpikeLength", 1f);
@@ -208,6 +214,18 @@ namespace LongOrbit.Client
                 _starColors[v] = SpriteTint[s];
             }
             _starsDirty = true;
+        }
+
+        /// <summary>
+        /// Per galaxy frame: scales the star sprites with the camera's distance, so a star keeps about
+        /// its screen size (and its core stays a point) as the player zooms. Sets the material only on change.
+        /// </summary>
+        public void SetZoom(float cameraDistance)
+        {
+            float scale = Mathf.Clamp(cameraDistance / SpriteZoomReference, SpriteZoomMin, SpriteZoomMax);
+            if (Mathf.Abs(scale - _spriteScale) < 0.005f) return;
+            _spriteScale = scale;
+            if (_spriteMat != null) _spriteMat.SetFloat(SizeScaleId, scale);
         }
 
         // ------------------------------------------------------------------ lanes
@@ -291,7 +309,11 @@ namespace LongOrbit.Client
                 pattern = kind == 2 ? PatternOpen : kind == 1 ? PatternDashed : PatternFaint;
             }
             if (highContrast) c.a = kind == 0 && !gate ? Mathf.Max(c.a, FaintAlphaContrast) : Mathf.Min(1f, c.a * AlphaContrastGain);
-            Color32 c32 = c;
+            // The colours are the old LineRenderer's sRGB values; mesh vertex colours reach the shader
+            // unconverted and LongOrbit/Lane reads them as linear, so convert here (alpha stays as is).
+            Color lin = c.linear;
+            lin.a = c.a;
+            Color32 c32 = lin;
             for (int k = 0; k < 4; k++)
             {
                 int v = index * 4 + k;

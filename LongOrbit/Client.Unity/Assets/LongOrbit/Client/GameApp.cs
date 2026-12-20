@@ -115,6 +115,9 @@ namespace LongOrbit.Client
             public const float HotMin = 1.5f, HotMax = 4f;                       // city lights, engines, hero stars
             public const float StarCoreMin = 4f, StarCoreMax = 8f;
             public const float SunCoreMin = 3f, SunCoreMax = 6f;                 // bloom makes the sun's glow
+            // Deviation from SunCore: the star's disc seen close up (LongOrbit/Star scales itself to
+            // 0.45 x its 3.5..5.5 once it is big on screen), on ACES's mid-slope so the granulation shows.
+            public const float SunResolvedMin = 1.5f, SunResolvedMax = 2.5f;
             public const float StarGlowMax = 0.3f;                               // the soft glow quad behind a star
             public const float GalaxyDiscMin = 0.35f, GalaxyDiscMax = 0.6f;
         }

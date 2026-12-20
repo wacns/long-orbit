@@ -267,7 +267,11 @@ namespace LongOrbit.Client
                 ShowLaneDashes(lv, kind == 1, c);
             }
 
-            if (_galaxyArt != null) _galaxyArt.Tick(game);
+            if (_galaxyArt != null)
+            {
+                if (_app.Rig != null) _galaxyArt.SetZoom(_app.Rig.Distance);
+                _galaxyArt.Tick(game);
+            }
             AddSectorLabels(game);
             UpdateJumpShips(game);
             UpdateGalaxySelection(cam);

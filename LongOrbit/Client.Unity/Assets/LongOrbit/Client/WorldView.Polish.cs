@@ -16,7 +16,8 @@ namespace LongOrbit.Client
     /// and the system (the galaxy map has one of its own) lays out a nebula from one of 12
     /// astrophysical palettes, a Milky-Way band, bright cores and up to two distant galaxies. It is
     /// baked by Hidden/LongOrbit/SkyBake into a cube (CubeBake; 512 a face on High, 256 on Low,
-    /// stored as HDR * 0.5) bound as the global _LO_SkyCube, with _LO_SkyCubeReady 1, _LO_SkySeed
+    /// stored as HDR * 0.5 in an sRGB ARGB32 cube, so the dark sky keeps its 8-bit precision and
+    /// a sample returns linear HDR * 0.5) bound as the global _LO_SkyCube, with _LO_SkyCubeReady 1, _LO_SkySeed
     /// (the seed as 0..1) and _LO_SkyTint (the cube's average, read back from mip 4). The first cube
     /// is baked whole while the loading screen is up; later ones (a jump, the galaxy map, a quality
     /// change) a face per frame into a second cube that replaces the first when done, so the sky
@@ -138,7 +139,9 @@ namespace LongOrbit.Client
         private int _skyLiveSize, _skyPendingSize, _skyPendingFace = -1, _skyBakeFrame = -1;
         private SpaceSkyLook _skyPendingLook;
         private int _skyTintRequests, _skyTintAnswers;
+        private bool _skyTintSrgb;
         private Action<AsyncGPUReadbackRequest> _skyTintCallback;
+        private static float[] _skyDecodeSrgb, _skyDecodeLinear;
 
         // ------------------------------------------------------------------ sky
 
@@ -308,7 +311,19 @@ namespace LongOrbit.Client
         /// </summary>
         private void TickSkyBake(GraphicsQuality quality)
         {
-            if (_skyBakeOff || _spaceRes == null || _spaceRes.SkyBakeMaterial == null) return;
+            if (_spaceRes == null) return;
+            // A device or context loss (an Android app resumed, a D3D reset) leaves a render texture
+            // not created and its contents undefined: drop the cube, so the procedural sky shows and
+            // (with the bake on) the sky bakes again over the next six frames.
+            if (_spaceRes.SkyLive != null && !_spaceRes.SkyLive.IsCreated())
+            {
+                CubeBake.Release(_spaceRes.SkyLive);
+                _spaceRes.SkyLive = null;
+                _skySeeded = false;
+                Shader.SetGlobalFloat(SpaceResources.SkyCubeReadyId, 0f);
+            }
+            if (_spaceRes.SkyPending != null && !_spaceRes.SkyPending.IsCreated()) _skyPendingFace = -1;   // restart the bake
+            if (_skyBakeOff || _spaceRes.SkyBakeMaterial == null) return;
             // UpdateSky can run twice in a frame (a jump rebuilds the system, which updates it at once,
             // then LateUpdate does): still only one face a frame.
             if (Time.frameCount == _skyBakeFrame) return;
@@ -342,7 +357,7 @@ namespace LongOrbit.Client
                 CubeBake.Release(res.SkyPending);
                 res.SkyPending = null;
             }
-            if (res.SkyPending == null) res.SkyPending = CubeBake.NewCube(size, true);
+            if (res.SkyPending == null) res.SkyPending = NewSkyCube(size);
             _skyPendingSeed = seed;
             _skyPendingGalaxy = galaxy;
             _skyPendingSize = size;
@@ -427,18 +442,21 @@ namespace LongOrbit.Client
                 int mip = Mathf.Clamp(4, 0, Mathf.Max(0, cube.mipmapCount - 1));
                 int w = Mathf.Max(1, cube.width >> mip);
                 if (_skyTintCallback == null) _skyTintCallback = OnSkyTint;
-                AsyncGPUReadback.Request(cube, mip, 0, w, 0, w, 0, 6, GraphicsFormat.R8G8B8A8_UNorm, _skyTintCallback);
+                // The bytes as stored: sRGB-encoded in the sky cube, decoded in OnSkyTint.
+                _skyTintSrgb = cube.sRGB;
+                AsyncGPUReadback.Request(cube, mip, 0, w, 0, w, 0, 6, _skyTintSrgb ? GraphicsFormat.R8G8B8A8_SRGB : GraphicsFormat.R8G8B8A8_UNorm, _skyTintCallback);
             }
             catch (Exception) { /* keep the tint we have */ }
         }
 
-        /// <summary>Averages the read-back faces, decodes (x2) and binds the result as _LO_SkyTint. Only the newest request counts.</summary>
+        /// <summary>Averages the read-back faces (decoded from sRGB to linear first), decodes (x2) and binds the result as _LO_SkyTint. Only the newest request counts.</summary>
         private void OnSkyTint(AsyncGPUReadbackRequest request)
         {
             _skyTintAnswers++;
             if (this == null || request.hasError || _skyTintAnswers != _skyTintRequests) return;
             try
             {
+                float[] decode = SkyByteDecode(_skyTintSrgb);
                 double r = 0, g = 0, b = 0;
                 long n = 0;
                 for (int layer = 0; layer < request.layerCount; layer++)
@@ -446,15 +464,53 @@ namespace LongOrbit.Client
                     var data = request.GetData<byte>(layer);
                     for (int i = 0; i + 3 < data.Length; i += 4)
                     {
-                        r += data[i]; g += data[i + 1]; b += data[i + 2];
+                        r += decode[data[i]]; g += decode[data[i + 1]]; b += decode[data[i + 2]];
                         n++;
                     }
                 }
                 if (n == 0) return;
-                double k = 2.0 / (255.0 * n);   // stored as HDR * 0.5
+                double k = 2.0 / n;   // stored as HDR * 0.5
                 Shader.SetGlobalVector(SpaceResources.SkyTintId, new Vector4((float)(r * k), (float)(g * k), (float)(b * k), 1f));
             }
             catch (Exception) { /* keep the tint we have */ }
+        }
+
+        /// <summary>Byte (0..255) to linear 0..1: through the sRGB curve, or straight. Made once each.</summary>
+        private static float[] SkyByteDecode(bool srgb)
+        {
+            float[] table = srgb ? _skyDecodeSrgb : _skyDecodeLinear;
+            if (table != null) return table;
+            table = new float[256];
+            for (int i = 0; i < 256; i++) table[i] = srgb ? Mathf.GammaToLinearSpace(i / 255f) : i / 255f;
+            if (srgb) _skyDecodeSrgb = table; else _skyDecodeLinear = table;
+            return table;
+        }
+
+        /// <summary>
+        /// The sky cube: as CubeBake.NewCube (ARGB32, trilinear, clamped, mips built by Finish) but
+        /// sRGB, so the GPU encodes on write and decodes on sample (and builds the mips in linear).
+        /// The deep-space blacks (about 0.002-0.006 stored) land on sRGB steps 7-18 instead of linear
+        /// steps 0-2, so the sky does not band and its half-step dither stays invisible. Same 4 bytes a texel.
+        /// </summary>
+        private static RenderTexture NewSkyCube(int size)
+        {
+            var desc = new RenderTextureDescriptor(size, size, RenderTextureFormat.ARGB32, 0)
+            {
+                dimension = TextureDimension.Cube,
+                useMipMap = true,
+                autoGenerateMips = false,
+                sRGB = true,
+                msaaSamples = 1,
+            };
+            var cube = new RenderTexture(desc)
+            {
+                name = "Sky cube " + size,
+                filterMode = FilterMode.Trilinear,
+                wrapMode = TextureWrapMode.Clamp,
+                hideFlags = HideFlags.DontSave,
+            };
+            cube.Create();
+            return cube;
         }
 
         /// <summary>The procedural fallback sky (no baked cube): lays the nebula out from the universe seed, as before v0.27.0.</summary>

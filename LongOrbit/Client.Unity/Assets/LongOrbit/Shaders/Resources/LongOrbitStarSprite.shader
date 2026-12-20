@@ -10,7 +10,9 @@
 // The radius is the quad's half-size (corner * radius * _SizeScale), clamped to at least
 // _MinPixels screen pixels; nothing is drawn outside it. Inside, r is measured in a shape unit of
 // radius / Q, with Q = clamp(radius in px / 0.75, 2, 4): the core exp(-r^2) stays at least about
-// a pixel wide on the smallest stars, and the halo and spikes get the room out to the edge.
+// a pixel wide on the smallest stars, and the halo and spikes get the room out to the edge. On
+// big sprites the core is held to a pinpoint (sigma at most 1.2 px), so a star close up is a
+// crisp hot point in its blackbody halo, not a white disc; the halo and spikes still scale.
 // Everything fades to 0 before the edge, so no square ever shows. Spikes (_SpikeLength 1 = to
 // the edge) only on hero stars (TEXCOORD1.y >= 2), the only ones that may be soft blobs larger
 // than 4 px: any other star has its radius capped at max(_MinPixels, 2) px. The minimum-pixel
@@ -122,7 +124,10 @@ Shader "LongOrbit/StarSprite"
                 half window = (half)saturate(1.0 - r2 / (quad * quad));
                 window *= window;
 
-                half core = (half)exp(-r2) * i.amp.x;
+                // The core in shape units (sigma 0.71), but never wider than sigma 1.2 px:
+                // coreK = max(1, pxPerUnit^2 / (2 * 1.2^2)). Small stars keep coreK 1.
+                float coreK = max(1.0, i.shape.z * i.shape.z * 0.34722222);
+                half core = (half)exp(-r2 * coreK) * i.amp.x;
                 half halo = i.amp.y / (half)(1.0 + 3.0 * r2);
 
                 // Diffraction spikes: thin Gaussian lines (sigma 0.6 px) through the centre, 2 for
@@ -142,7 +147,7 @@ Shader "LongOrbit/StarSprite"
                     float t0 = saturate(1.0 - abs(a0) / len), t1 = saturate(1.0 - abs(a1) / len), t2 = saturate(1.0 - abs(a2) / len);
                     float s = exp(-c0 * c0 * k) * t0 * t0 + exp(-c1 * c1 * k) * t1 * t1;
                     s += six ? exp(-c2 * c2 * k) * t2 * t2 : 0.0;
-                    spike = (half)(s * saturate(r2 * 2.0)) * i.amp.x * (half)0.3;   // not stacked on the core
+                    spike = (half)(s * saturate(r2 * 2.0 * coreK)) * i.amp.x * (half)0.3;   // not stacked on the core
                 }
 
                 half3 coreTint = lerp(half3(1.0, 1.0, 1.0), i.tint, (half)0.35);
