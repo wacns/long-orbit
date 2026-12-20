@@ -25,10 +25,12 @@ Material:
     m_TexEnvs: []
     m_Ints: []
     m_Floats:
+    - _ArcHeight: 0.12
     - _Flicker: 0.06
     - _Inner: 0.4
     - _Intensity: 1
     - _Phase: 0
+    - _Prominences: 2
     - _RayLength: 0.15
     - _Seed: 0
     m_Colors:

@@ -1,6 +1,21 @@
-// Procedural nebula backdrop, computed per pixel from the view direction only (no texture maps).
-// Drawn on the inside of a large sphere that follows the camera, first in the frame and without
-// depth, so everything else draws over it and zooming or panning never moves it.
+// The sky backdrop, on the inside of a large sphere that follows the camera, first in the frame
+// and without depth, so everything else draws over it and zooming or panning never moves it.
+//
+// BAKED PATH (_LO_SkyCubeReady > 0.5): the per-system nebula baked by Hidden/LongOrbit/SkyBake
+// into the global cube _LO_SkyCube (stored rgb = HDR * 0.5, decoded x2 here), plus crisp
+// procedural stars on top: a 2D grid on the six cube faces (tangent-warped so cells are nearly
+// equal in angle), each pixel testing its own and the 8 neighbour cells, so no star is ever cut
+// into a dash. Gaussian cores of sigma _StarSigmaPx screen pixels (measured from fwidth of the
+// view direction), power-law magnitudes, blackbody colours from the global _LO_BlackbodyLut, 3x
+// _BandBoost density inside the _Band great circle, a twinkle of at most 3% (x _LO_MotionScale)
+// and a small dither. Stars in a face's outermost cells are dropped, so none spills over a seam.
+// COST (baked): 1 cube fetch + 1 LUT fetch + 9 cells of about 25 instructions (hash and
+// tests) + about 30 more for each cell that holds a star (12% of cells, 36% in the band):
+// about 300 instructions on average, 540 at worst, against 720 (High) / 400 (Low) for the
+// procedural path (fxc counts).
+//
+// PROCEDURAL PATH (otherwise: before the first bake, with -noart or on any failure), unchanged:
+// computed per pixel from the view direction only (no texture maps).
 // Layers: a deep indigo base with broad variation, a faint dusty band along a great circle,
 // teal and violet wisps from fbm noise, a few soft bright cores, thin dark dust lanes and a
 // fine layer of tiny stars from hashed direction cells. Kept dark on purpose: the peak is far
@@ -29,6 +44,8 @@ Shader "LongOrbit/Sky"
         _StarDensity ("Fine Star Cells per Radian", Range(40,400)) = 170
         _StarAmount ("Fine Star Share of Cells", Range(0,0.3)) = 0.02
         _StarBright ("Fine Star Brightness", Range(0,2)) = 0.55
+        _StarSigmaPx ("Baked Path: Star Core Sigma (px, at most 0.7)", Float) = 0.7
+        _BandBoost ("Baked Path: Star Density in the Band", Float) = 3
     }
     SubShader
     {
@@ -47,6 +64,7 @@ Shader "LongOrbit/Sky"
             #pragma fragment frag
             #pragma multi_compile_instancing
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "LongOrbitSpaceNoise.hlsl"
 
             CBUFFER_START(UnityPerMaterial)
                 half4 _BaseColor;
@@ -66,7 +84,19 @@ Shader "LongOrbit/Sky"
                 float _StarDensity;
                 float _StarAmount;
                 half _StarBright;
+                float _StarSigmaPx;
+                float _BandBoost;
             CBUFFER_END
+
+            // Globals (outside the per-material buffer). The space driver sets the cube, its ready
+            // flag and the seed; the art seam sets the motion scale; Blackbody.cs binds the LUT.
+            TEXTURECUBE(_LO_SkyCube);
+            SAMPLER(sampler_LO_SkyCube);
+            float _LO_SkyCubeReady;     // 1 only while a fully baked cube is bound
+            float _LO_SkySeed;          // 0..1, changes with the baked sky
+            float _LO_MotionScale;      // 0 with Reduced motion, else 1
+            TEXTURE2D(_LO_BlackbodyLut);
+            SAMPLER(sampler_LO_BlackbodyLut);
 
             struct Attributes
             {
@@ -80,6 +110,68 @@ Shader "LongOrbit/Sky"
                 float3 dirOS : TEXCOORD0;
                 UNITY_VERTEX_OUTPUT_STEREO
             };
+
+            // Crisp procedural stars over the baked sky (see the header). d is the unit view
+            // direction, pixelAngle the size of one screen pixel in radians, pixel its position.
+            half3 BakedStars(float3 d, float pixelAngle)
+            {
+                // Face of the cube and the face coordinates, tangent-warped to -1..1 in angle.
+                float3 a = abs(d);
+                bool fx = a.x >= a.y && a.x >= a.z;
+                bool fy = !fx && a.y >= a.z;
+                float2 uv = fx ? d.zy / a.x : (fy ? d.xz / a.y : d.xy / a.z);
+                float face = fx ? (d.x > 0.0 ? 0.0 : 1.0) : (fy ? (d.y > 0.0 ? 2.0 : 3.0) : (d.z > 0.0 ? 4.0 : 5.0));
+                float cellsPerFace = max(floor(_StarDensity * 1.5707963 + 0.5), 8.0);
+                float2 g = (atan(uv) * 0.63661977 + 0.5) * cellsPerFace;   // 0..cellsPerFace
+                float2 cell = floor(g);
+
+                // Gaussian sigma in cells; capped at a quarter cell so a star never reaches past
+                // the neighbour cells. A capped star is drawn smaller, so its peak rises to keep
+                // its energy (at most 4x).
+                float pxCells = pixelAngle * _StarDensity;
+                float wanted = clamp(_StarSigmaPx, 0.2, 0.7) * pxCells;
+                float sigma = max(min(wanted, 0.25), 1e-4);
+                float energy = min((wanted * wanted) / (sigma * sigma), 4.0);
+                float inv2s2 = 0.5 / (sigma * sigma);
+
+                // Share of cells with a star: denser in the band, and corrected for the cell's
+                // solid angle (cells near the face corners are slightly smaller).
+                float3 bn = _Band.xyz * rsqrt(max(dot(_Band.xyz, _Band.xyz), 1e-6));
+                float bd = dot(d, bn);
+                float band = exp(-bd * bd * _Band.w);
+                float2 uv2 = uv * uv;
+                float area = (1.0 + uv2.x) * (1.0 + uv2.y) * rsqrt(pow(1.0 + uv2.x + uv2.y, 3.0));
+                float share = saturate(_StarAmount * 6.0) * (1.0 + (max(_BandBoost, 1.0) - 1.0) * band) * area;
+
+                float salt = face * 97.0 + _LO_SkySeed * 613.0 + _Seed.x * 3.1 + _Seed.y * 0.37;
+                float twinkleTime = _Time.y * _LO_MotionScale;
+                float lum = 0.0;
+                float lumU = 0.0;
+                [unroll] for (int y = -1; y <= 1; y++)
+                [unroll] for (int x = -1; x <= 1; x++)
+                {
+                    float2 c = cell + float2(x, y);
+                    float4 h = LOSHash43(float3(c, salt));
+                    // No star in a face's outermost cells: every star stays inside its own face.
+                    float inside = step(0.5, c.x) * step(c.x, cellsPerFace - 1.5) * step(0.5, c.y) * step(c.y, cellsPerFace - 1.5);
+                    // Most cells are empty (and neighbouring pixels share cells), so the rest is skipped.
+                    [branch] if (h.x < share && inside > 0.5)
+                    {
+                        float2 o = g - (c + 0.15 + 0.7 * h.yz);
+                        // Power law: N(>L) ~ L^-1.5, from 0.05 (barely there) up to 3, before _StarBright.
+                        float L = min(0.05 * pow(max(h.w, 1e-4), -0.6667), 3.0);
+                        float tw = 1.0 + 0.03 * sin(twinkleTime * (1.3 + 2.1 * frac(h.w * 7.31)) + h.w * 40.0);
+                        float v = L * tw * exp(-dot(o, o) * inv2s2);
+                        lum += v;
+                        // Temperature 3000-25000 K, weighted towards cool stars, as LUT u.
+                        lumU += v * lerp(0.195, 0.854, pow(frac(h.w * 61.7 + h.x * 17.3), 1.3));
+                    }
+                }
+                float u = lumU / max(lum, 1e-5);
+                half3 tint = (half3)SAMPLE_TEXTURE2D_LOD(_LO_BlackbodyLut, sampler_LO_BlackbodyLut, float2(u, 0.5), 0).rgb;
+                tint = lerp(tint, half3(1.0, 1.0, 1.0), 0.2);   // hot cores read whiter
+                return tint * (half)(lum * energy * _StarBright);
+            }
 
             float SkyHash(float3 p)
             {
@@ -141,6 +233,18 @@ Shader "LongOrbit/Sky"
             half4 frag(Varyings i) : SV_Target
             {
                 float3 d = normalize(i.dirOS);
+                // Derivatives first, outside any branch (both paths use them).
+                float3 dPx = fwidth(d);
+
+                [branch] if (_LO_SkyCubeReady > 0.5)
+                {
+                    half3 baked = (half3)(SAMPLE_TEXTURECUBE_LOD(_LO_SkyCube, sampler_LO_SkyCube, d, 0).rgb * 2.0);
+                    baked += BakedStars(d, length(dPx) * 0.70710678);
+                    // A quarter of a decoded 8-bit step of dither breaks the cube's contours.
+                    baked += (half)((LOSIgn(i.positionCS.xy) - 0.5) * (1.0 / 255.0));
+                    return half4(max(baked, 0.0), 1.0);
+                }
+
                 float3 p = d * 2.1 + _Seed.xyz;
 
                 // Broad, very low-frequency field: base variation, where the clouds gather, their
@@ -182,7 +286,7 @@ Shader "LongOrbit/Sky"
                 float3 cell = floor(sp);
                 float pick = SkyHash(cell);
                 float3 centre = cell + 0.3 + 0.4 * frac(pick * float3(13.13, 71.71, 37.37));
-                float px = length(fwidth(sp));
+                float px = length(dPx * _StarDensity);   // = length(fwidth(sp)): _StarDensity is uniform
                 float rad = 0.16 + px;
                 // Measure across the sphere only: a centre off the sphere radially would otherwise
                 // be lost, and near the grid axes that offset is shared by whole rings of cells.
