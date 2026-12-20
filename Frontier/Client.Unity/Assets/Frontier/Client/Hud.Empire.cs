@@ -41,8 +41,17 @@ namespace Frontier.Client
             Text(head, Strings.F("hud.empire.count", G.State.MilestonesUnlocked.Count, Milestones.All.Count), "sub");
 
             // Reached and waiting first, in catalogue order.
+            // Show a few claimable milestones at a time so a long-running save doesn't push the rest
+            // of the Command tab far down; the next ones appear as these are claimed.
+            const int maxShown = 4;
+            int shown = 0, waiting = 0;
             foreach (var def in Milestones.All)
-                if (G.MilestoneClaimable(def.Id)) BuildMilestoneClaim(card, def);
+            {
+                if (!G.MilestoneClaimable(def.Id)) continue;
+                if (shown < maxShown) { BuildMilestoneClaim(card, def); shown++; }
+                else waiting++;
+            }
+            if (waiting > 0) Text(card, Strings.F("hud.empire.more_claimable", waiting), "sub gold");
 
             // Then the few still ahead that are closest to done.
             var ahead = new List<MilestoneDef>();
