@@ -7,8 +7,9 @@ namespace Frontier.Client
     /// The Terraforming card of the colony sheet (v0.21.0): stages done, the attributes this world's
     /// stages change ("Atmosphere 1 of 2"), the environment bonus so far, then either the stage under
     /// way with a progress bar or the next stage with its effect and a Start button
-    /// ("terraform-start"). Before the research, or while the colony is too small, one line says
-    /// what is needed. Gas giants (orbital platforms) have no card. The world label in the system
+    /// ("terraform-start"). The card appears once the research can be started; before it is done,
+    /// or while the colony is too small, one line says what is needed. Gas giants (orbital
+    /// platforms) have no card. The world label in the system
     /// view and the Empire card on the Command tab show which world is being terraformed.
     /// </summary>
     public sealed partial class Hud
@@ -19,6 +20,9 @@ namespace Frontier.Client
         private void BuildTerraformCard(VisualElement sheet, Colony colony, BodyState body)
         {
             if (!Game.CanBeTerraformed(body)) return;
+            // Not on a new player's first outposts: the card appears once the research can be started.
+            var research = G.Config.FindResearch(GameConfig.ResearchTerraforming);
+            if (!G.HasTerraforming() && (research == null || !G.ResearchAvailable(research))) return;
             var card = Add(sheet, "inner");
             card.name = "terraform-card";
             if (_terraformBackInView)
