@@ -3,6 +3,18 @@
 Every release is listed here, newest first. The text under a version heading becomes that
 release's notes on GitHub.
 
+## v0.18.0 - 2026-12-20
+
+Worlds worth a closer look.
+
+### What's Changed
+
+- Planets show real surface detail up close: cratered rock, dune fields on deserts, glowing lava cracks on volcanic worlds, blue crevasses on ice and turquoise shallows along ocean coasts.
+- Gas giants swirl, with turbulent bands, a great storm, and teal or rose palettes alongside the classic tan. Their haze matches their colours.
+- Clear day and night sides with a crisp terminator, an atmosphere glow on the sunlit edge, sun glint on the oceans, and city lights that stand out on darker nights.
+- Sharper, richer biome colours, while planets seen from afar stay clean and steady.
+- The app icon's planet is redrawn with the new surface.
+
 ## v0.17.0 - 2026-12-20
 
 A face for the home screen.

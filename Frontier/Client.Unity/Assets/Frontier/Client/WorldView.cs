@@ -440,7 +440,7 @@ namespace Frontier.Client
                     bv.ShownType = type;
                     bv.Filter.sharedMesh = MeshFactory.Planet(type, bv.Layout.VisualSeed);
                     PlanetLook.Apply(bv.Mat, type, bv.Layout.VisualSeed);
-                    bv.HaloMat.SetColor("_BaseColor", PlanetLook.Atmosphere(type));
+                    bv.HaloMat.SetColor("_BaseColor", PlanetLook.Atmosphere(type, bv.Layout.VisualSeed));
                     bv.HaloMat.SetFloat("_Intensity", PlanetLook.AtmosphereStrength(type));
                     bv.SiteSignature = null;   // the surface height changes with the type, so re-seat the sites
                     bv.CityShown = -1f;        // Apply switched the city lights off
