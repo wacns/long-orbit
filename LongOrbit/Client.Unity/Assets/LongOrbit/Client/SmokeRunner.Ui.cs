@@ -36,6 +36,7 @@ namespace LongOrbit.Client
             shots.Add(UiShotBuildMenu);
             shots.Add(UiShotCommand);
             shots.Add(UiShotLargerTextContrast);
+            shots.Add(UiShotPeek);
             shots.Add(UiShotLoading);
         }
 
@@ -184,6 +185,253 @@ namespace LongOrbit.Client
             Check(preview.Removed && _app.Document.rootVisualElement.Q(LoadingScreen.OverlayName) == null && _app.Hud.ModalPicking == PickingMode.Ignore,
                   "the loading screen preview is gone and the HUD takes taps again");
             yield return UiPlainMap();
+        }
+
+        /// <summary>
+        /// v0.28.0: a colony world's drawer with the sheet put down to its peek strip, so the scene
+        /// fills the screen: the free band grows, and goes back when the sheet returns to Half.
+        /// </summary>
+        private IEnumerator UiShotPeek()
+        {
+            var hud = _app.Hud;
+            int world = UiColonyWorld();
+            if (world < 0) yield break;
+            yield return UiViewSystemOf(world);
+            _app.SelectBody(world);
+            yield return new WaitForSecondsRealtime(UiSettleSeconds);
+            Vector2 half = hud.FreeBandPixels();
+            hud.SetSheetState(Hud.SheetState.Peek);
+            yield return new WaitForSecondsRealtime(UiSettleSeconds);
+            Vector2 peek = hud.FreeBandPixels();
+            Check(!hud.SheetBodyShown && peek.y > half.y + 20f && hud.PeekFits(), "with the drawer at peek the scene gets the screen down to the peek strip (band ends "
+                  + Mathf.RoundToInt(half.y) + " -> " + Mathf.RoundToInt(peek.y) + " px)");
+            yield return HiShot("hud_peek");
+            CheckNoMissingKeys("with the sheet at peek");
+            hud.SetSheetState(Hud.SheetState.Half);
+            yield return UiPlainMap();
+        }
+
+        // ------------------------------------------------------------------ v0.28.0 checks in the main run
+
+        /// <summary>A new game: the peek strip is in place and the sheet is at peek; the Research tab is held back, the four others shown.</summary>
+        private void CheckFeelAtStart()
+        {
+            var hud = _app.Hud;
+            Check(hud.Has("peek") && hud.Has("peek-income") && hud.Has("next-host") && hud.Has("sheet-toggle"),
+                  "the peek strip has the income readout, the Next strip's host and the sheet toggle");
+            Check(hud.Has("income-rate"), "the credits balance has its per-second readout");
+            Check(hud.SheetNow == Hud.SheetState.Peek && !hud.SheetBodyShown, "a new game starts with the sheet at peek: the scene fills the screen");
+            Check(hud.Has("tab-research") && !hud.Shown("tab-research"), "the Research tab is held back on a fresh game (its button kept, hidden)");
+            Check(hud.Shown("tab-map") && hud.Shown("tab-colonies") && hud.Shown("tab-fleet") && hud.Shown("tab-command"), "Map, Colonies, Fleet and Command are always shown");
+            Check(hud.PeekFits(), "the peek strip is drawn whole above the tab bar");
+        }
+
+        /// <summary>
+        /// Supply Line's data reward opens the Research tab while the game runs (v0.28.0 review: the
+        /// first survey's data alone buys no project, so the tab waits until a project can start): the
+        /// contract is claimed from the HUD, the tab appears and the reveal card shows (allowed in this
+        /// run by RevealsInSmoke), then closes with its one button.
+        /// </summary>
+        private IEnumerator CheckResearchReveal()
+        {
+            var hud = _app.Hud;
+            Check(!hud.Shown("tab-research"), "the Research tab is still held back before Supply Line is claimed ("
+                  + Format.Compact(G.State.ResearchData, Units.Data) + " data)");
+            // Supply Line (index 3, deliver ore) is the contract to claim: any earlier one still open is
+            // claimed first (they reward no data), then play on until it is ready and claim it from the pill.
+            for (int i = 0; i < 3 && G.State.ContractIndex < 3 && G.ContractReady(); i++) G.ClaimContract(_app.NowMs);
+            for (int i = 0; i < 20 && !G.ContractReady(); i++) Advance(30_000);
+            yield return Frames(2);
+            hud.RevealsInSmoke = true;
+            Check(G.ContractReady() && hud.Click("contract-claim"), "Supply Line is claimed from the HUD");
+            for (int i = 0; i < 20 && !hud.Has("reveal-card"); i++) yield return null;
+            Check(NextGoals.ResearchShown(G) && hud.Shown("tab-research"), "Supply Line's data (" + Format.Compact(G.State.ResearchData, Units.Data)
+                  + ") is enough for a first project and shows the Research tab");
+            Check(hud.RevealOpen && hud.Has("reveal-ok") && hud.ModalPicking == PickingMode.Position, "the Research tab opens with its reveal card over the HUD");
+            CheckNoMissingKeys("on the reveal card");
+            yield return Shot("03b_reveal_research");
+            Check(hud.Click("reveal-ok"), "the reveal card closes with its button");
+            hud.RevealsInSmoke = false;
+            yield return Frames(2);
+            Check(!hud.Has("reveal-card") && hud.ModalPicking == PickingMode.Ignore, "nothing covers the HUD after the reveal card");
+        }
+
+        /// <summary>
+        /// v0.28.0 review: during the commissions the quest pill steps aside and the Next strip's Soon
+        /// slot is the only way to claim a commission, so it is pressed here. The current commission is
+        /// made ready by playing on (up to 8 hours of game time; only if that is not enough, a test grant
+        /// of the one counter it counts), then: the slot says in words that a tap claims it, the peek
+        /// strip and the whole HUD still fit, and a tap on the slot claims it.
+        /// </summary>
+        private IEnumerator CheckCommissionClaim(string when)
+        {
+            var hud = _app.Hud;
+            if (!G.InCommissions) { Check(false, "a commission to claim " + when); yield break; }
+            for (int i = 0; i < 48 && !G.ContractReady(); i++)
+            {
+                Advance(10 * 60_000);
+                if (i % 6 == 5) yield return null;
+            }
+            bool granted = false;
+            var c = G.CurrentContract();
+            if (!G.ContractReady() && c != null)
+            {
+                // Test grant (in memory): the counter this commission counts, by what is left.
+                var p = c.Progress(G);
+                long left = System.Math.Max(0, p[1] - p[0]);
+                switch (c.TextKey)
+                {
+                    case "commission.credits": G.State.Stats.CreditsIncome += left * Units.Credits; break;
+                    case "commission.ore": G.State.Stats.OreExtracted += left * Units.Ore; break;
+                    case "commission.alloy": G.State.Stats.AlloyDelivered += left * Units.Alloy; break;
+                    case "commission.data": G.State.Stats.DataProduced += left * Units.Data; break;
+                }
+                granted = true;
+                _app.StructureVersion++;
+            }
+            yield return Frames(3);
+            int index = G.State.ContractIndex;
+            var soon = hud.StripGoals != null ? hud.StripGoals.Soon : null;
+            string eta = hud.TextIn("next-soon", "next-slot-eta"), words = Strings.F("next.eta.claim", "").Trim();
+            Check(G.ContractReady() && soon != null && soon.Kind == NextGoalKind.Commission && soon.Ready && hud.Shown("next-soon") && eta.StartsWith(words),
+                  "a ready commission " + when + " is in the Soon slot, which says a tap claims it (\"" + eta + "\"" + (granted ? ", test grant" : "") + ")");
+            Check(hud.PeekFits() && hud.LayoutFits(), "the peek strip and the HUD fit with a commission ready to claim " + when + " (" + hud.LayoutSummary() + ")");
+            CheckNoMissingKeys("with a commission ready to claim " + when);
+            if (when.Contains("Normal")) yield return Shot("34_commission_ready");
+            Check(hud.Click("next-soon"), "the Soon slot can be tapped " + when);
+            yield return Frames(3);
+            Check(G.State.ContractIndex == index + 1, "a tap on the Soon slot claims the commission " + when + " (commission " + index + " -> " + G.State.ContractIndex + ")");
+        }
+
+        /// <summary>The Next strip's three slots are in the peek strip, each with a title.</summary>
+        private IEnumerator CheckNextStrip(string when)
+        {
+            var hud = _app.Hud;
+            yield return Frames(3);
+            var missing = new List<string>();
+            foreach (string slot in new[] { "next-now", "next-soon", "next-horizon" })
+                if (!hud.Has(slot) || hud.TextIn(slot, "next-slot-title").Trim().Length == 0) missing.Add(slot);
+            Check(missing.Count == 0, "the Next strip shows Now, Soon and Horizon with titles " + when
+                  + (missing.Count > 0 ? " (missing or empty: " + string.Join(", ", missing) + ")" : ""));
+        }
+
+        /// <summary>Once ore sells, the top bar and the peek strip show the income per second, and Now names a goal.</summary>
+        private IEnumerator CheckIncomeShown()
+        {
+            var hud = _app.Hud;
+            yield return Frames(3);
+            string rate = hud.TextIn("income-rate", null), peek = hud.TextIn("peek-income", null), now = hud.TextIn("next-now", "next-slot-title");
+            Check(rate.Trim().Length > 0 && hud.Shown("income-rate"), "the credits balance shows the income per second once ore sells (\"" + rate + "\")");
+            // The readouts keep their line while income is 0 (hidden with visibility), so being drawn is what counts.
+            Check(peek.Trim().Length > 0 && hud.Shown("peek-income"), "the peek strip shows the income per second (\"" + peek + "\")");
+            Check(hud.Has("next-now") && now.Trim().Length > 0, "the Next strip's Now slot names a goal (\"" + now + "\")");
+        }
+
+        /// <summary>
+        /// The first outpost's close-up: Colony focus and Grow are held back; then the sheet toggle
+        /// cycles Half, Full and Peek, the free band grows at peek, and the sheet goes back to Half.
+        /// </summary>
+        private IEnumerator CheckSheetStates(Colony colony)
+        {
+            var hud = _app.Hud;
+            Check(!hud.Has("focus-mining") && !hud.Has("focus-industry") && !hud.Has("focus-science"), "Colony focus is held back on the first outpost");
+            Check(G.State.Stats.AlloyDelivered == 0 && !hud.Has("act-tier"), "Grow to Settlement is held back until alloy has been delivered");
+
+            Check(hud.SheetNow == Hud.SheetState.Half && hud.SheetBodyShown, "the colony close-up opens its sheet at Half");
+            Vector2 halfBand = hud.FreeBandPixels();
+            float half = hud.SheetHeight;
+            Check(hud.Click("sheet-toggle") && hud.SheetNow == Hud.SheetState.Full, "the sheet toggle moves Half to Full");
+            yield return Frames(3);
+            float full = hud.SheetHeight;
+            Check(full >= half - 1f && hud.LayoutFits(), "at Full the sheet is at least as tall as at Half and the HUD fits (" + half.ToString("0") + " -> " + full.ToString("0") + ")");
+            Check(hud.Click("sheet-toggle") && hud.SheetNow == Hud.SheetState.Peek, "the sheet toggle moves Full to Peek");
+            yield return Frames(3);
+            Vector2 peekBand = hud.FreeBandPixels();
+            Check(!hud.SheetBodyShown && peekBand.y > halfBand.y + 20f, "at Peek the sheet body is gone and the free band reaches down to the peek strip ("
+                  + Mathf.RoundToInt(halfBand.y) + " -> " + Mathf.RoundToInt(peekBand.y) + " px)");
+            yield return new WaitForSecondsRealtime(1.0f);   // the camera follows the larger band
+            yield return Shot("05a_colony_peek");
+            Check(hud.Click("sheet-toggle") && hud.SheetNow == Hud.SheetState.Half, "the sheet toggle moves Peek back to Half");
+            yield return Frames(3);
+            Check(hud.SheetBodyShown && Mathf.Abs(hud.SheetHeight - half) < 2f, "back at Half the sheet has its Half height again");
+            CheckNoMissingKeys("with the sheet toggled through its states");
+            yield return new WaitForSecondsRealtime(1.0f);   // the camera settles on the Half band before the sites are tapped
+        }
+
+        /// <summary>
+        /// The late game's rewards: a milestone reached during play arrives as the full-width banner
+        /// (through GameApp's own settlement), a settlement's other lines stay toasts, and Collect all
+        /// claims every milestone and event tier on the Command tab in one press.
+        /// </summary>
+        private IEnumerator RunFeelRewards()
+        {
+            var hud = _app.Hud;
+            _app.SetTab(Tab.Map);
+            yield return Frames(2);
+
+            // --- a milestone reached while the game runs: GameApp's settlement shows the banner
+            MilestoneDef pick = null;
+            foreach (var def in Milestones.All)
+                if (pick == null && !G.IsMilestoneUnlocked(def.Id) && def.Kind == MilestoneKind.OreMined) pick = def;
+            if (pick != null)
+            {
+                // Test grant (in memory): the ore mined in total reaches the milestone's target.
+                G.State.Stats.OreExtracted = System.Math.Max(G.State.Stats.OreExtracted, pick.Target * Units.Ore);
+                for (float until = Time.realtimeSinceStartup + 2f; !hud.BannerShown && Time.realtimeSinceStartup < until; ) yield return null;
+                yield return Frames(2);
+                string line = Strings.F("job.milestone_reached", Strings.MilestoneName(pick.Id));
+                Check(G.IsMilestoneUnlocked(pick.Id) && hud.BannerShown && hud.Has("milestone-banner"), "a milestone reached in play (" + Strings.MilestoneName(pick.Id) + ") shows the full-width banner");
+                Check(!hud.ToastShows(line), "the milestone is not also a toast line");
+                Check(hud.LayoutFits(), "the HUD fits with the banner up (" + hud.LayoutSummary() + ")");
+                CheckNoMissingKeys("with the milestone banner");
+                yield return Shot("33_milestone_banner");
+            }
+            else Check(true, "milestone banner from play skipped: every ore milestone of this run is already reached");
+
+            // --- the routing, on a report built here: milestone lines to the banner, the rest to toasts
+            var first = Milestones.All[0];
+            var report = new SettleReport();
+            string job = Strings.F("job.research_complete", Strings.ResearchName(GameConfig.ResearchJumpDrive));
+            string milestoneLine = Strings.F("job.milestone_reached", Strings.MilestoneName(first.Id));
+            report.Completed.Add(job);
+            report.Completed.Add(milestoneLine);
+            report.Milestones.Add(first.Id);
+            _app.Announce(report);
+            yield return Frames(3);
+            Check(hud.BannerShown && hud.ToastShows(job) && !hud.ToastShows(milestoneLine), "a settlement's milestone goes to the banner and its other lines to toasts");
+            for (float until = Time.realtimeSinceStartup + 6f; hud.BannerShown && Time.realtimeSinceStartup < until; ) yield return null;
+            Check(!hud.BannerShown, "the banner goes by itself after a few seconds");
+
+            // --- Collect all: at least two rewards waiting (test grant: this week's event to its top tier)
+            var e = G.CurrentEvent();
+            if (e != null)
+            {
+                long top = Game.EventGoal(e, WeeklyEvents.Tiers), progress = G.EventProgress(e);
+                if (progress < top) GrantEventScore(e.Kind, top - progress);
+                Advance(1000);
+            }
+            _app.SetTab(Tab.Command);
+            yield return Frames(3);
+            int waiting = hud.CommandWaiting;
+            Check(waiting >= 2 && hud.Shown("collect-all"), "Collect all is at the top of the Command tab with " + waiting + " rewards waiting");
+            yield return Shot("33b_collect_all");
+            G.Settle(_app.NowMs, true);
+            long credits0 = G.State.Credits, rewardCredits = 0;
+            foreach (var def in Milestones.All) if (G.MilestoneClaimable(def.Id)) rewardCredits += def.RewardCredits;
+            Check(hud.Click("collect-all"), "Collect all can be pressed");
+            int left = G.CountClaimableMilestones();
+            foreach (var ev in new[] { G.CurrentEvent(), G.LastEvent() })
+                if (ev != null)
+                    for (int tier = 1; tier <= WeeklyEvents.Tiers; tier++) if (Game.EventTierClaimable(ev, tier)) left++;
+            Check(left == 0, "Collect all claimed every milestone and event tier (" + left + " left)");
+            Check(G.State.Credits >= credits0 + rewardCredits * Units.Credits, "the milestone rewards arrived (" + Format.Compact(rewardCredits, 1) + " credits or more)");
+            yield return Frames(3);
+            string summary = Strings.F("hud.collect.summary", hud.LastCollected, "").TrimEnd();
+            Check(hud.LastCollected >= waiting && hud.ToastShows(summary), "one line says what was collected (\"" + summary + " ...\", " + hud.LastCollected + " claimed)");
+            Check(hud.CommandWaiting == 0 && !hud.Shown("collect-all"), "Collect all goes once nothing is waiting");
+            CheckNoMissingKeys("after Collect all");
+            _app.SetTab(Tab.Map);
+            yield return Frames(2);
         }
 
         /// <summary>Shows the star system a world belongs to (built and framed) before it is selected or focused.</summary>

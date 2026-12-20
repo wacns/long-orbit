@@ -98,6 +98,10 @@ namespace LongOrbit.Client
             var top = Add(_root, "top");
             top.pickingMode = PickingMode.Ignore;
             BuildResourceBar(top);
+            // The milestone banner (Hud.Banner) sits under the resource bar, above the contract, so
+            // every reading of the top area's end already covers it.
+            _bannerHost = Add(top, "banner-host");
+            _bannerHost.pickingMode = PickingMode.Ignore;
             _contractHost = Add(top, null);
             _guideHint = GuideHintLine(top);
             _toastHost = Add(top, "toasts");
@@ -111,19 +115,25 @@ namespace LongOrbit.Client
             // The limit lives on the host (a child of the full-height root) so the percentage resolves.
             _sheetHost.style.maxHeight = Length.Percent(52);
             _sheetHost.style.flexShrink = 0;
+            // The peek strip (Hud.Peek): income and the Next goals, always in view above the tab bar.
+            BuildPeek();
             _tabbar = Add(_root, "tabbar");
 
             _modalHost = Add(_root, "fill");
             _modalHost.pickingMode = PickingMode.Ignore;
             InitAccessibility();
+            // v0.28.0: staged reveals, the sheet's peek/half/full state and the milestone banner, every frame.
+            _always.Add(UpdateReveals);
+            _always.Add(UpdatePeek);
+            _always.Add(UpdateBanner);
         }
 
         /// <summary>
         /// The band of the screen the HUD leaves free for the 3D view, in screen pixels from the top
         /// (x the top of the band, y its bottom): from the bottom of the top area (resource bar,
-        /// contract card, hint and toasts) to the top of the bottom sheet, or of the tab bar when
-        /// no sheet is shown. The whole screen height until the HUD has a layout. Used to frame the
-        /// camera on what the HUD does not cover.
+        /// milestone banner, contract card, hint and toasts) to the top of the bottom sheet if one is
+        /// shown, else of the peek strip if it is shown, else of the tab bar. The whole screen height
+        /// until the HUD has a layout. Used to frame the camera on what the HUD does not cover.
         /// </summary>
         public Vector2 FreeBandPixels()
         {
@@ -134,9 +144,7 @@ namespace LongOrbit.Client
             float topEnd = _contractHost.worldBound.yMax;
             if (_guideHint != null && _guideHint.resolvedStyle.display != DisplayStyle.None) topEnd = Mathf.Max(topEnd, _guideHint.worldBound.yMax);
             if (_toastHost.childCount > 0) topEnd = Mathf.Max(topEnd, _toastHost.worldBound.yMax);
-            Rect sheet = _sheetHost.worldBound;
-            bool sheetShown = _sheetHost.childCount > 0 && sheet.height > 1f;
-            float bottom = sheetShown ? sheet.yMin : _tabbar.worldBound.yMin;
+            float bottom = BottomHudTop();
             if (float.IsNaN(topEnd) || float.IsNaN(bottom)) return new Vector2(0f, screenHeight);
             // Panel units to pixels: the root fills the screen.
             float toPixels = screenHeight / root.height;
@@ -578,6 +586,16 @@ namespace LongOrbit.Client
             item.Add(icon);
             var col = Add(item, "res-col");
             var val = Text(col, "0", "res-val");
+            if (res == Res.Credits || res == Res.Alloy)
+            {
+                // The rate under the credits (per second) and the alloy (per minute), v0.28.0. The HUD's
+                // Next part fills it and shows or hides it with visibility, so the line is always there
+                // and the bar keeps one height whether income runs or not. Starts hidden, with a
+                // placeholder of the real text's height.
+                var rate = Text(col, Strings.F(res == Res.Credits ? "income.rate" : "income.rate_min", "0"), "res-rate");
+                rate.name = res == Res.Credits ? "income-rate" : "alloy-rate";
+                rate.style.visibility = Visibility.Hidden;
+            }
             Text(col, caption, "res-cap");
             _always.Add(HudMotion.Roll(val, value, v => Format.Amount(v, res)));
         }
@@ -763,6 +781,10 @@ namespace LongOrbit.Client
         private void BuildContract()
         {
             _contractHost.Clear();
+            // After the authored contracts the commissions are carried by the Next strip's Soon slot,
+            // which claims a ready commission when tapped (v0.28.0): the pill steps aside and gives the
+            // scene its height back.
+            if (G.InCommissions) return;
             var contract = G.CurrentContract();
             var pill = Add(_contractHost, "card card-gold quest-pill");
             pill.name = "quest-pill";
@@ -805,7 +827,7 @@ namespace LongOrbit.Client
                 if (done == shownDone && goal == shownGoal) return;
                 shownDone = done;
                 shownGoal = goal;
-                count.text = Strings.F("hud.common.of_cap", done, goal);
+                count.text = Strings.F("hud.common.of_cap", Format.Compact(done, 1), Format.Compact(goal, 1));
             });
             Text(words, Strings.ContractTitle(contract), "h2 quest-title");
             // The reward stays in view, also beside the Claim button once the contract is ready.
@@ -851,6 +873,8 @@ namespace LongOrbit.Client
             TabButton(Tab.Fleet, "fleet");
             TabButton(Tab.Research, "research");
             TabButton(Tab.Command, "command");
+            // Staged reveals (Hud.Reveal): the Research tab keeps its button, hidden until it matters.
+            ApplyTabVisibility(ResearchTabShown());
         }
 
         /// <summary>
@@ -908,6 +932,16 @@ namespace LongOrbit.Client
             int fleet = 0;
             foreach (var m in G.State.Missions) if (m.State != MissionState.Traveling) fleet++;
             foreach (var a in G.State.Anomalies) if (a.Status == AnomalyStatus.Ready) fleet++;
+            ShowBadge(Tab.Fleet, fleet);
+            ShowBadge(Tab.Command, CommandClaimables());
+        }
+
+        /// <summary>
+        /// Rewards waiting on the Command tab: milestones and weekly-event tiers ready to claim, once
+        /// their cards are on the tab. The Command badge and Collect all (Hud.Collect) both count this.
+        /// </summary>
+        private int CommandClaimables()
+        {
             int command = 0;
             bool quiet = OpeningQuiet();   // Hud.Mega: the event and empire cards wait for the opening
             if (!quiet || G.State.MilestonesUnlocked.Count > 0) command += G.CountClaimableMilestones();
@@ -916,8 +950,7 @@ namespace LongOrbit.Client
                 command += EventClaimables(G.CurrentEvent());
                 command += EventClaimables(G.LastEvent());
             }
-            ShowBadge(Tab.Fleet, fleet);
-            ShowBadge(Tab.Command, command);
+            return command;
         }
 
         private static int EventClaimables(WeeklyEventState e)
@@ -973,6 +1006,7 @@ namespace LongOrbit.Client
                     else BuildMapHint();
                     break;
             }
+            AfterSheetBuilt();   // Hud.Peek: Peek with no sheet, and the state's size
         }
 
         private readonly int[] _sheetKey = { -1, -1, -1, -1, -1, -1 };
@@ -1009,7 +1043,13 @@ namespace LongOrbit.Client
             // A rebuilt sheet starts at its top, as it always has (cards that want to stay in view scroll to themselves).
             _sheetScroll.scrollOffset = Vector2.zero;
             if (_sheet.parent != _sheetHost) _sheetHost.Add(_sheet);
-            if (_sheetNew && !Still) HudMotion.Enter(_sheetBody);
+            if (_sheetNew)
+            {
+                // A tab or selection that opens a sheet opens it at Half (Hud.Peek); a rebuild of the
+                // same sheet keeps the state the player chose.
+                _sheetState = SheetState.Half;
+                if (!Still) HudMotion.Enter(_sheetBody);
+            }
             _sheetNew = false;
             BuildTip(_sheetBody);   // Hud.Tips: a briefing note, when one is due here
             return _sheetBody;
@@ -1099,7 +1139,9 @@ namespace LongOrbit.Client
             if (!G.IsResearched(GameConfig.ResearchJumpDrive))
             {
                 Text(sheet, Strings.T("hud.star.needs_jump_drive"), "sub warn");
-                Btn(sheet, "act-goto-research", Strings.T("hud.common.open_research"), "btn-ghost btn-small", () => _app.SetTab(Tab.Research));
+                // Not while the Research tab is still held back (Hud.Reveal): it would open a tab with no button.
+                if (ResearchTabShown())
+                    Btn(sheet, "act-goto-research", Strings.T("hud.common.open_research"), "btn-ghost btn-small", () => _app.SetTab(Tab.Research));
                 return;
             }
 
@@ -1228,7 +1270,7 @@ namespace LongOrbit.Client
                 case FacilityType.Extractor: return Strings.F("hud.stat.ore", Format.PerMinute(output * body.OreRichness / 1000, Res.Ore));
                 case FacilityType.Refinery: return Strings.F("hud.stat.alloy", Format.PerMinute(output * body.RefineBonus / 1000 * G.Config.RefineRatio, Res.Alloy));
                 case FacilityType.Laboratory: return Strings.F("hud.stat.data", Format.PerMinute(output * body.LabBonus / 1000, Res.Data));
-                default: return Strings.F("hud.stat.depot", G.Config.DepotOrePerLevel * level, G.Config.DepotAlloyPerLevel * level);
+                default: return Strings.F("hud.stat.depot", Format.Compact(G.Config.DepotOrePerLevel * level, 1), Format.Compact(G.Config.DepotAlloyPerLevel * level, 1));
             }
         }
 
@@ -1261,14 +1303,15 @@ namespace LongOrbit.Client
             var powerRow = Add(power, "row");
             Text(powerRow, Strings.T("hud.colony.power"), "h2");
             var powerText = Text(powerRow, "", "sub");
-            Live(powerText, () =>
+            // Short of power is a real stall: amber. Enough power is plain.
+            LiveTone(powerText, () =>
             {
                 var p = G.Plan.FindColony(colonyId);
                 if (p == null) return "";
                 string made = Format.Compact(p.PowerSupply, 1000), needed = Format.Compact(p.PowerDemand, 1000);
                 return p.PowerPermille < 1000 ? Strings.F("hud.colony.power_short", made, needed, Format.Percent(p.PowerPermille))
                                               : Strings.F("hud.colony.power_line", made, needed);
-            });
+            }, () => { var p = G.Plan.FindColony(colonyId); return p != null && p.PowerPermille < 1000; });
             Bar(power, "bar-gold", () => { var p = G.Plan.FindColony(colonyId); return p == null || p.PowerDemand == 0 ? 1f : Mathf.Min(1f, (float)p.PowerSupply / p.PowerDemand); });
 
             // Production and storage, with the current bottleneck in plain words.
@@ -1279,12 +1322,13 @@ namespace LongOrbit.Client
             Live(oreText, () => Strings.F("hud.common.of_cap", Format.Amount(colony.Inv.Ore, Res.Ore), Format.Amount(G.LocCap(colonyId, Res.Ore), Res.Ore)));
             Bar(prod, "bar-amber", () => Ratio(colony.Inv.Ore, G.LocCap(colonyId, Res.Ore)));
             var oreStatus = Text(prod, "", "sub");
+            // Full storage is the normal state of a working mine: a neutral line that says what clears it.
             Live(oreStatus, () =>
             {
                 var p = G.Plan.FindColony(colonyId);
                 if (p == null || p.ExtractRate == 0) return Strings.T(orbital ? "hud.colony.no_ore_orbital" : "hud.colony.no_extractor");
-                return Strings.F(p.ExtractLimit == LimitReason.StorageFull ? "hud.colony.mining_full" : "hud.colony.mining",
-                    Format.PerMinute(p.LastExtract, Res.Ore), Format.PerMinute(p.ExtractRate, Res.Ore));
+                if (p.ExtractLimit == LimitReason.StorageFull) return StorageFix(colonyId, Res.Ore, p.LastExtract, p.ExtractRate);
+                return Strings.F("hud.colony.mining", Format.PerMinute(p.LastExtract, Res.Ore), Format.PerMinute(p.ExtractRate, Res.Ore));
             });
 
             var alloyRow = Add(prod, "row");
@@ -1294,30 +1338,35 @@ namespace LongOrbit.Client
             Live(alloyText, () => Strings.F("hud.common.of_cap", Format.Amount(colony.Inv.Alloy, Res.Alloy), Format.Amount(G.LocCap(colonyId, Res.Alloy), Res.Alloy)));
             Bar(prod, "bar-steel", () => Ratio(colony.Inv.Alloy, G.LocCap(colonyId, Res.Alloy)));
             var alloyStatus = Text(prod, "", "sub");
-            Live(alloyStatus, () =>
+            // A refinery with no ore is a real stall (amber); full alloy storage is a neutral fix line.
+            LiveTone(alloyStatus, () =>
             {
                 var p = G.Plan.FindColony(colonyId);
                 if (p == null || p.RefineOutRate == 0) return Strings.T("hud.colony.no_refinery");
-                string key = p.RefineLimit == LimitReason.NoInput ? "hud.colony.smelting_short"
-                           : p.RefineLimit == LimitReason.OutputFull ? "hud.colony.smelting_full" : "hud.colony.smelting";
+                if (p.RefineLimit == LimitReason.OutputFull) return StorageFix(colonyId, Res.Alloy, p.LastRefineOut, p.RefineOutRate);
+                string key = p.RefineLimit == LimitReason.NoInput ? "hud.colony.smelting_short" : "hud.colony.smelting";
                 return Strings.F(key, Format.PerMinute(p.LastRefineOut, Res.Alloy), Format.PerMinute(p.RefineOutRate, Res.Alloy));
-            });
+            }, () => { var p = G.Plan.FindColony(colonyId); return p != null && p.RefineOutRate > 0 && p.RefineLimit == LimitReason.NoInput; });
             var labStatus = Text(prod, "", "sub");
             Live(labStatus, () => { var p = G.Plan.FindColony(colonyId); return p != null && p.LabRate > 0 ? Strings.F("hud.colony.lab", Format.PerMinute(p.LabRate, Res.Data)) : ""; });
             if (orbital) HarvestLine(prod, colonyId);
 
-            // Focus
-            var focus = Add(sheet, "inner");
-            Text(focus, Strings.T("hud.colony.focus"), "h2");
-            string focusRule = Strings.F("hud.colony.focus_rule", G.Config.FocusBonusPermille / 10, G.Config.FocusPenaltyPermille / 10);
-            Text(focus, colony.Focus == Focus.None ? Strings.F("hud.colony.focus_first", focusRule)
-                                                   : Strings.F("hud.colony.focus_change", focusRule, G.Config.FocusChangeCost), "sub");
-            var focusRow = Add(focus, "row");
-            FocusButton(focusRow, colony, Focus.Mining);
-            FocusButton(focusRow, colony, Focus.Industry);
-            FocusButton(focusRow, colony, Focus.Science);
+            // Focus: held back until it means something, a second colony (Hud.Reveal).
+            if (FocusOffered())
+            {
+                var focus = Add(sheet, "inner");
+                Text(focus, Strings.T("hud.colony.focus"), "h2");
+                string focusRule = Strings.F("hud.colony.focus_rule", G.Config.FocusBonusPermille / 10, G.Config.FocusPenaltyPermille / 10);
+                Text(focus, colony.Focus == Focus.None ? Strings.F("hud.colony.focus_first", focusRule)
+                                                       : Strings.F("hud.colony.focus_change", focusRule, Format.Compact(G.Config.FocusChangeCost, 1)), "sub");
+                var focusRow = Add(focus, "row");
+                FocusButton(focusRow, colony, Focus.Mining);
+                FocusButton(focusRow, colony, Focus.Industry);
+                FocusButton(focusRow, colony, Focus.Science);
+            }
 
-            if (colony.Tier < G.Config.MaxTier)
+            // Grow: held back until the alloy it costs has started to arrive (Hud.Reveal).
+            if (colony.Tier < G.Config.MaxTier && TierOffered(colony))
             {
                 long credits = G.Config.TierCostCredits[colony.Tier + 1], alloy = G.Config.TierCostAlloy[colony.Tier + 1];
                 int nextSlots = Math.Min(G.Config.TierSlots[colony.Tier + 1], G.SiteCount(body));
@@ -1510,7 +1559,7 @@ namespace LongOrbit.Client
                 Live(stock, () => Strings.F("hud.colonies.stock", Format.Amount(colony.Inv.Ore, Res.Ore), Format.Amount(G.LocCap(colonyId, Res.Ore), Res.Ore),
                                             Format.Amount(colony.Inv.Alloy, Res.Alloy), Format.Amount(G.LocCap(colonyId, Res.Alloy), Res.Alloy)));
                 var status = Text(col, "", "sub");
-                Live(status, () => ColonyStatus(colonyId));
+                LiveTone(status, () => ColonyStatus(colonyId), () => ColonyStalled(colonyId));
                 var chevron = HudIcons.Make(IconId.Chevron, 36f, HudSkin.TextMid, HudSkin.Border);
                 chevron.AddToClassList("colony-chevron");
                 card.Add(chevron);
@@ -1537,11 +1586,161 @@ namespace LongOrbit.Client
             if (p == null) return "";
             var parts = new List<string>();
             if (p.PowerPermille < 1000) parts.Add(Strings.F("hud.status.short_power", Format.Percent(p.PowerPermille)));
-            if (p.ExtractRate > 0) parts.Add(p.ExtractLimit == LimitReason.StorageFull ? Strings.T("hud.status.ore_full") : Strings.F("hud.status.mining", Format.PerMinute(p.LastExtract, Res.Ore)));
-            if (p.RefineOutRate > 0) parts.Add(p.RefineLimit == LimitReason.NoInput ? Strings.T("hud.status.refinery_short") : p.RefineLimit == LimitReason.OutputFull ? Strings.T("hud.status.alloy_full") : Strings.F("hud.status.smelting", Format.PerMinute(p.LastRefineOut, Res.Alloy)));
+            // Full storage is written as what clears it (v0.28.0), with the same choice of fix as the
+            // facility lines (StorageFixFor); the line is amber only for a real stall (ColonyStalled).
+            if (p.ExtractRate > 0) parts.Add(p.ExtractLimit == LimitReason.StorageFull ? StatusFix(colonyId, Res.Ore, p.ExtractRate) : Strings.F("hud.status.mining", Format.PerMinute(p.LastExtract, Res.Ore)));
+            if (p.RefineOutRate > 0) parts.Add(p.RefineLimit == LimitReason.NoInput ? Strings.T("hud.status.refinery_short") : p.RefineLimit == LimitReason.OutputFull ? StatusFix(colonyId, Res.Alloy, p.RefineOutRate) : Strings.F("hud.status.smelting", Format.PerMinute(p.LastRefineOut, Res.Alloy)));
             if (p.LabRate > 0) parts.Add(Strings.F("hud.status.research", Format.PerMinute(p.LabRate, Res.Data)));
             if (p.HarvestRate > 0) parts.Add(Strings.F("hud.status.gas_sales", Format.PerMinute(p.HarvestRate, Res.Credits)));
             return parts.Count == 0 ? Strings.T("hud.status.nothing") : string.Join(Strings.T("hud.status.join"), parts);
+        }
+
+        /// <summary>A real stall at a colony: short of power, or a refinery with no ore. Full storage is not one.</summary>
+        private bool ColonyStalled(int colonyId)
+        {
+            var p = G.Plan.FindColony(colonyId);
+            return p != null && (p.PowerPermille < 1000 || (p.RefineOutRate > 0 && p.RefineLimit == LimitReason.NoInput));
+        }
+
+        /// <summary>
+        /// Planned rate (internal per tick) of every route carrying <paramref name="res"/> away from a
+        /// colony, and whether there is any. Read from the economy plan; allocates nothing.
+        /// </summary>
+        private long HaulRateFrom(int colonyId, Res res, out bool any)
+        {
+            long sum = 0;
+            any = false;
+            foreach (var r in G.State.Routes)
+            {
+                if (r.FromLoc != colonyId || r.Resource != res) continue;
+                any = true;
+                var rp = G.Plan.FindRouteByShip(r.ShipId);
+                if (rp != null) sum += rp.Rate;
+            }
+            return sum;
+        }
+
+        /// <summary>What clears a colony's full ore or alloy storage.</summary>
+        private enum HaulFix { NoRoute, MoreHaulers, FasterHauler, Pickup, Blocked }
+
+        /// <summary>
+        /// The fix for a colony's full ore or alloy storage, shared by the colony line, the facility
+        /// line and the hauler line, so they never disagree: no route away yet; a route whose drop-off
+        /// is full (a stall another hauler would not clear); haulers that carry less than the colony
+        /// makes, with another hauler while a hauler bay is free and a faster hauler once every bay is
+        /// taken; or storage that only fills between pickups. <paramref name="haul"/> is the planned
+        /// rate of the routes away, per tick.
+        /// </summary>
+        private HaulFix StorageFixFor(int colonyId, Res res, long rate, out long haul)
+        {
+            bool any;
+            haul = HaulRateFrom(colonyId, res, out any);
+            if (!any) return HaulFix.NoRoute;
+            foreach (var r in G.State.Routes)
+            {
+                if (r.FromLoc != colonyId || r.Resource != res) continue;
+                var rp = G.Plan.FindRouteByShip(r.ShipId);
+                if (rp != null && rp.Limit == LimitReason.DestinationFull) return HaulFix.Blocked;
+            }
+            if (haul >= rate) return HaulFix.Pickup;
+            if (G.CountHaulers() < G.MaxHaulers()) return HaulFix.MoreHaulers;
+            foreach (var r in G.State.Routes)
+            {
+                if (r.FromLoc != colonyId || r.Resource != res) continue;
+                var ship = G.FindShip(r.ShipId);
+                if (ship != null && ship.Level < G.Config.HaulerMaxLevel) return HaulFix.FasterHauler;
+            }
+            return HaulFix.Pickup;
+        }
+
+        /// <summary>The colony line's short form of the fix ("Ore waiting: buy another hauler").</summary>
+        private string StatusFix(int colonyId, Res res, long rate)
+        {
+            long haul;
+            bool ore = res == Res.Ore;
+            switch (StorageFixFor(colonyId, res, rate, out haul))
+            {
+                case HaulFix.NoRoute: return Strings.T(ore ? "hud.fix.status_ore_no_route" : "hud.fix.status_alloy_no_route");
+                case HaulFix.Blocked: return Strings.T(ore ? "hud.fix.status_ore_blocked" : "hud.fix.status_alloy_blocked");
+                case HaulFix.MoreHaulers: return Strings.T(ore ? "hud.fix.status_ore_full" : "hud.fix.status_alloy_full");
+                case HaulFix.FasterHauler: return Strings.T(ore ? "hud.fix.status_ore_faster" : "hud.fix.status_alloy_faster");
+                default: return Strings.T(ore ? "hud.fix.status_ore_pickup" : "hud.fix.status_alloy_pickup");
+            }
+        }
+
+        /// <summary>
+        /// A colony's full ore or alloy storage, written as its fix (StorageFixFor), for example
+        /// "Haulers carry 48 of 78 ore/min: buy another hauler".
+        /// </summary>
+        private string StorageFix(int colonyId, Res res, long last, long rate)
+        {
+            long haul;
+            bool ore = res == Res.Ore;
+            switch (StorageFixFor(colonyId, res, rate, out haul))
+            {
+                case HaulFix.NoRoute:
+                    return Strings.F(ore ? "hud.fix.mining_no_route" : "hud.fix.smelting_no_route", Format.PerMinute(last, res), Format.PerMinute(rate, res));
+                case HaulFix.Blocked:
+                    return Strings.F(ore ? "hud.fix.mining_blocked" : "hud.fix.smelting_blocked", Format.PerMinute(last, res), Format.PerMinute(rate, res));
+                case HaulFix.MoreHaulers:
+                    return Strings.F(ore ? "hud.fix.mining_haulers" : "hud.fix.smelting_haulers", Format.PerMinuteNumber(haul, res), Format.PerMinuteNumber(rate, res));
+                case HaulFix.FasterHauler:
+                    return Strings.F(ore ? "hud.fix.mining_faster" : "hud.fix.smelting_faster", Format.PerMinuteNumber(haul, res), Format.PerMinuteNumber(rate, res));
+                default:
+                    return Strings.F(ore ? "hud.fix.mining_full" : "hud.fix.smelting_full", Format.PerMinute(last, res), Format.PerMinute(rate, res));
+            }
+        }
+
+        /// <summary>
+        /// A hauler's status line. Full loads are good news, so they are neutral: behind a colony
+        /// that makes more than its haulers carry, the line names the fix (another hauler, or a faster
+        /// one once every hauler bay is taken; StorageFixFor). A route
+        /// with nothing to carry or nowhere to put it is a real stall and stays amber (RouteStalled).
+        /// </summary>
+        private string RouteStatus(int shipId, Route route, Res res)
+        {
+            var rp = G.Plan.FindRouteByShip(shipId);
+            if (rp == null) return "";
+            if (rp.Limit == LimitReason.HaulerCapacity)
+            {
+                var src = route != null && route.FromLoc != 0 ? G.Plan.FindColony(route.FromLoc) : null;
+                bool full = src != null && (res == Res.Ore ? src.ExtractLimit == LimitReason.StorageFull : src.RefineLimit == LimitReason.OutputFull);
+                long made = src == null ? 0 : res == Res.Ore ? src.ExtractRate : src.RefineOutRate;
+                if (full && route != null)
+                {
+                    long haul;
+                    var fix = StorageFixFor(route.FromLoc, res, made, out haul);
+                    bool ore = res == Res.Ore;
+                    if (fix == HaulFix.MoreHaulers)
+                        return Strings.F(ore ? "hud.fix.route_behind" : "hud.fix.route_behind_alloy", Format.PerMinuteNumber(haul, res), Format.PerMinuteNumber(made, res));
+                    if (fix == HaulFix.FasterHauler)
+                        return Strings.F(ore ? "hud.fix.route_behind_faster" : "hud.fix.route_behind_alloy_faster", Format.PerMinuteNumber(haul, res), Format.PerMinuteNumber(made, res));
+                }
+                return Strings.F("hud.fix.route_full", Format.PerMinute(rp.LastMoved, res));
+            }
+            return Strings.F("hud.fleet.moving", Format.PerMinute(rp.LastMoved, res), Format.PerMinute(rp.Rate, res), Format.LimitText(rp.Limit));
+        }
+
+        private bool RouteStalled(int shipId)
+        {
+            var rp = G.Plan.FindRouteByShip(shipId);
+            return rp != null && (rp.Limit == LimitReason.SourceEmpty || rp.Limit == LimitReason.DestinationFull);
+        }
+
+        /// <summary>A label kept current every frame, amber ("warn") only while <paramref name="warn"/> holds.</summary>
+        private void LiveTone(Label label, Func<string> text, Func<bool> warn)
+        {
+            bool shown = false, first = true;
+            _live.Add(() =>
+            {
+                string t = text();
+                if (label.text != t) label.text = t;
+                bool w = warn();
+                if (!first && w == shown) return;
+                first = false;
+                shown = w;
+                label.EnableInClassList("warn", w);
+            });
         }
 
         // ---------- fleet tab
@@ -1605,20 +1804,16 @@ namespace LongOrbit.Client
                 haulerNumber++;
                 var head = Add(card, "row");
                 Text(head, Strings.F("hud.fleet.hauler", haulerNumber), "h2");
-                Text(head, Strings.F("hud.fleet.hauler_level", ship.Level, G.Config.HaulerCapacity(ship.Level) * (1000 + G.Bonus(EffectKind.HaulPermille)) / 1000), "sub");
+                Text(head, Strings.F("hud.fleet.hauler_level", ship.Level, Format.Compact(G.Config.HaulerCapacity(ship.Level) * (1000 + G.Bonus(EffectKind.HaulPermille)) / 1000, 1)), "sub");
                 var route = G.FindRouteByShip(shipId);
                 if (route == null) Text(card, Strings.T("hud.fleet.no_route"), "sub warn");
                 else
                 {
                     Res res = route.Resource;
+                    var routeNow = route;
                     Text(card, Strings.F("hud.fleet.route", G.LocName(route.FromLoc), G.LocName(route.ToLoc), Strings.T(res == Res.Ore ? "cargo.ore" : "cargo.alloy"), G.TravelSeconds(route.FromLoc, route.ToLoc)), "body");
                     var status = Text(card, "", "sub");
-                    Live(status, () =>
-                    {
-                        var rp = G.Plan.FindRouteByShip(shipId);
-                        if (rp == null) return "";
-                        return Strings.F("hud.fleet.moving", Format.PerMinute(rp.LastMoved, res), Format.PerMinute(rp.Rate, res), Format.LimitText(rp.Limit));
-                    });
+                    LiveTone(status, () => RouteStatus(shipId, routeNow, res), () => RouteStalled(shipId));
                 }
                 BuildLaunchControl(card, ship, haulerNumber);   // Hud.Buy: only while this hauler waits for the first launch
 
@@ -1778,6 +1973,7 @@ namespace LongOrbit.Client
         private void BuildCommand(VisualElement sheet)
         {
             Text(sheet, Strings.T("hud.command.title"), "h1");
+            CollectAllButton(sheet);   // Hud.Collect: every milestone and event tier waiting, in one press
             Text(sheet, Strings.T("hud.command.intro"), "sub");
             HandbookButton(sheet);   // Hud.Help
 
@@ -1803,7 +1999,7 @@ namespace LongOrbit.Client
             var info = Add(sheet, "inner");
             Text(info, Strings.T("hud.command.away"), "h2");
             Text(info, Strings.F("hud.command.away_text", G.AccrualCapTicks() / 3600), "sub");
-            Text(info, Strings.F("hud.command.relief", G.Config.ReliefFloorCredits), "sub");
+            Text(info, Strings.F("hud.command.relief", Format.Compact(G.Config.ReliefFloorCredits, 1)), "sub");
             StatRow(info, Strings.T("hud.command.market"), Strings.F("hud.command.market_value", Format.Compact(G.MarketPrice(Res.Ore) * Units.Ore, Units.Credits), Format.Compact(G.MarketPrice(Res.Alloy) * Units.Alloy, Units.Credits)));
 
             {
@@ -2000,7 +2196,8 @@ namespace LongOrbit.Client
 
         /// <summary>
         /// The one overlay slot. When several want it: the introduction, then the welcome-back
-        /// summary, then a story card, then the Handbook, then the credits (Hud.Story, Hud.Help, Hud.Credits).
+        /// summary, then a story card, then the Handbook, then the credits (Hud.Story, Hud.Help, Hud.Credits),
+        /// and last a reveal card (Hud.Reveal), which waits for all of them.
         /// </summary>
         private void BuildModal()
         {
@@ -2011,6 +2208,7 @@ namespace LongOrbit.Client
             else if (_storyCard >= 0) BuildStoryCard(_storyCard);
             else if (_helpOpen) BuildHelp();
             else if (_creditsOpen) BuildCredits();   // Hud.Credits
+            else if (_revealShowing >= 0) BuildReveal(_revealShowing);   // Hud.Reveal
         }
 
         private void BuildAway(SettleReport report)
@@ -2207,7 +2405,7 @@ namespace LongOrbit.Client
 
         /// <summary>
         /// The free band (FreeBandPixels) in panel units, for the labels: from the bottom of the top
-        /// area to the top of the sheet (or tab bar). The whole HUD while the introduction hides the
+        /// area to the top of the sheet (or peek strip, or tab bar). The whole HUD while the introduction hides the
         /// top area and the tab bar, or before there is a layout.
         /// </summary>
         private void FreeBandPanel(out float top, out float bottom)
@@ -2219,9 +2417,7 @@ namespace LongOrbit.Client
             float topEnd = _contractHost.worldBound.yMax;
             if (_guideHint != null && _guideHint.resolvedStyle.display != DisplayStyle.None) topEnd = Mathf.Max(topEnd, _guideHint.worldBound.yMax);
             if (_toastHost.childCount > 0) topEnd = Mathf.Max(topEnd, _toastHost.worldBound.yMax);
-            Rect sheet = _sheetHost.worldBound;
-            bool sheetShown = _sheetHost.childCount > 0 && sheet.height > 1f;
-            float end = sheetShown ? sheet.yMin : _tabbar.worldBound.yMin;
+            float end = BottomHudTop();
             if (float.IsNaN(topEnd) || float.IsNaN(end) || end <= topEnd) { top = 0f; bottom = float.MaxValue; return; }
             top = topEnd;
             bottom = end;

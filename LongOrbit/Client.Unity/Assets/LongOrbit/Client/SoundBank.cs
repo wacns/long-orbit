@@ -3,8 +3,11 @@ using UnityEngine;
 
 namespace LongOrbit.Client
 {
-    /// <summary>The short game sounds. Ambience is a separate loop, see <see cref="SoundBank.Ambience"/>.</summary>
-    public enum Sfx { Tap, Confirm, Deny, Complete, Reward, Launch }
+    /// <summary>
+    /// The short game sounds. Ambience is a separate loop, see <see cref="SoundBank.Ambience"/>.
+    /// The order is part of the contract: new sounds are only appended (Dock and Reveal, v0.28.0).
+    /// </summary>
+    public enum Sfx { Tap, Confirm, Deny, Complete, Reward, Launch, Dock, Reveal }
 
     /// <summary>
     /// Every sound in the game, synthesised once at startup into mono AudioClips. The project ships
@@ -12,9 +15,16 @@ namespace LongOrbit.Client
     /// </summary>
     public static class SoundBank
     {
-        public const int SfxCount = (int)Sfx.Launch + 1;
+        public const int SfxCount = (int)Sfx.Reveal + 1;
+
+        /// <summary>
+        /// Steps of the docking chime's ladder (v0.28.0): the major pentatonic from E5 up, one clip
+        /// per step, made with the Dock sound. Step 0 is the Dock clip itself.
+        /// </summary>
+        public const int DockSteps = 7;
 
         private static AudioClip[] _clips;
+        private static AudioClip[] _dockLadder;
 
         /// <summary>The seamless space-pad loop.</summary>
         public static AudioClip Ambience { get; private set; }
@@ -29,6 +39,7 @@ namespace LongOrbit.Client
 
         // A build in progress (BuildStep): the clips made so far, the next one to make, and the time spent.
         private static AudioClip[] _partial;
+        private static AudioClip[] _partialLadder;
         private static int _next;
         private static double _partialMs;
 
@@ -57,6 +68,7 @@ namespace LongOrbit.Client
             if (_partial == null || (_next > 0 && _partial[0] == null))
             {
                 _partial = new AudioClip[SfxCount];
+                _partialLadder = new AudioClip[DockSteps];
                 _next = 0;
                 _partialMs = 0;
             }
@@ -64,13 +76,21 @@ namespace LongOrbit.Client
             {
                 var sfx = (Sfx)_next;
                 _partial[_next] = MakeClip("sfx-" + sfx.ToString().ToLowerInvariant(), SoundSynth.Make(sfx));
+                // The docking chime's higher steps are made in the same step (short clips, a few ms).
+                if (sfx == Sfx.Dock)
+                {
+                    _partialLadder[0] = _partial[_next];
+                    for (int k = 1; k < DockSteps; k++) _partialLadder[k] = MakeClip("sfx-dock-" + k, SoundSynth.Dock(k));
+                }
                 _next++;
                 _partialMs += watch.Elapsed.TotalMilliseconds;
                 return false;
             }
             Ambience = MakeClip("ambience", SoundSynth.Ambience());
             _clips = _partial;
+            _dockLadder = _partialLadder;
             _partial = null;
+            _partialLadder = null;
             _next = 0;
             BuildMs = (float)(_partialMs + watch.Elapsed.TotalMilliseconds);
             return true;
@@ -80,6 +100,13 @@ namespace LongOrbit.Client
         {
             int i = (int)sfx;
             return _clips != null && i >= 0 && i < _clips.Length ? _clips[i] : null;
+        }
+
+        /// <summary>The docking chime at a step of its ladder (0 is the base pitch), or null before the build.</summary>
+        public static AudioClip DockStep(int step)
+        {
+            if (_dockLadder == null) return Get(Sfx.Dock);
+            return _dockLadder[Mathf.Clamp(step, 0, _dockLadder.Length - 1)];
         }
 
         private static AudioClip MakeClip(string name, float[] samples)
@@ -113,6 +140,8 @@ namespace LongOrbit.Client
                 case Sfx.Deny: return Deny();
                 case Sfx.Complete: return Complete();
                 case Sfx.Reward: return Reward();
+                case Sfx.Dock: return Dock(0);
+                case Sfx.Reveal: return Reveal();
                 default: return Launch();
             }
         }
@@ -252,6 +281,50 @@ namespace LongOrbit.Client
             }
             Normalise(buf);
             return buf;
+        }
+
+        /// <summary>Semitones above E5 of the docking ladder: the major pentatonic, E F# G# B C# E F#.</summary>
+        private static readonly int[] DockLadder = { 0, 2, 4, 7, 9, 12, 14 };
+
+        /// <summary>
+        /// Docking chime (v0.28.0) at a step of its ladder: a soft glassy pluck (a sine with a faint
+        /// octave and a bell partial) and a quieter fifth above it 40 ms later; 0.45 s. Short and
+        /// light, since it plays on every docking.
+        /// </summary>
+        public static float[] Dock(int step)
+        {
+            int k = Math.Max(0, Math.Min(DockLadder.Length - 1, step));
+            double f = 659.25 * Math.Pow(2.0, DockLadder[k] / 12.0);
+            var buf = Buffer(0.45);
+            Note(buf, 0.000, f, 1.00, 0.003, 0.090, 0.18, 0.0);
+            Bell(buf, 0.000, f * 2.0, 0.22, 0.05);
+            Note(buf, 0.040, f * 1.5, 0.35, 0.003, 0.070, 0.10, 0.0);
+            return Finish(buf);
+        }
+
+        /// <summary>
+        /// Survey reveal (v0.28.0): a soft airy swell (a low A3 and E4 pad rising over 0.35 s) under
+        /// two bells, A5 then E6, that ring out; 1.6 s. Wonder, not alarm.
+        /// </summary>
+        public static float[] Reveal()
+        {
+            const double length = 1.6;
+            var buf = Buffer(length);
+            double pa = 0, pb = 0;
+            for (int i = 0; i < buf.Length; i++)
+            {
+                double t = (double)i / Rate;
+                double rise = Math.Min(1.0, t / 0.35);
+                double env = Math.Sin(rise * Math.PI * 0.5);
+                env *= env;
+                if (t > 0.35) env *= Math.Exp(-(t - 0.35) / 0.45);
+                pa += TwoPi * 220.0 / Rate;
+                pb += TwoPi * 329.63 / Rate;
+                buf[i] += (float)(0.28 * env * (Math.Sin(pa) + 0.6 * Math.Sin(pb)));
+            }
+            Bell(buf, 0.18, 880.00, 0.70, 0.40);
+            Bell(buf, 0.36, 1318.51, 0.85, 0.55);
+            return Finish(buf);
         }
 
         // ------------------------------------------------------------------ building blocks

@@ -1,3 +1,4 @@
+using System;
 using LongOrbit.Core;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -59,7 +60,10 @@ namespace LongOrbit.Client
             return hint;
         }
 
-        /// <summary>Per frame: recompute the target if something it depends on changed, then pulse.</summary>
+        /// <summary>
+        /// Per frame: recompute the target if something it depends on changed, then pulse. Then the
+        /// Next strip and the income readouts (Hud.Next), which share this per-frame call.
+        /// </summary>
         private void UpdateGuide()
         {
             int contract = G.State.ContractIndex;
@@ -68,16 +72,56 @@ namespace LongOrbit.Client
             bool ready = on && contract < Guide.GuidedContracts && G.ContractReady();
             // A highlighted button that becomes usable (enough data, credits or a free scout) refreshes the hint.
             bool enabled = _guideButton != null && _guideButton.enabledSelf;
-            if (_guideVersion != _builtVersion || _guideContract != contract || _guideReady != ready || _guideOn != on || _guideEnabled != enabled)
+            // A tab that appears or hides (v0.28.0 reveals) changes where the guide may point.
+            int hidden = GuideHiddenTabs();
+            if (_guideVersion != _builtVersion || _guideContract != contract || _guideReady != ready || _guideOn != on || _guideEnabled != enabled
+                || _guideHiddenTabs != hidden)
             {
                 _guideVersion = _builtVersion;
                 _guideContract = contract;
                 _guideReady = ready;
                 _guideOn = on;
                 _guideEnabled = enabled;
+                _guideHiddenTabs = hidden;
                 RefreshGuide();
             }
             PulseGuide();
+            UpdateNextStrip();
+        }
+
+        private int _guideHiddenTabs;
+        private static readonly string[] GuideTabIds = { "map", "colonies", "fleet", "research", "command" };
+        private readonly VisualElement[] _guideTabButtons = new VisualElement[5];
+
+        /// <summary>
+        /// True when the bottom tab with this id ("research") is shown: its button "tab-research"
+        /// exists and is not display None. Both the inline style and the resolved style are read,
+        /// so a tab hidden in the frame it was built (before layout) already counts as hidden.
+        /// </summary>
+        private bool GuideTabShown(string id)
+        {
+            int i = Array.IndexOf(GuideTabIds, id);
+            VisualElement b;
+            if (i >= 0)
+            {
+                b = _guideTabButtons[i];
+                if (b == null || b.panel == null) _guideTabButtons[i] = b = _root.Q("tab-" + id);
+            }
+            else b = _root.Q("tab-" + id);
+            if (b == null) return false;
+            if (b.style.display.keyword == StyleKeyword.Undefined && b.style.display.value == DisplayStyle.None) return false;
+            return b.resolvedStyle.display != DisplayStyle.None;
+        }
+
+        /// <summary>The hidden bottom tabs as GuideUi.HiddenTabs bits.</summary>
+        private int GuideHiddenTabs()
+        {
+            int mask = 0;
+            for (int i = 0; i < GuideTabIds.Length; i++)
+                if (!GuideTabShown(GuideTabIds[i])) mask |= GuideUi.TabBit((GuideTab)i);
+            // No tab bar at all (not built yet): nothing is known to be hidden.
+            int all = (1 << GuideTabIds.Length) - 1;
+            return mask == all ? 0 : mask;
         }
 
         private GuideUi GuideState()
@@ -106,6 +150,7 @@ namespace LongOrbit.Client
                 RouteFrom = _routeFrom,
                 RouteTo = _routeTo,
                 RouteRes = _routeRes,
+                HiddenTabs = GuideHiddenTabs(),
             };
         }
 

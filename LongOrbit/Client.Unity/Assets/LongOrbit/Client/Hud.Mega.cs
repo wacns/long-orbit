@@ -27,6 +27,8 @@ namespace LongOrbit.Client
         private void BuildMegaCard(VisualElement sheet)
         {
             if (OpeningQuiet()) return;
+            // Held back until the station can start one, or one has started (Hud.Reveal, v0.28.0).
+            if (!MegaCardShown()) return;
             var card = Add(sheet, "inner");
             card.name = "mega-card";
             if (_megaBackInView)

@@ -1,8 +1,8 @@
 namespace LongOrbit.Core
 {
     /// <summary>
-    /// Accessibility text (v0.15.0): the Settings card's text size, contrast and status marker
-    /// buttons, the marks put before world labels so status is not told by colour alone, the
+    /// Accessibility text (v0.15.0): the Settings card's text size, contrast, text mark and calm
+    /// mode (v0.28.0) buttons, the marks put before world labels so status is not told by colour alone, the
     /// words after coloured values, and the reasons shown under buttons that cannot be pressed yet.
     /// </summary>
     public static partial class Strings
@@ -15,8 +15,12 @@ namespace LongOrbit.Core
              .Add("hud.settings.size.large", "Large")
              .Add("hud.settings.size.larger", "Larger")
              .Add("hud.settings.contrast", "High contrast: {0}")
-             .Add("hud.settings.markers", "Status markers: {0}")
-             .Add("hud.settings.markers_note", "Marks labels that need you with \u00BB and good news with *.");
+             // Since v0.28.0 labels and rated values carry icons; the text marks are an opt-in extra.
+             .Add("hud.settings.markers", "Text marks: {0}")
+             .Add("hud.settings.markers_note", "Adds \u00BB before labels that need you, * before good news, and high or low after coloured values.")
+             // Calm mode (v0.28.0 groundwork): softer celebrations.
+             .Add("hud.settings.calm", "Calm mode: {0}")
+             .Add("hud.settings.calm_note", "Softer celebrations: one steady docking chime, plain pops and a shorter new-world plate.");
 
             // Marks before a world label. Only Latin-1 characters: the default UI font has no check
             // mark or triangle glyphs. A right-to-left table would use "\u00AB " for the action mark.

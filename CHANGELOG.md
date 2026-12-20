@@ -19,6 +19,32 @@ A quicker start, and levels worth working towards.
 - In our simulated first hour, a player who works towards breakpoints makes the first sale at about 20 seconds (was about 33) and earns about twice as much by the end of the hour. A player who upgrades one level at a time without aiming for them has a slower first hour than before.
 - Saves from earlier versions keep loading. Their games never hold a hauler for launch and never set an autopilot. Buildings keep their levels but produce at the new rates: at levels 2 to 4 up to 28% less (Generators give less power too, so a colony may run short), at level 9 about 8% less, and at levels 5 to 7 and 10 more.
 
+## v0.28.0 - 2026-12-21
+
+Feedback you can see and hear, numbers you can read, and a goal always in view. No change to the economy or to saves.
+
+### What's Changed
+
+- Every number the HUD shows reads K, M, B or T once it passes 9,999: contract counts, hauler loads, prices, storage, the focus change cost and the station's safety net among them. Credits are counted exactly as before.
+- Your income per second sits under your credits in the top bar, and again in a new strip above the tabs. Alloy coming home shows per minute under your alloy, so a refinery reads as the trade it is.
+- The new strip is the Next strip: three goals at a glance. Now is something to do in the next minute or two, Soon is a bigger step with how long your income needs for it, and Horizon is where you are heading. When nothing is earning towards a goal yet, the strip says what is missing, such as a working Laboratory or alloy deliveries. Tap a goal to go to it. A finished goal flashes and the next one takes its place. During the first ten contracts, Now names the next thing to do for the current one, and once it is done a tap on Now claims it. After the sixteen contracts, commissions live in the Soon slot: when one is done, the slot turns gold and says what it pays, a tap claims it, and the contract bar at the top steps aside. At the two larger text sizes the strip shows Now and Soon only, so they stay readable.
+- The bottom panel has three heights. It starts down at the strip, so your star, station and worlds fill the screen; opening a tab or a world brings it up to half the screen, and the button on the strip (or a swipe up or down on it) moves it between down, half and full. When the guide points at a button inside a lowered panel, the panel comes up by itself.
+- Full storage no longer reads as a failure. "Storage full" and "Hauler at capacity" are now plain lines that say what clears them, for example "Haulers carry 48 of 78 ore/min: buy another hauler". The fix fits your situation: a route when there is none, a faster hauler once every hauler bay is taken, or simply the next pickup. Amber is kept for real stalls: a refinery out of ore, a colony short of power, or a route with nothing to carry or nowhere to put it.
+- A reached milestone arrives as a gold banner under the top bar with its reward; tap it to go to the Command tab. With Reduced motion it appears and goes without moving.
+- Collect all, at the top of the Command tab, claims every milestone and weekly event reward waiting there in one press, with one sound and one line saying what came in.
+- Things you cannot use yet wait until they matter: the Research tab appears once you have enough data for a first project (or a Laboratory), the Megaprojects card when your station reaches level 6, Colony focus with your second colony, and Grow to Settlement once alloy has started to arrive. The Research tab and the Megaprojects card each open with one short card, which waits until a survey's name plate has gone. Saves from earlier versions show at once everything they already use.
+- Haulers docking at the station pop up what they earned: over the station in the view of your home system, and under your income everywhere else. Steady dockings play a chime that climbs a step each time and starts again after a pause.
+- A survey ends with a reveal: the world fades in from dark and its name plate shows its name and type for a moment.
+- The text markers in front of world labels are replaced by icons, and rich or poor ore and sunlight get an up or down arrow, so colour is never the only sign. The text markers are still there as an accessibility setting, now off by default.
+- On the Fleet tab the camera pulls back so the star, the station and the worlds your routes serve fit in the space above the panel, and it goes back to where it was when you leave the tab, unless you moved it meanwhile. A colony close-up now settles into place at once after time away instead of drifting there.
+- The introduction is one card instead of three. Replay the introduction is still in Settings.
+- A Calm mode setting: a flat chime, and smaller, shorter pops and name plates, for players who prefer less going on. Later updates extend it.
+- High contrast, the text sizes, Reduced motion and the graphics quality setting cover everything new.
+
+### Checks
+
+The automated checks added or changed for this release are listed in `LongOrbit/docs/CHECKS.md` in the repository.
+
 ## v0.27.1 - 2026-12-20
 
 Built in the cloud.

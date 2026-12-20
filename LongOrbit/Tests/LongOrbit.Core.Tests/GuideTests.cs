@@ -234,6 +234,51 @@ namespace LongOrbit.Core.Tests
         }
 
         [Fact]
+        public void AHiddenResearchTabIsNeverPointedAtTheGuideSetsUpALaboratoryInstead()
+        {
+            // Curiosity (index 6) from the map: with every tab shown, the Research tab as before.
+            long now; Colony colony;
+            var g = ToHeavyIndustry(out now, out colony);
+            g.State.ContractIndex = 6;
+            g.State.Credits += 100_000L * Units.Credits;
+            Assert.Equal("tab-research", Guide.Next(g, Ui()).Button);
+
+            // The HUD has not revealed the Research tab yet (v0.28.0): the step that reveals it, a laboratory.
+            var hidden = Ui();
+            hidden.HiddenTabs = GuideUi.TabBit(GuideTab.Research);
+            Assert.False(hidden.TabShown(GuideTab.Research));
+            Assert.True(hidden.TabShown(GuideTab.Fleet));
+            var t = Guide.Next(g, hidden);
+            Assert.NotEqual("tab-research", t.Button);
+            Assert.False(t.Kind == GuideKind.None && t.Hint == null, "the guide went silent: " + t);
+            // To the outpost, a free site, then the build button (a Laboratory, or a Generator to power one).
+            Assert.Equal(GuideKind.Body, t.Kind);
+            Assert.Equal(colony.BodyId, t.Id);
+            var close = hidden; close.FocusedBody = colony.BodyId; close.SelectedBody = colony.BodyId;
+            var s = Guide.Next(g, close);
+            Assert.Equal(GuideKind.Site, s.Kind);
+            Assert.Equal(colony.BodyId, s.Id);
+            var site = close; site.SelectedSlot = s.Slot;
+            Assert.Contains(Guide.Next(g, site).Button, new[] { "build-" + FacilityType.Laboratory, "build-" + FacilityType.Generator });
+        }
+
+        [Fact]
+        public void AHiddenResearchTabWithNoColonySendsTheScoutForData()
+        {
+            var g = Game.NewGame(GameConfig.CreateDefault(), 12345, T0);
+            g.State.ContractIndex = 6;
+            g.State.ResearchData = 10_000L * Units.Data;
+            var hidden = Ui(GuideTab.Map);
+            hidden.HiddenTabs = GuideUi.TabBit(GuideTab.Research);
+            var t = Guide.Next(g, hidden);
+            Assert.NotEqual("tab-research", t.Button);
+            Assert.Equal(GuideKind.Body, t.Kind);
+            Assert.False(g.FindBody(t.Id).Surveyed);
+            // The default (nothing hidden) still opens the tab.
+            Assert.Equal("tab-research", Guide.Next(g, Ui(GuideTab.Map)).Button);
+        }
+
+        [Fact]
         public void AnEmptySecondOutpostIsOfferedScienceWhileNoColonyHasALaboratory()
         {
             var g = Game.NewGame(GameConfig.CreateDefault(), 12345, T0);

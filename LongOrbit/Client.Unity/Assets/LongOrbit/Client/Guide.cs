@@ -90,6 +90,17 @@ namespace LongOrbit.Client
         public int RouteShip;
         public int RouteFrom, RouteTo;
         public Res RouteRes;
+        /// <summary>
+        /// The bottom tabs the HUD is not showing (v0.28.0 reveals the Research tab only once it
+        /// matters), one bit per GuideTab (<see cref="TabBit"/>). 0, the default, means every tab
+        /// is shown, as before v0.28.0.
+        /// </summary>
+        public int HiddenTabs;
+
+        /// <summary>True when the bottom tab is shown, so the guide may point at it.</summary>
+        public bool TabShown(GuideTab tab) { return (HiddenTabs & TabBit(tab)) == 0; }
+
+        public static int TabBit(GuideTab tab) { return 1 << (int)tab; }
     }
 
     public enum GuideTab { Map = 0, Colonies = 1, Fleet = 2, Research = 3, Command = 4 }
@@ -112,19 +123,63 @@ namespace LongOrbit.Client
             if (index < 0 || index >= GuidedContracts || index >= g.Config.Contracts.Count) return GuideTarget.Nothing;
             if (g.ContractReady()) return GuideTarget.Tap("contract-claim", Strings.T("guide.claim"));
 
+            GuideTarget step;
             switch (index)
             {
-                case 0: return SurveyStep(g, ui);
-                case 1: return OutpostStep(g, ui, true);
-                case 2: return PowerUpStep(g, ui);
-                case 3: return SupplyLineStep(g, ui);
-                case 4: return RefineryStep(g, ui);
-                case 5: return AlloyRouteStep(g, ui);
-                case 6: return AnyResearchStep(g, ui);
-                case 7: return SecondHomeStep(g, ui);
-                case 8: return ResearchToward(g, ui, GameConfig.ResearchJumpDrive);
-                case 9: return JumpStep(g, ui);
-                default: return GuideTarget.Nothing;
+                case 0: step = SurveyStep(g, ui); break;
+                case 1: step = OutpostStep(g, ui, true); break;
+                case 2: step = PowerUpStep(g, ui); break;
+                case 3: step = SupplyLineStep(g, ui); break;
+                case 4: step = RefineryStep(g, ui); break;
+                case 5: step = AlloyRouteStep(g, ui); break;
+                case 6: step = AnyResearchStep(g, ui); break;
+                case 7: step = SecondHomeStep(g, ui); break;
+                case 8: step = ResearchToward(g, ui, GameConfig.ResearchJumpDrive); break;
+                case 9: step = JumpStep(g, ui); break;
+                default: step = GuideTarget.Nothing; break;
+            }
+            return Shown(g, ui, step);
+        }
+
+        /// <summary>
+        /// Never a tap on a hidden tab (v0.28.0): instead the step that makes it appear. The
+        /// Research tab appears with the first laboratory or with data enough for a first project
+        /// (NextGoals.ResearchShown), so the guide sets up a laboratory, or failing that sends the
+        /// scout for data.
+        /// </summary>
+        private static GuideTarget Shown(Game g, GuideUi ui, GuideTarget step)
+        {
+            GuideTab tab;
+            if (step == null || step.Kind != GuideKind.Button || !TabOfButton(step.Button, out tab) || ui.TabShown(tab)) return step;
+            if (tab != GuideTab.Research) return GuideTarget.Nothing;
+            var lab = LabStep(g, ui);
+            if (!IsTabTap(lab) && (lab.Kind != GuideKind.None || lab.Hint != null)) return lab;
+            if (g.IdleScout() != null)
+            {
+                var survey = SurveyForData(g, ui);
+                if (survey != null && !IsTabTap(survey)) return survey;
+            }
+            return GuideTarget.Nothing;
+        }
+
+        private static bool IsTabTap(GuideTarget t)
+        {
+            GuideTab tab;
+            return t != null && t.Kind == GuideKind.Button && TabOfButton(t.Button, out tab) && tab == GuideTab.Research;
+        }
+
+        /// <summary>The bottom tab a "tab-map" style button name stands for.</summary>
+        public static bool TabOfButton(string button, out GuideTab tab)
+        {
+            tab = GuideTab.Map;
+            switch (button)
+            {
+                case "tab-map": tab = GuideTab.Map; return true;
+                case "tab-colonies": tab = GuideTab.Colonies; return true;
+                case "tab-fleet": tab = GuideTab.Fleet; return true;
+                case "tab-research": tab = GuideTab.Research; return true;
+                case "tab-command": tab = GuideTab.Command; return true;
+                default: return false;
             }
         }
 
