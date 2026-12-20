@@ -358,6 +358,16 @@ namespace LongOrbit.Client
                     var m = new Material(disc);
                     mats.Add(m);
                     Place(NewObject("Galaxy disc", root, SpaceMeshes.WarmQuad(), m).transform, slot++);
+                    // Pass 1 ("Bake") is never drawn by URP, only blitted when the galaxy map first
+                    // opens; one blit into a tiny target here compiles it under the loading screen.
+                    if (m.passCount > 1)
+                    {
+                        var rt = RenderTexture.GetTemporary(8, 8, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Linear);
+                        var active = RenderTexture.active;
+                        Graphics.Blit(null, rt, m, 1);
+                        RenderTexture.active = active;
+                        RenderTexture.ReleaseTemporary(rt);
+                    }
                 }
             }
             catch (Exception e)
