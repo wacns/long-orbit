@@ -423,9 +423,15 @@ namespace LongOrbit.Client
                 _fill.style.backgroundImage = new StyleBackground(fill);
                 _fill.style.unityBackgroundImageTintColor = act;
                 _fill.style.backgroundColor = Color.clear;
+                // 9-slice the rounded ends, so they keep their shape at every fill width.
+                _fill.style.unitySliceLeft = HudSkin.BarEndSlice;
+                _fill.style.unitySliceRight = HudSkin.BarEndSlice;
+                _fill.style.unitySliceScale = 1f;
             }
             else
             {
+                _fill.style.unitySliceLeft = 0;
+                _fill.style.unitySliceRight = 0;
                 _fill.style.backgroundImage = StyleKeyword.None;
                 _fill.style.backgroundColor = contrast ? FillColorContrast : act;
             }

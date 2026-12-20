@@ -54,6 +54,19 @@ namespace LongOrbit.Client
         /// <summary>Class of every decoration child (and of HudMotion's flare and shimmer).</summary>
         public const string SkinClass = "skin";
 
+        /// <summary>
+        /// How far a Shadow decoration must reach outside its caster on every side, in panel units.
+        /// The texture is clear under the caster only when the element is exactly this much larger
+        /// on each side (its drop is baked in), so code that places a shadow itself uses this.
+        /// </summary>
+        public const float ShadowOutset = ShadowReach;
+
+        /// <summary>
+        /// The BarFill texture's rounded ends, in texels: code that uses it as a plain
+        /// backgroundImage (not through Decorate) sets -unity-slice-left/right to this.
+        /// </summary>
+        public const int BarEndSlice = BarSlice;
+
         // ------------------------------------------------------------------ geometry of the textures
 
         /// <summary>Size of the frame's corner notch, in texels (inside its 16-texel slice).</summary>

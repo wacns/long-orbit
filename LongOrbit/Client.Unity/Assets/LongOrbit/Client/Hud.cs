@@ -479,8 +479,8 @@ namespace LongOrbit.Client
         {
             var bar = Add(top, "resbar");
             _resbar = bar;
-            ShadowUnder(top, bar, 16f);
-            // Frame first, then the glass sheen under it (Decorate puts each new layer at the back).
+            ShadowUnder(top, bar);
+            // The glass sheen and the frame over it (HudSkin stacks decorations in a fixed order).
             HudSkin.Decorate(bar, SkinPart.Frame, HudSkin.Border);
             HudSkin.Decorate(bar, SkinPart.GradientSurface, new Color(0.47f, 0.59f, 1f, 0.16f));
             Resource(bar, Res.Credits, "credits", Strings.T("res.credits"), () => G.State.Credits);
@@ -494,10 +494,13 @@ namespace LongOrbit.Client
         /// <summary>
         /// A soft shadow behind <paramref name="target"/>, a direct child of <paramref name="container"/>:
         /// the shadow is the container's first child (so it is drawn before the target) and follows the
-        /// target's rectangle. Hidden in high contrast with the other generated textures.
+        /// target's rectangle. Hidden in high contrast with the other generated textures. The shadow
+        /// reaches exactly <see cref="HudSkin.ShadowOutset"/> past the target on every side: the
+        /// texture's drop is baked in and it is clear under the target only at that size.
         /// </summary>
-        private static void ShadowUnder(VisualElement container, VisualElement target, float spread)
+        private static void ShadowUnder(VisualElement container, VisualElement target)
         {
+            const float spread = HudSkin.ShadowOutset;
             var shadow = HudSkin.Decorate(container, SkinPart.Shadow, new Color(0f, 0f, 0.02f, 0.65f));
             shadow.style.right = StyleKeyword.Auto;
             shadow.style.bottom = StyleKeyword.Auto;
@@ -508,7 +511,7 @@ namespace LongOrbit.Client
                 Rect r = target.layout;
                 if (float.IsNaN(r.width) || float.IsNaN(r.height)) return;
                 shadow.style.left = r.x - spread;
-                shadow.style.top = r.y - spread * 0.5f;
+                shadow.style.top = r.y - spread;
                 shadow.style.width = r.width + spread * 2f;
                 shadow.style.height = r.height + spread * 2f;
             });
@@ -1959,7 +1962,7 @@ namespace LongOrbit.Client
             var bg = Add(_modalHost, "modal-bg");
             PadSafe(bg, 0f);
             var modal = Add(bg, "modal");
-            ShadowUnder(bg, modal, 28f);
+            ShadowUnder(bg, modal);
             // Add framed it; a warm sheen under the frame, for a summary of what was earned.
             HudSkin.Decorate(modal, SkinPart.GradientGold, new Color(1f, 0.84f, 0.42f, 0.10f));
             // The entrance and the count-up play once, when the summary first opens; a rebuild while
