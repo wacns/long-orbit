@@ -572,6 +572,8 @@ namespace Frontier.Client
             _app.World.OnFocusChanged();   // back to the usual system camera
             yield return Frames(3);
 
+            yield return RunOrbital();
+
             // --- empire overview and milestones on the Command tab
             Check(hud.Click("tab-command"), "Command tab opens for the Empire card");
             yield return Frames(2);   // the HUD builds the new tab's panel on the next frame
@@ -610,6 +612,132 @@ namespace Frontier.Client
             var missingKeys = hud.FindMissingKeys();
             Check(missingKeys.Count == 0, "no missing string keys on the final screen" + (missingKeys.Count > 0 ? " (" + string.Join(", ", missingKeys) + ")" : ""));
             _summary = "loop finished in " + Format.Duration(loopMs) + " of game time";
+        }
+
+        // ------------------------------------------------------------------ orbital platforms
+
+        /// <summary>
+        /// v0.12.0: settles a gas giant through the HUD, builds a Gas Harvester and a Generator on
+        /// its orbital platforms by tapping them, and checks the gas sales. Test grants (research
+        /// and resources) are fine: the run is in memory. Seeds with no gas giant in the open
+        /// systems record a skip instead of failing.
+        /// </summary>
+        private IEnumerator RunOrbital()
+        {
+            var hud = _app.Hud;
+            var research = G.FindResearch(GameConfig.ResearchOrbitalPlatforms);
+            if (research != null) research.Status = ResearchStatus.Done;
+            Check(G.HasOrbitalPlatforms(), "Orbital Platforms research is done");
+            G.State.Credits += 1_000_000L * Units.Credits;
+            G.State.Station.Alloy = System.Math.Max(G.State.Station.Alloy, 1500 * Units.Alloy);
+
+            // A gas giant in an open system, surveyed ones first. Generated traits are read only to find it.
+            int gas = -1;
+            bool surveyed = false;
+            foreach (var sys in G.State.Systems)
+            {
+                var gen = G.GetSystem(sys.Index);
+                foreach (var b in sys.Bodies)
+                {
+                    int slot = WorldGenerator.SlotOf(b.Id);
+                    if (slot < 1 || slot > gen.Traits.Count || gen.Traits[slot - 1].Type != BodyType.GasGiant) continue;
+                    if (G.FindColonyOnBody(b.Id) != null) continue;
+                    if (gas < 0 || (b.Surveyed && !surveyed)) { gas = b.Id; surveyed = b.Surveyed; }
+                }
+            }
+            if (gas < 0)
+            {
+                Check(true, "orbital platforms skipped: none of the " + G.State.Systems.Count + " open systems of this seed has a gas giant");
+                yield break;
+            }
+            if (!surveyed)
+            {
+                for (int wait = 0; wait < 20 && G.IdleScout() == null; wait++)
+                {
+                    Advance(60_000);
+                    foreach (var m in new List<Mission>(G.State.Missions)) if (m.State == MissionState.Arrived) G.ClaimMission(m.Id, _app.NowMs);
+                }
+                Check(G.StartSurvey(gas, _app.NowMs) == Err.Ok, "a scout surveys the gas giant " + G.BodyName(gas));
+                Advance(G.SurveySeconds(gas) * 1000L + 2000);
+                var mission = G.FindMissionForBody(gas);
+                Check(mission != null && G.ClaimMission(mission.Id, _app.NowMs) == Err.Ok, "gas giant survey collected");
+            }
+            Check(G.CanSettle(G.FindBody(gas)), "the gas giant " + G.BodyName(gas) + " can be settled");
+            Check(G.State.Colonies.Count < G.MaxColonies(), "a colony slot is free for the platforms (" + G.State.Colonies.Count + " of " + G.MaxColonies() + ")");
+
+            _app.SwitchSystem(WorldGenerator.SystemOf(gas));
+            _app.SetTab(Tab.Map);
+            yield return new WaitForSecondsRealtime(1.0f);
+            Tap(_app.World.BodyPosition(gas));
+            Check(_app.SelectedBody == gas, "tapping the gas giant selects it");
+            if (_app.SelectedBody != gas) _app.SelectBody(gas);
+            yield return Frames(2);   // the HUD builds the drawer on the next frame
+            Check(hud.Has("act-outpost"), "the gas giant's drawer offers orbital platforms");
+            yield return Shot("23a_gas_giant_drawer");
+            var missing = hud.FindMissingKeys();
+            Check(missing.Count == 0, "no missing string keys in the gas giant drawer" + (missing.Count > 0 ? " (" + string.Join(", ", missing) + ")" : ""));
+            Check(hud.Click("act-outpost"), "Establish orbital platform button settles the gas giant");
+            var colony = G.FindColonyOnBody(gas);
+            Check(colony != null && G.IsOrbitalColony(colony), "an orbital colony exists on " + G.BodyName(gas));
+            if (colony == null) { _app.SwitchSystem(0); yield break; }
+
+            _app.FocusBody(gas);
+            yield return new WaitForSecondsRealtime(1.3f);   // the camera eases in; the platforms exist by now
+
+            // Tap the platforms nearest the camera: they are never hidden behind the planet.
+            var near = new List<int>();
+            for (int s = 0; s < G.UnlockedSlots(colony); s++) near.Add(s);
+            Vector3 camAt = _app.Cam.transform.position;
+            near.Sort((a, b) => Vector3.Distance(camAt, _app.World.SitePosition(gas, a)).CompareTo(Vector3.Distance(camAt, _app.World.SitePosition(gas, b))));
+            int first = near[0], second = near[1];
+            // Picking is driven directly, so also check a finger could reach the platforms: on screen and above the colony sheet.
+            float sheetTop = hud.SheetTopScreenY();
+            foreach (int s in new[] { first, second })
+            {
+                Vector3 sp = _app.Cam.WorldToScreenPoint(_app.World.SitePosition(gas, s));
+                Check(sp.z > 0 && sp.x > 0 && sp.x < Screen.width && sp.y > sheetTop && sp.y < Screen.height,
+                      "orbital platform " + (s + 1) + " is on screen above the colony sheet (at " + Mathf.RoundToInt(sp.x) + "," + Mathf.RoundToInt(sp.y)
+                      + ", sheet top " + Mathf.RoundToInt(sheetTop) + " of " + Screen.width + "x" + Screen.height + ")");
+            }
+
+            Tap(_app.World.SitePosition(gas, first));
+            Check(_app.SelectedSlot == first, "tapping an orbital platform selects its site");
+            yield return Frames(2);
+            Check(hud.Has("build-Harvester"), "the platform's build menu lists the Gas Harvester");
+            Check(hud.Has("build-Extractor") && !hud.Click("build-Extractor"), "the Extractor is greyed out on a gas giant");
+            missing = hud.FindMissingKeys();
+            Check(missing.Count == 0, "no missing string keys in the orbital build menu" + (missing.Count > 0 ? " (" + string.Join(", ", missing) + ")" : ""));
+            yield return Shot("23b_orbital_build_menu");
+            Check(hud.Click("build-Harvester"), "a Gas Harvester can be built from the menu");
+
+            Tap(_app.World.SitePosition(gas, second));
+            Check(_app.SelectedSlot == second, "tapping another platform moves the selection");
+            yield return Frames(2);
+            Check(hud.Click("build-Generator"), "a Generator can be built on a platform");
+
+            Advance(90_000);
+            yield return Frames(2);
+            Check(G.CountBuiltKinds(FacilityType.Harvester) > 0, "the Gas Harvester finished building");
+            var plan = G.Plan.FindColony(colony.Id);
+            long rate = plan != null ? plan.HarvestRate : 0;
+            Check(rate > 0, "the harvester sells gas (" + Format.PerMinute(rate, Res.Credits) + " credits)");
+            long income = G.State.Stats.CreditsIncome;
+            // 97.5 s: a minute and a half of sales, and with the 150 s build wait the harvester's
+            // platform is a quarter orbit on from where it was tapped, side on to the camera for the shot.
+            Advance(97_500);
+            Check(G.State.Stats.CreditsIncome - income >= rate * 97, "credit income rose by at least the gas sales over 97 seconds");
+
+            _app.SelectSlot(-1);
+            yield return new WaitForSecondsRealtime(0.8f);
+            yield return Shot("23_orbital_platforms");
+            missing = hud.FindMissingKeys();
+            Check(missing.Count == 0, "no missing string keys in the orbital colony view" + (missing.Count > 0 ? " (" + string.Join(", ", missing) + ")" : ""));
+            _app.SelectSlot(first);
+            yield return Shot("23c_harvester_panel");
+            _app.SelectSlot(-1);
+            _app.BackToSystem();
+            _app.SwitchSystem(0);
+            yield return Frames(3);
         }
 
         // ------------------------------------------------------------------ sound and settings

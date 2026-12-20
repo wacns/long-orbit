@@ -3,6 +3,28 @@
 Every release is listed here, newest first. The text under a version heading becomes that
 release's notes on GitHub.
 
+## v0.13.0 - 2026-12-20
+
+Your empire at a glance, and milestones to chase.
+
+### What's Changed
+
+- New Empire card on the Command tab: systems open, furthest sector, colonies, worlds surveyed, total credits earned and how long your empire has been running.
+- 33 permanent milestones in bronze, silver and gold tiers reward exploring, building, trading and research. Claim each once for a credits and research data bonus; the card shows the next ones you are closest to.
+- A toast and a fanfare announce each milestone as you reach it.
+- Saves from earlier versions unlock the milestones they have already achieved, ready to claim.
+
+## v0.12.0 - 2026-12-20
+
+Orbital platforms: gas giants open for business.
+
+### What's Changed
+
+- New research, Orbital Platforms (Development), lets you settle surveyed gas giants with ring stations that orbit the planet instead of buildings on the ground.
+- New facility, the Gas Harvester, built only on gas-giant platforms: it skims atmospheric gases and sells them on the spot, earning credits every second. Market bonuses from research and the station apply.
+- Generators on gas giants run at 150% from atmospheric fusion. There is no ore to mine in orbit, so bring ore in by hauler if you want to refine there.
+- Gas-giant colonies show four platforms circling the planet, each carrying its facility; tap a platform to build or upgrade.
+
 ## v0.11.0 - 2026-12-20
 
 Groundwork for more languages.

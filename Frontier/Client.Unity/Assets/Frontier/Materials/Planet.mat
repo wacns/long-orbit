@@ -28,6 +28,7 @@ Material:
     - _Ambient: 0.22
     - _BandFreq: 9
     - _Banding: 0
+    - _CityLights: 0
     - _Desaturate: 0
     - _EmitLevel: 0
     - _EmitStrength: 0
@@ -37,7 +38,9 @@ Material:
     - _Scale: 1.8
     - _SeaLevel: 0
     - _SelfLit: 0
+    - _Terminator: 0.6
     m_Colors:
+    - _CityDir: {r: 0, g: 1, b: 0, a: 0.7}
     - _Cloud: {r: 0.6, g: 0, b: 2.2, a: 0.01}
     - _CloudColor: {r: 1, g: 1, b: 1, a: 1}
     - _ColA: {r: 0.19999996, g: 0.19999996, b: 0.29999998, a: 1}

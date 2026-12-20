@@ -7,7 +7,8 @@ namespace Frontier.Core
 
     public enum BodyType { Unknown = 0, Rocky = 1, Desert = 2, Frozen = 3, Ocean = 4, Volcanic = 5, GasGiant = 6 }
 
-    public enum FacilityType { None = 0, Generator = 1, Extractor = 2, Refinery = 3, Laboratory = 4, Depot = 5 }
+    /// <summary>Stored in saves by value: append new types, never reorder. Harvester was added in v0.12.0.</summary>
+    public enum FacilityType { None = 0, Generator = 1, Extractor = 2, Refinery = 3, Laboratory = 4, Depot = 5, Harvester = 6 }
 
     public enum Focus { None = 0, Mining = 1, Industry = 2, Science = 3 }
 
@@ -60,6 +61,11 @@ namespace Frontier.Core
 
         /// <summary>Lets scouts jump through a sector gate into the next sector.</summary>
         SectorGates = 18,
+
+        // Added in rules version 6 (v0.12.0).
+
+        /// <summary>Lets gas giants be settled with orbital platforms (see Game.CanSettle).</summary>
+        OrbitalPlatforms = 19,
     }
 
     /// <summary>The three branches of the research tree (spec: propulsion, industry, development).</summary>
@@ -177,7 +183,8 @@ namespace Frontier.Core
         // 3: the research tree grew to three branches (v0.5.0).
         // 4: sector gates lead to further sectors (v0.7.0).
         // 5: the command station can be upgraded (v0.8.0).
-        public int RulesVersion = 5;
+        // 6: orbital platforms on gas giants and the Gas Harvester (v0.12.0).
+        public int RulesVersion = 7;
         public int GenVersion = 1;
 
         public long StartCredits = 400;
@@ -224,6 +231,14 @@ namespace Frontier.Core
         public long[] TierCostAlloy = { 0, 0, 20, 80 };
         public int[] TierSlots = { 0, 3, 4, 5 };
         public int MaxTier = 3;
+
+        // Orbital platforms (v0.12.0). A gas giant's generated traits stay as they always were
+        // (not colonizable, no slots, no sunlight); these rules apply on top of them, so worlds
+        // surveyed in older versions behave exactly like new ones.
+        /// <summary>Orbital sites around a gas giant; tiers open them like surface sites.</summary>
+        public int GasGiantSlots = 4;
+        /// <summary>Generator output on a gas giant, in permille of the base output (atmospheric fusion, +50%). Replaces sunlight there.</summary>
+        public int GasGiantGeneratorPermille = 1500;
 
         public long FocusChangeCost = 100;
         // A colony focus raises one kind of work and lowers the other two (spec section 7: a
@@ -297,6 +312,7 @@ namespace Frontier.Core
 
         public const int ResearchJumpDrive = 6;
         public const int ResearchSectorGate = 21;
+        public const int ResearchOrbitalPlatforms = 22;
 
         public static GameConfig CreateDefault()
         {
@@ -332,6 +348,14 @@ namespace Frontier.Core
                 BaseCostCredits = 120, CostGrowthPermille = 1500, BaseAlloyCost = 6, AlloyFromLevel = 3, BuildSeconds = 8,
                 PowerUse = 0, BaseRate = 0, OutputGrowthPermille = 0, MaxLevel = 10,
             });
+            // Added in v0.12.0. Output is credits per tick (internal units): 3 cr/s at level 1, sold
+            // straight from orbit, before the market bonus and the power throttle.
+            c.AddFacility(new FacilityDef
+            {
+                Type = FacilityType.Harvester, Name = "Gas Harvester", Blurb = "Skims gases from a gas giant's atmosphere and sells them for credits. Gas giants only.",
+                BaseCostCredits = 450, CostGrowthPermille = 1600, BaseAlloyCost = 20, AlloyFromLevel = 1, BuildSeconds = 30,
+                PowerUse = 8_000, BaseRate = 3 * Units.Credits, OutputGrowthPermille = 450, MaxLevel = 10,
+            });
 
             // Research ids are stored in saves: never renumber or remove one, and keep its meaning.
             // Ids 1-8 are the original projects (v0.1.0); 9-20 were added in v0.5.0.
@@ -366,6 +390,8 @@ namespace Frontier.Core
             c.Research.Add(new ResearchDef { Id = 18, Branch = D, Name = "Trade Exchange", Blurb = "Ore and alloy sell for 20% more at the station.", CostData = 120, CostAlloy = 30, Seconds = 600, Prereqs = new[] { 5 }, Effect = EffectKind.MarketPermille, Value = 200 });
             c.Research.Add(new ResearchDef { Id = 19, Branch = D, Name = "Long Watch", Blurb = "Colonies keep producing for 36 hours while you are away.", CostData = 300, CostAlloy = 100, Seconds = 2400, Prereqs = new[] { 7 }, Effect = EffectKind.AccrualHours, Value = 36 });
             c.Research.Add(new ResearchDef { Id = 20, Branch = D, Name = "Colonial Charter", Blurb = "Lets you run a seventh colony.", CostData = 500, CostAlloy = 180, Seconds = 3600, Prereqs = new[] { 8, 18 }, Effect = EffectKind.ColonySlots, Value = 1 });
+            // Added in v0.12.0: gas giants become settleable.
+            c.Research.Add(new ResearchDef { Id = ResearchOrbitalPlatforms, Branch = D, Name = "Orbital Platforms", Blurb = "Lets you settle gas giants with platforms in orbit. Gas Harvesters there sell atmospheric gases for credits, and generators run 50% stronger.", CostData = 300, CostAlloy = 120, Seconds = 1800, Prereqs = new[] { 5, 14 }, Effect = EffectKind.OrbitalPlatforms, Value = 0 });
 
             int i = 0;
             c.Contracts.Add(new ContractDef { Index = i++, Title = "First Light", Goal = "Send your scout to survey an unknown world.", RewardCredits = 100, Progress = g => new[] { g.State.Stats.Surveys, 1L } });

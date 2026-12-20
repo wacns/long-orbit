@@ -432,6 +432,7 @@ namespace Frontier.Client
                 case FacilityType.Refinery:
                 case FacilityType.Laboratory:
                 case FacilityType.Depot:
+                case FacilityType.Harvester:
                     break;
                 default:
                     tier = 1;   // the construction site has one look
@@ -446,6 +447,7 @@ namespace Frontier.Client
                     case FacilityType.Refinery: BuildRefinery(mb, tier); break;
                     case FacilityType.Laboratory: BuildLaboratory(mb, tier); break;
                     case FacilityType.Depot: BuildDepot(mb, tier); break;
+                    case FacilityType.Harvester: BuildHarvester(mb, tier); break;
                     default:
                         // Construction site: a pad with scaffolding corner posts and a warning light.
                         mb.Box(new Vector3(0, 0.04f, 0), new Vector3(0.9f, 0.08f, 0.9f), Steel);
@@ -651,6 +653,55 @@ namespace Frontier.Client
         }
 
         /// <summary>
+        /// Gas Harvester (v0.12.0), built on an orbital platform. Its intake funnel opens along +Z,
+        /// which WorldView turns towards the gas giant, and glows where the gas is drawn in.
+        /// </summary>
+        private static void BuildHarvester(MeshBuilder mb, int tier)
+        {
+            Color strip = Glow(CyanGlow, tier == 2 ? 0.8f : 1f);
+            Color intake = Glow(CyanGlow, tier == 1 ? 0.6f : tier == 2 ? 0.75f : 0.9f);
+            const float y = 0.42f;   // funnel axis height
+
+            // Tier 1: slab, a gas tank at the back, a cradle holding the intake funnel, the funnel
+            // itself (narrow end at the back, mouth facing +Z) with its glowing throat, and a feed pipe.
+            mb.Box(new Vector3(0, 0.06f, 0), new Vector3(0.85f, 0.12f, 0.85f), Steel);
+            mb.Frustum(new Vector3(-0.22f, 0.12f, -0.24f), new Vector3(-0.22f, 0.62f, -0.24f), 0.15f, 0.15f, 8, Hull);
+            mb.Dome(new Vector3(-0.22f, 0.62f, -0.24f), 0.15f, 8, 2, Hull);
+            Beam(mb, new Vector3(0.12f, 0.12f, 0.02f), new Vector3(0.12f, y - 0.06f, 0.06f), 0.03f, HullDark);
+            Beam(mb, new Vector3(0.12f, 0.12f, 0.28f), new Vector3(0.12f, y - 0.16f, 0.24f), 0.03f, HullDark);
+            // The funnel is a capped cone, so the glowing intake sits just proud of its mouth.
+            mb.Frustum(new Vector3(0.12f, y, -0.06f), new Vector3(0.12f, y, 0.44f), 0.08f, 0.30f, 8, Amber);
+            mb.Frustum(new Vector3(0.12f, y, 0.44f), new Vector3(0.12f, y, 0.455f), 0.26f, 0.26f, 8, intake);
+            mb.Frustum(new Vector3(0.12f, y, -0.06f), new Vector3(-0.10f, y, -0.20f), 0.045f, 0.045f, 6, HullDark);
+            // A lit band high on the tank, seen from behind and above when the intake faces away.
+            mb.Frustum(new Vector3(-0.22f, 0.52f, -0.24f), new Vector3(-0.22f, 0.55f, -0.24f), 0.156f, 0.156f, 8, Glow(CyanGlow, 0.6f));
+            if (tier < 2) return;
+
+            // Tier 2: a compressor block between tank and funnel with a lit band, a lit ring round
+            // the tank, and a smaller second intake above the first.
+            mb.Box(new Vector3(0.12f, 0.2f, -0.28f), new Vector3(0.32f, 0.16f, 0.22f), HullDark);
+            mb.Box(new Vector3(0.12f, 0.24f, -0.394f), new Vector3(0.26f, 0.03f, 0.012f), strip);
+            mb.Frustum(new Vector3(-0.22f, 0.40f, -0.24f), new Vector3(-0.22f, 0.43f, -0.24f), 0.156f, 0.156f, 8, strip);
+            Beam(mb, new Vector3(0.12f, y + 0.08f, 0.0f), new Vector3(-0.08f, y + 0.30f, 0.02f), 0.025f, HullDark);
+            mb.Frustum(new Vector3(-0.08f, y + 0.30f, -0.02f), new Vector3(-0.08f, y + 0.30f, 0.26f), 0.05f, 0.16f, 8, Amber);
+            mb.Frustum(new Vector3(-0.08f, y + 0.30f, 0.26f), new Vector3(-0.08f, y + 0.30f, 0.272f), 0.135f, 0.135f, 8, intake);
+            if (tier < 3) return;
+
+            // Tier 3: a second tank, a bright collar on the main funnel mouth, a beacon mast and lit
+            // trim round the slab.
+            mb.Frustum(new Vector3(-0.30f, 0.12f, 0.16f), new Vector3(-0.30f, 0.50f, 0.16f), 0.11f, 0.11f, 8, Hull);
+            mb.Dome(new Vector3(-0.30f, 0.50f, 0.16f), 0.11f, 8, 2, Hull);
+            mb.Frustum(new Vector3(0.12f, y, 0.44f), new Vector3(0.12f, y, 0.47f), 0.31f, 0.31f, 8, CyanBright);   // a bright rim over the intake
+            Beam(mb, new Vector3(0.36f, 0.12f, -0.36f), new Vector3(0.36f, 1.15f, -0.36f), 0.02f, HullDark);
+            mb.Frustum(new Vector3(0.36f, 1.15f, -0.36f), new Vector3(0.36f, 1.25f, -0.36f), 0.05f, 0f, 6, CyanBright);
+            for (int s = -1; s <= 1; s += 2)
+            {
+                mb.Box(new Vector3(0, 0.125f, s * 0.435f), new Vector3(0.62f, 0.014f, 0.025f), strip);
+                mb.Box(new Vector3(s * 0.435f, 0.125f, 0), new Vector3(0.025f, 0.014f, 0.62f), strip);
+            }
+        }
+
+        /// <summary>
         /// Light scaffold drawn around a facility while it is being upgraded: thin amber posts and
         /// rails with a warning light. Same frame as the facility model (base on y = 0).
         /// </summary>
@@ -729,6 +780,50 @@ namespace Frontier.Client
                 Color top = locked ? Hex("#3a4060") : Hex("#3fd6c9", 0.55f);
                 mb.Frustum(Vector3.zero, new Vector3(0, 0.05f, 0), 0.5f, 0.46f, 6, Steel);
                 mb.Frustum(new Vector3(0, 0.05f, 0), new Vector3(0, 0.07f, 0), 0.34f, 0.30f, 6, top);
+                return mb;
+            });
+        }
+
+        /// <summary>
+        /// Ring-station platform that carries one facility in orbit round a gas giant (v0.12.0). The
+        /// deck top is at y = 0.07 like a pad's, so a facility model sits on it the same way; below
+        /// hang a hub with a thruster glow and a habitat ring on three spokes. Front is +Z.
+        /// </summary>
+        public static Mesh OrbitalPlatform() { return OrbitalPlatform(false); }
+
+        /// <summary>The platform; a locked one has a dim deck and no running lights.</summary>
+        public static Mesh OrbitalPlatform(bool locked)
+        {
+            return Cached("platform:" + locked, mb =>
+            {
+                Color top = locked ? Hex("#3a4060") : Hex("#3fd6c9", 0.55f);
+                Color lights = locked ? HullDark : Glow(CyanGlow, 0.8f);
+                // Deck: a hexagonal slab with the lit landing square on top.
+                mb.Frustum(new Vector3(0, -0.05f, 0), new Vector3(0, 0.05f, 0), 0.5f, 0.5f, 6, Steel);
+                mb.Frustum(new Vector3(0, 0.05f, 0), new Vector3(0, 0.07f, 0), 0.34f, 0.30f, 6, top);
+                // Hub under the deck, with an engine glow at the bottom.
+                mb.Frustum(new Vector3(0, -0.05f, 0), new Vector3(0, -0.30f, 0), 0.2f, 0.09f, 8, HullDark);
+                mb.Frustum(new Vector3(0, -0.30f, 0), new Vector3(0, -0.34f, 0), 0.09f, 0.06f, 8, locked ? Steel : Glow(AmberGlow, 0.9f));
+                // Habitat ring on three spokes, with running lights.
+                const int segments = 12;
+                const float ringR = 0.66f, ringY = -0.14f;
+                for (int i = 0; i < segments; i++)
+                {
+                    float a0 = Mathf.PI * 2f * i / segments, a1 = Mathf.PI * 2f * (i + 1) / segments;
+                    var p0 = new Vector3(Mathf.Cos(a0) * ringR, ringY, Mathf.Sin(a0) * ringR);
+                    var p1 = new Vector3(Mathf.Cos(a1) * ringR, ringY, Mathf.Sin(a1) * ringR);
+                    mb.Frustum(p0, p1, 0.05f, 0.05f, 6, Hull);
+                    if (i % 2 == 0) mb.Box(p0 + Vector3.up * 0.05f, new Vector3(0.04f, 0.02f, 0.04f), lights);
+                }
+                for (int k = 0; k < 3; k++)
+                {
+                    float a = Mathf.PI * 2f * k / 3f + Mathf.PI / 6f;
+                    var rim = new Vector3(Mathf.Cos(a) * ringR, ringY, Mathf.Sin(a) * ringR);
+                    Beam(mb, new Vector3(0, ringY, 0), rim, 0.022f, Steel);
+                }
+                // Two small radiator fins on the sides.
+                for (int x = -1; x <= 1; x += 2)
+                    mb.Box(new Vector3(x * 0.86f, ringY, 0), new Vector3(0.36f, 0.015f, 0.2f), locked ? Steel : Glow(PanelGlow, 0.3f));
                 return mb;
             });
         }
