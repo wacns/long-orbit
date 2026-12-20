@@ -180,7 +180,8 @@ namespace LongOrbit.Client
 
         /// <summary>
         /// The typeface of a new element, from its classes: the display face (bold) for titles,
-        /// resource values, buttons and tabs, the display face for eyebrows, and the body face
+        /// resource values, buttons, tabs and world name plates, the display face for eyebrows and
+        /// chip amounts, and the body face
         /// again for plain text inside a button (which would otherwise inherit the display face).
         /// With the fonts loaded, the bold display face is drawn without the synthetic bold the
         /// USS asks for; without them, Unity's default font keeps today's bold.
@@ -188,7 +189,7 @@ namespace LongOrbit.Client
         private static void ApplyFace(VisualElement e, VisualElement parent)
         {
             if (e.ClassListContains("h1") || e.ClassListContains("h2") || e.ClassListContains("res-val") || e.ClassListContains("btn")
-                || e.ClassListContains("tab") || e.ClassListContains("opt-title"))
+                || e.ClassListContains("tab") || e.ClassListContains("opt-title") || e.ClassListContains("wl-title"))
             {
                 HudFonts.ApplyDisplayBold(e);
                 if (HudFonts.Loaded) e.style.unityFontStyleAndWeight = FontStyle.Normal;
