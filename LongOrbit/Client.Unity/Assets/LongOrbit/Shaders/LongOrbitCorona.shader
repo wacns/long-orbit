@@ -3,13 +3,20 @@
 // - a thin hot limb line and a soft inner shell;
 // - streamers: a polar-UV shell (angle as a unit vector, so there is no atan2 seam; radius above
 //   the limb) of two noise octaves scrolling slowly outward, with an exponential radial falloff;
-// - _Prominences (0-3) thin emissive arcs standing on the limb, placed from _Seed, _ArcHeight
-//   tall (in quad half-sizes), gently breathing.
+// - _Prominences (0-3) thin, faint arches standing on the limb itself (radial height above the
+//   circle, not above its tangent, so the feet touch the disc and never float as loose rings),
+//   placed from _Seed, _ArcHeight tall (in quad half-sizes), gently breathing;
+// - _Halo: the star's soft glow, pow(1 - r, 2.4) over the whole quad in the star colour (what
+//   the separate StarGlow quad used to draw, so the sun is one draw less). 0 leaves it out.
+// Radial sizes and noise scales are taken relative to the limb radius _Inner, so the look does
+// not change with the quad's size. Below the bloom threshold by design (_Intensity about 0.45):
+// the disc is the only part of the sun that blooms, so the glow stays modest.
 // Animation comes from _Phase (seconds, advanced from script and held still under Reduced
 // motion) times _LO_MotionScale, never from _Time, so a frozen phase gives a perfectly steady
 // corona.
-// COST (fxc counts): about 300 instructions per covered pixel (2 value-noise lookups), plus
-// about 70 per arc only within reach of the limb; only the quad is shaded.
+// COST (fxc counts): about 300 instructions per pixel within reach of the streamers (2
+// value-noise lookups), plus about 70 per arc only near the limb; the outer quad (the halo
+// only) about 20.
 Shader "LongOrbit/Corona"
 {
     Properties
@@ -24,6 +31,7 @@ Shader "LongOrbit/Corona"
         _Seed ("Seed", Float) = 0
         _Prominences ("Prominence Arcs (0..3)", Range(0,3)) = 2
         _ArcHeight ("Prominence Arc Height (quad half-size = 1)", Range(0,0.5)) = 0.12
+        _Halo ("Glow Halo Strength", Range(0,1)) = 0
     }
     SubShader
     {
@@ -56,6 +64,7 @@ Shader "LongOrbit/Corona"
                 float _Seed;
                 float _Prominences;
                 float _ArcHeight;
+                half _Halo;
             CBUFFER_END
 
             float _LO_MotionScale;      // global: 0 with Reduced motion, else 1
@@ -110,38 +119,50 @@ Shader "LongOrbit/Corona"
                 float pixel = max(fwidth(r), 1e-4);      // one screen pixel in quad half-sizes
                 float2 dir2 = c / max(r, 1e-4);          // angle as a unit vector: no atan2 seam
                 float t = _Phase * _LO_MotionScale;
+                float inner = max(_Inner, 1e-3);
 
                 // Slow rotation of the whole pattern.
                 float turn = t * 0.02;
                 float ct = cos(turn), st = sin(turn);
                 float2 rd = float2(dir2.x * ct - dir2.y * st, dir2.x * st + dir2.y * ct);
 
-                // Polar shell: height above the limb, two octaves drifting outward.
+                // Height above the limb, in quad half-sizes and in star radii.
                 float h = max(r - _Inner, 0.0);
-                float broad = CoronaNoise(float3(rd * 3.2, h * 9.0 - t * 0.11 + _Seed));
-                float fine = CoronaNoise(float3(rd * 9.5, h * 22.0 - t * 0.23 + _Seed + 7.3));
-                float streak = broad * 0.7 + fine * 0.3;
-
-                float reach = _RayLength * (0.55 + 0.9 * streak);
-                float body = exp(-h / reach);
-                float shell = exp(-h / max(_RayLength * 0.3, 1e-3));
-                float limb = exp(-abs(r - _Inner) * 18.0);
+                float hR = h / inner;
 
                 // Fade to nothing well before the quad's edge so its square outline never shows.
                 float edge = saturate((0.98 - r) / 0.3);
                 edge *= edge;
-
                 float flicker = 1.0 + _Flicker * (0.6 * sin(t * 2.3) + 0.4 * sin(t * 3.7 + 1.3));
-                half3 col = lerp(_BaseColor.rgb, _HotColor.rgb, (half)saturate(limb + shell * 0.5));
-                float glow = (body * (0.35 + 0.65 * streak) * 0.85 + shell * 0.3 + limb * 0.45) * edge * flicker;
 
-                // Prominences: thin arcs (half ellipses) standing on the limb, footpoints apart by
-                // 2W, height H; each is a Gaussian ribbon about the ellipse, at least a pixel wide.
+                // Polar shell: two octaves drifting outward. The streamers fall off with an
+                // e-folding length of at most 1.45 _RayLength, so beyond 7 of them nothing shows and
+                // the outer quad (the halo only) skips the noise.
+                half3 col = _BaseColor.rgb;
+                float glow = 0.0;
+                float broad = 0.5, fine = 0.5;
+                [branch] if (h < _RayLength * 7.0)
+                {
+                    broad = CoronaNoise(float3(rd * 3.2, hR * 3.7 - t * 0.11 + _Seed));
+                    fine = CoronaNoise(float3(rd * 9.5, hR * 9.0 - t * 0.23 + _Seed + 7.3));
+                    float streak = broad * 0.7 + fine * 0.3;
+                    float reach = _RayLength * (0.55 + 0.9 * streak);
+                    float body = exp(-h / reach);
+                    float shell = exp(-h / max(_RayLength * 0.3, 1e-3));
+                    float limb = exp(-abs(r - _Inner) / (inner * 0.135));
+                    col = lerp(_BaseColor.rgb, _HotColor.rgb, (half)saturate(limb + shell * 0.5));
+                    glow = (body * (0.35 + 0.65 * streak) * 0.85 + shell * 0.3 + limb * 0.45) * edge * flicker;
+                }
+
+                // Prominences: thin arches standing on the limb. x runs along the limb (arc length
+                // for the small angles an arch spans), y is the radial height above the circle, so
+                // the footpoints touch the disc. Each is a Gaussian ribbon about a half ellipse,
+                // footpoints 2W apart, height H, at least a pixel wide.
                 float count = clamp(floor(_Prominences + 0.5), 0.0, 3.0);
                 float arcs = 0.0;
-                // An arc never reaches further from the limb than its height plus its half-width,
+                // An arch never reaches further from the limb than its height plus its half-width,
                 // so the rest of the quad skips the tests.
-                float arcReach = max(_ArcHeight, 0.0) * 1.1 + _Inner * 0.23 + 0.03;
+                float arcReach = max(_ArcHeight, 0.0) * 1.1 + inner * 0.075;
                 [branch] if (count > 0.5 && h < arcReach)
                 {
                     [unroll] for (int k = 0; k < 3; k++)
@@ -149,28 +170,32 @@ Shader "LongOrbit/Corona"
                         float3 hk = LOSHash33(float3(_Seed * 1.37 + (float)k * 7.1, (float)k * 3.3 + 1.0, _Seed * 0.71 + 2.0));
                         float ang = hk.x * 6.2831853 + turn;
                         float2 e = float2(cos(ang), sin(ang));
-                        float x = c.x * -e.y + c.y * e.x;           // along the limb
-                        float y = dot(c, e) - _Inner;               // height above the limb
-                        float W = _Inner * (0.10 + 0.12 * hk.y);
+                        float front = step(0.0, dot(dir2, e));          // the half of the quad facing the arch
+                        float x = (dir2.x * -e.y + dir2.y * e.x) * inner; // along the limb
+                        float y = r - _Inner;                            // radial height above the limb
+                        float W = inner * (0.10 + 0.12 * hk.y);
                         float H = max(_ArcHeight, 0.0) * (0.55 + 0.45 * hk.z) * (1.0 + 0.08 * sin(t * 0.4 + hk.x * 20.0));
                         float2 en = float2(x / W, y / max(H, 1e-3));
                         float el = length(en);
                         float scale = min(W, max(H, 1e-3));
                         // Brighter and thicker near the footpoints, ragged along the loop.
                         float foot = abs(en.x) / max(el, 1e-4);
-                        float thick = max((0.004 + 0.006 * fine) * (0.7 + 0.5 * foot), pixel * 0.8);
-                        float d1 = (el - 1.0) * scale;              // the main strand
-                        float d2 = (el - 0.78) * scale;             // a fainter nested strand
-                        float ribbon = exp(-d1 * d1 / (thick * thick)) + 0.45 * exp(-d2 * d2 / (thick * thick * 0.6));
+                        float thick = max(inner * (0.0098 + 0.0146 * fine) * (0.7 + 0.5 * foot), pixel * 0.8);
+                        float d1 = (el - 1.0) * scale;
+                        float ribbon = exp(-d1 * d1 / (thick * thick));
                         ribbon *= (0.55 + 0.45 * foot) * (0.75 + 0.5 * broad) * smoothstep(-0.01, 0.01, y);
-                        ribbon += 0.06 * saturate(1.0 - el) * step(0.0, y);   // faint plasma inside the loop
-                        arcs += ribbon * step((float)k + 0.5, count);
+                        ribbon += 0.04 * saturate(1.0 - el) * step(0.0, y);   // faint plasma inside the loop
+                        arcs += ribbon * front * step((float)k + 0.5, count);
                     }
                 }
-                // Prominences are cooler than the corona: the star colour, deepened, in HDR.
-                half3 arcColor = _BaseColor.rgb * _BaseColor.rgb * (half)1.5;
+                // Prominences are cooler than the corona: the star colour, deepened, kept faint.
+                half3 arcColor = _BaseColor.rgb * _BaseColor.rgb * (half)0.9;
 
-                return half4((col * glow + arcColor * (half)(arcs * edge)) * _Intensity, 1.0);
+                // The soft glow over the whole quad (the old StarGlow quad's profile), not scaled by
+                // _Intensity: the star colour times _Halo.
+                float halo = _Halo * pow(saturate(1.0 - r), 2.4);
+
+                return half4((col * glow + arcColor * (half)(arcs * edge)) * _Intensity + _BaseColor.rgb * (half)halo, 1.0);
             }
             ENDHLSL
         }

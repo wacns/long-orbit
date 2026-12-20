@@ -207,10 +207,12 @@ Shader "LongOrbit/GalaxyDisc"
                 float absorb = exp(-dust * _DustK);
                 light *= absorb;
 
-                // H-II knots: small pink clusters strung along the arms.
-                float knotNoise = GxNoise(p * 24.0 + _Seed.xy * 3.0) + 0.5 * GxNoise(p * 48.0 + _Seed.zx);
-                float knots = smoothstep(0.3, 0.55, knotNoise) * arm * armIn * (1.0 - smoothstep(0.72, 0.88, r));
-                light += _KnotColor.rgb * knots * 1.6 * sqrt(absorb);
+                // H-II knots: small pink clusters strung along the arm crests only (not the faint
+                // inter-arm disc), smaller, and dimming outward with the disc, so they read as
+                // star-forming knots rather than pink confetti scattered over the whole map.
+                float knotNoise = GxNoise(p * 34.0 + _Seed.xy * 3.0) + 0.5 * GxNoise(p * 68.0 + _Seed.zx);
+                float knots = smoothstep(0.38, 0.6, knotNoise) * smoothstep(0.35, 0.8, arm) * armIn * (1.0 - smoothstep(0.7, 0.86, r));
+                light += _KnotColor.rgb * knots * 0.9 * saturate(0.3 + 2.5 * disc) * sqrt(absorb);
 
                 // Fade to nothing well inside the edge, then compress the peak to about 1.
                 light *= 1.0 - smoothstep(0.78, 0.96, r);

@@ -13,10 +13,14 @@ namespace LongOrbit.Client
     ///    a blackbody halo and 4 or 6 spikes) re-seeded with the sky, plus on High a mid-depth layer
     ///    of one-pixel points that follows the camera at 0.95 for a little parallax. The fine stars
     ///    are drawn by the sky shader itself.
-    ///  - The star: LongOrbit/Star (granulation, sunspots, limb darkening, HDR core 3-6 so bloom
-    ///    makes the glow), coloured by its temperature (Blackbody), with a dim glow quad.
-    ///  - Orbits: a comet tail, brightest just behind its world and fading round the loop and with
-    ///    distance from the camera; turned each frame from UpdateSky (WorldView.Polish).
+    ///  - The star: LongOrbit/Star (granulation, sunspots, limb darkening, an HDR core of 1.8-2.4
+    ///    so the disc keeps its colour and bloom adds a modest glow), coloured by its temperature
+    ///    (Blackbody) pulled part-way to its kind's palette colour, so a yellow star reads yellow.
+    ///    Its soft glow is drawn by the corona quad (_Halo), not a quad of its own.
+    ///  - Orbits: a comet tail, brightest just behind its world and fading round the loop; turned
+    ///    each frame from UpdateSky (WorldView.Polish). The line shader fades them with view depth
+    ///    (gone right by the camera, dimmer far away), so they need no property blocks and draw
+    ///    together in a render queue of their own (one SetPass call for all of them).
     ///
     /// Every new shader is optional: without LongOrbit/StarSprite the old soft star field is drawn,
     /// without LongOrbit/Star the star uses the planet material as before.
@@ -24,13 +28,23 @@ namespace LongOrbit.Client
     public sealed partial class WorldView
     {
         // ---- tunables (luminance budget: GameApp's LuminanceBudget)
-        private const float SpaceSunCoreMin = 3.5f, SpaceSunCoreMax = 5.5f;   // HDR, within the sun's 3..6 (x0.45 close up: SunResolved)
-        private const float SpaceSunGlow = 0.28f;                              // the glow quad, at most ~0.3: bloom makes the rest
+        private const float SpaceSunCoreMin = 1.8f, SpaceSunCoreMax = 2.4f;   // HDR, the sun's 1.8..2.4 (x0.45 close up: SunResolved)
+        private const float SpaceSunTint = 0.55f;                              // how far the blackbody colour is pulled to the kind's palette colour
+        private const float SpaceSunGlow = 0.28f;                              // the corona's glow halo, at most ~0.3: bloom adds a little
         private const float SpaceSunGlowFallback = 0.8f;                       // today's glow, with the old sun
         private const float SpaceGranule = 18f;
         private const float SpaceOrbitBase = 0.08f, SpaceOrbitPeak = 0.35f;    // alpha round the loop and just behind the world
         private const float SpaceOrbitRefAlpha = 0.16f;                        // the alpha WorldView passes for a world's orbit
-        private const float SpaceOrbitFadeNear = 25f, SpaceOrbitFadeFar = 80f, SpaceOrbitFarAlpha = 0.45f;
+        private const float SpaceOrbitFadeNear = 25f, SpaceOrbitFadeFar = 80f, SpaceOrbitFarAlpha = 0.45f;   // view depth: full to 0.45
+        // View depth at which an orbit line is gone and from which it is whole. A line 0.035 wide
+        // is about 70 px on a 1920-high screen at depth 1 (the band that crossed the colony
+        // close-up); the system view never comes nearer than about 6, the station view about 3.
+        private const float SpaceOrbitNearHidden = 1.2f, SpaceOrbitNearFull = 3f;
+        // Render queues that keep each kind of transparent space object together, so the
+        // transparent pass does not switch shaders back and forth between them (each switch is a
+        // SetPass call): the sky's star sprites first, then the orbit lines, then everything else
+        // at 3000 (corona, atmospheres, glows), then the engine trails (WorldView.Polish).
+        private const int SpaceStarQueue = 2980, SpaceOrbitQueue = 2990;
         private const float SpaceOrbitEdgeSoft = 0.02f;                        // LongOrbit/Unlit _EdgeSoft: crisp, one-pixel edge
         private const float SpaceHeroTwinkle = 0.03f;
         private const float SpaceMidFollow = 0.95f;
@@ -46,6 +60,8 @@ namespace LongOrbit.Client
         private static readonly int SpaceSpikeLengthId = Shader.PropertyToID("_SpikeLength");
         private static readonly int SpaceCameraFollowId = Shader.PropertyToID("_CameraFollow");
         private static readonly int SpaceEdgeSoftId = Shader.PropertyToID("_EdgeSoft");
+        private static readonly int SpaceDepthFadeId = Shader.PropertyToID("_DepthFade");
+        private static readonly int SpaceFarAlphaId = Shader.PropertyToID("_FarAlpha");
 
         /// <summary>One orbit line and what it follows: the k-th world of the system, or the station (-1).</summary>
         private sealed class SpaceOrbitTail
@@ -53,7 +69,6 @@ namespace LongOrbit.Client
             public LineRenderer Line;
             public int Body;
             public float Radius;
-            public float Fade = -1f;
         }
 
         private SpaceResources _spaceRes;
@@ -64,7 +79,6 @@ namespace LongOrbit.Client
         private bool _spaceHeroBuilt;
         private readonly List<SpaceOrbitTail> _spaceOrbits = new List<SpaceOrbitTail>();
         private int _spaceOrbitBodies;
-        private MaterialPropertyBlock _spaceOrbitBlock;
 
         /// <summary>A shader by its Resources name, else by its shader name; null when missing or unsupported here.</summary>
         private static Shader SpaceShader(string resourceName, string shaderName)
@@ -105,7 +119,7 @@ namespace LongOrbit.Client
                     root = new GameObject("Stars");
                     root.transform.SetParent(transform, false);
 
-                    _spaceHeroMat = new Material(spriteShader) { name = "Hero stars" };
+                    _spaceHeroMat = new Material(spriteShader) { name = "Hero stars", renderQueue = SpaceStarQueue };
                     _spaceHeroMat.SetFloat(SpaceSizeScaleId, 1f);
                     _spaceHeroMat.SetFloat(SpaceMinPixelsId, 1.5f);
                     _spaceHeroMat.SetFloat(SpaceTwinkleId, SpaceHeroTwinkle);
@@ -120,7 +134,7 @@ namespace LongOrbit.Client
                     // One-pixel points: no spikes, no halo. Held at the 1.5 px minimum like the hero
                     // and galaxy stars, so the core (sigma about 0.53 px) is sampled stably by the
                     // pixel centres as the layer drifts; a smaller one would flicker sub-pixel.
-                    _spaceMidMat = new Material(spriteShader) { name = "Mid-depth stars" };
+                    _spaceMidMat = new Material(spriteShader) { name = "Mid-depth stars", renderQueue = SpaceStarQueue };
                     _spaceMidMat.SetFloat(SpaceSizeScaleId, 1f);
                     _spaceMidMat.SetFloat(SpaceMinPixelsId, 1.5f);
                     _spaceMidMat.SetFloat(SpaceTwinkleId, SpaceHeroTwinkle);
@@ -175,7 +189,10 @@ namespace LongOrbit.Client
             // The star's temperature: its kind's, with a jitter seeded by the system.
             var rng = new System.Random(SpaceSeedInt(SpaceSkySeedFor(_app.Game.State.UniverseSeed, _builtSystem, false)) ^ 0x2545F491);
             int kind = _app.Game.GetSystem(_builtSystem).Layout.StarKind;
-            Color blackbody = Blackbody.ForKind(kind, (float)rng.NextDouble());   // linear, max channel 1
+            // Linear, max channel 1. A 5800 K blackbody is nearly white (1, 0.88, 0.83), which
+            // ACES turns into a white blob; pulled part-way to the kind's palette colour (the one
+            // the HUD names: yellow, orange, blue-white, red) the disc reads as that kind of star.
+            Color blackbody = SpaceSunColour(Blackbody.ForKind(kind, (float)rng.NextDouble()), starColor);
 
             Material sunMat = null;
             var starShader = SpaceShader("LongOrbitStar", "LongOrbit/Star");
@@ -205,13 +222,34 @@ namespace LongOrbit.Client
             sun.transform.localScale = Vector3.one * StarRadius;
 
             // Additive() and BuildCorona set colours with SetColor, which reads them as sRGB in this
-            // linear project: the blackbody colour (linear) goes in as its gamma value.
+            // linear project: the star colour (linear) goes in as its gamma value.
             Color shown = hdrSun ? blackbody.gamma : starColor;
             if (_spaceGlowMat != null) Destroy(_spaceGlowMat);
-            _spaceGlowMat = Additive(shown, hdrSun ? SpaceSunGlow : SpaceSunGlowFallback, 2.4f);
-            _sunGlow = NewObject("StarGlow", _root, MeshFactory.GlowQuad(), _spaceGlowMat).transform;
-            _sunGlow.localScale = Vector3.one * 7.5f;
-            BuildCorona(shown);   // WorldView.Polish
+            _spaceGlowMat = null;
+            // With the star shader and a corona, the corona quad draws the glow too (_Halo): the
+            // "StarGlow" object stays (WorldView turns and hides it) but has nothing to draw.
+            bool foldGlow = hdrSun && _app.CoronaMaterial != null;
+            if (foldGlow)
+                _sunGlow = NewObject("StarGlow", _root, null, null).transform;
+            else
+            {
+                _spaceGlowMat = Additive(shown, hdrSun ? SpaceSunGlow : SpaceSunGlowFallback, 2.4f);
+                _sunGlow = NewObject("StarGlow", _root, MeshFactory.GlowQuad(), _spaceGlowMat).transform;
+                _sunGlow.localScale = Vector3.one * 7.5f;
+            }
+            BuildCorona(shown, foldGlow ? SpaceSunGlow : 0f);   // WorldView.Polish
+        }
+
+        /// <summary>
+        /// The star's display colour (linear, max channel 1): its blackbody colour pulled
+        /// <see cref="SpaceSunTint"/> of the way to its kind's palette colour (gamma, as WorldView's
+        /// StarColors are written).
+        /// </summary>
+        private static Color SpaceSunColour(Color blackbody, Color kindGamma)
+        {
+            Color c = Color.Lerp(blackbody, kindGamma.linear, SpaceSunTint);
+            float m = Mathf.Max(c.r, Mathf.Max(c.g, c.b));
+            return m > 0f ? new Color(c.r / m, c.g / m, c.b / m, 1f) : Color.white;
         }
 
         /// <summary>The LongOrbit/Star properties for this system's star.</summary>
@@ -251,17 +289,24 @@ namespace LongOrbit.Client
         }
 
         /// <summary>
-        /// The orbit lines' own copy of the line material. With the new LongOrbit/Unlit (it has
-        /// _Scroll) its _EdgeSoft turns on the analytic edge anti-aliasing; the old shader would only
-        /// thin the lines, so there it stays off. A small value (not 1, the soft triangle profile)
-        /// keeps the line crisp: full alpha inside, a one-pixel coverage edge.
+        /// The orbit lines' own copy of the line material, in a render queue of its own (all the
+        /// lines draw one after another). With the new LongOrbit/Unlit (it has _Scroll) its
+        /// _EdgeSoft turns on the analytic edge anti-aliasing; the old shader would only thin the
+        /// lines, so there it stays off. A small value (not 1, the soft triangle profile) keeps the
+        /// line crisp: full alpha inside, a one-pixel coverage edge. _DepthFade hides a line where
+        /// it passes by the camera and dims it far away (per vertex, so no property blocks).
         /// </summary>
         private Material SpaceOrbitMaterial()
         {
             if (_spaceOrbitMat != null) return _spaceOrbitMat;
             if (_app.AlphaMaterial == null) return null;
-            _spaceOrbitMat = new Material(_app.AlphaMaterial) { name = "Orbit lines" };
+            _spaceOrbitMat = new Material(_app.AlphaMaterial) { name = "Orbit lines", renderQueue = SpaceOrbitQueue };
             if (_spaceOrbitMat.HasProperty("_Scroll")) _spaceOrbitMat.SetFloat(SpaceEdgeSoftId, SpaceOrbitEdgeSoft);
+            if (_spaceOrbitMat.HasProperty(SpaceDepthFadeId))
+            {
+                _spaceOrbitMat.SetVector(SpaceDepthFadeId, new Vector4(SpaceOrbitNearHidden, SpaceOrbitNearFull, SpaceOrbitFadeNear, SpaceOrbitFadeFar));
+                _spaceOrbitMat.SetFloat(SpaceFarAlphaId, SpaceOrbitFarAlpha);
+            }
             return _spaceOrbitMat;
         }
 
@@ -280,15 +325,12 @@ namespace LongOrbit.Client
 
         /// <summary>
         /// Per frame from UpdateSky in the system view: turns each orbit so its tail trails its world
-        /// (or the station), and dims the orbits far from the camera. No allocation.
+        /// (or the station). The fades with distance are the line shader's (_DepthFade). No allocation.
         /// </summary>
         private void UpdateSpaceOrbits(Camera cam)
         {
             if (_spaceOrbits.Count == 0 || cam == null) return;
-            if (_spaceOrbitBlock == null) _spaceOrbitBlock = new MaterialPropertyBlock();
             double seconds = SystemSeconds();
-            Vector3 c = cam.transform.position;
-            float h = Mathf.Sqrt(c.x * c.x + c.z * c.z);
             for (int i = 0; i < _spaceOrbits.Count; i++)
             {
                 var tail = _spaceOrbits[i];
@@ -307,16 +349,6 @@ namespace LongOrbit.Client
                 // Euler y = -angle takes the line's local angle 0 to the world's angle.
                 float deg = Mathf.Atan2(p.z, p.x) * Mathf.Rad2Deg;
                 tail.Line.transform.localRotation = Quaternion.Euler(0f, -deg, 0f);
-
-                float dr = h - tail.Radius;
-                float d = Mathf.Sqrt(dr * dr + c.y * c.y);   // camera to the nearest point of the ring
-                float fade = Mathf.Lerp(1f, SpaceOrbitFarAlpha, Mathf.Clamp01((d - SpaceOrbitFadeNear) / (SpaceOrbitFadeFar - SpaceOrbitFadeNear)));
-                if (Mathf.Abs(fade - tail.Fade) > 0.01f)
-                {
-                    tail.Fade = fade;
-                    _spaceOrbitBlock.SetColor(BaseColorId, new Color(1f, 1f, 1f, fade));
-                    tail.Line.SetPropertyBlock(_spaceOrbitBlock);
-                }
             }
         }
 
