@@ -1183,7 +1183,7 @@ namespace Frontier.Client
         {
             return Strings.F(level > 1 ? "hud.station.summary_upgraded" : "hud.station.summary",
                 Format.Amount(G.StationCap(Res.Ore, level), Res.Ore), Format.Amount(G.StationCap(Res.Alloy, level), Res.Alloy), G.MaxHaulers(),
-                Format.Percent(G.StationRouteCutPermille(level)), Format.Percent(G.StationMarketPermille(level)));
+                Format.Percent(G.StationRouteCutPermille(level)), Format.Percent(G.MarketBonusPermille(level)));
         }
 
         /// <summary>What going from one station level to the next adds, in plain words with numbers.</summary>

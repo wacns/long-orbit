@@ -77,6 +77,8 @@ namespace Frontier.Client
             m.SetVector("_Cloud", new Vector4(0.6f, 0f, 2.2f, 0.012f));
             m.SetFloat("_Desaturate", 0f);
             m.SetFloat("_SelfLit", 0f);
+            m.SetFloat("_Terminator", 0.6f);
+            m.SetFloat("_CityLights", 0f);   // WorldView turns these on for worlds with a colony
             m.SetFloat("_Ambient", 0.24f);
             m.SetFloat("_RimPower", 3.2f);
             m.SetColor("_RimColor", Atmosphere(type));
@@ -147,6 +149,8 @@ namespace Frontier.Client
             m.SetFloat("_RimStrength", 0f);
             m.SetFloat("_Desaturate", 0f);
             m.SetFloat("_SelfLit", 1.7f);
+            m.SetFloat("_Terminator", 0f);
+            m.SetFloat("_CityLights", 0f);
         }
 
         private static void Palette(Material m, string a, string b, string c, string d, float t0, float t1, float t2, float softness, float scale)
