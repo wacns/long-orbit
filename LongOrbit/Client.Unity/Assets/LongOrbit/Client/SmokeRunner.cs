@@ -385,6 +385,7 @@ namespace LongOrbit.Client
             CheckSounds();
             yield return MeasureText();
             Check(_textPixels > 110, "HUD text is legible at start (" + _textPixels + " bright pixels in the resource bar)");
+            CheckFeelAtStart();   // v0.28.0: the peek strip, the held-back Research tab
 
             // --- the galaxy map at the start: only home is open, its neighbours are charted
             Check(hud.Click("act-galaxy"), "Galaxy map button opens the map");
@@ -412,13 +413,17 @@ namespace LongOrbit.Client
             yield return Shot("03_scout_en_route");
             Advance(13000);
             yield return Frames(3);
+            // v0.28.0: the first survey brings research data, which opens the Research tab with its reveal card.
+            hud.RevealsInSmoke = true;
             Check(hud.Click("act-claim-survey"), "Collect survey button works");
             Check(G.FindBody(rocky).Surveyed, "world is surveyed");
+            yield return CheckResearchReveal();
             yield return Frames(2);
             var claimGuide = hud.GuideNow;
             Check(claimGuide.Kind == GuideKind.Button && claimGuide.Button == "contract-claim" && hud.GuideHighlights("contract-claim"),
                   "guide highlights the claim button once the survey is in (" + claimGuide + ")");
             Check(hud.Click("contract-claim"), "contract 1 claimed from the HUD");
+            yield return CheckNextStrip("after contract 1");
             yield return Shot("04_surveyed_world");
 
             // --- colonize
@@ -441,6 +446,7 @@ namespace LongOrbit.Client
                   "during Power Up the guide points at a building site or a build button (" + siteGuide + ")");
             Check(siteGuide.Kind != GuideKind.Site || _app.World.GuideShown, "the guided site has a ring");
             yield return CheckGuidanceOff();
+            yield return CheckSheetStates(colony);   // v0.28.0: held-back cards, then peek, half and full on the first outpost
 
             // --- build
             Tap(_app.World.SitePosition(rocky, 0));
@@ -477,6 +483,7 @@ namespace LongOrbit.Client
             yield return Shot("09_fleet_running");
             Check(G.State.Stats.OreDelivered > 0, "ore reached the station");
             Check(G.State.Credits > 0, "delivered ore was sold");
+            yield return CheckIncomeShown();   // v0.28.0: the income readouts once ore sells
 
             Check(hud.Click("tab-map"), "Map tab opens");
             yield return new WaitForSecondsRealtime(0.6f);
@@ -560,6 +567,9 @@ namespace LongOrbit.Client
             _app.StructureVersion++;
             Check(G.InCommissions, "all " + G.Config.Contracts.Count + " contracts completed");
             Check(G.CurrentContract() != null && G.CurrentContract().IsCommission, "an endless commission follows the last contract");
+            yield return Frames(2);
+            // v0.28.0: commissions are carried by the Next strip's Soon slot; the contract pill steps aside.
+            Check(!hud.Has("quest-pill") && !hud.Has("contract-claim"), "during commissions the contract pill steps aside for the Next strip");
             Check(G.State.Systems.Count >= 4, "at least four star systems opened (" + G.State.Systems.Count + ")");
             Check(G.State.Stats.Jumps >= 3, "jump expeditions made (" + G.State.Stats.Jumps + ")");
             Check(G.CountColoniesAbroad() >= 1, "a colony outside the home system");
@@ -620,11 +630,17 @@ namespace LongOrbit.Client
             _app.FocusBody(desert);
             yield return new WaitForSecondsRealtime(1.3f);
             yield return Shot("14_second_colony");
+            // v0.28.0: with two colonies and alloy delivered, Colony focus and Grow are offered again.
+            var desertColony = G.FindColonyOnBody(desert);
+            Check(G.State.Colonies.Count >= 2 && hud.Has("focus-mining") && hud.Has("focus-science"), "Colony focus is offered once there are two colonies");
+            Check(G.State.Stats.AlloyDelivered > 0 && (hud.Has("act-tier") || (desertColony != null && desertColony.Tier >= G.Config.MaxTier)),
+                  "Grow to the next tier is offered once alloy has been delivered");
             _app.BackToSystem();
 
             Check(hud.Click("tab-colonies"), "Colonies tab opens");
             yield return Shot("15_colonies");
-            Check(hud.Click("tab-research"), "Research tab opens");
+            // v0.28.0: the Research tab is shown by now (labs and data exist), not only present.
+            Check(hud.Shown("tab-research") && hud.Click("tab-research"), "Research tab is shown and opens");
             yield return Shot("16_research");
             Check(hud.Click("tab-command"), "Command tab opens");
             yield return Shot("17_command");
@@ -777,6 +793,7 @@ namespace LongOrbit.Client
             yield return RunWeeklyEvent();
             yield return RunTerraforming();
             yield return RunBuildQueue();
+            yield return RunFeelRewards();  // SmokeRunner.Ui (v0.28.0): the milestone banner and Collect all
             yield return RunArtShots();     // SmokeRunner.Art: the art tracks' high-resolution shots and the Credits screen
             yield return RunStoryCards();  // SmokeRunner.Story: last, so every pinned check above sees the screens it always did
 
@@ -1734,6 +1751,16 @@ namespace LongOrbit.Client
             var missing = hud.FindMissingKeys();
             Check(missing.Count == 0, "no missing string keys at Larger text" + (missing.Count > 0 ? " (" + string.Join(", ", missing) + ")" : ""));
             yield return Shot("25_accessibility_larger_text");
+            // v0.28.0: tabs open their sheet at Half, so the tallest case is checked on purpose: the
+            // sheet at Full with the peek strip, at Larger text.
+            hud.SetSheetState(Hud.SheetState.Full);
+            yield return Frames(4);
+            Check(hud.SheetNow == Hud.SheetState.Full && hud.LayoutLooksValid() && hud.LayoutFits(),
+                  "at Larger text the sheet at Full, the peek strip and the tab bar fit without overlapping (" + hud.LayoutSummary() + ")");
+            Check(hud.PeekFits(), "at Larger text the peek strip keeps its income, Next slots and toggle inside it");
+            yield return Shot("25c_accessibility_full_sheet");
+            hud.SetSheetState(Hud.SheetState.Half);
+            yield return Frames(2);
 
             // The map with its world labels at the same settings.
             _app.SetTab(Tab.Map);

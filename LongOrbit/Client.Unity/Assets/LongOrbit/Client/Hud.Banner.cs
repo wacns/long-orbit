@@ -27,6 +27,18 @@ namespace LongOrbit.Client
         /// <summary>True while the milestone banner is in the HUD. Used by the scripted smoke run.</summary>
         public bool BannerShown { get { return _banner != null && _banner.parent == _bannerHost; } }
 
+        /// <summary>True if a toast on screen starts with this text. Used by the scripted smoke run.</summary>
+        public bool ToastShows(string start)
+        {
+            if (string.IsNullOrEmpty(start)) return false;
+            foreach (var t in _toasts)
+            {
+                var label = t.Root.Q<Label>();
+                if (label != null && label.text != null && label.text.StartsWith(start, System.StringComparison.Ordinal)) return true;
+            }
+            return false;
+        }
+
         /// <summary>Milestones just reached, from the settlement report: one banner for all of them.</summary>
         public void MilestoneBanner(IList<int> milestoneIds)
         {
@@ -61,12 +73,14 @@ namespace LongOrbit.Client
             if (_banner != null) _banner.RemoveFromHierarchy();
             int first = _bannerIds[0];
             long credits = 0, data = 0;
+            bool waiting = false;
             foreach (int id in _bannerIds)
             {
                 var def = Milestones.Find(id);
                 if (def == null) continue;
                 credits += def.RewardCredits;
                 data += def.RewardData;
+                if (G.MilestoneClaimable(id)) waiting = true;
             }
 
             var banner = new VisualElement { name = "milestone-banner" };
@@ -88,7 +102,8 @@ namespace LongOrbit.Client
             Text(words, Strings.T("hud.banner.eyebrow"), "eyebrow banner-eyebrow");
             string name = Strings.MilestoneName(first);
             Text(words, _bannerIds.Count > 1 ? Strings.F("hud.banner.more", name, _bannerIds.Count - 1) : name, "h2 banner-title");
-            Text(words, Strings.T("hud.banner.claim"), "sub banner-sub");
+            // Where the reward is, unless it was already collected (Collect all can claim a milestone its own claims reached).
+            if (waiting) Text(words, Strings.T("hud.banner.claim"), "sub banner-sub");
             RewardChips(banner, credits, 0, data).AddToClassList("banner-chips");
             _bannerHost.Add(banner);
             _banner = banner;

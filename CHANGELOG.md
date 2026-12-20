@@ -3,6 +3,39 @@
 Every release is listed here, newest first. The text under a version heading becomes that
 release's notes on GitHub.
 
+## v0.28.0 - Feel it
+
+Feedback you can see and hear, numbers you can read, and a goal always in view. No change to the economy or to saves.
+
+### What's Changed
+
+- Every number the HUD shows reads K, M, B or T once it passes 9,999: contract counts, hauler loads, prices, storage, the focus change cost and the station's safety net among them. Credits are counted exactly as before.
+- Your income per second sits under your credits in the top bar, and again in a new strip above the tabs.
+- The new strip is the Next strip: three goals at a glance. Now is something to do in the next minute or two, Soon is a bigger step with how long your income needs for it, and Horizon is where you are heading. Tap a goal to go to it. A finished goal flashes and the next one takes its place. After the sixteen contracts, commissions and their Claim button live in the Soon slot, and the contract bar at the top steps aside.
+- The bottom panel has three heights. It starts down at the strip, so your star, station and worlds fill the screen; opening a tab or a world brings it up to half the screen, and the button on the strip (or a swipe up or down on it) moves it between down, half and full. When the guide points at a button inside a lowered panel, the panel comes up by itself.
+- Full storage no longer reads as a failure. "Storage full" and "Hauler at capacity" are now plain lines that say what clears them, for example "Haulers move 48 of 78/min: another hauler clears this". Amber is kept for real stalls: a refinery out of ore, a colony short of power, or a route with nothing to carry or nowhere to put it.
+- A reached milestone arrives as a gold banner under the top bar with its reward; tap it to go to the Command tab. With Reduced motion it appears and goes without moving.
+- Collect all, at the top of the Command tab, claims every milestone and weekly event reward waiting there in one press, with one sound and one line saying what came in.
+- Things you cannot use yet wait until they matter: the Research tab appears with your first research data, the Megaprojects card when your station reaches level 6, Colony focus with your second colony, and Grow to Settlement once alloy has started to arrive. The Research tab and the Megaprojects card each open with one short card. Saves from earlier versions show at once everything they already use.
+- Haulers docking at the station pop up what they earned, and dockings close together play a rising chime.
+- A survey ends with a reveal: the world's name plate stamps on as its surface appears.
+- The status markers in front of world labels are replaced by icons. The text markers are still there as an accessibility setting, now off by default.
+- The Fleet tab frames your ships against the system instead of filling the view with the star.
+- The introduction is one card instead of three. Replay the introduction is still in Settings.
+- A Calm mode setting: a flat chime and quieter pops and plates for players who prefer less going on. Later updates extend it.
+- High contrast, the text sizes, Reduced motion and the graphics quality setting cover everything new.
+
+### Scripted checks
+
+New checks: the peek strip and its income, Next host and toggle on a new game; the sheet starting at peek; the Research tab held back on a fresh game and shown, with its reveal card, once the first survey brings data; Now, Soon and Horizon present with titles after contract 1; the income readouts and the Now goal filled once ore sells; Colony focus and Grow held back on the first outpost and offered with two colonies and delivered alloy; the sheet toggle moving Half, Full, Peek and back, with the free band reaching the peek strip at Peek; the contract pill stepping aside during commissions; the milestone banner from a milestone reached in play, milestone lines kept out of the toasts, and the banner ending by itself; Collect all claiming every milestone and event tier with one summary line; the Full sheet and the peek strip fitting at Larger text; and new shots 03b_reveal_research, 05a_colony_peek, 25c_accessibility_full_sheet, 33_milestone_banner, 33b_collect_all and hud_peek.
+
+Checks changed on purpose:
+- "Research tab opens" now also requires the tab to be shown, since a hidden tab could still be pressed by name. Labs and data exist by then.
+- Tabs and selections open the sheet at Half, so the shots that showed a full-height sheet (05_colony_empty, 06_build_menu to 11_facility_panel, 15_colonies, 16_research, 17_command, 22a_station_card_upgrading, 24_empire_milestones, 25_accessibility_larger_text, 26a_megaproject_card, 28_weekly_event, 29a_terraform_card, 30_build_queue and the hud_* shots) now show a half-height sheet, and the Larger text layout check runs at Half. The Full sheet at Larger text has its own check and shot (25c).
+- The contract pill and its Claim button are gone during commissions; no earlier step pressed them there.
+- The introduction checks follow the single intro card (SmokeRunner.Story).
+- The galaxy map's "Open research" shortcut on a locked star is left out while the Research tab is held back (shot 01c).
+
 ## v0.27.1 - 2026-12-20
 
 Built in the cloud.

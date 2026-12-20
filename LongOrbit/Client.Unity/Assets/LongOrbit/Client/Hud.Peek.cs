@@ -210,6 +210,43 @@ namespace LongOrbit.Client
         }
 
         /// <summary>
+        /// True when the peek strip is drawn whole between the sheet and the tab bar: every child of
+        /// the strip (income, each Next slot, the toggle) lies inside it across, and the strip is
+        /// not squashed. Used by the scripted smoke run, also at Larger text.
+        /// </summary>
+        public bool PeekFits()
+        {
+            if (_peek == null || _peek.panel == null || _peek.resolvedStyle.display == DisplayStyle.None) return false;
+            Rect strip = _peek.worldBound, tabs = _tabbar.worldBound;
+            if (float.IsNaN(strip.height) || strip.height < 40f || strip.yMax > tabs.yMin + 2f) return false;
+            if (!Inside(_sheetToggle, strip) || !Inside(_peekIncome, strip)) return false;
+            for (int i = 0; i < _nextHost.childCount; i++)
+            {
+                var slot = _nextHost[i];
+                if (slot.resolvedStyle.display == DisplayStyle.None) continue;
+                if (!Inside(slot, strip)) return false;
+            }
+            return true;
+        }
+
+        private static bool Inside(VisualElement e, Rect strip)
+        {
+            Rect r = e.worldBound;
+            return !float.IsNaN(r.width) && r.xMin >= strip.xMin - 1f && r.xMax <= strip.xMax + 1f && r.yMin >= strip.yMin - 1f && r.yMax <= strip.yMax + 1f;
+        }
+
+        /// <summary>The texts under the named element that carry a class, joined, or "" (the Next slots' titles). Used by the scripted smoke run.</summary>
+        public string TextIn(string name, string className)
+        {
+            var e = _root.Q(name);
+            if (e == null) return "";
+            var sb = new System.Text.StringBuilder();
+            if (e is TextElement self && (className == null || self.ClassListContains(className))) sb.Append(self.text);
+            e.Query<TextElement>(className: className).ForEach(t => { if (t != e) sb.Append(t.text); });
+            return sb.ToString();
+        }
+
+        /// <summary>
         /// The top of the bottom HUD in panel units: the sheet if one is drawn, else the peek strip if
         /// it is shown, else the tab bar. FreeBandPixels and the label solver end their band here.
         /// </summary>

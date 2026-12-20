@@ -14,6 +14,9 @@ namespace LongOrbit.Client
     /// </summary>
     public sealed partial class Hud
     {
+        /// <summary>Rewards waiting on the Command tab (the badge's count). Used by the scripted smoke run.</summary>
+        public int CommandWaiting { get { return CommandClaimables(); } }
+
         /// <summary>The button, shown live while two or more rewards wait (the settlement can add one between rebuilds).</summary>
         private void CollectAllButton(VisualElement sheet)
         {
@@ -31,8 +34,11 @@ namespace LongOrbit.Client
 
         /// <summary>
         /// Claims every milestone and event tier the Command badge counts, then one sound, one flare
-        /// and one summary line. Returns how many were claimed. The summary adds up the rewards the
-        /// claims granted (from the definitions), so income arriving in the same moment is not counted.
+        /// and one summary line. Returns how many were claimed (also kept in LastCollected). Event
+        /// tiers go first, then milestones, pass after pass: a claim can reach a further milestone
+        /// (a commendation, credits earned), which the rules unlock at once, and it is collected too.
+        /// The summary adds up the rewards the claims granted (from the definitions), so income
+        /// arriving in the same moment is not counted.
         /// </summary>
         public int CollectAll()
         {
@@ -40,16 +46,6 @@ namespace LongOrbit.Client
             int claimed = 0;
             long now = Now;
             bool quiet = OpeningQuiet();
-            if (!quiet || G.State.MilestonesUnlocked.Count > 0)
-            {
-                foreach (var def in Milestones.All)
-                {
-                    if (!G.MilestoneClaimable(def.Id) || G.ClaimMilestone(def.Id, now) != Err.Ok) continue;
-                    claimed++;
-                    credits += def.RewardCredits;
-                    data += def.RewardData;
-                }
-            }
             if (!quiet)
             {
                 var events = new List<WeeklyEventState>(2);
@@ -70,6 +66,22 @@ namespace LongOrbit.Client
                     }
                 }
             }
+            if (!quiet || G.State.MilestonesUnlocked.Count > 0)
+            {
+                for (int pass = 0; pass < 8; pass++)
+                {
+                    int before = claimed;
+                    foreach (var def in Milestones.All)
+                    {
+                        if (!G.MilestoneClaimable(def.Id) || G.ClaimMilestone(def.Id, now) != Err.Ok) continue;
+                        claimed++;
+                        credits += def.RewardCredits;
+                        data += def.RewardData;
+                    }
+                    if (claimed == before) break;
+                }
+            }
+            LastCollected = claimed;
             if (claimed == 0)
             {
                 Toast(Strings.T("hud.collect.none"));
@@ -83,6 +95,9 @@ namespace LongOrbit.Client
             _app.StructureVersion++;
             return claimed;
         }
+
+        /// <summary>How many rewards the last Collect all claimed. Used by the scripted smoke run.</summary>
+        public int LastCollected { get; private set; }
 
         /// <summary>"+45K credits, +120 data": the parts above 0, in whole units.</summary>
         private static string CollectedText(long credits, long alloy, long data)
