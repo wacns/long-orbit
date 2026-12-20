@@ -3,10 +3,162 @@
 What the pacing simulator found when it played 30 days of Project Frontier, what was changed,
 and what is still open. All numbers are prototype tuning (spec section 2).
 
+- **v0.18.0 (rules version 10): anomalies.** Exploration finds, research vessels, a use for
+  research data. See the next section.
 - **v0.16.0 (rules version 9): the late game.** Megaprojects, auto-sell above a reserve, and
-  Autonomous Operations moved deeper. See the next section.
+  Autonomous Operations moved deeper. See "The late game, v0.16.0" below.
 - **v0.14.0 (rules version 8): the balance pass.** Long-term ladders priced for a built-up
   economy. See "Balance pass, v0.14.0" below.
+
+# Anomalies, v0.18.0
+
+The v0.16.0 report left two problems this release takes on (its "Remaining concerns", below):
+
+- **Data piles up.** An engaged player banked 5.8-8.6M data by day 29 with nothing to spend it on.
+- **Dead air.** Engaged players had check-ins with nothing to do: a megaproject stage was under
+  way and the next jump waited for credits.
+
+## What changed (`Core/Anomalies.cs`)
+
+- **Where they are.** Every star system beyond home has 0-2 anomalies, placed from the universe
+  seed on their own hash stream (`AnomalyGenerator`), so nothing else the seed makes changed.
+  - Home-sector systems have 1-2, so the first jumps find something. Further out a system has
+    0 (20%), 1 (50%) or 2 (30%).
+  - Each sits by a different world. A crystal field never sits by a gas giant.
+  - Six kinds: derelict hulk, ion storm, ancient beacon, crystal field, gravitational lens and
+    signal source.
+- **Finding them.** A scout survey of the world an anomaly is by reveals it. Found anomalies are
+  not saved; they follow from the seed and the surveys. So old saves show the anomalies near
+  worlds they had already surveyed, and loading changes nothing that was generated.
+- **Research vessels.** Anomaly Science (Development, 150 data, 40 alloy, 15 min, needs the Jump
+  Drive and Data Lattice) allows two vessels: 3,000 cr + 60 alloy, then 40,000 cr + 300 alloy.
+- **Analysis.** Sending a vessel costs data at once. It finishes through the settlement job loop,
+  like a survey, so it completes while the game is closed and one long settlement equals many
+  short ones. Then the player picks one result; the choice is a command, so the economy only
+  changes through commands. Saved state: `GameState.Anomalies` (analysed ones, sorted by id) and
+  two new counters in `Stats`.
+
+| Sector (from home) | 1 | 2 | 4 | 7 | 10 | 13 and beyond |
+|---|---|---|---|---|---|---|
+| Analysis cost (data) | 800 | 1,280 | 3,277 | 13.4K | 55K | 225K |
+| Analysis time | 2 h | 3 h | 5 h | 8 h | 11 h | 12 h |
+| Credits result | 20K | 29K | 61K | 186K | 567K | 1.73M |
+| Alloy result | 40 | 58 | 124 | 379 | 1,158 | 3,533 |
+
+Costs grow 60% per sector, rewards 45%, both for twelve sectors (like commissions). Rewards vary
+±10% per anomaly; crystals sell for 1.5x and the signal cache holds 1.5x alloy.
+
+**The results, all shown with their numbers before the choice:**
+
+| Kind | Results |
+|---|---|
+| Derelict hulk | credits / alloy / data |
+| Ion storm | +25% generator output on its world, for good / data |
+| Ancient beacon | data / saved coordinates |
+| Crystal field | +20% ore extraction on its world, for good / 1.5x credits |
+| Gravitational lens | +25% laboratory output on its world, for good / saved coordinates |
+| Signal source | 1.5x alloy / data / saved coordinates |
+
+- **Data results** return 1.5x the analysis cost. That is worth it while research still needs
+  data, and never a data fountain.
+- **Alloy** goes to the station; what it cannot store is sold at the market price.
+- **Credits** count as rewards, not sales, so commissions that measure sales do not move.
+- **World bonuses** multiply that world's traits. They apply whenever a colony is there, now or
+  later. A world has at most one anomaly, so a bonus never stacks.
+- **Saved coordinates** take 25% off one jump into a system of that sector, or through the gate
+  out of it. They are used up by that jump.
+
+**Three new milestones:** Field Scientist (analyse 1), Strange Skies (find 25) and Xenologist
+(analyse 25).
+
+## Why these numbers
+
+- **Credits stay bounded.** An engaged player's income levels off at 1-1.5M an hour. Data
+  production levels off at 220-330K a day, which pays for about 1.5 analyses a day at the far
+  end. A credits result there is about an hour of income, so anomalies add well under a tenth to
+  income. They do not trivialise megaprojects (4-50M a stage) or jumps (millions late).
+- **Lump rewards grow more slowly than the cost.** Income levels off while the sectors go on. With
+  the cost's 60% the twelfth sector would pay 5.6M; the reward's 45% gives 1.73M.
+- **Coordinates are a quarter, not a half.** When the bot took coordinates for every beacon and
+  lens in its frontier sector, cheaper jumps looked "comfortable" and it jumped more. The jumps
+  took the alloy and credits its megaprojects needed: in one trial engaged seed 99 built 9 stages
+  instead of 14. So coordinates take 25% off, and the bot takes them only when nothing but data is
+  left.
+
+## The bot (`PacingSim`)
+
+- **Research.** It researches Anomaly Science last. Research runs one project at a time and most
+  projects finish between check-ins, so an extra project anywhere earlier pushes every later one
+  back a check-in. Placed after Data Lattice or Orbital Platforms, it moved Autonomous Operations
+  from hour 15 to hour 24 and the seventh colony from hour 11 to hour 13.
+- **Vessels.** It buys the first vessel at once and the second once it costs at most a quarter of
+  its credits.
+- **Which anomaly.** It sends an idle vessel to the furthest found anomaly its data allows. It
+  keeps back the data for the next research project in its order and the next megaproject stage.
+- **Which result.** A world bonus where it has a colony; alloy while its next megaproject stage
+  is short of alloy; then credits, alloy, a world bonus for later, coordinates, and data last.
+- `PacingBot.V016` and `PacingReport.V016Config` (no anomalies, no Anomaly Science) are the
+  "before".
+
+## Pacing before and after
+
+Five seeds × three profiles × 30 days. Before is v0.16.0; after is v0.18.0.
+
+| | Engaged before → after | Casual before → after | Daily before → after |
+|---|---|---|---|
+| **Data banked, day 29** | **5.8-8.6M → 136-410K** | 3.7-7.0M → 3.0-6.0M | 4.6-7.1M → 4.2-7.2M |
+| First result chosen | - → d1.3-d1.4 | - → d4.5-d5.0 | - → d8.4-d8.5 |
+| Anomalies analysed / found by day 29 | - → 121-143 / 187-220 | - → 97-102 / 119-142 | - → 44-45 / 58-70 |
+| Check-ins with nothing to do (after day 1) | 1-49 of 203 → 0-40 | 0 → 0 | 0 → 0 |
+| Megaproject stages by day 29 | 14-19 → 14-22 | 26-30 → 23-29 | 13-18 → 13-18 |
+| Credits banked, day 29 | 3-20M → 7-21M | 37-218M → 59-247M | 412-525M → 348-526M |
+| Whole research tree | 23:40-d1 00:17 → d1 00:57-01:23 | d3 00:17-00:43 → d3 13:09-13:35 | d5 12:17-12:32 → d6 10:57-11:30 |
+| Autonomous Operations, sector 2 | unchanged | unchanged | unchanged |
+| Station 10 | d6.0-d11.0 → d6.0-d11.6 | unchanged | d6.5 → d5.5-d6.5 |
+| Sectors by day 29 | 18-22 → 17-21 | 10-11 → 10-12 | 6 → 6 |
+| Milestones reached by day 29 | 33 of 33 → 36 of 36 | 33 → 36 | 32-33 → 36 |
+
+What it shows:
+
+- **The data pile-up is gone for engaged players.** Analyses further out cost tens to hundreds of
+  thousands of data, and they use what the laboratories make. The banked data on day 29 falls to
+  2-5% of before.
+  - Casual players reach fewer sectors, so their analyses stay cheap: they bank 4-28% less.
+  - Daily players explore six sectors and analyse about 45 anomalies; their data is barely
+    touched.
+- **Something to check in for.** Engaged players have analyses finishing and results to choose
+  through the day. Their empty check-ins after day 1 drop (seed 99: 49 → 40 of 203; seed 2026:
+  23 → 9).
+- **Nothing else moved by more than noise.** The first day, Autonomous Operations and sector 2 are
+  the same to the minute. The research tree finishes one check-in later, with one more project:
+  an hour for engaged players, half a day for casual ones, a day for daily ones.
+  - Megaproject stages, station 10 and banked credits move with the order in which credits and
+    alloy run short. That order is chaotic and goes both ways across seeds.
+
+## Pacing tests changed
+
+- **New:** `AnomaliesGiveExplorationSomethingToDoAndUseUpData`.
+  - Engaged: the first result within 48 hours, 25+ analyses by day 30, at most 2M data banked on
+    day 29 (v0.16.0: 5.8M and 8.6M for these seeds), and Anomaly Science within two days.
+  - Casual: the first result within 7 days. Daily: within 12.
+- **Moved:** the casual credits band on day 29 is now 250M (was 150M).
+  - Casual megaprojects wait on alloy, and which stage runs short is chaotic. Across five seeds,
+    casual players banked 37-218M in v0.16.0 and 59-247M now.
+  - Seed 7 alone moved from 58M to 159M with every anomaly action switched off, leaving only the
+    extra research project. The band was one seed's draw, not the distribution.
+- **Test time:** the suite still runs the same four 30-day games. It takes about 8 seconds.
+
+## Remaining concerns (v0.18.0)
+
+- **Daily players barely use anomalies.** They find about 70 and analyse 45 in a month, and their
+  data still piles up (4-7M). Their research tree ends on day 6, so Anomaly Science comes late
+  for them. A cheaper, earlier vessel for players with few check-ins would need the research
+  order effect above handled first.
+- **The bot never takes coordinates.** At 25% they are rarely worth a beacon's data or a lens's
+  laboratory bonus to it. A player saving for a gate jump will take them; the bot's priorities
+  cannot show that.
+- **Anomalies are finite per sector.** An engaged player analyses about as many as they find.
+  Once the frontier stops moving (it never does in 30 days), the sink would end.
 
 # The late game, v0.16.0
 

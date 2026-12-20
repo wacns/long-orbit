@@ -3,6 +3,20 @@
 Every release is listed here, newest first. The text under a version heading becomes that
 release's notes on GitHub.
 
+## v0.18.0 - 2026-12-20
+
+Anomalies: something to find out there.
+
+### What's Changed
+
+- Star systems beyond your home now hide anomalies: derelict hulks, ion storms, ancient beacons, crystal fields, gravitational lenses and signal sources. A scout survey of a world reveals any anomaly near it, shown as a marker in the system view.
+- New research vessels study them. Research Anomaly Science, buy a vessel on the Fleet tab, then tap an anomaly and press Analyse. An analysis costs research data and takes a few hours, more the further from home it is, and it finishes even while the game is closed.
+- When the analysis is done you choose one result, with every number shown before you pick: credits, alloy, research data, a permanent bonus to ore, power or laboratories on the nearby world, or saved coordinates that make your next jump in that sector a quarter cheaper. Nothing is left to chance.
+- Research data finally has a steady use: anomalies further out cost more to analyse and give more back.
+- A new Discoveries card on the Fleet tab lists everything your scouts have found and what came of it.
+- Three new milestones: Field Scientist, Strange Skies and Xenologist.
+- Saves from earlier versions load as before, and anomalies near worlds you already surveyed are waiting for you.
+
 ## v0.16.0 - 2026-12-20
 
 Megaprojects: great works for the late game.

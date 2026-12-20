@@ -981,6 +981,7 @@ namespace Frontier.Client
                     mb.Box(new Vector3(-0.30f, -0.02f, -0.18f), new Vector3(0.42f, 0.03f, 0.30f), Quaternion.Euler(0, 18f, 8f), Cyan);
                     mb.Frustum(new Vector3(0, 0, -0.35f), new Vector3(0, 0, -0.45f), 0.12f, 0.09f, 6, CyanGlow);
                 }
+                else if (role == ShipRole.Research) BuildResearchVessel(mb);
                 else
                 {
                     mb.Box(new Vector3(0, 0, 0.42f), new Vector3(0.30f, 0.24f, 0.30f), Hull);
@@ -1313,6 +1314,186 @@ namespace Frontier.Client
             }
             mb.Frustum(new Vector3(0, top, 0), new Vector3(0, top + 0.3f, 0), 0.06f, 0f, 6, stages >= 5 ? CyanBright : CyanGlow);
             if (stages >= 5) mb.Box(new Vector3(0, top + 0.02f, 0), new Vector3(0.12f, 0.04f, 0.12f), AmberBright);
+        }
+
+        // ------------------------------------------------------------------ research vessel and anomalies (v0.18.0)
+
+        /// <summary>
+        /// The research vessel: a long white science hull pointing along +Z, a sensor dish on a mast,
+        /// a glowing sensor ring round the middle and violet engine glow. About 230 triangles.
+        /// </summary>
+        private static void BuildResearchVessel(MeshBuilder mb)
+        {
+            Color violet = Hex("#9b7bff"), violetGlow = Hex("#c2a8ff", 1f);
+            mb.Frustum(new Vector3(0, 0, -0.42f), new Vector3(0, 0, 0.32f), 0.13f, 0.13f, 6, Hull);
+            mb.Frustum(new Vector3(0, 0, 0.32f), new Vector3(0, 0, 0.62f), 0.13f, 0.05f, 6, Hull);
+            mb.Box(new Vector3(0, 0.08f, 0.38f), new Vector3(0.1f, 0.06f, 0.16f), Glow(CyanGlow, 0.7f));
+            // Sensor ring round the hull on four struts.
+            const int sections = 10;
+            for (int i = 0; i < sections; i++)
+            {
+                float a0 = Mathf.PI * 2f * i / sections, a1 = Mathf.PI * 2f * (i + 1) / sections;
+                Vector3 p0 = new Vector3(Mathf.Cos(a0) * 0.3f, Mathf.Sin(a0) * 0.3f, 0.02f), p1 = new Vector3(Mathf.Cos(a1) * 0.3f, Mathf.Sin(a1) * 0.3f, 0.02f);
+                mb.Frustum(p0, p1, 0.022f, 0.022f, 4, violetGlow);
+            }
+            for (int i = 0; i < 4; i++)
+            {
+                float a = Mathf.PI * 0.5f * i + Mathf.PI * 0.25f;
+                Beam(mb, new Vector3(Mathf.Cos(a) * 0.12f, Mathf.Sin(a) * 0.12f, 0.02f), new Vector3(Mathf.Cos(a) * 0.29f, Mathf.Sin(a) * 0.29f, 0.02f), 0.012f, HullDark);
+            }
+            // Mast and dish on top, facing forward.
+            Beam(mb, new Vector3(0, 0.12f, -0.18f), new Vector3(0, 0.34f, -0.18f), 0.018f, Steel);
+            mb.Frustum(new Vector3(0, 0.36f, -0.24f), new Vector3(0, 0.36f, -0.12f), 0.02f, 0.16f, 8, Hull);
+            mb.Box(new Vector3(0, 0.36f, -0.1f), new Vector3(0.04f, 0.04f, 0.04f), violetGlow);
+            // Side pods and engines.
+            mb.Box(new Vector3(0.17f, -0.05f, -0.2f), new Vector3(0.08f, 0.08f, 0.3f), violet);
+            mb.Box(new Vector3(-0.17f, -0.05f, -0.2f), new Vector3(0.08f, 0.08f, 0.3f), violet);
+            mb.Frustum(new Vector3(0, 0, -0.42f), new Vector3(0, 0, -0.52f), 0.1f, 0.07f, 6, violetGlow);
+        }
+
+        /// <summary>
+        /// The marker of an anomaly in the system view, centred on its origin, about 1 unit across
+        /// (WorldView.Anomaly scales and turns it). Each kind has its own silhouette and glow colour:
+        /// a broken hull, crackling storm shards, an obelisk with rings, a crystal cluster, a lens
+        /// ring and a dish with signal rings. 100 to 400 triangles each.
+        /// </summary>
+        public static Mesh Anomaly(AnomalyKind kind)
+        {
+            return Cached("anomaly:" + kind, mb =>
+            {
+                switch (kind)
+                {
+                    case AnomalyKind.DerelictHulk: BuildDerelict(mb); break;
+                    case AnomalyKind.IonStorm: BuildIonStorm(mb); break;
+                    case AnomalyKind.AncientBeacon: BuildAncientBeacon(mb); break;
+                    case AnomalyKind.CrystalField: BuildCrystalField(mb); break;
+                    case AnomalyKind.GravitationalLens: BuildLens(mb); break;
+                    default: BuildSignalSource(mb); break;
+                }
+                return mb;
+            });
+        }
+
+        /// <summary>The glow colour of an anomaly kind, for its halo (WorldView.Anomaly).</summary>
+        public static Color AnomalyGlow(AnomalyKind kind)
+        {
+            switch (kind)
+            {
+                case AnomalyKind.DerelictHulk: return new Color(1f, 0.62f, 0.25f);
+                case AnomalyKind.IonStorm: return new Color(0.45f, 0.65f, 1f);
+                case AnomalyKind.AncientBeacon: return new Color(0.4f, 1f, 0.85f);
+                case AnomalyKind.CrystalField: return new Color(0.75f, 0.45f, 1f);
+                case AnomalyKind.GravitationalLens: return new Color(0.85f, 0.9f, 1f);
+                default: return new Color(0.4f, 1f, 0.55f);
+            }
+        }
+
+        /// <summary>A faceted ball added to a mesh being built.</summary>
+        private static void AddSphere(MeshBuilder mb, Vector3 center, float radius, int subdivisions, Color col)
+        {
+            List<Vector3> verts; List<int> tris;
+            Icosphere(subdivisions, out verts, out tris);
+            for (int i = 0; i < tris.Count; i += 3)
+            {
+                Vector3 a = verts[tris[i]], b = verts[tris[i + 1]], c = verts[tris[i + 2]];
+                mb.Tri(center + a * radius, center + b * radius, center + c * radius, col, a + b + c);
+            }
+        }
+
+        /// <summary>A drifting broken hull: a long tilted section, a snapped-off bow, loose plates and dim amber lights.</summary>
+        private static void BuildDerelict(MeshBuilder mb)
+        {
+            Color rust = Hex("#7a5a48"), dark = Hex("#3d4150");
+            mb.Box(new Vector3(0, 0, 0), new Vector3(0.28f, 0.22f, 0.7f), Quaternion.Euler(8, 12, 18), HullDark);
+            mb.Box(new Vector3(0.05f, 0.14f, -0.05f), new Vector3(0.18f, 0.1f, 0.34f), Quaternion.Euler(8, 12, 18), rust);
+            mb.Frustum(new Vector3(0.12f, 0.08f, 0.42f), new Vector3(0.24f, 0.16f, 0.72f), 0.12f, 0.03f, 5, dark);
+            mb.Frustum(new Vector3(-0.1f, -0.06f, -0.4f), new Vector3(-0.16f, -0.1f, -0.55f), 0.1f, 0.12f, 6, Steel);
+            mb.Box(new Vector3(-0.32f, 0.1f, 0.2f), new Vector3(0.16f, 0.02f, 0.12f), Quaternion.Euler(30, 40, 10), rust);
+            mb.Box(new Vector3(0.3f, -0.18f, -0.25f), new Vector3(0.12f, 0.02f, 0.18f), Quaternion.Euler(-20, 10, 50), HullDark);
+            mb.Box(new Vector3(0.02f, 0.13f, 0.22f), new Vector3(0.04f, 0.03f, 0.04f), Glow(AmberGlow, 0.7f));
+            mb.Box(new Vector3(-0.08f, -0.02f, -0.3f), new Vector3(0.03f, 0.03f, 0.03f), Glow(AmberGlow, 0.5f));
+        }
+
+        /// <summary>Jagged glowing shards round a dark core, like frozen lightning.</summary>
+        private static void BuildIonStorm(MeshBuilder mb)
+        {
+            Color core = Hex("#26315c"), bolt = Hex("#7fa8ff", 1f), pale = Hex("#cfe0ff", 1f);
+            AddSphere(mb, Vector3.zero, 0.2f, 0, core);
+            var rng = new System.Random(52);
+            for (int i = 0; i < 9; i++)
+            {
+                Vector3 dir = RandomDir(rng);
+                Vector3 side = Vector3.Cross(dir, Vector3.up).normalized;
+                if (side.sqrMagnitude < 0.01f) side = Vector3.right;
+                Vector3 a = dir * 0.2f, b = dir * 0.38f + side * 0.08f, c = dir * 0.56f - side * 0.05f;
+                mb.Frustum(a, b, 0.035f, 0.025f, 4, i % 3 == 0 ? pale : bolt);
+                mb.Frustum(b, c, 0.025f, 0f, 4, bolt);
+            }
+        }
+
+        /// <summary>A dark obelisk with a glowing seam, two tilted rings round it and a light on top.</summary>
+        private static void BuildAncientBeacon(MeshBuilder mb)
+        {
+            Color stone = Hex("#2f3a3a"), seam = Hex("#5ff0c8", 1f);
+            mb.Frustum(new Vector3(0, -0.45f, 0), new Vector3(0, 0.35f, 0), 0.14f, 0.08f, 4, stone);
+            mb.Frustum(new Vector3(0, 0.35f, 0), new Vector3(0, 0.5f, 0), 0.08f, 0f, 4, stone);
+            mb.Box(new Vector3(0, -0.05f, 0.105f), new Vector3(0.03f, 0.6f, 0.02f), seam);
+            mb.Box(new Vector3(0, 0.52f, 0), new Vector3(0.05f, 0.05f, 0.05f), Glow(CyanBright, 1f));
+            for (int r = 0; r < 2; r++)
+            {
+                var tilt = Quaternion.Euler(r == 0 ? 18f : -24f, r * 50f, r == 0 ? 8f : -12f);
+                float radius = r == 0 ? 0.34f : 0.27f, y = r == 0 ? 0.05f : -0.18f;
+                const int sections = 14;
+                for (int i = 0; i < sections; i++)
+                {
+                    float a0 = Mathf.PI * 2f * i / sections, a1 = Mathf.PI * 2f * (i + 1) / sections;
+                    mb.Frustum(tilt * OnCircle(radius, y, a0), tilt * OnCircle(radius, y, a1), 0.016f, 0.016f, 4, Glow(seam, 0.8f));
+                }
+            }
+        }
+
+        /// <summary>A cluster of glowing violet crystal prisms on a rough rock.</summary>
+        private static void BuildCrystalField(MeshBuilder mb)
+        {
+            Color rock = Hex("#3b3346"), crystal = Hex("#b27bff", 0.85f), bright = Hex("#e2c8ff", 1f);
+            AddSphere(mb, Vector3.zero, 0.18f, 0, rock);
+            var rng = new System.Random(31);
+            for (int i = 0; i < 8; i++)
+            {
+                Vector3 dir = RandomDir(rng);
+                if (dir.y < -0.2f) dir.y = -dir.y;
+                float length = 0.3f + (float)rng.NextDouble() * 0.28f;
+                mb.Frustum(dir * 0.15f, dir * (0.15f + length), 0.07f, 0.0f, 5, i % 3 == 0 ? bright : crystal);
+            }
+        }
+
+        /// <summary>A shimmering ring with a dark centre: the bent light round an unseen mass.</summary>
+        private static void BuildLens(MeshBuilder mb)
+        {
+            Color glow = Hex("#dfe8ff", 1f), outer = Hex("#8fa8ff", 0.8f);
+            TubeArc(mb, 0.42f, 0f, 0f, Mathf.PI * 2f, 24, 0.035f, 5, glow);
+            TubeArc(mb, 0.5f, 0f, 0.2f, Mathf.PI * 1.1f, 10, 0.018f, 4, outer);
+            TubeArc(mb, 0.5f, 0f, Mathf.PI * 1.3f, Mathf.PI * 2.1f, 8, 0.018f, 4, outer);
+            AddSphere(mb, Vector3.zero, 0.22f, 1, Hex("#05060c"));
+        }
+
+        /// <summary>A small dish on a frame with three glowing signal rings ahead of it.</summary>
+        private static void BuildSignalSource(MeshBuilder mb)
+        {
+            Color ring = Hex("#6dff9a", 1f);
+            mb.Box(new Vector3(0, -0.15f, 0), new Vector3(0.22f, 0.12f, 0.22f), HullDark);
+            Beam(mb, new Vector3(0, -0.1f, 0), new Vector3(0, 0.1f, 0), 0.03f, Steel);
+            mb.Frustum(new Vector3(0, 0.08f, 0), new Vector3(0, 0.12f, 0.16f), 0.03f, 0.22f, 8, Hull);
+            for (int k = 0; k < 3; k++)
+            {
+                float r = 0.12f + k * 0.08f, z = 0.28f + k * 0.12f;
+                const int sections = 12;
+                for (int i = 0; i < sections; i++)
+                {
+                    float a0 = Mathf.PI * 2f * i / sections, a1 = Mathf.PI * 2f * (i + 1) / sections;
+                    mb.Frustum(new Vector3(Mathf.Cos(a0) * r, 0.12f + Mathf.Sin(a0) * r, z), new Vector3(Mathf.Cos(a1) * r, 0.12f + Mathf.Sin(a1) * r, z), 0.012f, 0.012f, 4, Glow(ring, 1f - k * 0.25f));
+                }
+            }
         }
     }
 }

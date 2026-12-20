@@ -471,6 +471,7 @@ namespace Frontier.Client
                     Labels.Add(new WorldLabel { Id = "station", World = _station.position, Title = Strings.T("world.station"), Tone = 3, Lift = 46 });
             }
             UpdateMegaLandmarks(game, seconds, force);   // WorldView.Mega
+            UpdateAnomalies(game, seconds, force);       // WorldView.Anomaly
 
             UpdateShips(game, seconds);
             UpdateSelection(cam);
@@ -899,7 +900,7 @@ namespace Frontier.Client
             if (_ships.TryGetValue(ship.Id, out view)) return view;
             view = new ShipView { ShipId = ship.Id };
             view.Root = NewObject("Ship " + ship.Id, _root, MeshFactory.Ship(ship.Role), _shipMat).transform;
-            view.Root.localScale = Vector3.one * (ship.Role == ShipRole.Scout ? 0.46f : 0.52f);
+            view.Root.localScale = Vector3.one * (ship.Role == ShipRole.Scout ? 0.46f : ship.Role == ShipRole.Research ? 0.5f : 0.52f);
             view.Trail = NewShipTrail(view.Root, ship.Role);
             if (ship.Role == ShipRole.Hauler)
             {
@@ -912,7 +913,7 @@ namespace Frontier.Client
 
         private void UpdateShips(Game game, double seconds)
         {
-            int haulerIndex = 0;
+            int haulerIndex = 0, vesselIndex = 0;
             foreach (var ship in game.State.Ships)
             {
                 var view = GetShip(ship);
@@ -957,6 +958,11 @@ namespace Frontier.Client
                             pos = Vector3.Lerp(start, stop, p) + Vector3.up * Mathf.Sin(p * Mathf.PI) * 1.2f;
                         }
                     }
+                }
+                else if (ship.Role == ShipRole.Research)
+                {
+                    visible = ResearchVesselPosition(game, ship, seconds, vesselIndex, out pos, out engines);   // WorldView.Anomaly
+                    vesselIndex++;
                 }
                 else
                 {
@@ -1014,6 +1020,7 @@ namespace Frontier.Client
                 var view = FindView(_app.SelectedBody);
                 if (view != null) { show = true; pos = view.Root.position; size = ViewRadius(view.Layout) * 1.55f; }
                 else if (_app.StationSelected && _station != null) { show = true; pos = _station.position; size = 0.75f; }
+                else if (AnomalySelection(out pos, out size)) show = true;
             }
             else if (_app.SelectedSlot >= 0)
             {
@@ -1133,15 +1140,18 @@ namespace Frontier.Client
                 float d = ScreenDistance(cam, _station.position, screen);
                 if (d < minPixels && d < best) { best = d; station = true; bestBody = -1; }
             }
+            int anomaly = PickAnomaly(cam, screen, minPixels, ref best);   // WorldView.Anomaly
+            if (anomaly >= 0) { station = false; bestBody = -1; }
 
-            if (station) _app.SelectStation();
+            if (anomaly >= 0) _app.SelectAnomaly(anomaly);
+            else if (station) _app.SelectStation();
             else if (bestBody >= 0)
             {
                 // A second tap on the selected colony world opens its close-up.
                 if (_app.SelectedBody == bestBody && _app.Game.FindColonyOnBody(bestBody) != null) _app.FocusBody(bestBody);
                 else _app.SelectBody(bestBody);
             }
-            else if (_app.SelectedBody >= 0 || _app.StationSelected) _app.ClearSelection();
+            else if (_app.SelectedBody >= 0 || _app.StationSelected || _app.SelectedAnomaly >= 0) _app.ClearSelection();
         }
 
         private static float ScreenDistance(Camera cam, Vector3 world, Vector2 screen)

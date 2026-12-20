@@ -606,6 +606,7 @@ namespace Frontier.Client
             yield return Frames(3);
 
             yield return RunMegaprojects();
+            yield return RunAnomalies();
 
             _hudEnd = hud.Diagnostics();
             Check(hud.LayoutLooksValid(), "HUD has a valid layout at the end");
@@ -896,6 +897,154 @@ namespace Frontier.Client
             _app.World.OnFocusChanged();   // back to the usual system camera
             yield return new WaitForSecondsRealtime(1.2f);
             yield return Shot("26b_megaproject_system");
+        }
+
+        // ------------------------------------------------------------------ anomalies (v0.18.0)
+
+        /// <summary>Points the system camera at a spot for a moment (closer than the usual view), so a tap or a shot finds it.</summary>
+        private IEnumerator FrameOn(Vector3 at, float distance, float lift, float seconds)
+        {
+            for (float until = Time.realtimeSinceStartup + seconds; Time.realtimeSinceStartup < until; )
+            {
+                _app.Rig.Target = new Vector3(at.x, 0f, at.z);
+                _app.Rig.Distance = distance;
+                _app.Rig.Lift = lift;
+                yield return null;
+            }
+        }
+
+        /// <summary>
+        /// v0.18.0: an anomaly found by a scout survey is shown as a marker in its system; tapping
+        /// it opens its drawer, the research vessel is bought on the Fleet tab and the Discoveries
+        /// card leads back to it, the Analyse button sends the vessel, and after the clock is
+        /// advanced the first result is chosen from the drawer and its effect checked. Test grants
+        /// (research, resources, a survey) are fine: the run is in memory.
+        /// </summary>
+        private IEnumerator RunAnomalies()
+        {
+            var hud = _app.Hud;
+            var research = G.FindResearch(GameConfig.ResearchAnomalyScience);
+            if (research != null) research.Status = ResearchStatus.Done;
+            Check(G.HasResearchVessels(), "Anomaly Science is done");
+
+            // An anomaly not analysed yet: one already found, else one to find in an open system.
+            AnomalySpec target = null;
+            foreach (var a in G.RevealedAnomalies()) if (target == null && G.AnomalyStatusOf(a.Id) == AnomalyStatus.Found) target = a;
+            if (target == null)
+                foreach (var sys in G.State.Systems)
+                    foreach (var a in G.AnomaliesOf(sys.Index))
+                        if (target == null && G.AnomalyStatusOf(a.Id) == AnomalyStatus.Found) target = a;
+            Check(target != null, "an open system has an anomaly (" + G.State.Systems.Count + " systems open, " + G.State.Stats.AnomaliesFound + " anomalies found)");
+            if (target == null) yield break;
+            int id = target.Id;
+            if (!G.IsAnomalyRevealed(target))
+            {
+                for (int wait = 0; wait < 20 && G.IdleScout() == null; wait++)
+                {
+                    Advance(60_000);
+                    foreach (var m in new List<Mission>(G.State.Missions)) if (m.State == MissionState.Arrived) G.ClaimMission(m.Id, _app.NowMs);
+                }
+                Check(G.StartSurvey(target.BodyId, _app.NowMs) == Err.Ok, "a scout surveys " + G.BodyName(target.BodyId) + ", where the anomaly is");
+                Advance(G.SurveySeconds(target.BodyId) * 1000L + 2000);
+                var mission = G.FindMissionForBody(target.BodyId);
+                Check(mission != null && G.ClaimMission(mission.Id, _app.NowMs) == Err.Ok, "the survey is collected");
+            }
+            Check(G.IsAnomalyRevealed(target), "the survey revealed the " + G.AnomalyTitle(target));
+
+            // --- its marker in the system view, picked by a tap
+            _app.SwitchSystem(target.System);
+            _app.SetTab(Tab.Map);
+            yield return Frames(2);
+            Vector3 marker = _app.World.AnomalyPosition(id);
+            Check(_app.World.AnomalyMarkerCount() > 0 && marker != Vector3.zero, "the anomaly has a marker in the " + G.SystemName(target.System) + " system ("
+                  + _app.World.AnomalyMarkerCount() + " markers)");
+            yield return FrameOn(marker, 14f, 0.3f, 1.2f);
+            Tap(_app.World.AnomalyPosition(id));
+            Check(_app.SelectedAnomaly == id, "tapping the marker selects the anomaly");
+            if (_app.SelectedAnomaly != id) _app.SelectAnomaly(id);
+            yield return Frames(2);   // the HUD builds the drawer on the next frame
+
+            // --- no vessel yet: the drawer points to the Fleet tab, where one is bought
+            if (G.CountResearchVessels() == 0)
+            {
+                Check(hud.Click("anomaly-open-fleet"), "the drawer's Open Fleet button opens the Fleet tab");
+                Check(_app.Tab == Tab.Fleet, "the Fleet tab is shown");
+                G.State.Credits += G.ResearchVesselBuyCredits() * Units.Credits;
+                G.State.Station.Alloy = System.Math.Max(G.State.Station.Alloy, G.ResearchVesselBuyAlloy() * Units.Alloy);
+                _app.StructureVersion++;
+                yield return Frames(2);
+                Check(hud.Click("vessel-buy"), "a research vessel is bought on the Fleet tab");
+                Check(G.CountResearchVessels() == 1, "the research vessel exists");
+                yield return Frames(2);
+                Check(hud.Has("discoveries-card"), "the Discoveries card is on the Fleet tab");
+                hud.ScrollTo("discoveries-card");
+                var fleetMissing = hud.FindMissingKeys();
+                Check(fleetMissing.Count == 0, "no missing string keys on the Fleet tab" + (fleetMissing.Count > 0 ? " (" + string.Join(", ", fleetMissing) + ")" : ""));
+                Check(hud.Click("discovery-open-" + id), "the Discoveries card opens the anomaly");
+                Check(_app.SelectedAnomaly == id && _app.ViewSystem == target.System && _app.Tab == Tab.Map, "the anomaly's drawer is open in its system");
+                yield return Frames(2);
+            }
+
+            // --- the drawer with the price and the results on offer: the screenshot, then Analyse
+            long cost = G.AnomalyDataCost(target);
+            G.State.ResearchData += cost * Units.Data;
+            _app.StructureVersion++;
+            yield return Frames(2);
+            Check(hud.Has("anomaly-analyse-" + id), "the drawer offers the Analyse button (anomaly-analyse-" + id + ")");
+            var missing = hud.FindMissingKeys();
+            Check(missing.Count == 0, "no missing string keys in the anomaly drawer" + (missing.Count > 0 ? " (" + string.Join(", ", missing) + ")" : ""));
+            yield return FrameOn(_app.World.AnomalyPosition(id), 12f, 0.32f, 1.2f);
+            yield return Shot("27_anomaly");
+            long data0 = G.State.ResearchData;
+            Check(hud.Click("anomaly-analyse-" + id), "the Analyse button sends the research vessel");
+            var state = G.FindAnomalyState(id);
+            Check(state != null && state.Status == AnomalyStatus.Analysing && G.State.ResearchData <= data0 - cost * Units.Data,
+                  "the analysis is under way and cost " + cost + " data");
+            if (state == null) yield break;
+            yield return Frames(2);
+            Check(!hud.Has("anomaly-analyse-" + id), "the Analyse button is gone while the vessel works");
+            Advance(20_000);
+            yield return Frames(3);
+            Check(_app.World.ResearchVesselsShown() > 0, "the research vessel is drawn on its way to the anomaly");
+
+            // --- hours later the results are ready: the choice
+            Advance(state.EndMs - _app.NowMs + 2000);
+            yield return Frames(3);
+            Check(G.AnomalyStatusOf(id) == AnomalyStatus.Ready, "the analysis finished through the settlement (" + Format.Duration(G.AnomalyMs(target)) + ")");
+            Check(hud.Has("anomaly-choose-1") && hud.Has("anomaly-choose-" + G.AnomalyOutcomes(target).Length), "the drawer offers one button per result ("
+                  + G.AnomalyOutcomes(target).Length + ")");
+            yield return FrameOn(_app.World.AnomalyPosition(id), 12f, 0.32f, 0.6f);
+            yield return Shot("27a_anomaly_choice");
+            missing = hud.FindMissingKeys();
+            Check(missing.Count == 0, "no missing string keys in the anomaly choice" + (missing.Count > 0 ? " (" + string.Join(", ", missing) + ")" : ""));
+
+            var outcome = G.AnomalyOutcomes(target)[0];
+            long amount = G.AnomalyOutcomeAmount(target, 1);
+            long credits0 = G.State.Credits, alloy0 = G.State.Station.Alloy;
+            data0 = G.State.ResearchData;
+            Check(hud.Click("anomaly-choose-1"), "the first result is chosen from the drawer (" + Strings.AnomalyResultName(target.Kind, 1) + ")");
+            Check(G.AnomalyStatusOf(id) == AnomalyStatus.Resolved && G.AnomalyChoiceOf(id) == 1, "the anomaly is resolved with that result");
+            bool applied;
+            switch (outcome)
+            {
+                case AnomalyOutcome.Credits: applied = G.State.Credits >= credits0 + amount * Units.Credits; break;
+                case AnomalyOutcome.Alloy: applied = G.State.Station.Alloy > alloy0 || G.State.Credits > credits0; break;
+                case AnomalyOutcome.Data: applied = G.State.ResearchData >= data0 + amount * Units.Data; break;
+                case AnomalyOutcome.Coordinates: applied = G.CoordinatesFor(target.System) != null; break;
+                default: applied = G.WorldBonusPermille(target.BodyId, outcome) == amount; break;
+            }
+            Check(applied, "the result took effect (" + outcome + ", " + Strings.AnomalyEffect(outcome, amount, G.BodyName(target.BodyId), target.Sector + 1) + ")");
+            Check(G.ChooseAnomalyOutcome(id, 2, _app.NowMs) == Err.AlreadyDone, "a second result cannot be chosen");
+            yield return Frames(2);
+            Check(_app.World.AnomalyPosition(id) != Vector3.zero, "the marker stays, now marked as analysed");
+            missing = hud.FindMissingKeys();
+            Check(missing.Count == 0, "no missing string keys after the choice" + (missing.Count > 0 ? " (" + string.Join(", ", missing) + ")" : ""));
+
+            _app.ClearSelection();
+            _app.SwitchSystem(0);
+            _app.SetTab(Tab.Map);
+            _app.World.OnFocusChanged();   // back to the usual system camera
+            yield return Frames(3);
         }
 
         // ------------------------------------------------------------------ sound and settings

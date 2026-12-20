@@ -21,19 +21,20 @@ prototype for testing whether the loop is fun. It is not a release candidate.
 - **Logistics:** assign haulers to routes between colonies and the station. The HUD says in plain
   words what is limiting each colony and route (storage full, hauler at capacity, short of ore,
   short of power).
-- **Research:** twenty projects in three branches. Propulsion: hauler capacity and speed, faster
-  surveys, the Jump Drive, faster and cheaper jumps, a fourth scout. Industry: power, extraction and
+- **Research:** twenty-three projects in three branches. Propulsion: hauler capacity and speed, faster
+  surveys, the Jump Drive, faster and cheaper jumps, a fourth scout, the sector gate. Industry: power, extraction and
   refining in two tiers, faster and cheaper construction. Development: storage, laboratories,
-  market prices, longer offline accrual and a seventh colony. One project runs at a time.
+  market prices, longer offline accrual, a seventh colony, orbital platforms and research
+  vessels. One project runs at a time.
 - **Command station:** ten levels, upgraded from the Command tab on a timer. Each level adds 50%
   station storage, 3% shorter round trips to and from the station and a 2% higher market bonus
   (exact for ore; alloy's price is whole internal units, so it rises in 10% steps); levels 3, 6
   and 9 each add a hauler bay. The station model grows at levels 4 and 7.
 - **Contracts:** ten goals that walk a new player through the loop without outside instructions.
 - **Empire and milestones:** an Empire card on the Command tab with headline figures (systems
-  open, colonies, worlds surveyed, credits earned, time since founding) and 33 permanent
+  open, colonies, worlds surveyed, credits earned, time since founding) and 36 permanent
   milestones in three tiers (surveys, systems, sectors, colonies, facilities, the station,
-  credits, ore, alloy, contracts, commissions, research). Each is reached once, announced with a
+  credits, ore, alloy, contracts, commissions, research, anomalies). Each is reached once, announced with a
   toast, and pays a small credits and data reward when claimed. Older saves unlock what they
   already meet when loaded.
 - **Megaprojects:** six great works built at the home star from the Command tab (Orbital Ring,
@@ -41,6 +42,13 @@ prototype for testing whether the loop is fun. It is not a release candidate.
   stages each, one stage at a time. Each stage costs millions of credits plus alloy and data,
   takes 2-10 hours and adds a permanent, capped empire-wide bonus; finished stages grow a landmark
   in the home system. They open at station level 6 and are the late-game credit sink.
+- **Anomalies:** star systems beyond home hold up to two anomalies each (derelict hulks, ion
+  storms, ancient beacons, crystal fields, gravitational lenses, signal sources), placed from the
+  seed and found by scout surveys. A research vessel (after the Anomaly Science project, bought on
+  the Fleet tab) analyses one for research data over 2-12 hours; then the player picks one of the
+  results shown with their numbers in advance: credits, alloy, data, a permanent bonus to the
+  nearby world, or saved coordinates that make one jump in that sector cheaper. The Fleet tab's
+  Discoveries card lists everything found.
 - **Auto-sell above a reserve:** the station keeps ore and alloy deliveries up to a chosen amount
   (sell all, a few steps, fill the station, or keep all) and sells the rest on arrival.
 - **Idle:** colonies and haulers keep working while the game is closed, up to 12 hours (24, then 36

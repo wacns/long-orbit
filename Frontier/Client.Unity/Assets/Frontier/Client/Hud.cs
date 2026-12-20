@@ -427,6 +427,7 @@ namespace Frontier.Client
                         else BuildGalaxyHint();
                     }
                     else if (_app.FocusedBody >= 0) BuildColonyView(Sheet(), _app.FocusedBody);
+                    else if (_app.SelectedAnomaly >= 0) BuildAnomaly(Sheet(), _app.SelectedAnomaly);   // Hud.Anomaly
                     else if (_app.SelectedBody >= 0) BuildBody(Sheet(), _app.SelectedBody);
                     else BuildMapHint();
                     break;
@@ -926,11 +927,16 @@ namespace Frontier.Client
         private void BuildFleet(VisualElement sheet)
         {
             Text(sheet, Strings.T("hud.fleet.title"), "h1");
-            int haulerNumber = 0, scoutNumber = 0;
+            int haulerNumber = 0, scoutNumber = 0, vesselNumber = 0;
             foreach (var ship in G.State.Ships)
             {
                 int shipId = ship.Id;
                 var card = Add(sheet, "inner");
+                if (ship.Role == ShipRole.Research)
+                {
+                    BuildVesselCard(card, ship, ++vesselNumber);   // Hud.Anomaly
+                    continue;
+                }
                 if (ship.Role == ShipRole.Scout)
                 {
                     scoutNumber++;
@@ -1014,6 +1020,9 @@ namespace Frontier.Client
                 EnableWhen(buy, () => CanPay(credits, alloy, 0));
                 PayReason(sheet, credits, alloy, 0);
             }
+
+            BuildVesselBuy(sheet);     // Hud.Anomaly
+            BuildDiscoveries(sheet);
         }
 
         private void BuildRouteEditor(VisualElement card, Ship ship)

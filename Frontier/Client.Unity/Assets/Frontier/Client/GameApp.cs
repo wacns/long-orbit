@@ -55,6 +55,8 @@ namespace Frontier.Client
         public bool StationSelected;
         public int FocusedBody = -1;
         public int SelectedSlot = -1;
+        /// <summary>The anomaly whose drawer is open in the system view (v0.18.0), or -1.</summary>
+        public int SelectedAnomaly = -1;
         /// <summary>True while the galaxy map is shown instead of a star system.</summary>
         public bool GalaxyOpen;
         public int SelectedStar = -1;
@@ -285,7 +287,7 @@ namespace Frontier.Client
         {
             long seed = DateTime.UtcNow.Ticks ^ (long)UnityEngine.Random.Range(1, int.MaxValue);
             Game = Game.NewGame(GameConfig.CreateDefault(), seed, NowMs);
-            ViewSystem = 0; SelectedBody = -1; FocusedBody = -1; SelectedSlot = -1; StationSelected = false; Tab = Tab.Map;
+            ViewSystem = 0; SelectedBody = -1; FocusedBody = -1; SelectedSlot = -1; StationSelected = false; SelectedAnomaly = -1; Tab = Tab.Map;
             GalaxyOpen = false; SelectedStar = -1;
             OfflineReport = null;
             _savedRevision = -1;
@@ -394,6 +396,7 @@ namespace Frontier.Client
         public void SelectBody(int bodyId)
         {
             SelectedBody = bodyId;
+            SelectedAnomaly = -1;
             StationSelected = false;
             SelectedSlot = -1;
             Tab = Tab.Map;
@@ -404,6 +407,7 @@ namespace Frontier.Client
         {
             StationSelected = true;
             SelectedBody = -1;
+            SelectedAnomaly = -1;
             Tab = Tab.Command;
             StructureVersion++;
         }
@@ -412,7 +416,7 @@ namespace Frontier.Client
         {
             if (GalaxyOpen) { SelectedStar = -1; StructureVersion++; return; }
             if (FocusedBody >= 0) { SelectedSlot = -1; }
-            else { SelectedBody = -1; StationSelected = false; }
+            else { SelectedBody = -1; StationSelected = false; SelectedAnomaly = -1; }
             StructureVersion++;
         }
 
@@ -421,6 +425,7 @@ namespace Frontier.Client
             ViewSystem = WorldGenerator.SystemOf(bodyId);
             FocusedBody = bodyId;
             SelectedBody = bodyId;
+            SelectedAnomaly = -1;
             SelectedSlot = -1;
             StationSelected = false;
             Tab = Tab.Map;
@@ -447,7 +452,7 @@ namespace Frontier.Client
         {
             GalaxyOpen = true;
             SelectedStar = ViewSystem;
-            FocusedBody = -1; SelectedBody = -1; SelectedSlot = -1; StationSelected = false;
+            FocusedBody = -1; SelectedBody = -1; SelectedSlot = -1; StationSelected = false; SelectedAnomaly = -1;
             Tab = Tab.Map;
             StructureVersion++;
             World.OnFocusChanged();
@@ -488,9 +493,31 @@ namespace Frontier.Client
             GalaxyOpen = false;
             SelectedStar = -1;
             ViewSystem = index;
-            FocusedBody = -1; SelectedBody = -1; SelectedSlot = -1; StationSelected = false;
+            FocusedBody = -1; SelectedBody = -1; SelectedSlot = -1; StationSelected = false; SelectedAnomaly = -1;
             StructureVersion++;
             World.Rebuild();
+        }
+
+        /// <summary>Selects an anomaly in the system view and opens its drawer.</summary>
+        public void SelectAnomaly(int id)
+        {
+            SelectedAnomaly = id;
+            SelectedBody = -1;
+            StationSelected = false;
+            SelectedSlot = -1;
+            Tab = Tab.Map;
+            StructureVersion++;
+        }
+
+        /// <summary>Shows an anomaly from anywhere (the Fleet tab): its star system, then its drawer.</summary>
+        public void OpenAnomaly(int id)
+        {
+            int system = AnomalyGenerator.SystemOf(id);
+            if (!Game.IsSystemUnlocked(system)) return;
+            if (GalaxyOpen) CloseGalaxy();
+            if (FocusedBody >= 0) BackToSystem();
+            if (system != ViewSystem) SwitchSystem(system);
+            SelectAnomaly(id);
         }
 
         /// <summary>Editor and scripted-check tool: pretend the app was closed for a while. Not reachable in a build.</summary>
