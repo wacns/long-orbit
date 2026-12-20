@@ -26,8 +26,9 @@ namespace LongOrbit.Client
     /// with the globals F = _LO_FaceForward, R = _LO_FaceRight, U = _LO_FaceUp (float4, w 0) and
     /// _LO_FlipY (0 or 1) that RenderFace sets for the face. Sampling the finished cube with
     /// texCUBE/SAMPLE_TEXTURECUBE in direction d returns what the bake wrote for d. The pass must
-    /// be "Cull Off ZWrite Off ZTest Always" (no depth buffer is bound) and write linear values:
-    /// the cube is ARGB32 with no sRGB conversion.
+    /// be "Cull Off ZWrite Off ZTest Always" (no depth buffer is bound), compile with
+    /// "#pragma target 3.5" (SV_VertexID) and write linear values: the cube is ARGB32 with no
+    /// sRGB conversion.
     ///
     /// The face table is the D3D/OpenGL cube-map layout (major axis F, s along R, t along -U).
     /// D3D, Metal and Vulkan put clip y = +1 on the first texel row (t = 0) of a face; desktop

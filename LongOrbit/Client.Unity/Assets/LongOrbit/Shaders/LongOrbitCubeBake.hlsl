@@ -3,6 +3,7 @@
 // cube direction of each pixel from the face globals RenderFace sets. Plain HLSL, no URP include
 // needed. Use in a pass with "Cull Off ZWrite Off ZTest Always":
 //
+//   #pragma target 3.5                         // SV_VertexID
 //   #include "../LongOrbitCubeBake.hlsl"       // from Shaders/Resources
 //   #pragma vertex LOCubeBakeVert
 //   float4 frag(LOCubeBakeVaryings i) : SV_Target { float3 dir = normalize(i.dir); ... }

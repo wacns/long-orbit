@@ -72,6 +72,7 @@ function Show-Result([string]$File) {
     Write-Host ("   {0}: passed={1}, checks {2}/{3}, logged errors {4}, fallback={5}, {6}" -f $result.phase, $result.passed, $passes, $result.checks.Count, $result.loggedErrors, $result.noDisplayFallback, $result.summary)
     # The staged startup behind the loading screen: time per step, and from launch to the HUD.
     if ($null -ne $result.startupMs) { Write-Host ("   startup: {0} (ready {1} ms after launch)" -f $result.startupSteps, $result.startupWallMs) }
+    if ($null -ne $result.art) { Write-Host "   art: $($result.art)" }
     $result.checks | Where-Object { $_ -like 'FAIL*' } | ForEach-Object { Write-Host "   $_" }
     $result.errors | ForEach-Object { Write-Host "   $_" }
 }

@@ -193,7 +193,7 @@ def polyhaven_author(asset_id, cache):
         author = ", ".join(sorted(info.get("authors", {}).keys())) or "Poly Haven"
         name = info.get("name") or asset_id
     except Exception:
-        author, name = "Poly Haven", asset_id
+        author, name = None, None  # lookup failed: the caller keeps what the manifest had
     cache[asset_id] = (author, name)
     return cache[asset_id]
 
@@ -243,7 +243,13 @@ def main():
         prev = old.get(entry["file"])
         row = {k: v for k, v in entry.items() if k not in ("kind", "keep", "size")}
         if entry["source"] == "Poly Haven":
-            author, name = polyhaven_author(entry["assetId"], authors)
+            if prev is not None and prev.get("author") and not args.force:
+                author, name = prev["author"], prev.get("name") or entry["assetId"]
+            else:
+                author, name = polyhaven_author(entry["assetId"], authors)
+                if author is None:
+                    author = prev.get("author") if prev is not None and prev.get("author") else "Poly Haven"
+                    name = prev.get("name") if prev is not None and prev.get("name") else entry["assetId"]
             row["author"] = author
             row["name"] = name
         else:

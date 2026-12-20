@@ -32,6 +32,7 @@ namespace LongOrbit.Client
         /// <summary>The art section: every track's shots in a fixed order, then the Credits screen.</summary>
         private IEnumerator RunArtShots()
         {
+            CheckArtLoaded();
             var shots = new List<Func<IEnumerator>>();
             AddPlanetShots(shots);
             AddSpaceShots(shots);
@@ -39,6 +40,35 @@ namespace LongOrbit.Client
             AddUiShots(shots);
             foreach (var shot in shots) yield return shot();
             yield return RunCredits();
+        }
+
+        /// <summary>
+        /// The detail layers are loaded and bound, all 6 terrain and 3 hull layers, unless -noart
+        /// asked for the procedural look, in which case nothing is bound and the reason is recorded.
+        /// No shader may need them, so without this check a broken load would pass unseen.
+        /// </summary>
+        private void CheckArtLoaded()
+        {
+            if (ArtCatalog.Disabled)
+            {
+                Check(!ArtCatalog.Ready && ArtCatalog.FallbackReason != null && Shader.GetGlobalFloat(ArtCatalog.ArtReadyId) == 0f,
+                      "with -noart the detail layers stay unloaded (" + ArtSummary() + ")");
+                return;
+            }
+            Check(ArtCatalog.Ready && ArtCatalog.Terrain != null && ArtCatalog.Terrain.depth == ArtCatalog.TerrainLayers
+                  && ArtCatalog.Hull != null && ArtCatalog.Hull.depth == ArtCatalog.HullLayers
+                  && Shader.GetGlobalFloat(ArtCatalog.ArtReadyId) == 1f && Shader.GetGlobalTexture(ArtCatalog.TerrainArrId) == ArtCatalog.Terrain,
+                  "the detail layers are loaded and bound (" + ArtSummary() + ")");
+        }
+
+        /// <summary>"ready, terrain 6 x 1024 BC7, hull 3 x ..., 21 MB" or why not: for the result file.</summary>
+        private static string ArtSummary()
+        {
+            if (!ArtCatalog.Ready) return "not ready: " + (ArtCatalog.FallbackReason ?? "not loaded");
+            var t = ArtCatalog.Terrain;
+            var h = ArtCatalog.Hull;
+            return "ready, terrain " + t.depth + " x " + t.width + " " + t.format + " (" + t.mipmapCount + " mips), hull " + h.depth + " x " + h.width + " " + h.format
+                   + ", " + (ArtCatalog.TextureBytes() / 1024) + " KB";
         }
 
         /// <summary>

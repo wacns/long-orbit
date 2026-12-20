@@ -2007,6 +2007,7 @@ namespace LongOrbit.Client
             sb.Append("  \"startupWallMs\": ").Append(_app.StartupWallMs.ToString("0", inv)).Append(",\n");
             sb.Append("  \"startupSteps\": \"").Append(Escape(_startupSteps)).Append("\",\n");
             sb.Append("  \"loadingScreen\": \"").Append(Escape(_loadingScreen)).Append("\",\n");
+            sb.Append("  \"art\": \"").Append(Escape(ArtSummary())).Append("\",\n");
             sb.Append("  \"hudAtStart\": \"").Append(Escape(_hudStart)).Append("\",\n");
             sb.Append("  \"hudAtEnd\": \"").Append(Escape(_hudEnd)).Append("\",\n");
             sb.Append("  \"checks\": [\n");
