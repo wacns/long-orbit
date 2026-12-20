@@ -12,6 +12,11 @@
 // worlds skip the finest octaves, the eddies and the craters (cracks only widen and dim). Uniform
 // branches keep each world type paying only for its own features; worlds without clouds skip the
 // cloud noise entirely. Still to be profiled on the target phones (spec AC-11).
+// BAKED PATH (v0.27.0): once PlanetBaker binds a per-world cube (_Baked = 1), frag() runs
+// FragBaked instead: height, moisture, features and clouds from the cube, colour from a per-world
+// biome LUT, relief lighting, scattering haze, ocean glint and the CC0 detail layers close up.
+// With _Baked = 0 (the default: app icons, galaxy stars, the sun) FragClassic runs, which is the
+// fragment above unchanged. Budgets are noted at FragBaked.
 Shader "LongOrbit/Planet"
 {
     Properties
@@ -53,6 +58,20 @@ Shader "LongOrbit/Planet"
         _Storm ("Storm Centre (object space) xyz, size w (0 = none)", Vector) = (0,-0.3,0.95,0)
         _Terraform ("Terraformed Life (0 = none)", Range(0,1)) = 0
         _TerraColor ("Vegetation Color", Color) = (0.3,0.58,0.25,1)
+        // Baked path (PlanetBaker and PlanetLook.Bind set these; the defaults keep it off).
+        _Baked ("Baked Surface (0 = procedural)", Float) = 0
+        _PlanetCubeSize ("Baked Cube Face Size", Float) = 128
+        _BakeMode ("Bake Mode: 0 terrain, 1 gas giant", Float) = 0
+        _ReliefStrength ("Baked Relief Strength", Range(0,2)) = 1
+        _Airless ("Lommel-Seeliger Weight", Range(0,1)) = 0
+        _GlintRoughness ("Ocean Roughness", Range(0.04,0.3)) = 0.12
+        _LutTemp ("LUT Temp: offset x, latitude weight y, moisture jitter z, unused w", Vector) = (0,1,0.15,0)
+        _DetailLayers ("Detail: layer A x, layer B y, tiling z, strength w (0 = off)", Vector) = (0,4,80,0)
+        _DetailFrame ("Detail Projection Rotation (quaternion xyzw)", Vector) = (0,0,0,1)
+        _GasWind ("Gas Drift: equator rad/s x, shear y, band freq z, unused w", Vector) = (0,0,0,0)
+        [NoScaleOffset] _PlanetCube ("Baked Surface", Cube) = "grey" {}
+        [NoScaleOffset] _BiomeLut ("Biome LUT", 2D) = "white" {}
+        [NoScaleOffset] _BlackbodyLut ("Lava Ramp", 2D) = "black" {}
     }
     SubShader
     {
@@ -99,6 +118,21 @@ Shader "LongOrbit/Planet"
             float4 _Storm;
             half _Terraform;
             half4 _TerraColor;
+            // Baked path, in the Properties order. Textures are not in the buffer.
+            float _Baked;
+            float _PlanetCubeSize;
+            float _BakeMode;
+            float _ReliefStrength;
+            float _Airless;
+            float _GlintRoughness;
+            float4 _LutTemp;
+            float4 _DetailLayers;
+            float4 _DetailFrame;
+            float4 _GasWind;
+            // Contact shadows of the colony's hardware (SetVectorArray; no Properties entry):
+            // xyz object-space unit direction, w footprint radius in radians.
+            float4 _SiteData[8];
+            float _SiteCount;
         CBUFFER_END
 
         float4 _LongOrbitSunPos;
@@ -185,6 +219,7 @@ Shader "LongOrbit/Planet"
             #pragma vertex vert
             #pragma fragment frag
             #pragma multi_compile_instancing
+            #pragma target 3.5   // texture arrays (the baked path's detail layers)
 
             struct Attributes
             {
@@ -214,7 +249,428 @@ Shader "LongOrbit/Planet"
                 return o;
             }
 
-            half4 frag(Varyings i) : SV_Target
+            // ================================================================== baked path
+            // Runs only when _Baked > 0.5 (PlanetBaker has bound a cube). Inputs:
+            // - _PlanetCube, read with the normalised object-space direction (+Y the pole), as baked:
+            //   terrain R height (equalised), G moisture, B feature (0.5 none), A cloud cover;
+            //   gas giants R band, G shade (0.5 neutral), B storm.
+            // - _BiomeLut: x height, y temperature (gas giants: one row, x band). _BlackbodyLut: x heat.
+            // - _LO_TerrainArr (ArtCatalog): RG normal xy with a 0.5 bias (never UnpackNormal), B tone,
+            //   A cavity. _LO_ArtReady is 0 with -noart, which turns only the detail off.
+            // Every fetch takes an explicit LOD or gradient, and every derivative is taken in frag()
+            // before the branch, so nothing depends on derivatives inside flow control.
+            //
+            // FETCH BUDGET, worst path per pixel (limits: 14 close up, 6 on system-view globes):
+            //   terrain: cube 1 + relief taps 2 + biome LUT 1 ..................................... 4
+            //     + lava ramp (worlds with a glow level: volcanic) .............................. +1
+            //     + cloud 1 (worlds with clouds) ................................................ +1
+            //     + only on discs wider than ~300 px: sun shadow tap (High, near the
+            //       terminator), cloud shadow tap ............................................... +2
+            //     + close-up detail: layers A and B x 2 planes 4, snow x 2 planes 2 (polar caps
+            //       only), second frequency 1 (High only) ......................................... +7
+            //   Worst close up: Ocean / Frozen 4+1+2+7 = 14; Volcanic (no caps) 4+1+1+2+5 = 13.
+            //   System view (no detail, no shadow taps): Volcanic 6, Ocean / Frozen / Desert 5, Rocky 4.
+            //   gas giant: cube 2 (looping shear; 1 when _GasWind.y = 0) + LUT 1 ................... 3
+            // ALU, measured as fxc ps_5_0 instruction slots of FragBaked on its longest path (every
+            // dynamic branch taken, even ones that exclude each other, such as land detail and sea
+            // glint): Ocean close up High 586 (Low 523), Volcanic 389, gas giant 136, Ocean in the
+            // system view 327. A day-side land pixel close up runs about 400 (shared code about 207,
+            // detail about 160, clouds 38); the sea glint is 55 and the night-side city lights 61.
+            // Over the plan's "about 220"; for scale, FragClassic's longest path is 2073.
+
+            float _LO_ArtReady;      // ArtCatalog: 1 once the detail arrays are bound (0 with -noart)
+            float _LO_Quality;       // 0 Low, 1 High
+            float _LO_MotionScale;   // 0 with Reduced motion, else 1
+            TEXTURE2D_ARRAY(_LO_TerrainArr);
+            TEXTURECUBE(_PlanetCube);
+            TEXTURE2D(_BiomeLut);
+            TEXTURE2D(_BlackbodyLut);
+            SAMPLER(sampler_linear_clamp);       // the LUTs (no mips)
+            SAMPLER(sampler_trilinear_clamp);    // the baked cube (mips blended, so LODs never band)
+            SAMPLER(sampler_trilinear_repeat);   // the detail array
+
+            float4 LOCube(float3 d, float lod)
+            {
+                return SAMPLE_TEXTURECUBE_LOD(_PlanetCube, sampler_trilinear_clamp, d, lod);
+            }
+
+            // Biome LUT at texel centres, so 0 and 1 land on the first and last entries written.
+            half3 LOLut(float x, float y, float rows)
+            {
+                float2 uv = float2(x * (255.0 / 256.0) + 0.5 / 256.0, y * ((rows - 1.0) / rows) + 0.5 / rows);
+                return (half3)SAMPLE_TEXTURE2D_LOD(_BiomeLut, sampler_linear_clamp, uv, 0).rgb;
+            }
+
+            // Rotation about +Y (the pole), the same sense as the classic cloud drift.
+            float3 LORotY(float3 d, float a)
+            {
+                float c = cos(a), s = sin(a);
+                return float3(d.x * c - d.z * s, d.y, d.x * s + d.z * c);
+            }
+
+            float3 LORotQ(float4 q, float3 v)
+            {
+                return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v);
+            }
+
+            // Orthonormal tangents at n with no singular point (Duff et al. 2017). The frame flips
+            // across n.z = 0, which the relief gradient does not notice: it is the same in any frame.
+            void LOBasis(float3 n, out float3 t1, out float3 t2)
+            {
+                float s = n.z >= 0.0 ? 1.0 : -1.0;
+                float a = -1.0 / (s + n.z);
+                float b = n.x * n.y * a;
+                t1 = float3(1.0 + s * n.x * n.x * a, s * b, -s * n.x);
+                t2 = float3(b, s + n.y * n.y * a, -n.y);
+            }
+
+            // Biplanar projection (Quilez): the planes of the major and the median axis.
+            struct LOBiplanar
+            {
+                float2 uv0, dx0, dy0, uv1, dx1, dy1;
+                float3 u0, v0, u1, v1;   // each plane's axes in the rotated detail frame
+                float2 flip;             // mirror sign of each plane's u, so no plane reads mirrored
+                float2 w;                // blend weights, summing to 1
+            };
+
+            // One detail layer through both planes, raw: RG normal xy, B tone, A cavity per plane.
+            // Layers are blended per plane first, so the normal is decoded only once (LODetailTilt).
+            void LODetail(LOBiplanar bp, float layer, out float4 p0, out float4 p1)
+            {
+                p0 = SAMPLE_TEXTURE2D_ARRAY_GRAD(_LO_TerrainArr, sampler_trilinear_repeat, bp.uv0, layer, bp.dx0, bp.dy0);
+                p1 = SAMPLE_TEXTURE2D_ARRAY_GRAD(_LO_TerrainArr, sampler_trilinear_repeat, bp.uv1, layer, bp.dx1, bp.dy1);
+            }
+
+            // The blended planes' tangential normal tilt, in the detail frame.
+            float3 LODetailTilt(LOBiplanar bp, float4 p0, float4 p1)
+            {
+                float2 n0 = p0.rg * 2.0 - 1.0;
+                float2 n1 = p1.rg * 2.0 - 1.0;
+                return (n0.x * bp.flip.x * bp.u0 + n0.y * bp.v0) * bp.w.x + (n1.x * bp.flip.y * bp.u1 + n1.y * bp.v1) * bp.w.y;
+            }
+
+            // Height blend (tone doubles as height): the second layer takes its crests first as tB
+            // rises, so the boundary follows the texture instead of a soft cross-fade.
+            float2 LOHeightBlend(float hA, float hB, float tB)
+            {
+                float2 h = float2(hA + 1.0 - tB, hB + tB);
+                float2 w = max(h - (max(h.x, h.y) - 0.2), 0.0);
+                return w / (w.x + w.y);
+            }
+
+            half4 FragBaked(Varyings i, float3 dir, float3 dirDx, float3 dirDy, float ndvMesh, float ndvPx)
+            {
+                // Lighting in object space: the globe is scaled uniformly, so dot products match
+                // world space and only the two light directions need transforming.
+                float3 L = TransformWorldToObjectDir(_LongOrbitSunPos.xyz - i.positionWS);
+                float3 V = TransformWorldToObjectDir(_WorldSpaceCameraPos.xyz - i.positionWS);
+                float ndlS = dot(dir, L);                      // sphere: the sine of the sun's elevation
+                float ndvS = saturate(dot(dir, V));
+                float dirPx = max(length(abs(dirDx) + abs(dirDy)), 1e-5);   // fwidth(dir), as FragClassic
+                // Cube mip for this footprint (a level-0 texel spans about 2 / size of direction).
+                float lod = max(log2(dirPx * _PlanetCubeSize * 0.4), 0.0);
+                // Analytic limb: 0 on the silhouette, 1 a pixel and a half inside it.
+                float limbK = saturate(ndvMesh / max(ndvPx * 1.5, 1e-4));
+                // 1 on discs wider than about 300 px: only they get the two shadow taps.
+                float nearK = 1.0 - smoothstep(0.006, 0.01, dirPx);
+                float t = _Time.y * _LO_MotionScale;
+                float3 sunT = L - dir * ndlS;                  // toward the sun along the surface
+                sunT *= rsqrt(max(dot(sunT, sunT), 1e-8));
+                float reliefAmp = 0.03 * _ReliefStrength;      // radius per unit of baked height
+
+                half3 col;
+                float3 nObj = dir;
+                float R = 0.5, G = 0.5;
+                float water = 0.0, pole = 0.0;
+                float cavity = 1.0;
+                half3 emit = half3(0.0, 0.0, 0.0);
+
+                [branch] if (_BakeMode > 0.5)
+                {
+                    // ---- gas giant: bands from the LUT, drifting by latitude. A solid spin (x) plus
+                    // a shear (y) that loops and cross-fades two samples at most 0.15 rad apart, so
+                    // the storms never smear into streaks however long the game runs.
+                    float spin = frac(t * _GasWind.x * 0.15915494) * 6.2831853;
+                    float shear = _GasWind.y * cos(2.0 * dir.y * max(_GasWind.z, 1.0));
+                    float loopT = 0.15 / max(abs(_GasWind.y), 1e-4);
+                    float ph = frac(t / loopT);
+                    float4 g = LOCube(LORotY(dir, spin + shear * loopT * ph), lod);
+                    [branch] if (abs(_GasWind.y) > 1e-6)
+                    {
+                        float4 g1 = LOCube(LORotY(dir, spin + shear * loopT * frac(ph + 0.5)), lod);
+                        g = lerp(g, g1, abs(ph * 2.0 - 1.0));   // each sample fades out as it wraps
+                    }
+                    col = LOLut(g.r, 0.5, 1.0);
+                    col *= (half)(1.0 + (g.g - 0.5) * 0.8);
+                    col = lerp(col, _CrackColor.rgb, (half)(smoothstep(0.15, 0.85, g.b) * 0.85));
+                }
+                else
+                {
+                    // ---- terrain: height and its gradient from two taps along the sphere's tangents.
+                    float4 s = LOCube(dir, lod);
+                    R = s.r;
+                    G = s.g;
+                    float3 t1, t2;
+                    LOBasis(dir, t1, t2);
+                    float stepD = max(1.5 / _PlanetCubeSize, dirPx);
+                    float2 grad = float2(LOCube(dir + t1 * stepD, lod).r - R, LOCube(dir + t2 * stepD, lod).r - R) / stepD;
+                    float hPx = length(grad) * dirPx;           // height change across one pixel
+
+                    // Polar caps whose edge follows the terrain; sea below _SeaLevel, off the caps.
+                    float poleAA = 0.015 + dirPx * 0.5;
+                    pole = smoothstep(_PoleStart - poleAA, _PoleStart + poleAA, abs(dir.y) + (R - 0.5) * 0.16 + (G - 0.5) * 0.05) * step(_PoleStart, 1.0);
+                    float seaAA = hPx + 0.002;
+                    water = (1.0 - smoothstep(_SeaLevel - seaAA, _SeaLevel + seaAA, R)) * step(0.001, _SeaLevel) * (1.0 - pole);
+                    float land = 1.0 - water;
+
+                    // Relief: the gradient tilts the normal, on land only (seas stay flat).
+                    float3 tilt = (grad.x * t1 + grad.y * t2) * (reliefAmp * land * limbK);
+                    nObj = normalize(dir - tilt);
+                    float steep = saturate(dot(tilt, tilt) * 40.0);
+
+                    // Colour: the world's biome LUT by height and temperature (latitude, the star's
+                    // heat and terraforming in _LutTemp, moisture as jitter). Its rows below
+                    // _SeaLevel hold the sea colours, deep to shallow.
+                    float temp = saturate(_LutTemp.x + (1.0 - abs(dir.y)) * _LutTemp.y + (G - 0.5) * _LutTemp.z);
+                    col = LOLut(R, temp, 16.0);
+                    [branch] if (_EmitLevel > 0.001)
+                    {
+                        // Volcanic (only lava worlds get a glow level from PlanetLook): B is heat.
+                        emit = (half3)(SAMPLE_TEXTURE2D_LOD(_BlackbodyLut, sampler_linear_clamp, float2(s.b * (255.0 / 256.0) + 0.5 / 256.0, 0.5), 0).rgb * _EmitStrength);
+                    }
+                    else
+                    {
+                        // Crater floors, shadows and crevasses below 0.5, rims and ejecta above;
+                        // crevasses take the crack colour on worlds that have cracks (frozen).
+                        float f = (s.b - 0.5) * land;
+                        col *= (half)(1.0 + f * 0.9);
+                        col = lerp(col, _CrackColor.rgb, (half)(saturate(-f * 2.0) * saturate(_Cracks.x) * 0.6));
+                    }
+                    col = lerp(col, _PoleColor.rgb, (half)pole);
+
+                    // ---- close-up detail from the CC0 terrain layers, only while a tile spans more
+                    // than a pixel or so, on land.
+                    float detailK = LongOrbitResolve(_DetailLayers.z * 0.5, dirPx) * saturate(_DetailLayers.w) * limbK * land;
+                    [branch] if (_LO_ArtReady > 0.5 && detailK > 0.01)
+                    {
+                        float tiling = _DetailLayers.z;
+                        float3 pr = LORotQ(_DetailFrame, dir);
+                        float3 q = pr * tiling;
+                        float3 qx = LORotQ(_DetailFrame, dirDx) * tiling;
+                        float3 qy = LORotQ(_DetailFrame, dirDy) * tiling;
+                        float3 an = abs(pr);
+                        float3 mA = an.x > an.y && an.x > an.z ? float3(1.0, 0.0, 0.0) : (an.y > an.z ? float3(0.0, 1.0, 0.0) : float3(0.0, 0.0, 1.0));
+                        float3 mI = an.x < an.y && an.x < an.z ? float3(1.0, 0.0, 0.0) : (an.y < an.z ? float3(0.0, 1.0, 0.0) : float3(0.0, 0.0, 1.0));
+                        float3 mE = saturate(1.0 - mA - mI);
+                        LOBiplanar bp;
+                        bp.u0 = mA.zxy;
+                        bp.v0 = mA.yzx;
+                        bp.u1 = mE.zxy;
+                        bp.v1 = mE.yzx;
+                        bp.flip = float2(dot(pr, mA) < 0.0 ? -1.0 : 1.0, dot(pr, mE) < 0.0 ? -1.0 : 1.0);
+                        bp.uv0 = float2(dot(q, bp.u0) * bp.flip.x, dot(q, bp.v0));
+                        bp.dx0 = float2(dot(qx, bp.u0) * bp.flip.x, dot(qx, bp.v0));
+                        bp.dy0 = float2(dot(qy, bp.u0) * bp.flip.x, dot(qy, bp.v0));
+                        bp.uv1 = float2(dot(q, bp.u1) * bp.flip.y, dot(q, bp.v1));
+                        bp.dx1 = float2(dot(qx, bp.u1) * bp.flip.y, dot(qx, bp.v1));
+                        bp.dy1 = float2(dot(qy, bp.u1) * bp.flip.y, dot(qy, bp.v1));
+                        float2 pw = saturate((float2(dot(an, mA), dot(an, mE)) - 0.5773) / (1.0 - 0.5773));
+                        bp.w = pw / (pw.x + pw.y + 1e-5);
+
+                        // Layer A (x) takes slopes and highlands, layer B (y) flats and lowlands.
+                        float4 a0, a1, b0, b1;
+                        LODetail(bp, floor(_DetailLayers.x + 0.5), a0, a1);
+                        LODetail(bp, floor(_DetailLayers.y + 0.5), b0, b1);
+                        float tA = saturate((R - 0.35) * 1.6 + steep);
+                        float2 bw = LOHeightBlend(a0.b * bp.w.x + a1.b * bp.w.y, b0.b * bp.w.x + b1.b * bp.w.y, 1.0 - tA);
+                        float4 p0 = a0 * bw.x + b0 * bw.y;
+                        float4 p1 = a1 * bw.x + b1 * bw.y;
+                        // Polar caps: snow (ArtCatalog.TerrainSnow) on every type.
+                        [branch] if (pole > 0.01)
+                        {
+                            float4 s0, s1;
+                            LODetail(bp, 3.0, s0, s1);
+                            float2 sw = LOHeightBlend(p0.b * bp.w.x + p1.b * bp.w.y, s0.b * bp.w.x + s1.b * bp.w.y, pole);
+                            p0 = p0 * sw.x + s0 * sw.y;
+                            p1 = p1 * sw.x + s1 * sw.y;
+                        }
+                        // Second frequency, four times finer (High only): the dominant layer on the
+                        // major plane, faded out wherever either choice would switch.
+                        float f2 = LongOrbitResolve(tiling * 2.0, dirPx) * step(0.5, _LO_Quality);
+                        [branch] if (f2 > 0.01)
+                        {
+                            float layer = pole > 0.5 ? 3.0 : floor((bw.x >= bw.y ? _DetailLayers.x : _DetailLayers.y) + 0.5);
+                            float dom = pole > 0.5 ? saturate(pole * 2.0 - 1.0) : abs(bw.x - bw.y) * saturate(1.0 - pole * 2.0);
+                            float k2 = f2 * dom * saturate((bp.w.x - bp.w.y) * 3.0);
+                            float4 d2 = SAMPLE_TEXTURE2D_ARRAY_GRAD(_LO_TerrainArr, sampler_trilinear_repeat, bp.uv0 * 4.0, layer, bp.dx0 * 4.0, bp.dy0 * 4.0);
+                            p0.rg += (d2.rg - 0.5) * (0.5 * k2);
+                            p0.b += (d2.b - 0.5) * (0.6 * k2);
+                            p0.a *= lerp(1.0, d2.a, 0.5 * k2);
+                        }
+                        float4 d = p0 * bp.w.x + p1 * bp.w.y;
+                        float3 dTilt = LODetailTilt(bp, p0, p1);
+
+                        // Tone multiplies the LUT colour (mean 0.5, so the palette survives on
+                        // average); vegetation darkens the rock tone and tints it with the LUT colour.
+                        half3 toneMul = (half3)lerp(1.0, d.b * 2.0, detailK);
+                        float veg = _Terraform * (1.0 - pole);
+                        toneMul = lerp(toneMul, toneMul * saturate(col * 1.8) * 0.9, (half)(veg * detailK));
+                        col *= toneMul;
+                        cavity = lerp(1.0, d.a, detailK);
+                        // Whiteout-style: the detail's tangential tilt is added to the relief normal.
+                        nObj = normalize(nObj + LORotQ(float4(-_DetailFrame.xyz, _DetailFrame.w), dTilt) * (0.35 * detailK));
+                    }
+                }
+
+                half grey = dot(col, half3(0.299, 0.587, 0.114));
+                col = lerp(col, half3(grey, grey, grey), _Desaturate);
+                col = min(col, (half3)1.0);
+
+                // ---- contact shadows of the colony's hardware: a soft disc under each site and an
+                // ellipse cast away from the sun. A world with no sites skips the loop entirely.
+                float siteAO = 1.0, siteSun = 1.0;
+                [branch] if (_SiteCount > 0.5)
+                {
+                    int count = (int)_SiteCount;
+                    [loop] for (int si = 0; si < 8; si++)
+                    {
+                        if (si >= count) break;
+                        float4 site = _SiteData[si];
+                        float rad = max(site.w, 1e-4);
+                        float ang = sqrt(max(2.0 - 2.0 * dot(dir, site.xyz), 0.0));   // chord, about the angle
+                        float disc = (1.0 - smoothstep(0.3 * rad, rad, ang)) * 0.65;
+                        float3 away = site.xyz * dot(L, site.xyz) - L;
+                        away *= rsqrt(max(dot(away, away), 1e-8));
+                        float3 off = dir - (site.xyz + away * (0.5 * rad));
+                        float along = dot(off, away);
+                        float across = length(off - away * along - site.xyz * dot(off, site.xyz));
+                        float ell = (1.0 - smoothstep(0.5, 1.0, length(float2(along / rad, across / (0.6 * rad)))))
+                                  * 0.65 * saturate(dot(site.xyz, L) * 4.0);
+                        siteAO = min(siteAO, 1.0 - disc);
+                        siteSun = min(siteSun, 1.0 - max(disc, ell));
+                    }
+                }
+
+                // ---- terminator self-shadow: one height tap toward the sun within about 15 degrees
+                // of the terminator (High quality, big discs, land).
+                float selfSh = 1.0;
+                [branch] if (_LO_Quality > 0.5 && _BakeMode < 0.5 && nearK > 0.01 && ndlS > -0.05 && ndlS < 0.26 && water < 0.99)
+                {
+                    float ds = max(6.0 / _PlanetCubeSize, dirPx * 3.0);
+                    float rise = (LOCube(dir + sunT * ds, lod).r - R) * reliefAmp / ds;
+                    selfSh = 1.0 - smoothstep(0.0, 0.04, rise - ndlS) * (1.0 - smoothstep(0.15, 0.26, ndlS)) * nearK * 0.85 * (1.0 - water);
+                }
+
+                // ---- clouds from cube A, drifting about the pole; their shadow is one tap offset
+                // toward the sun (big discs only).
+                float cover = 0.0, cloud = 0.0, cloudSh = 0.0;
+                [branch] if (_BakeMode < 0.5 && _Cloud.y > 0.001)
+                {
+                    float drift = frac(t * _Cloud.w * 0.15915494) * 6.2831853;
+                    cover = LOCube(LORotY(dir, drift), lod).a;
+                    cloud = cover * _Cloud.y;
+                    [branch] if (nearK > 0.01 && ndlS > -0.1)
+                        cloudSh = LOCube(LORotY(dir + sunT * 0.012, drift), lod).a * _Cloud.y * 0.7 * nearK;
+                }
+
+                // ---- light: the classic wrap, or Lommel-Seeliger on airless worlds (an even disc
+                // bright to the limb); relief never lights the globe's own night side.
+                float wrap = max(_Wrap, 0.01);
+                float ndl = dot(nObj, L);
+                float ndv = saturate(dot(nObj, V));
+                float lit = LongOrbitDiffuse(ndl, wrap);
+                [branch] if (_Airless > 0.001)
+                {
+                    float mu0 = saturate(ndl);
+                    float ls = min(2.0 * mu0 / (mu0 + max(ndv, 0.02)), 1.3) * smoothstep(-wrap, wrap, ndl);
+                    lit = lerp(lit, ls, _Airless);
+                }
+                lit *= saturate((ndlS + 0.15) * 6.0);
+                float direct = lit * selfSh * (1.0 - cloudSh) * siteSun * cavity;
+                // The classic ambient plus a cool skylight fill of 0.06 that follows the relief, so
+                // night sides keep their form; cavity darkens both.
+                half3 sky = half3(0.82, 0.9, 1.12);
+                half3 ambient = (half)((_Ambient + 0.06 * saturate(dot(nObj, dir) * 2.0 - 1.0)) * cavity * siteAO) * sky;
+                half3 sunCol = _LongOrbitSunColor.rgb;
+                half3 surface = col * (ambient + (half)((1.0 - _Ambient) * direct) * sunCol) + emit;
+
+                // ---- ocean glint: GGX (F0 0.02) on an analytic two-octave ripple normal, which
+                // fades to the flat sea as the ripples shrink below a pixel.
+                [branch] if (water > 0.01 && ndlS > -0.05)
+                {
+                    float rip = LongOrbitResolve(90.0, dirPx);
+                    float3 nr = dir;
+                    [branch] if (rip > 0.01)
+                    {
+                        float3 w1 = float3(0.80, 0.12, 0.59), w2 = float3(-0.33, 0.47, 0.82);
+                        float3 rg = w1 * (cos(dot(dir, w1) * 150.0 + t * 0.9) * 0.6) + w2 * (cos(dot(dir, w2) * 330.0 - t * 1.3) * 0.4);
+                        nr = normalize(dir - (rg - dir * dot(rg, dir)) * (0.08 * rip));
+                    }
+                    float3 hv = normalize(L + V);
+                    float nh = saturate(dot(nr, hv));
+                    float lh = saturate(dot(L, hv));
+                    float a2 = _GlintRoughness * _GlintRoughness;
+                    float dd = nh * nh * (a2 - 1.0) + 1.00001;
+                    float spec = a2 / (dd * dd * max(0.1, lh * lh) * (_GlintRoughness * 4.0 + 2.0));
+                    float fres = 0.02 + 0.98 * pow(1.0 - lh, 5.0);
+                    float glint = spec * fres * saturate(dot(nr, L)) * _Gloss * water * saturate(ndlS * 4.0) * selfSh;
+                    surface += (half3)(glint * (1.0 - cloudSh)) * sunCol;
+                }
+
+                // ---- cloud layer over the ground (it hides the lava glow and the glint)
+                [branch] if (cloud > 0.001)
+                {
+                    float cl = LongOrbitDiffuse(ndlS, wrap);
+                    half3 cloudCol = _CloudColor.rgb * (_Ambient * sky + (half)((1.0 - _Ambient) * cl) * sunCol);
+                    // Silver lining: thin cloud edges near the terminator glow when lit from behind.
+                    float edge = saturate(4.0 * cover * (1.0 - cover));
+                    float term = 1.0 - smoothstep(0.0, 0.3, abs(ndlS - 0.06));
+                    float fwd = saturate(dot(-V, L) * 0.5 + 0.5);
+                    fwd *= fwd;
+                    fwd *= fwd;
+                    cloudCol += sunCol * (half)(edge * term * (0.25 + 0.75 * fwd) * 0.6);
+                    surface = lerp(surface, cloudCol, (half)cloud);
+                }
+
+                // ---- night-side city lights: the classic hashed clusters round the colony, drawn
+                // to lowland coasts by the baked height and hidden by cloud. Night side only.
+                [branch] if (_CityLights > 0.001 && _BakeMode < 0.5 && ndlS < 0.02)
+                {
+                    float toCity = dot(dir, _CityDir.xyz);
+                    float spread = smoothstep(_CityDir.w, lerp(_CityDir.w, 1.0, 0.45), toCity);
+                    float3 cityP = dir * 46.0 + _Seed.xyz;
+                    float3 cell = floor(cityP);
+                    float pick = LongOrbitHash(cell);
+                    float3 centre = cell + 0.3 + 0.4 * frac(pick * float3(13.13, 71.71, 37.37));
+                    float rad = 0.2 + dirPx * 46.0;
+                    float3 off = cityP - centre;
+                    off -= dir * dot(off, dir);
+                    float spot = saturate(1.0 - length(off) / rad);
+                    float coast = 1.0 - smoothstep(0.0, 0.14, R - _SeaLevel);
+                    float has = step(1.0 - spread * 0.22 * (0.4 + G) * (0.5 + 1.2 * coast), frac(pick * 7.77 + 0.3));
+                    float night = 1.0 - smoothstep(-0.25, 0.02, ndlS);
+                    float cityGlow = spot * spot * has * night * (1.0 - water) * (1.0 - cloud * 0.9) * (0.2 / rad);
+                    surface += half3(1.0, 0.72, 0.38) * (half)(cityGlow * _CityLights * 1.3);
+                }
+
+                // ---- aerial perspective: toward the lit haze colour at the limb (the scattering
+                // halo continues it outside), and the classic terminator glow.
+                float dayK = 0.06 + 0.94 * smoothstep(-0.2, 0.5, ndlS);
+                half3 haze = _RimColor.rgb * (half)(_RimStrength * dayK);
+                float aerial = 1.0 - ndvS;
+                aerial *= aerial * aerial * saturate(_RimStrength * 1.5);
+                surface = lerp(surface, haze, (half)(aerial * 0.85));
+                float termGlow = saturate(1.0 - abs(ndlS + 0.05) * 3.5);
+                surface += _RimColor.rgb * (half)(termGlow * termGlow * _Terminator * _RimStrength * 0.15);
+                // Limb: the last pixel and a half fade into the haze, smooth at any size.
+                surface = lerp(haze, surface, (half)limbK);
+                return half4(surface, 1.0);
+            }
+
+            // ============================================================ classic path
+            // The fragment from before the baked path, unchanged: what icons, stars, the sun and
+            // every unbaked globe draw.
+            half4 FragClassic(Varyings i)
             {
                 float3 dir = normalize(i.dirOS);
                 float3 n = normalize(i.normalWS);
@@ -454,6 +910,20 @@ Shader "LongOrbit/Planet"
                 surface = lerp(surface, star, saturate(_SelfLit));
 
                 return half4(surface, 1.0);
+            }
+
+            half4 frag(Varyings i) : SV_Target
+            {
+                // Derivatives for the baked path, taken here at the top level and never inside flow
+                // control (undefined on GLES and Metal). The classic path does not use them.
+                float3 dirT = normalize(i.dirOS);
+                float3 dirDx = ddx(dirT);
+                float3 dirDy = ddy(dirT);
+                float ndvT = saturate(dot(normalize(i.normalWS), normalize(_WorldSpaceCameraPos.xyz - i.positionWS)));
+                float ndvPx = fwidth(ndvT);
+                [branch] if (_Baked > 0.5)
+                    return FragBaked(i, dirT, dirDx, dirDy, ndvT, ndvPx);
+                return FragClassic(i);
             }
             ENDHLSL
         }

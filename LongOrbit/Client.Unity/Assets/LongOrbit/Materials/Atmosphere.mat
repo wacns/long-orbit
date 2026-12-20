@@ -28,6 +28,7 @@ Material:
     - _Edge: 0.45
     - _Falloff: 2
     - _Intensity: 1
+    - _Scatter: 0
     m_Colors:
     - _BaseColor: {r: 0.5, g: 0.7, b: 1, a: 1}
   m_BuildTextureStacks: []
