@@ -26,6 +26,8 @@ namespace LongOrbit.Client
                 : target;
             bv.TerraKnown = true;
             bv.TerraShown = shown;
+            // Material properties and the biome LUT only (at most one LUT upload per 1/32 step of the
+            // blend): the baked cube holds the shape alone, so terraforming never re-bakes it.
             PlanetLook.ApplyTerraform(bv.Mat, bv.HaloMat, bv.ShownType, bv.Layout.VisualSeed, shown);
             bv.CityShown = -1f;   // ApplyTerraform starts from Apply, which switched the city lights off
         }

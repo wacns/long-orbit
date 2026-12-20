@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using LongOrbit.Core;
 using UnityEngine;
 
@@ -5,7 +6,9 @@ namespace LongOrbit.Client
 {
     /// <summary>
     /// The curated look of each world type: palette, surface pattern, clouds and atmosphere.
-    /// Everything is a parameter of the LongOrbit/Planet shader, so no textures are needed.
+    /// Everything is a parameter of the LongOrbit/Planet shader. Apply alone gives the procedural
+    /// look (the app icon, stars, worlds before their bake); Bind (v0.27.0) adds the baked look of
+    /// a world in the game: its surface cube (PlanetBaker), biome LUT and close-range detail.
     /// </summary>
     public static class PlanetLook
     {
@@ -321,6 +324,15 @@ namespace LongOrbit.Client
         /// </summary>
         public static void ApplyTerraform(Material m, Material halo, BodyType type, long visualSeed, TerraformLook t)
         {
+            ApplyTerraformProcedural(m, halo, type, visualSeed, t);
+            // The baked look (v0.27.0) of a bound world follows too: its biome colours and
+            // temperature. Never a re-bake: the cube holds only the shape.
+            ReassertBind(m, type, visualSeed, t);
+        }
+
+        /// <summary>ApplyTerraform as it was before the baked look: the shared material properties only.</summary>
+        private static void ApplyTerraformProcedural(Material m, Material halo, BodyType type, long visualSeed, TerraformLook t)
+        {
             Apply(m, type, visualSeed);
             Color atmosphere = Atmosphere(type, visualSeed);
             float strength = AtmosphereStrength(type);
@@ -413,6 +425,546 @@ namespace LongOrbit.Client
             m.SetColor("_ColD", C(d));
             m.SetVector("_Steps", new Vector4(t0, t1, t2, softness));
             m.SetFloat("_Scale", scale);
+        }
+
+        // ------------------------------------------------------------------ the baked look (v0.27.0)
+        //
+        // A bound world (Bind) is drawn by the frame shader from its baked cube (PlanetBaker): height,
+        // moisture, features and clouds come from the cube, colour from a per-world biome LUT built
+        // here, close-range grain from the CC0 terrain layers (ArtCatalog). Bind sets only properties
+        // the procedural path never reads, so with _Baked 0 (nothing baked) the look is unchanged.
+        // Apply never touches them, nor _Baked, _PlanetCube, _PlanetCubeSize, _SiteData or _SiteCount.
+
+        private static readonly int BakeModeId = Shader.PropertyToID("_BakeMode");
+        private static readonly int ReliefStrengthId = Shader.PropertyToID("_ReliefStrength");
+        private static readonly int AirlessId = Shader.PropertyToID("_Airless");
+        private static readonly int GlintRoughnessId = Shader.PropertyToID("_GlintRoughness");
+        private static readonly int LutTempId = Shader.PropertyToID("_LutTemp");
+        private static readonly int DetailLayersId = Shader.PropertyToID("_DetailLayers");
+        private static readonly int DetailFrameId = Shader.PropertyToID("_DetailFrame");
+        private static readonly int GasWindId = Shader.PropertyToID("_GasWind");
+        private static readonly int BiomeLutId = Shader.PropertyToID("_BiomeLut");
+        private static readonly int BlackbodyLutId = Shader.PropertyToID("_BlackbodyLut");
+        private static readonly int SeaLevelId = Shader.PropertyToID("_SeaLevel");
+
+        /// <summary>Biome LUT size of a world with a surface: height (x) by temperature (y). A gas giant's is LutWidth x 1.</summary>
+        public const int LutWidth = 256, LutHeight = 16;
+
+        /// <summary>What Bind recorded about one frame material.</summary>
+        private sealed class BoundLook
+        {
+            public Renderer Renderer;
+            public bool HadRenderer;
+            public BodyType Type;
+            public long Seed;
+            public Texture2D Lut;
+            public int LutKey = int.MinValue;   // quantised terraform look the LUT was built for
+        }
+
+        private static readonly Dictionary<Material, BoundLook> Bound = new Dictionary<Material, BoundLook>();
+        private static readonly List<Material> DeadScratch = new List<Material>();
+        private static readonly Color32[] TerrainPixels = new Color32[LutWidth * LutHeight];
+        private static readonly Color32[] GasPixels = new Color32[LutWidth];
+        private static Texture2D _blackbody;
+
+        /// <summary>
+        /// Gives a world's frame material the baked look of its type and seed: the per-world frame
+        /// properties, its biome LUT and the shared lava ramp, then the baked cube (PlanetBaker.Bind).
+        /// Call after <see cref="Apply"/> (ApplyBodyLook); ApplyTerraform keeps it in step from then on.
+        /// The same key again rebuilds nothing but the properties.
+        /// </summary>
+        public static void Bind(Renderer r, Material m, BodyType type, long visualSeed)
+        {
+            if (m == null) return;
+            BoundLook b;
+            if (!Bound.TryGetValue(m, out b))
+            {
+                b = new BoundLook();
+                Bound[m] = b;
+            }
+            if (b.Type != type || b.Seed != visualSeed) b.LutKey = int.MinValue;
+            b.Renderer = r;
+            b.HadRenderer = r != null;
+            b.Type = type;
+            b.Seed = visualSeed;
+            WriteBindProperties(m, b, default(TerraformLook));
+            PlanetBaker.Bind(r, m, type, visualSeed);
+        }
+
+        /// <summary>ApplyTerraform's last step: a bound material gets its terraformed LUT and temperature (never a re-bake).</summary>
+        private static void ReassertBind(Material m, BodyType type, long visualSeed, TerraformLook t)
+        {
+            BoundLook b;
+            if (m == null || !Bound.TryGetValue(m, out b) || b.Type != type || b.Seed != visualSeed) return;
+            WriteBindProperties(m, b, t);
+        }
+
+        /// <summary>Every property Bind owns, for the terraformed look <paramref name="t"/> (untouched: default).</summary>
+        private static void WriteBindProperties(Material m, BoundLook b, TerraformLook t)
+        {
+            BodyType type = b.Type;
+            long seed = b.Seed;
+            m.SetFloat(BakeModeId, type == BodyType.GasGiant ? 1f : 0f);
+            m.SetFloat(ReliefStrengthId, ReliefStrength(type));
+            m.SetFloat(AirlessId, type == BodyType.Rocky || type == BodyType.Unknown ? 1f : 0f);
+            m.SetFloat(GlintRoughnessId, Mathf.Lerp(0.08f, 0.16f, Hash01(seed, 11)));
+            Vector4 lutTemp = BaseLutTemp(type, seed);
+            lutTemp.x += HeatShift(type) * t.Heat;
+            m.SetVector(LutTempId, lutTemp);
+            m.SetVector(DetailLayersId, DetailLayers(type, seed));
+            m.SetVector(DetailFrameId, DetailFrame(seed));
+            m.SetVector(GasWindId, GasWind(type, seed));
+            m.SetTexture(BlackbodyLutId, BlackbodyLut());
+
+            // The LUT follows the terraformed look in 1/32 steps per channel, so a 3-second blend
+            // uploads it about 32 times at most. Its underwater span is the sea level of this moment
+            // (between two steps the shore moves less than one LUT texel).
+            int key = Quantise(t.Water) | Quantise(t.Heat) << 6 | Quantise(t.Life) << 12;
+            if (b.Lut == null || key != b.LutKey)
+            {
+                float sea = m.HasProperty(SeaLevelId) ? m.GetFloat(SeaLevelId) : 0f;
+                b.Lut = BuildLut(b.Lut, type, seed, t, sea);
+                b.LutKey = key;
+            }
+            m.SetTexture(BiomeLutId, b.Lut);
+        }
+
+        private static int Quantise(float v) { return Mathf.Clamp(Mathf.RoundToInt(v * 32f), 0, 32); }
+
+        /// <summary>Destroys the LUTs of materials (or globes) that are gone. PlanetBaker calls it every frame.</summary>
+        internal static void PruneLuts()
+        {
+            if (Bound.Count == 0) return;
+            DeadScratch.Clear();
+            foreach (var kv in Bound)
+                if (kv.Key == null || (kv.Value.HadRenderer && kv.Value.Renderer == null)) DeadScratch.Add(kv.Key);
+            foreach (var m in DeadScratch)
+            {
+                DestroyTexture(Bound[m].Lut);
+                Bound.Remove(m);
+            }
+            DeadScratch.Clear();
+        }
+
+        private static void DestroyTexture(Texture t)
+        {
+            if (t == null) return;
+            if (Application.isPlaying) Object.Destroy(t);
+            else Object.DestroyImmediate(t);
+        }
+
+        // ------------------------------------------------------------------ per-world frame properties
+
+        /// <summary>Strength of the baked height normal: rough worlds 1, dunes half, gas giants none.</summary>
+        private static float ReliefStrength(BodyType type)
+        {
+            switch (type)
+            {
+                case BodyType.Rocky: return 1f;
+                case BodyType.Volcanic: return 1f;
+                case BodyType.Desert: return 0.5f;
+                case BodyType.Ocean: return 1f;   // land only (the frame shader masks the sea)
+                case BodyType.Frozen: return 0.7f;
+                case BodyType.GasGiant: return 0f;
+                default: return 0.6f;
+            }
+        }
+
+        /// <summary>
+        /// _LutTemp: temperature = saturate(x + (1 - |latitude|) * y + (moisture - 0.5) * z). Frozen
+        /// worlds are cold to the equator, desert and volcanic ones hot, each a little off by seed.
+        /// </summary>
+        private static Vector4 BaseLutTemp(BodyType type, long seed)
+        {
+            float j = (Hash01(seed, 21) - 0.5f) * 0.1f;
+            switch (type)
+            {
+                case BodyType.Rocky: return new Vector4(0.10f + j, 0.80f, 0.15f, 0f);
+                case BodyType.Desert: return new Vector4(0.32f + j, 0.65f, 0.12f, 0f);
+                case BodyType.Frozen: return new Vector4(-0.10f + j, 0.45f, 0.10f, 0f);
+                case BodyType.Ocean: return new Vector4(0.05f + j, 0.85f, 0.15f, 0f);
+                case BodyType.Volcanic: return new Vector4(0.35f + j, 0.60f, 0.10f, 0f);
+                case BodyType.GasGiant: return new Vector4(0f, 1f, 0.15f, 0f);
+                default: return new Vector4(0.10f + j, 0.70f, 0.15f, 0f);
+            }
+        }
+
+        /// <summary>How far the Heat channel of terraforming moves the temperature: a frozen world warms, a volcanic one cools.</summary>
+        private static float HeatShift(BodyType type)
+        {
+            switch (type)
+            {
+                case BodyType.Frozen: return 0.45f;
+                case BodyType.Volcanic: return -0.35f;
+                case BodyType.Ocean: return 0.12f;
+                default: return 0.1f;
+            }
+        }
+
+        /// <summary>_DetailLayers: the two terrain layers (ArtCatalog.Terrain*), a seeded tiling of 40 to 120 and the strength.</summary>
+        private static Vector4 DetailLayers(BodyType type, long seed)
+        {
+            float tiling = Mathf.Lerp(40f, 120f, Hash01(seed, 13));
+            switch (type)
+            {
+                case BodyType.Rocky: return new Vector4(ArtCatalog.TerrainRock, ArtCatalog.TerrainRegolith, tiling, 0.85f);
+                case BodyType.Desert: return new Vector4(ArtCatalog.TerrainDunes, ArtCatalog.TerrainCracked, tiling, 0.7f);
+                case BodyType.Frozen: return new Vector4(ArtCatalog.TerrainSnow, ArtCatalog.TerrainRock, tiling, 0.7f);
+                case BodyType.Volcanic: return new Vector4(ArtCatalog.TerrainBasalt, ArtCatalog.TerrainCracked, tiling, 0.85f);
+                case BodyType.Ocean: return new Vector4(ArtCatalog.TerrainRock, ArtCatalog.TerrainDunes, tiling, 0.6f);
+                case BodyType.GasGiant: return new Vector4(ArtCatalog.TerrainRock, ArtCatalog.TerrainRegolith, tiling, 0f);
+                default: return new Vector4(ArtCatalog.TerrainRegolith, ArtCatalog.TerrainRock, tiling, 0.5f);
+            }
+        }
+
+        /// <summary>_DetailFrame: a seeded rotation (uniform over all rotations) of the detail projection, as a quaternion xyzw.</summary>
+        private static Vector4 DetailFrame(long seed)
+        {
+            float u1 = Hash01(seed, 14), u2 = Hash01(seed, 15) * Mathf.PI * 2f, u3 = Hash01(seed, 16) * Mathf.PI * 2f;
+            float a = Mathf.Sqrt(1f - u1), b = Mathf.Sqrt(u1);
+            return new Vector4(a * Mathf.Sin(u2), a * Mathf.Cos(u2), b * Mathf.Sin(u3), b * Mathf.Cos(u3));
+        }
+
+        /// <summary>
+        /// _GasWind of a gas giant: equatorial drift in rad/s (one in four turns the other way), the
+        /// shear between the jets and their frequency in latitude. Zero for every other world.
+        /// </summary>
+        private static Vector4 GasWind(BodyType type, long seed)
+        {
+            if (type != BodyType.GasGiant) return Vector4.zero;
+            float speed = Mathf.Lerp(0.004f, 0.01f, Hash01(seed, 17)) * (Hash01(seed, 18) < 0.25f ? -1f : 1f);
+            return new Vector4(speed, Mathf.Lerp(0.3f, 0.8f, Hash01(seed, 19)), Mathf.Lerp(5f, 11f, Hash01(seed, 20)), 0f);
+        }
+
+        /// <summary>A hash of the seed and a salt in [0, 1): every seeded choice of the baked look. Deterministic everywhere.</summary>
+        private static float Hash01(long seed, int salt)
+        {
+            unchecked
+            {
+                ulong z = (ulong)seed * 0x9E3779B97F4A7C15UL + (ulong)salt * 0xBF58476D1CE4E5B9UL + 0x94D049BB133111EBUL;
+                z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9UL;
+                z = (z ^ (z >> 27)) * 0x94D049BB133111EBUL;
+                z ^= z >> 31;
+                return (z >> 40) / 16777216f;
+            }
+        }
+
+        // ------------------------------------------------------------------ the biome LUT
+
+        /// <summary>Builds (or refills) a world's biome LUT. Colours are written as gamma values into an sRGB texture, like material colours.</summary>
+        private static Texture2D BuildLut(Texture2D lut, BodyType type, long seed, TerraformLook t, float sea)
+        {
+            bool gas = type == BodyType.GasGiant;
+            int height = gas ? 1 : LutHeight;
+            if (lut == null || lut.width != LutWidth || lut.height != height)
+            {
+                DestroyTexture(lut);
+                lut = new Texture2D(LutWidth, height, TextureFormat.RGBA32, false, false)
+                {
+                    name = "BiomeLut " + type,
+                    wrapMode = TextureWrapMode.Clamp,
+                    filterMode = FilterMode.Bilinear,
+                    hideFlags = HideFlags.DontSave,
+                };
+            }
+            if (gas)
+            {
+                FillGasLut(GasPixels, seed);
+                lut.SetPixels32(GasPixels);
+            }
+            else
+            {
+                FillTerrainLut(TerrainPixels, type, seed, t, sea);
+                lut.SetPixels32(TerrainPixels);
+            }
+            lut.Apply(false, false);
+            return lut;
+        }
+
+        /// <summary>
+        /// Seeded anchors along 0..1 (8 to 16, the ends included): positions jittered about an even
+        /// spread, colours sampled from <paramref name="ramp"/> with an HSV jitter, all shifted by
+        /// one seeded hue, saturation and value per world.
+        /// </summary>
+        private static void Anchors(Color[] ramp, long seed, int salt, float hueShift, float satScale, float valScale, out float[] pos, out Color[] col)
+        {
+            int n = 8 + Mathf.Min(8, (int)(Hash01(seed, salt) * 9f));
+            pos = new float[n];
+            col = new Color[n];
+            for (int i = 0; i < n; i++)
+            {
+                pos[i] = i == 0 ? 0f : i == n - 1 ? 1f : Mathf.Clamp01((i + (Hash01(seed, salt + 1 + i) - 0.5f) * 0.7f) / (n - 1));
+                Color c = SampleRamp(ramp, pos[i]);
+                float h, s, v;
+                Color.RGBToHSV(c, out h, out s, out v);
+                h = Mathf.Repeat(h + hueShift + (Hash01(seed, salt + 40 + i) - 0.5f) * 0.05f, 1f);
+                s = Mathf.Clamp01(s * satScale * Mathf.Lerp(0.88f, 1.12f, Hash01(seed, salt + 80 + i)));
+                v = Mathf.Clamp01(v * valScale * Mathf.Lerp(0.9f, 1.1f, Hash01(seed, salt + 120 + i)));
+                col[i] = Color.HSVToRGB(h, s, v);
+            }
+            System.Array.Sort(pos, col);
+        }
+
+        /// <summary>Smooth (C1) interpolation through anchors: no hard steps anywhere.</summary>
+        private static Color SampleAnchors(float[] pos, Color[] col, float x)
+        {
+            if (x <= pos[0]) return col[0];
+            for (int i = 1; i < pos.Length; i++)
+            {
+                if (x > pos[i]) continue;
+                float span = pos[i] - pos[i - 1];
+                float k = span > 1e-5f ? (x - pos[i - 1]) / span : 1f;
+                return Color.Lerp(col[i - 1], col[i], k * k * (3f - 2f * k));
+            }
+            return col[col.Length - 1];
+        }
+
+        /// <summary>Piecewise-linear sample of a colour ramp at <paramref name="x"/> in 0..1.</summary>
+        private static Color SampleRamp(Color[] ramp, float x)
+        {
+            float f = Mathf.Clamp01(x) * (ramp.Length - 1);
+            int i = Mathf.Min((int)f, ramp.Length - 2);
+            return Color.Lerp(ramp[i], ramp[i + 1], f - i);
+        }
+
+        private static Color[] Ramp(params string[] hex)
+        {
+            var ramp = new Color[hex.Length];
+            for (int i = 0; i < hex.Length; i++) ramp[i] = C(hex[i]);
+            return ramp;
+        }
+
+        /// <summary>The bare ground of a type from lowland to highland (gamma), after its procedural palette.</summary>
+        private static Color[] AridRamp(BodyType type, long seed)
+        {
+            switch (type)
+            {
+                case BodyType.Rocky:
+                    // Rust and tan worlds, now and then a grey, airless-moon one.
+                    return Hash01(seed, 30) < 0.35f
+                        ? Ramp("#3c3a39", "#5f5b57", "#86817a", "#aaa49b", "#cdc8bf")
+                        : Ramp("#4b382f", "#6e4c3a", "#8c6548", "#bb8f66", "#e6c79c");
+                case BodyType.Desert: return Ramp("#9a4421", "#b24d24", "#e4863a", "#f4b657", "#fde2a0");
+                case BodyType.Frozen: return Ramp("#8fbfdc", "#b6dcef", "#d3effb", "#eef8fd", "#ffffff");
+                case BodyType.Ocean: return Ramp("#6f6447", "#8d7d55", "#9c8a66", "#8a8478", "#b9b4aa");
+                case BodyType.Volcanic: return Ramp("#1c1518", "#2b1f25", "#3d2c30", "#5e4344", "#6d5a4a");
+                default: return Ramp("#2a3050", "#46507c", "#6670a2", "#98a1d2");
+            }
+        }
+
+        /// <summary>Water from the shore (shallow) through mid depth to the deep, by type (gamma).</summary>
+        private static void WaterColours(BodyType type, out Color shallow, out Color mid, out Color deep)
+        {
+            switch (type)
+            {
+                case BodyType.Ocean: shallow = new Color(0.24f, 0.74f, 0.80f); mid = C("#1d74c9"); deep = C("#0b2f6e"); break;
+                case BodyType.Rocky: shallow = C("#3aa3b0"); mid = C("#1f5f9e"); deep = C("#0f3566"); break;
+                case BodyType.Desert: shallow = C("#47b3b5"); mid = C("#1e6aa0"); deep = C("#12406f"); break;
+                case BodyType.Frozen: shallow = C("#7cc0dc"); mid = C("#2a6ea8"); deep = C("#163f6e"); break;
+                default: shallow = C("#4f6f80"); mid = C("#2d4560"); deep = C("#1b2a40"); break;
+            }
+        }
+
+        /// <summary>
+        /// The 256x16 LUT of a world with a surface. x is the baked height (equalised, so x is also
+        /// the share of the surface below it): below the sea level it is water, shallow at the shore
+        /// to deep; above it the ground from lowland to highland. y is the temperature, polar (0) to
+        /// equatorial (1). Moisture (an ocean world's own, plus terraformed life) tilts the ground from
+        /// the bare (arid) anchors towards vegetation, which follows the temperature: tundra, forest,
+        /// temperate green, steppe. Thawed ice, cooled lava, frost and damp shores follow the
+        /// temperature and terraforming too.
+        /// </summary>
+        private static void FillTerrainLut(Color32[] pixels, BodyType type, long seed, TerraformLook t, float sea)
+        {
+            float hueShift = (Hash01(seed, 3) - 0.5f) * 0.07f;
+            float satScale = Mathf.Lerp(0.82f, 1.18f, Hash01(seed, 4));
+            float valScale = Mathf.Lerp(0.92f, 1.08f, Hash01(seed, 5));
+            float[] pos;
+            Color[] arid;
+            Anchors(AridRamp(type, seed), seed, 1000, hueShift, satScale, valScale, out pos, out arid);
+
+            // Vegetation, slightly different on every world.
+            float vegHue = (Hash01(seed, 6) - 0.5f) * 0.06f;
+            Color tundra = Shift(C("#7f8667"), vegHue), forest = Shift(C("#2f6b34"), vegHue);
+            Color temperate = Shift(C(type == BodyType.Ocean ? "#3f9a52" : type == BodyType.Desert ? "#6f9a3c" : "#4f9442"), vegHue);
+            Color steppe = Shift(C("#a59a5a"), vegHue);
+            Color thaw = C("#7d9a78"), thawHigh = C("#a9b9a4"), cooled = C("#4a4440"), cooledHigh = C("#3e3634");
+            Color frost = new Color(0.86f, 0.89f, 0.93f), sand = C("#c9b47e"), seaIce = C("#d9ecf5");
+
+            float moisture = type == BodyType.Ocean ? Mathf.Lerp(0.55f, 0.95f, Hash01(seed, 9)) : 0f;
+            float lifeGain = type == BodyType.Rocky ? 0.75f : type == BodyType.Desert ? 0.6f : type == BodyType.Frozen ? 0.6f
+                           : type == BodyType.Volcanic ? 0.55f : type == BodyType.Ocean ? 0.3f : 0f;
+            moisture = Mathf.Clamp01(moisture + t.Life * lifeGain);
+            bool beaches = type == BodyType.Ocean || t.Water > 0f;
+
+            Color shallow, mid, deep;
+            WaterColours(type, out shallow, out mid, out deep);
+            float waterHue = (Hash01(seed, 8) - 0.5f) * 0.05f;
+            shallow = Shift(shallow, waterHue);
+            mid = Shift(mid, waterHue);
+            deep = Shift(deep, waterHue);
+
+            for (int y = 0; y < LutHeight; y++)
+            {
+                float temp = y / (float)(LutHeight - 1);
+                for (int x = 0; x < LutWidth; x++)
+                {
+                    float h = (x + 0.5f) / LutWidth;
+                    Color c;
+                    if (h < sea)
+                    {
+                        float depth = (sea - h) / Mathf.Max(sea, 1e-3f);
+                        c = depth < 0.25f ? Color.Lerp(shallow, mid, Smooth(0f, 0.25f, depth)) : Color.Lerp(mid, deep, Smooth(0.25f, 0.8f, depth));
+                        c = Color.Lerp(c, Color.Lerp(c, new Color(0.45f, 0.5f, 0.56f), 0.5f), 0.3f * Smooth(0.3f, 0f, temp));
+                        if (type == BodyType.Frozen) c = Color.Lerp(c, seaIce, Smooth(0.3f, 0.1f, temp));   // a frozen sea until it warms
+                    }
+                    else
+                    {
+                        float u = sea < 1f ? (h - sea) / (1f - sea) : 1f;   // land elevation, 0 at the shore
+                        c = SampleAnchors(pos, arid, u);
+                        if (type == BodyType.Frozen) c = Color.Lerp(c, Color.Lerp(thaw, thawHigh, u), Smooth(0.35f, 0.65f, temp));
+                        else if (type == BodyType.Volcanic) c = Color.Lerp(c, Color.Lerp(cooled, cooledHigh, u), Smooth(0.5f, 0.2f, temp));
+                        else
+                        {
+                            c = Color.Lerp(c, Color.Lerp(c, frost, 0.6f), 0.45f * Smooth(0.22f, 0f, temp));
+                            c = Color.Lerp(c, new Color(c.r * 1.06f, c.g * 0.96f, c.b * 0.86f), 0.6f * Smooth(0.8f, 1f, temp));
+                        }
+                        // Damp ground along new shores.
+                        c *= 1f - 0.15f * t.Water * (1f - Smooth(0f, 0.35f, u));
+
+                        if (moisture > 0f)
+                        {
+                            Color veg = Color.Lerp(tundra, forest, Smooth(0.25f, 0.45f, temp));
+                            veg = Color.Lerp(veg, temperate, Smooth(0.55f, 0.72f, temp));
+                            veg = Color.Lerp(veg, steppe, Smooth(0.8f, 0.95f, temp));
+                            float lush = moisture * Smooth(0.06f, 0.2f, temp) * (1f - Smooth(0.55f, 0.88f, u));
+                            c = Color.Lerp(c, veg, lush);
+                        }
+                        if (beaches) c = Color.Lerp(c, sand, 0.55f * (1f - Smooth(0f, 0.035f, u)) * Smooth(0.1f, 0.3f, temp));
+                    }
+                    c.a = 1f;
+                    pixels[y * LutWidth + x] = c;
+                }
+            }
+        }
+
+        /// <summary>
+        /// The 256x1 band LUT of a gas giant: its family follows the world's palette variant (the
+        /// halo's colour, see Atmosphere), then every world gets its own hue offset, saturation,
+        /// contrast, accent colour and 8 to 16 bands of seeded value: a continuous palette, not three.
+        /// </summary>
+        private static void FillGasLut(Color32[] pixels, long seed)
+        {
+            Color[] ramp;
+            switch (GasGiantVariant(seed))
+            {
+                case 1: ramp = Ramp("#1f4e6b", "#3d8ea6", "#9bd6d0", "#eaf7f2"); break;
+                case 2: ramp = Ramp("#4e2a5c", "#9a4f7c", "#dc9fb2", "#f8e4ea"); break;
+                default: ramp = Ramp("#8b4a36", "#cf8d58", "#efd2a2", "#f9eed6"); break;
+            }
+            float hueShift = (Hash01(seed, 31) - 0.5f) * 0.10f;
+            float satScale = Mathf.Lerp(0.7f, 1.25f, Hash01(seed, 32));
+            float contrast = Mathf.Lerp(0.7f, 1.2f, Hash01(seed, 33));
+            float accentHue = (Hash01(seed, 34) - 0.5f) * 0.3f;
+            int n = 8 + Mathf.Min(8, (int)(Hash01(seed, 35) * 9f));
+            var pos = new float[n];
+            var col = new Color[n];
+            for (int i = 0; i < n; i++)
+            {
+                pos[i] = i == 0 ? 0f : i == n - 1 ? 1f : Mathf.Clamp01((i + (Hash01(seed, 36 + i) - 0.5f) * 0.8f) / (n - 1));
+                float v = Mathf.Clamp01(0.5f + (Hash01(seed, 300 + i) - 0.5f) * 2f * contrast * 0.55f);
+                Color c = SampleRamp(ramp, v);
+                float h, s, b;
+                Color.RGBToHSV(c, out h, out s, out b);
+                h += hueShift + (Hash01(seed, 340 + i) - 0.5f) * 0.04f;
+                if (Hash01(seed, 380 + i) < 0.3f) h += accentHue;   // an accent belt
+                s = Mathf.Clamp01(s * satScale * Mathf.Lerp(0.85f, 1.15f, Hash01(seed, 420 + i)));
+                col[i] = Color.HSVToRGB(Mathf.Repeat(h, 1f), s, b);
+            }
+            System.Array.Sort(pos, col);
+            for (int x = 0; x < LutWidth; x++)
+            {
+                Color c = SampleAnchors(pos, col, (x + 0.5f) / LutWidth);
+                c.a = 1f;
+                pixels[x] = c;
+            }
+        }
+
+        private static Color Shift(Color c, float hue)
+        {
+            float h, s, v;
+            Color.RGBToHSV(c, out h, out s, out v);
+            return Color.HSVToRGB(Mathf.Repeat(h + hue, 1f), s, v);
+        }
+
+        private static float Smooth(float a, float b, float x)
+        {
+            float k = Mathf.Clamp01((x - a) / (b - a));
+            return k * k * (3f - 2f * k);
+        }
+
+        // ------------------------------------------------------------------ the lava ramp
+
+        /// <summary>
+        /// The shared 256x1 lava ramp (sRGB): x is the heat a volcanic world's bake writes (0 cold
+        /// crust, 1 a molten seam), the colour that of a black body from 1000 K to 1800 K and the
+        /// brightness rising with it (black below x = 0.25). The frame multiplies it by _EmitStrength.
+        /// </summary>
+        public static Texture2D BlackbodyLut()
+        {
+            if (_blackbody != null) return _blackbody;
+            _blackbody = new Texture2D(LutWidth, 1, TextureFormat.RGBA32, false, false)
+            {
+                name = "BlackbodyLut",
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear,
+                hideFlags = HideFlags.DontSave,
+            };
+            var pixels = new Color32[LutWidth];
+            for (int i = 0; i < LutWidth; i++)
+            {
+                float x = i / (float)(LutWidth - 1);
+                float kelvin = Mathf.Lerp(1000f, 1800f, x);
+                Color chroma = BlackbodyChroma(kelvin);
+                float glow = Mathf.Pow(Mathf.Clamp01((x - 0.25f) / 0.75f), 1.3f) * Mathf.Pow(kelvin / 1800f, 4f);
+                pixels[i] = new Color(Mathf.LinearToGammaSpace(chroma.r * glow), Mathf.LinearToGammaSpace(chroma.g * glow),
+                                      Mathf.LinearToGammaSpace(chroma.b * glow), 1f);
+            }
+            _blackbody.SetPixels32(pixels);
+            _blackbody.Apply(false, false);
+            return _blackbody;
+        }
+
+        /// <summary>
+        /// Linear sRGB colour of a black body at <paramref name="kelvin"/>, brightest channel 1: Planck's
+        /// law over 380-780 nm weighed by the CIE 1931 observer (the analytic fit of Wyman, Sloan and
+        /// Shirley 2013), then XYZ to linear sRGB, out-of-gamut parts clipped.
+        /// </summary>
+        private static Color BlackbodyChroma(float kelvin)
+        {
+            double X = 0, Y = 0, Z = 0;
+            for (int nm = 380; nm <= 780; nm += 5)
+            {
+                double l = nm;
+                double planck = 1.0 / (System.Math.Pow(l * 1e-3, 5.0) * (System.Math.Exp(1.4388e7 / (l * kelvin)) - 1.0));
+                X += planck * (1.056 * Lobe(l, 599.8, 37.9, 31.0) + 0.362 * Lobe(l, 442.0, 16.0, 26.7) - 0.065 * Lobe(l, 501.1, 20.4, 26.2));
+                Y += planck * (0.821 * Lobe(l, 568.8, 46.9, 40.5) + 0.286 * Lobe(l, 530.9, 16.3, 31.1));
+                Z += planck * (1.217 * Lobe(l, 437.0, 11.8, 36.0) + 0.681 * Lobe(l, 459.0, 26.0, 13.8));
+            }
+            double r = 3.2406 * X - 1.5372 * Y - 0.4986 * Z;
+            double g = -0.9689 * X + 1.8758 * Y + 0.0415 * Z;
+            double b = 0.0557 * X - 0.2040 * Y + 1.0570 * Z;
+            r = System.Math.Max(r, 0.0); g = System.Math.Max(g, 0.0); b = System.Math.Max(b, 0.0);
+            double max = System.Math.Max(r, System.Math.Max(g, b));
+            if (max <= 0.0) return Color.black;
+            return new Color((float)(r / max), (float)(g / max), (float)(b / max), 1f);
+        }
+
+        private static double Lobe(double x, double mu, double below, double above)
+        {
+            double s = x < mu ? below : above;
+            double d = (x - mu) / s;
+            return System.Math.Exp(-0.5 * d * d);
         }
     }
 }
