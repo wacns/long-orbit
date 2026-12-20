@@ -289,6 +289,7 @@ namespace Frontier.Client
             yield return Shot("06_build_menu");
             Check(hud.GuideNow.Kind == GuideKind.Button && hud.GuideNow.Button == "build-Generator" && hud.GuideHighlights("build-Generator"),
                   "with an empty site open the guide highlights the Generator (" + hud.GuideNow + ")");
+            yield return CheckGuidanceOff();   // this time with a highlighted button
             Check(!hud.Click("build-Refinery"), "Refinery is locked during the opening");
             Check(hud.Click("build-Generator"), "Generator can be built from the menu");
             Tap(_app.World.SitePosition(rocky, 1));

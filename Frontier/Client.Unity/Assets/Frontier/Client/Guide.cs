@@ -403,6 +403,8 @@ namespace Frontier.Client
             if (ui.RouteShip != hauler.Id)
                 return GuideTarget.Tap("route-edit-" + ShipNumber(g, hauler.Id, ShipRole.Hauler), "Set a route for your hauler");
             if (ui.RouteRes != cargo) return GuideTarget.Tap("route-res", "Change the cargo to " + what);
+            // Pick-up first: the delivery line skips whatever the pick-up holds, so it cannot reach the station from there.
+            if (ui.RouteFrom == 0) return GuideTarget.Tap("route-from", "Pick up at " + g.LocName(fromColony));
             if (ui.RouteTo != 0) return GuideTarget.Tap("route-to", "Deliver to the station");
             if (ui.RouteFrom != fromColony && g.FindColony(fromColony) != null)
                 return GuideTarget.Tap("route-from", "Pick up at " + g.LocName(fromColony));

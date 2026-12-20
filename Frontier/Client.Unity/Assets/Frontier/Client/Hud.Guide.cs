@@ -19,7 +19,7 @@ namespace Frontier.Client
         private Label _guideHint;
         private VisualElement _guideButton, _guideRing;
         private int _guideVersion = -1, _guideContract = -1;
-        private bool _guideReady, _guideOn;
+        private bool _guideReady, _guideOn, _guideEnabled;
         private float _guidePulseAt;
         private bool _guideDim;
 
@@ -61,12 +61,15 @@ namespace Frontier.Client
             bool on = Settings.Guidance;
             // Claimable only matters while guided; the check is the same one the claim button makes every frame.
             bool ready = on && contract < Guide.GuidedContracts && G.ContractReady();
-            if (_guideVersion != _builtVersion || _guideContract != contract || _guideReady != ready || _guideOn != on)
+            // A highlighted button that becomes usable (enough data, credits or a free scout) refreshes the hint.
+            bool enabled = _guideButton != null && _guideButton.enabledSelf;
+            if (_guideVersion != _builtVersion || _guideContract != contract || _guideReady != ready || _guideOn != on || _guideEnabled != enabled)
             {
                 _guideVersion = _builtVersion;
                 _guideContract = contract;
                 _guideReady = ready;
                 _guideOn = on;
+                _guideEnabled = enabled;
                 RefreshGuide();
             }
             PulseGuide();
@@ -123,6 +126,7 @@ namespace Frontier.Client
                     _guidePulseAt = Time.unscaledTime + GuidePulseSeconds;
                     ScrollIntoView(element);
                 }
+                _guideEnabled = _guideButton != null && _guideButton.enabledSelf;
             }
 
             if (_guideHint != null)
