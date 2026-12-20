@@ -17,13 +17,17 @@ namespace LongOrbit.Client
     {
         private sealed class LabelView
         {
-            public VisualElement Root;
+            public VisualElement Root, Icon;
             public Label Title, Sub;
             public bool Used;
             // What ShowLabel last drew, so an unchanged label is not rebuilt (Hud.Accessibility).
             public bool Shown, Markers;
             public string RawTitle, RawSub;
             public int Tone;
+            // The label solver (UpdateLabels): where the label wants to be (its bottom centre, in
+            // panel units), where it was put, its measured size, and whether it is hidden.
+            public float AnchorX, AnchorY, X, Y, W, H;
+            public bool Placed, Hidden;
         }
 
         private sealed class ToastView
@@ -60,6 +64,13 @@ namespace LongOrbit.Client
             _app = app;
             // The scripted checks pin their screens: no introduction, story card or note appears by itself there.
             StoryAuto = !app.SmokeMode;
+            // The scripted checks read text and take screenshots a few frames after a tap: there
+            // text appears at once and the HUD's own transitions are skipped (see Still).
+            HudMotion.InstantText = app.SmokeMode;
+            // The display and body faces (synchronous, small) and the generated panel textures.
+            // Both stay loaded for the whole run: OnDestroy does not release them.
+            HudFonts.Init();
+            HudSkin.Init();
             _root = app.Document.rootVisualElement;
             _root.Clear();
             if (app.Style != null) _root.styleSheets.Add(app.Style);
@@ -69,6 +80,8 @@ namespace LongOrbit.Client
             // generator is the long-established path. Arabic shaping (milestone M7) needs the
             // advanced one, so revisit this choice, with this test, when Arabic is added.
             _root.style.unityTextGenerator = TextGeneratorType.Standard;
+            // The body face for everything; Text and Btn put the display face on titles, values and buttons.
+            HudFonts.ApplyBody(_root);
             _root.pickingMode = PickingMode.Ignore;
 
             _worldInput = Add(_root, "fill");
@@ -138,9 +151,17 @@ namespace LongOrbit.Client
         {
             var e = new VisualElement();
             AddClasses(e, classes);
+            // Every card in a sheet or overlay gets the panel frame (a bright top edge and a
+            // hairline); high contrast hides it and draws a solid 3-unit border instead.
+            if (e.ClassListContains("inner")) HudSkin.Decorate(e, SkinPart.Frame, CardFrameTint);
+            // Every overlay card (story, introduction, Handbook, credits, welcome back) gets it too.
+            else if (e.ClassListContains("modal")) HudSkin.Decorate(e, SkinPart.Frame, ModalFrameTint);
             parent.Add(e);
             return e;
         }
+
+        private static readonly Color CardFrameTint = new Color(0.47f, 0.59f, 1f, 0.55f);
+        private static readonly Color ModalFrameTint = new Color(0.85f, 0.88f, 1f, 0.60f);
 
         private static void AddClasses(VisualElement e, string classes)
         {
@@ -153,15 +174,58 @@ namespace LongOrbit.Client
             var l = new Label(text);
             AddClasses(l, classes);
             l.pickingMode = PickingMode.Ignore;
+            // Eyebrows are tracked capitals (USS has no text-transform). Scripts without case are unchanged.
+            if (!string.IsNullOrEmpty(text) && l.ClassListContains("eyebrow")) l.text = text.ToUpperInvariant();
+            ApplyFace(l, parent);
             parent.Add(l);
             return l;
         }
+
+        /// <summary>
+        /// The typeface of a new element, from its classes: the display face (bold) for titles,
+        /// resource values, buttons, tabs and world name plates, the display face for eyebrows and
+        /// chip amounts, and the body face
+        /// again for plain text inside a button (which would otherwise inherit the display face).
+        /// With the fonts loaded, the bold display face is drawn without the synthetic bold the
+        /// USS asks for; without them, Unity's default font keeps today's bold.
+        /// </summary>
+        private static void ApplyFace(VisualElement e, VisualElement parent)
+        {
+            if (e.ClassListContains("h1") || e.ClassListContains("h2") || e.ClassListContains("res-val") || e.ClassListContains("btn")
+                || e.ClassListContains("tab") || e.ClassListContains("opt-title") || e.ClassListContains("wl-title"))
+            {
+                HudFonts.ApplyDisplayBold(e);
+                if (HudFonts.Loaded) e.style.unityFontStyleAndWeight = FontStyle.Normal;
+            }
+            else if (e.ClassListContains("eyebrow") || e.ClassListContains("chip-val"))
+            {
+                HudFonts.ApplyDisplay(e);
+                if (HudFonts.Loaded) e.style.unityFontStyleAndWeight = FontStyle.Normal;
+            }
+            else if (parent != null && (parent is Button || parent.GetFirstAncestorOfType<Button>() != null))
+            {
+                HudFonts.ApplyBody(e);
+            }
+        }
+
+        /// <summary>
+        /// True in the scripted checks: they measure layouts and take screenshots a few frames after a
+        /// tap, so the HUD's entrances, toast slides, flares and count-ups are skipped there.
+        /// </summary>
+        private bool Still { get { return _app == null || _app.SmokeMode; } }
 
         private Button Btn(VisualElement parent, string name, string text, string classes, Action onClick)
         {
             var b = new Button(() => { AudioDirector.Fx(Sfx.Tap); onClick(); }) { text = text, name = name };
             b.AddToClassList("btn");
             AddClasses(b, classes);
+            ApplyFace(b, null);
+            // A lock drawn at the right end of every greyed-out button (USS shows it on :disabled
+            // only), so a disabled button is told by shape as well as by its grey fill.
+            var lockIcon = HudIcons.Make(IconId.Locked, 30f, HudSkin.DisabledText, HudSkin.DisabledFill);
+            lockIcon.AddToClassList("btn-lock");
+            b.Add(lockIcon);
+            HudMotion.Pressable(b);
             parent.Add(b);
             return b;
         }
@@ -175,12 +239,208 @@ namespace LongOrbit.Client
             return b;
         }
 
+        /// <summary>
+        /// An option row: an icon, the title with its price chips (and build time, when
+        /// <paramref name="ms"/> is above 0) beside it, one line of detail, and a longer description
+        /// shown only while the sheet's Details disclosure is open (DetailsToggle).
+        /// </summary>
+        private Button Option(VisualElement parent, string name, IconId icon, string title, long credits, long alloy, long data, long ms,
+                              string detail, string more, string classes, Action onClick)
+        {
+            var b = Btn(parent, name, "", "btn-option btn-row " + classes, onClick);
+            var glyph = HudIcons.Make(icon, 52f, IconTone(classes), IconShade(classes));
+            glyph.AddToClassList("opt-icon");
+            b.Add(glyph);
+            var col = Add(b, "opt-col");
+            Text(col, title, "opt-title");
+            if (credits > 0 || alloy > 0 || data > 0 || ms > 0)
+            {
+                var chips = credits > 0 || alloy > 0 || data > 0 ? CostChips(col, credits, alloy, data) : Add(col, "chips");
+                if (ms > 0) TimeChip(chips, ms);
+            }
+            if (!string.IsNullOrEmpty(detail)) Text(col, detail, "opt-sub");
+            if (!string.IsNullOrEmpty(more)) Text(col, more, "opt-sub details");
+            return b;
+        }
+
+        /// <summary>
+        /// A button whose title has its price chips under it (and the time it takes, when
+        /// <paramref name="ms"/> is above 0); the chips turn red while that amount cannot be paid.
+        /// </summary>
+        private Button CostButton(VisualElement parent, string name, string title, long credits, long alloy, long data, long ms, string classes, Action onClick)
+        {
+            var b = Btn(parent, name, "", "btn-option " + classes, onClick);
+            Text(b, title, "opt-title");
+            var chips = CostChips(b, credits, alloy, data);
+            if (ms > 0) TimeChip(chips, ms);
+            return b;
+        }
+
+        /// <summary>The icon colours for a row on a button of these classes: dark on the filled buttons, light elsewhere.</summary>
+        private static Color IconTone(string classes)
+        {
+            if (classes != null && (classes.Contains("btn-primary") || classes.Contains("btn-gold"))) return new Color(0.02f, 0.10f, 0.12f, 1f);
+            return HudSkin.Teal;
+        }
+
+        private static Color IconShade(string classes)
+        {
+            if (classes != null && (classes.Contains("btn-primary") || classes.Contains("btn-gold"))) return new Color(0.02f, 0.10f, 0.12f, 0.55f);
+            return HudSkin.TextMid;
+        }
+
+        /// <summary>
+        /// One Details button for the sheet: it shows or hides every ".details" line in place (no
+        /// rebuild, so the scroll position stays) and remembers the choice for the next sheets.
+        /// </summary>
+        private void DetailsToggle(VisualElement sheet)
+        {
+            Button toggle = null;
+            toggle = Btn(sheet, "details-toggle", Strings.T(_detailsOpen ? "hud.common.hide_details" : "hud.common.details"), "btn-small btn-ghost details-toggle", () =>
+            {
+                _detailsOpen = !_detailsOpen;
+                if (_sheetBody != null) _sheetBody.EnableInClassList("details-open", _detailsOpen);
+                toggle.text = Strings.T(_detailsOpen ? "hud.common.hide_details" : "hud.common.details");
+            });
+            toggle.style.alignSelf = Align.FlexStart;
+        }
+
+        private bool _detailsOpen;
+
+        /// <summary>The colour of a bar's fill class, for its gradient and glowing tip.</summary>
+        private static Color BarTint(string fillClass)
+        {
+            if (fillClass == null) return HudSkin.Teal;
+            if (fillClass.Contains("bar-amber")) return HudSkin.Amber;
+            if (fillClass.Contains("bar-gold")) return HudSkin.Gold;
+            if (fillClass.Contains("bar-steel")) return new Color(0.55f, 0.75f, 1f, 1f);
+            return HudSkin.Teal;
+        }
+
         private VisualElement Bar(VisualElement parent, string fillClass, Func<float> value)
+        {
+            return Bar(parent, fillClass, value, 0);
+        }
+
+        /// <summary>
+        /// A progress bar: a gradient fill with a glowing leading edge. With <paramref name="segments"/>
+        /// above 1, ticks split it into that many equal parts (tiers and stages).
+        /// </summary>
+        private VisualElement Bar(VisualElement parent, string fillClass, Func<float> value, int segments)
         {
             var bar = Add(parent, "bar");
             var fill = Add(bar, "bar-fill " + fillClass);
-            _live.Add(() => fill.style.width = Length.Percent(Mathf.Clamp01(value()) * 100f));
+            Color tint = BarTint(fillClass);
+            var tip = HudSkin.Decorate(fill, SkinPart.BarTip, tint);
+            tip.style.left = StyleKeyword.Auto;
+            tip.style.right = -12f;
+            tip.style.width = 24f;
+            tip.style.top = 0f;
+            tip.style.bottom = 0f;
+            HudSkin.Decorate(fill, SkinPart.BarFill, tint);
+            for (int i = 1; i < segments; i++)
+            {
+                var tick = Add(bar, "bar-tick");
+                tick.pickingMode = PickingMode.Ignore;
+                tick.style.left = Length.Percent(100f * i / segments);
+            }
+            float shown = -1f;
+            _live.Add(() =>
+            {
+                float v = Mathf.Clamp01(value());
+                if (Mathf.Abs(v - shown) < 0.0005f) return;
+                shown = v;
+                fill.style.width = Length.Percent(v * 100f);
+                tip.style.opacity = v > 0.005f && v < 0.999f ? 1f : 0f;
+            });
             return bar;
+        }
+
+        /// <summary>
+        /// A row of price chips (an icon and an amount for each of credits, alloy and data above 0,
+        /// or one "free" chip). Each chip turns red, live, while that amount cannot be paid.
+        /// </summary>
+        private VisualElement CostChips(VisualElement parent, long credits, long alloy, long data)
+        {
+            var row = Add(parent, "chips");
+            row.pickingMode = PickingMode.Ignore;
+            VisualElement c = credits > 0 ? Chip(row, Res.Credits, credits, "chip-cost") : null;
+            VisualElement a = alloy > 0 ? Chip(row, Res.Alloy, alloy, "chip-cost") : null;
+            VisualElement d = data > 0 ? Chip(row, Res.Data, data, "chip-cost") : null;
+            if (c == null && a == null && d == null)
+            {
+                var free = Add(row, "chip-cost");
+                free.pickingMode = PickingMode.Ignore;
+                Text(free, Strings.T("hud.cost.free"), "chip-val");
+                return row;
+            }
+            bool cShort = false, aShort = false, dShort = false;
+            _live.Add(() =>
+            {
+                if (c != null) { bool s = G.State.Credits < credits * Units.Credits; if (s != cShort) { cShort = s; c.EnableInClassList("chip-short", s); } }
+                if (a != null) { bool s = G.State.Station.Alloy < alloy * Units.Alloy; if (s != aShort) { aShort = s; a.EnableInClassList("chip-short", s); } }
+                if (d != null) { bool s = G.State.ResearchData < data * Units.Data; if (s != dShort) { dShort = s; d.EnableInClassList("chip-short", s); } }
+            });
+            return row;
+        }
+
+        /// <summary>A row of chips for an amount already paid: no live colour.</summary>
+        private VisualElement PlainChips(VisualElement parent, long credits, long alloy, long data)
+        {
+            var row = Add(parent, "chips");
+            row.pickingMode = PickingMode.Ignore;
+            if (credits > 0) Chip(row, Res.Credits, credits, "chip-cost");
+            if (alloy > 0) Chip(row, Res.Alloy, alloy, "chip-cost");
+            if (data > 0) Chip(row, Res.Data, data, "chip-cost");
+            return row;
+        }
+
+        /// <summary>A row of reward chips: the same icons and amounts as a price, in gold, never red.</summary>
+        private VisualElement RewardChips(VisualElement parent, long credits, long alloy, long data)
+        {
+            var row = Add(parent, "chips");
+            row.pickingMode = PickingMode.Ignore;
+            if (credits > 0) Chip(row, Res.Credits, credits, "chip-cost chip-reward");
+            if (alloy > 0) Chip(row, Res.Alloy, alloy, "chip-cost chip-reward");
+            if (data > 0) Chip(row, Res.Data, data, "chip-cost chip-reward");
+            return row;
+        }
+
+        private VisualElement Chip(VisualElement row, Res res, long amount, string classes)
+        {
+            var chip = Add(row, classes);
+            chip.pickingMode = PickingMode.Ignore;
+            Color a, b;
+            ResColors(res, out a, out b);
+            var icon = HudIcons.Make(HudIcons.ForRes(res), 28f, a, b);
+            icon.AddToClassList("chip-icon");
+            chip.Add(icon);
+            // Compact leaves amounts up to 9999 as they were and shortens the large ones (131072 data reads 131K).
+            Text(chip, Format.Compact(amount, 1), "chip-val");
+            return chip;
+        }
+
+        /// <summary>A chip with the timer icon and a duration, added to a chips row.</summary>
+        private void TimeChip(VisualElement row, long ms)
+        {
+            var chip = Add(row, "chip-cost chip-time");
+            chip.pickingMode = PickingMode.Ignore;
+            var icon = HudIcons.Make(IconId.Timer, 28f, HudSkin.TextMid, HudSkin.Border);
+            icon.AddToClassList("chip-icon");
+            chip.Add(icon);
+            Text(chip, Format.Duration(ms), "chip-val");
+        }
+
+        /// <summary>The two tones of a resource icon.</summary>
+        private static void ResColors(Res res, out Color a, out Color b)
+        {
+            switch (res)
+            {
+                case Res.Credits: a = new Color(1f, 0.84f, 0.42f, 1f); b = new Color(0.72f, 0.48f, 0.12f, 1f); return;
+                case Res.Ore: a = new Color(0.96f, 0.65f, 0.14f, 1f); b = new Color(0.55f, 0.32f, 0.12f, 1f); return;
+                case Res.Alloy: a = new Color(0.62f, 0.80f, 1f, 1f); b = new Color(0.30f, 0.42f, 0.70f, 1f); return;
+                default: a = new Color(0.21f, 0.86f, 0.82f, 1f); b = new Color(0.10f, 0.42f, 0.62f, 1f); return;
+            }
         }
 
         private void Live(Label label, Func<string> text) { _live.Add(() => { string t = text(); if (label.text != t) label.text = t; }); }
@@ -212,26 +472,66 @@ namespace LongOrbit.Client
 
         // ------------------------------------------------------------------ static parts
 
+        /// <summary>The resource bar: built once, kept for the whole run (claims flare on it).</summary>
+        private VisualElement _resbar;
+
         private void BuildResourceBar(VisualElement top)
         {
             var bar = Add(top, "resbar");
-            Resource(bar, Strings.T("res.credits"), new Color(1f, 0.84f, 0.42f), () => Format.Amount(G.State.Credits, Res.Credits));
-            Resource(bar, Strings.T("res.ore"), new Color(0.96f, 0.65f, 0.14f), () => Format.Amount(G.State.Station.Ore, Res.Ore));
-            Resource(bar, Strings.T("res.alloy"), new Color(0.55f, 0.75f, 1f), () => Format.Amount(G.State.Station.Alloy, Res.Alloy));
-            Resource(bar, Strings.T("res.data"), new Color(0.21f, 0.82f, 0.78f), () => Format.Amount(G.State.ResearchData, Res.Data));
+            _resbar = bar;
+            ShadowUnder(top, bar, 16f);
+            // Frame first, then the glass sheen under it (Decorate puts each new layer at the back).
+            HudSkin.Decorate(bar, SkinPart.Frame, HudSkin.Border);
+            HudSkin.Decorate(bar, SkinPart.GradientSurface, new Color(0.47f, 0.59f, 1f, 0.16f));
+            Resource(bar, Res.Credits, "credits", Strings.T("res.credits"), () => G.State.Credits);
+            Resource(bar, Res.Ore, "ore", Strings.T("res.ore"), () => G.State.Station.Ore);
+            Resource(bar, Res.Alloy, "alloy", Strings.T("res.alloy"), () => G.State.Station.Alloy);
+            Resource(bar, Res.Data, "data", Strings.T("res.data"), () => G.State.ResearchData);
         }
 
         private readonly List<Action> _always = new List<Action>();
 
-        private void Resource(VisualElement bar, string caption, Color color, Func<string> value)
+        /// <summary>
+        /// A soft shadow behind <paramref name="target"/>, a direct child of <paramref name="container"/>:
+        /// the shadow is the container's first child (so it is drawn before the target) and follows the
+        /// target's rectangle. Hidden in high contrast with the other generated textures.
+        /// </summary>
+        private static void ShadowUnder(VisualElement container, VisualElement target, float spread)
         {
-            var res = Add(bar, "res");
-            var dot = Add(res, "res-dot");
-            dot.style.backgroundColor = color;
-            var col = Add(res, "res-col");
+            var shadow = HudSkin.Decorate(container, SkinPart.Shadow, new Color(0f, 0f, 0.02f, 0.65f));
+            shadow.style.right = StyleKeyword.Auto;
+            shadow.style.bottom = StyleKeyword.Auto;
+            shadow.style.width = 0f;
+            shadow.style.height = 0f;
+            target.RegisterCallback<GeometryChangedEvent>(e =>
+            {
+                Rect r = target.layout;
+                if (float.IsNaN(r.width) || float.IsNaN(r.height)) return;
+                shadow.style.left = r.x - spread;
+                shadow.style.top = r.y - spread * 0.5f;
+                shadow.style.width = r.width + spread * 2f;
+                shadow.style.height = r.height + spread * 2f;
+            });
+        }
+
+        /// <summary>
+        /// One balance: its icon ("res-icon-ore"), then the value in pure white over its caption, both
+        /// right-aligned in a box a quarter of the bar wide, so a changing number never moves the
+        /// others. The value rolls to each new amount (it snaps with Reduced motion).
+        /// </summary>
+        private void Resource(VisualElement bar, Res res, string id, string caption, Func<long> value)
+        {
+            var item = Add(bar, "res");
+            Color a, b;
+            ResColors(res, out a, out b);
+            var icon = HudIcons.Make(HudIcons.ForRes(res), 40f, a, b);
+            icon.name = "res-icon-" + id;
+            icon.AddToClassList("res-icon");
+            item.Add(icon);
+            var col = Add(item, "res-col");
             var val = Text(col, "0", "res-val");
             Text(col, caption, "res-cap");
-            _always.Add(() => { string t = value(); if (val.text != t) val.text = t; });
+            _always.Add(HudMotion.Roll(val, value, v => Format.Amount(v, res)));
         }
 
         // ------------------------------------------------------------------ frame loop
@@ -278,6 +578,7 @@ namespace LongOrbit.Client
             UpdateGuide();
             foreach (var a in _always) a();
             foreach (var a in _live) a();
+            UpdateTabBadges();
             UpdateToasts();
         }
 
@@ -310,8 +611,11 @@ namespace LongOrbit.Client
             {
                 var t = new ToastView { Root = Add(_toastHost, "toast"), Until = Time.unscaledTime + 3.2f };
                 t.Root.pickingMode = PickingMode.Ignore;
+                HudSkin.Decorate(t.Root, SkinPart.Frame, new Color(0.37f, 0.94f, 0.90f, 0.55f));
                 Text(t.Root, message, null);
+                if (!Still) HudMotion.ToastIn(t.Root);
                 _toasts.Add(t);
+                // Past the limit the oldest goes at once (no slide), so the stack never grows.
                 while (_toasts.Count > _maxToasts)
                 {
                     _toasts[0].Root.RemoveFromHierarchy();
@@ -327,8 +631,11 @@ namespace LongOrbit.Client
             for (int i = _toasts.Count - 1; i >= 0; i--)
             {
                 if (Time.unscaledTime < _toasts[i].Until) continue;
-                _toasts[i].Root.RemoveFromHierarchy();
+                var root = _toasts[i].Root;
+                // Out of the list at once, so it slides out exactly once; it leaves the stack when the slide ends.
                 _toasts.RemoveAt(i);
+                if (Still) root.RemoveFromHierarchy();
+                else HudMotion.ToastOut(root, () => root.RemoveFromHierarchy());
             }
         }
 
@@ -395,37 +702,78 @@ namespace LongOrbit.Client
 
         // ------------------------------------------------------------------ contract card
 
+        /// <summary>True while the player has the contract pill expanded (tap its title to toggle).</summary>
+        private bool _contractOpen;
+
+        /// <summary>
+        /// The contract as a compact quest pill (about 88 units tall): an icon, the eyebrow and title,
+        /// the reward chips and a thin progress line. Tapping the title shows the goal, the count and
+        /// the reward in words. When the contract is ready, the Claim button ("contract-claim", always
+        /// in the pill, hidden until then) takes the place of the chips and the pill glows with a
+        /// shimmer (a still streak with Reduced motion).
+        /// </summary>
         private void BuildContract()
         {
             _contractHost.Clear();
             var contract = G.CurrentContract();
-            var card = Add(_contractHost, "card card-gold");
+            var pill = Add(_contractHost, "card card-gold quest-pill");
+            pill.name = "quest-pill";
+            HudSkin.Decorate(pill, SkinPart.Frame, new Color(1f, 0.84f, 0.42f, 0.75f));
+            HudSkin.Decorate(pill, SkinPart.GradientGold, new Color(1f, 0.84f, 0.42f, 0.10f));
+            var main = Add(pill, "quest-main");
+            var head = Add(main, "quest-head");
+            head.AddManipulator(new Clickable(() =>
+            {
+                AudioDirector.Fx(Sfx.Tap);
+                _contractOpen = !_contractOpen;
+                _app.StructureVersion++;
+            }));
+            var icon = HudIcons.Make(contract == null ? IconId.Check : IconId.Event, 48f, HudSkin.Gold, new Color(0.55f, 0.38f, 0.08f, 1f));
+            icon.AddToClassList("quest-icon");
+            head.Add(icon);
+            var words = Add(head, "quest-words");
             if (contract == null)
             {
-                Text(card, Strings.T("hud.contract.all_done"), "eyebrow");
-                Text(card, Strings.T("hud.contract.all_done_text"), "sub");
+                Text(words, Strings.T("hud.contract.all_done"), "eyebrow");
+                if (_contractOpen) Text(pill, Strings.T("hud.contract.all_done_text"), "sub quest-more");
                 return;
             }
-            var head = Add(card, "row");
-            Text(head, contract.IsCommission
+            Text(words, contract.IsCommission
                 ? Strings.F("hud.contract.commission", contract.Index - G.Config.Contracts.Count + 1)
                 : Strings.F("hud.contract.number", contract.Index + 1, G.Config.Contracts.Count), "eyebrow");
-            Text(head, Strings.F("hud.contract.reward", Cost(contract.RewardCredits, 0, contract.RewardData)), "sub gold");
-            Text(card, Strings.ContractTitle(contract), "h2");
-            Text(card, Strings.ContractGoal(contract), "sub");
+            Text(words, Strings.ContractTitle(contract), "h2 quest-title");
+            var chips = RewardChips(main, contract.RewardCredits, 0, contract.RewardData);
 
-            var row = Add(card, "row");
-            var barHost = Add(row, "grow");
-            Bar(barHost, "bar-gold", () => { var p = contract.Progress(G); return p[1] <= 0 ? 1f : (float)Math.Min(p[0], p[1]) / p[1]; });
-            var count = Text(row, "", "sub");
-            count.style.marginLeft = 14;
-            Live(count, () => { var p = contract.Progress(G); return Strings.F("hud.common.of_cap", Math.Min(p[0], p[1]), p[1]); });
+            var claim = Btn(main, "contract-claim", Strings.T("hud.contract.claim"), "btn-gold btn-small quest-claim", () =>
+            {
+                if (_app.Run(G.ClaimContract(Now), Sfx.Reward) && !Still) HudMotion.Flare(_resbar, HudSkin.Gold);
+            });
+            var bar = Bar(pill, "bar-gold", () => { var p = contract.Progress(G); return p[1] <= 0 ? 1f : (float)Math.Min(p[0], p[1]) / p[1]; });
+            bar.AddToClassList("quest-bar");
 
-            var claim = Btn(card, "contract-claim", Strings.T("hud.contract.claim"), "btn-gold", () => _app.Run(G.ClaimContract(Now), Sfx.Reward));
+            if (_contractOpen)
+            {
+                var more = Add(pill, "quest-more");
+                Text(more, Strings.ContractGoal(contract), "sub");
+                var row = Add(more, "row");
+                Text(row, Strings.F("hud.contract.reward", Cost(contract.RewardCredits, 0, contract.RewardData)), "sub gold grow");
+                var count = Text(row, "", "sub");
+                count.style.marginLeft = 14;
+                Live(count, () => { var p = contract.Progress(G); return Strings.F("hud.common.of_cap", Math.Min(p[0], p[1]), p[1]); });
+            }
+
+            bool shown = false, first = true;
             _live.Add(() =>
             {
-                var show = G.ContractReady() ? DisplayStyle.Flex : DisplayStyle.None;
-                if (claim.style.display != show) claim.style.display = show;
+                bool ready = G.ContractReady();
+                if (!first && ready == shown) return;
+                first = false;
+                shown = ready;
+                claim.style.display = ready ? DisplayStyle.Flex : DisplayStyle.None;
+                chips.style.display = ready ? DisplayStyle.None : DisplayStyle.Flex;
+                pill.EnableInClassList("quest-ready", ready);
+                HudIcons.Set(icon, ready ? IconId.Reward : IconId.Event, HudSkin.Gold, new Color(0.55f, 0.38f, 0.08f, 1f));
+                HudMotion.Shimmer(pill, ready);
             });
         }
 
@@ -441,13 +789,94 @@ namespace LongOrbit.Client
             TabButton(Tab.Command, "command");
         }
 
-        /// <summary>A bottom tab. The element name ("tab-map") is fixed; only the caption is translated.</summary>
+        /// <summary>
+        /// A bottom tab: a 56-unit icon ("tab-icon-map") over its caption. The open tab's icon lifts
+        /// and glows, with the bar under it as well, so it is not told by colour alone. The element
+        /// name ("tab-map") is fixed; only the caption is translated. Its count badge
+        /// ("tab-badge-map") is in the tab only while the count is above 0 (UpdateTabBadges).
+        /// </summary>
         private void TabButton(Tab tab, string id)
         {
-            var b = new Button(() => { AudioDirector.Fx(Sfx.Tap); _app.SetTab(tab); }) { text = Strings.T("hud.tab." + id), name = "tab-" + id };
+            bool on = _app.Tab == tab;
+            var b = new Button(() => { AudioDirector.Fx(Sfx.Tap); _app.SetTab(tab); }) { text = "", name = "tab-" + id };
             b.AddToClassList("tab");
-            if (_app.Tab == tab) b.AddToClassList("tab-on");
+            if (on) b.AddToClassList("tab-on");
+            ApplyFace(b, null);
+            // The open tab's glow: a teal sheen behind its lifted icon (hidden in high contrast, where the bar under it stays).
+            if (on) HudSkin.Decorate(b, SkinPart.GradientTeal, new Color(0.37f, 0.94f, 0.90f, 0.35f));
+            var icon = HudIcons.Make(HudIcons.ForTab(tab), 56f, on ? HudSkin.Teal : HudSkin.TextMid, on ? new Color(0.10f, 0.45f, 0.50f, 1f) : HudSkin.Border);
+            icon.name = "tab-icon-" + id;
+            icon.AddToClassList("tab-icon");
+            b.Add(icon);
+            var caption = new Label(Strings.T("hud.tab." + id));
+            caption.AddToClassList("tab-label");
+            caption.pickingMode = PickingMode.Ignore;
+            b.Add(caption);
+            HudMotion.Pressable(b);
             _tabbar.Add(b);
+
+            var badge = new Label("") { name = "tab-badge-" + id };
+            badge.AddToClassList("tab-badge");
+            badge.pickingMode = PickingMode.Ignore;
+            int slot = (int)tab;
+            _tabButtons[slot] = b;
+            _tabBadges[slot] = badge;
+            _tabCounts[slot] = 0;
+            _badgesAt = 0f;   // counted again on the next frame
+        }
+
+        private readonly Button[] _tabButtons = new Button[5];
+        private readonly Label[] _tabBadges = new Label[5];
+        private readonly int[] _tabCounts = new int[5];
+        private float _badgesAt;
+
+        /// <summary>
+        /// Twice a second: the count badges of the tabs. Fleet counts scouts with results waiting and
+        /// anomaly results ready to choose; Command counts milestones and weekly-event tiers waiting
+        /// to be claimed (once their cards are on the tab). A badge is added to its tab when its count
+        /// goes above 0 and taken out at 0; nothing is allocated while the counts stay the same.
+        /// </summary>
+        private void UpdateTabBadges()
+        {
+            if (Time.unscaledTime < _badgesAt) return;
+            _badgesAt = Time.unscaledTime + 0.5f;
+            int fleet = 0;
+            foreach (var m in G.State.Missions) if (m.State != MissionState.Traveling) fleet++;
+            foreach (var a in G.State.Anomalies) if (a.Status == AnomalyStatus.Ready) fleet++;
+            int command = 0;
+            bool quiet = OpeningQuiet();   // Hud.Mega: the event and empire cards wait for the opening
+            if (!quiet || G.State.MilestonesUnlocked.Count > 0) command += G.CountClaimableMilestones();
+            if (!quiet)
+            {
+                command += EventClaimables(G.CurrentEvent());
+                command += EventClaimables(G.LastEvent());
+            }
+            ShowBadge(Tab.Fleet, fleet);
+            ShowBadge(Tab.Command, command);
+        }
+
+        private static int EventClaimables(WeeklyEventState e)
+        {
+            if (e == null) return 0;
+            int n = 0;
+            for (int tier = 1; tier <= WeeklyEvents.Tiers; tier++) if (Game.EventTierClaimable(e, tier)) n++;
+            return n;
+        }
+
+        private void ShowBadge(Tab tab, int count)
+        {
+            int slot = (int)tab;
+            var badge = _tabBadges[slot];
+            var button = _tabButtons[slot];
+            if (badge == null || button == null || _tabCounts[slot] == count) return;
+            _tabCounts[slot] = count;
+            if (count <= 0)
+            {
+                badge.RemoveFromHierarchy();
+                return;
+            }
+            badge.text = count > 99 ? "99" : count.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            if (badge.parent != button) button.Add(badge);
         }
 
         // ------------------------------------------------------------------ sheets
@@ -456,6 +885,11 @@ namespace LongOrbit.Client
         {
             _sheetHost.Clear();
             _tipBuilt = 0;
+            // What the sheet shows: a different tab or selection plays the entrance (Sheet()).
+            int a = (int)_app.Tab * 4 + (_app.GalaxyOpen ? 1 : 0), b = _app.SelectedStar, c = _app.FocusedBody, d = _app.SelectedAnomaly,
+                e = _app.SelectedBody, f = _app.SelectedSlot;
+            _sheetNew = a != _sheetKey[0] || b != _sheetKey[1] || c != _sheetKey[2] || d != _sheetKey[3] || e != _sheetKey[4] || f != _sheetKey[5];
+            _sheetKey[0] = a; _sheetKey[1] = b; _sheetKey[2] = c; _sheetKey[3] = d; _sheetKey[4] = e; _sheetKey[5] = f;
             switch (_app.Tab)
             {
                 case Tab.Colonies: BuildColonies(Sheet()); break;
@@ -476,16 +910,44 @@ namespace LongOrbit.Client
             }
         }
 
+        private readonly int[] _sheetKey = { -1, -1, -1, -1, -1, -1 };
+        private bool _sheetNew;
+        /// <summary>
+        /// The bottom sheet, kept for the whole run: its frame, scroll view and body stay, and only the
+        /// body's content is rebuilt. It is taken out of the sheet host whenever no sheet is shown
+        /// (the host's child count is how FreeBandPixels and LayoutFits tell).
+        /// </summary>
+        private VisualElement _sheet, _sheetBody;
+        private ScrollView _sheetScroll;
+
         private VisualElement Sheet()
         {
-            var sheet = Add(_sheetHost, "sheet");
-            var scroll = new ScrollView(ScrollViewMode.Vertical);
-            scroll.horizontalScrollerVisibility = ScrollerVisibility.Hidden;
-            scroll.verticalScrollerVisibility = ScrollerVisibility.Hidden;
-            scroll.style.flexShrink = 1;
-            sheet.Add(scroll);
-            BuildTip(scroll.contentContainer);   // Hud.Tips: a briefing note, when one is due here
-            return scroll.contentContainer;
+            if (_sheet == null)
+            {
+                _sheet = new VisualElement();
+                _sheet.AddToClassList("sheet");
+                HudSkin.Decorate(_sheet, SkinPart.Frame, HudSkin.Border);
+                HudSkin.Decorate(_sheet, SkinPart.GradientSurface, new Color(0.47f, 0.59f, 1f, 0.12f));
+                _sheetScroll = new ScrollView(ScrollViewMode.Vertical);
+                _sheetScroll.horizontalScrollerVisibility = ScrollerVisibility.Hidden;
+                _sheetScroll.verticalScrollerVisibility = ScrollerVisibility.Hidden;
+                _sheetScroll.style.flexShrink = 1;
+                _sheet.Add(_sheetScroll);
+                // The body moves on its own for the entrance; the scroll view's content container
+                // carries the scroll offset and is never animated.
+                _sheetBody = new VisualElement();
+                _sheetBody.AddToClassList("sheet-body");
+                _sheetScroll.Add(_sheetBody);
+            }
+            _sheetBody.Clear();
+            _sheetBody.EnableInClassList("details-open", _detailsOpen);
+            // A rebuilt sheet starts at its top, as it always has (cards that want to stay in view scroll to themselves).
+            _sheetScroll.scrollOffset = Vector2.zero;
+            if (_sheet.parent != _sheetHost) _sheetHost.Add(_sheet);
+            if (_sheetNew && !Still) HudMotion.Enter(_sheetBody);
+            _sheetNew = false;
+            BuildTip(_sheetBody);   // Hud.Tips: a briefing note, when one is due here
+            return _sheetBody;
         }
 
         private void BuildMapHint()
@@ -590,7 +1052,7 @@ namespace LongOrbit.Client
                 Text(sheet, Strings.F("hud.star.gate_text", sectorNumber, G.Config.GateCostMultiplier, Format.Duration(G.Config.GateExtraSeconds * 1000L)), "sub");
             else
                 Text(sheet, Strings.T("hud.star.jump_text"), "sub");
-            var jump = Btn(sheet, "act-jump", Strings.F(gate ? "hud.star.gate_button" : "hud.star.jump_button", Cost(credits, alloy, 0), Format.Duration(G.JumpSeconds(index) * 1000L)), "btn-primary",
+            var jump = CostButton(sheet, "act-jump", Strings.T(gate ? "hud.star.gate_title" : "hud.star.jump_title"), credits, alloy, 0, G.JumpSeconds(index) * 1000L, "btn-primary",
                 () => _app.Run(G.StartJump(index, Now), Sfx.Launch));
             var reason = Text(sheet, "", "sub warn");
             _live.Add(() =>
@@ -680,7 +1142,7 @@ namespace LongOrbit.Client
                     Text(sheet, Strings.F("hud.body.max_colonies", G.MaxColonies()), "sub warn");
                 else
                 {
-                    var b = Btn(sheet, "act-outpost", Strings.F("hud.body.establish", Cost(credits, alloy, 0)), "btn-amber", () => _app.Run(G.EstablishOutpost(bodyId, Now)));
+                    var b = CostButton(sheet, "act-outpost", Strings.T("hud.body.establish_title"), credits, alloy, 0, 0, "btn-amber", () => _app.Run(G.EstablishOutpost(bodyId, Now)));
                     EnableWhen(b, () => CanPay(credits, alloy, 0));
                     PayReason(sheet, credits, alloy, 0);
                 }
@@ -794,7 +1256,10 @@ namespace LongOrbit.Client
                 long credits = G.Config.TierCostCredits[colony.Tier + 1], alloy = G.Config.TierCostAlloy[colony.Tier + 1];
                 int nextSlots = Math.Min(G.Config.TierSlots[colony.Tier + 1], G.SiteCount(body));
                 string gain = Strings.T(nextSlots > G.UnlockedSlots(colony) ? "hud.colony.grow_site" : "hud.colony.grow_storage");
-                var up = Option(sheet, "act-tier", Strings.F("hud.colony.grow", WorldView.TierName(colony.Tier + 1), Cost(credits, alloy, 0)), gain, "btn-amber", () => _app.Run(G.UpgradeTier(colonyId, Now)));
+                var up = Option(sheet, "act-tier", IconId.Colony, Strings.F("hud.colony.grow_title", WorldView.TierName(colony.Tier + 1)), credits, alloy, 0, 0, gain, null, "btn-amber", () =>
+                {
+                    if (_app.Run(G.UpgradeTier(colonyId, Now)) && !Still) HudMotion.Flare(_resbar, HudSkin.Teal);
+                });
                 EnableWhen(up, () => CanPay(credits, alloy, 0));
                 PayReason(sheet, credits, alloy, 0);
             }
@@ -835,6 +1300,7 @@ namespace LongOrbit.Client
             if (f == null)
             {
                 Text(sheet, Strings.F(orbital ? "hud.slot.platform" : "hud.slot.choose", slot + 1), "h2");
+                DetailsToggle(sheet);   // each choice's longer description, on demand
                 var prices = new List<long>();   // credits, alloy of each priced choice, for the reason line
                 var missing = OpeningKindsMissing(colony, orbital);
                 bool reserve = missing.Count > 0 && FreeSites(colony) <= missing.Count;
@@ -845,7 +1311,10 @@ namespace LongOrbit.Client
                     var def = G.Config.Facilities[type];
                     long credits = G.FacilityCostCredits(def, 1), alloy = G.Config.CostAlloy(def, 1);
                     string name = Strings.FacilityName(type);
-                    string detail = Strings.F("hud.slot.option_detail", Strings.FacilityBlurb(type), FacilityStat(type, 1, body), PowerNeed(type, 1, body));
+                    // One line of figures; the description waits behind the Details button.
+                    string detail = Strings.F("hud.stat.line", FacilityStat(type, 1, body), PowerNeed(type, 1, body));
+                    string blurb = Strings.FacilityBlurb(type);
+                    long ms = G.BuildMs(def, 1);
                     var kind = type;
                     if (G.FacilityAllowed(colony, type) != Err.Ok) { UnavailableOption(sheet, type); continue; }
                     if (!G.IsFacilityUnlocked(type))
@@ -853,20 +1322,20 @@ namespace LongOrbit.Client
                         // Opening guard: only the two starter facilities until the first contracts are done.
                         // The opening guard lifts when the contract before StarterOnlyUntilContract ("Power Up") is claimed.
                         string unlockedBy = Strings.ContractTitle(G.Config.Contracts[Math.Max(0, Math.Min(G.Config.StarterOnlyUntilContract, G.Config.Contracts.Count) - 1)]);
-                        var locked = Option(sheet, "build-" + type, Strings.F("hud.slot.option_locked", name),
-                            Strings.F("hud.slot.option_locked_detail", unlockedBy, Strings.FacilityWithArticle(FacilityType.Generator), Strings.FacilityWithArticle(FacilityType.Extractor)), "btn-ghost", () => { });
+                        var locked = Option(sheet, "build-" + type, FacilityIcon(type), Strings.F("hud.slot.option_locked", name), 0, 0, 0, 0,
+                            Strings.F("hud.slot.option_locked_detail", unlockedBy, Strings.FacilityWithArticle(FacilityType.Generator), Strings.FacilityWithArticle(FacilityType.Extractor)), blurb, "btn-ghost", () => { });
                         locked.SetEnabled(false);
                         continue;
                     }
                     if (reserve && !missing.Contains(type))
                     {
                         // The opening's contracts still need this site for a building no colony has yet.
-                        var kept = Option(sheet, "build-" + type, Strings.F("hud.slot.option", name, Cost(credits, alloy, 0), Format.Duration(G.BuildMs(def, 1))), detail, "btn-ghost", () => { });
+                        var kept = Option(sheet, "build-" + type, FacilityIcon(type), name, credits, alloy, 0, ms, detail, blurb, "btn-ghost", () => { });
                         kept.SetEnabled(false);
                         held = true;
                         continue;
                     }
-                    var b = Option(sheet, "build-" + type, Strings.F("hud.slot.option", name, Cost(credits, alloy, 0), Format.Duration(G.BuildMs(def, 1))), detail,
+                    var b = Option(sheet, "build-" + type, FacilityIcon(type), name, credits, alloy, 0, ms, detail, blurb,
                         type == suggested ? "btn-primary" : "", () => _app.Run(G.Build(colonyId, slot, kind, Now)));
                     EnableWhen(b, () => CanPay(credits, alloy, 0));
                     prices.Add(credits);
@@ -903,7 +1372,7 @@ namespace LongOrbit.Client
             {
                 int target = f.Level + 1;
                 long credits = G.FacilityCostCredits(fdef, target), alloy = G.Config.CostAlloy(fdef, target);
-                var up = Btn(sheet, "act-upgrade", Strings.F("hud.slot.upgrade", Cost(credits, alloy, 0), Format.Duration(G.BuildMs(fdef, target))), "btn-amber", () => _app.Run(G.Upgrade(colonyId, slot, Now)));
+                var up = CostButton(sheet, "act-upgrade", Strings.F("hud.slot.upgrade_title", target), credits, alloy, 0, G.BuildMs(fdef, target), "btn-amber", () => _app.Run(G.Upgrade(colonyId, slot, Now)));
                 EnableWhen(up, () => CanPay(credits, alloy, 0));
                 PayReason(sheet, credits, alloy, 0);
             }
@@ -967,19 +1436,39 @@ namespace LongOrbit.Client
             {
                 int colonyId = colony.Id, bodyId = colony.BodyId;
                 var body = G.FindBody(bodyId);
-                var card = Add(sheet, "inner");
-                var head = Add(card, "row");
-                var left = Add(head, "row-left grow");
-                Text(left, G.BodyName(bodyId), "h2");
-                Text(left, WorldView.TierName(colony.Tier), "chip");
-                if (colony.Focus != Focus.None) Text(left, Strings.T(FocusKey(colony.Focus)), "chip");
-                Btn(head, "colony-open-" + colonyId, Strings.T("hud.colonies.open"), "btn-primary btn-small btn-inline", () => _app.FocusBody(bodyId));
-                Text(card, Strings.F("hud.colonies.where", WorldView.TypeName(body.Type), G.SystemName(WorldGenerator.SystemOf(bodyId))), "sub");
-                var stock = Text(card, "", "body");
+                // The whole card is the button ("colony-open-ID"): a type icon, the facts, and a chevron.
+                var card = Btn(sheet, "colony-open-" + colonyId, "", "colony-card", () => _app.FocusBody(bodyId));
+                var glyph = HudIcons.Make(colony.Tier > 1 ? IconId.Colony : IconId.Outpost, 56f, HudSkin.Teal, HudSkin.TextMid);
+                glyph.AddToClassList("colony-icon");
+                card.Add(glyph);
+                var col = Add(card, "colony-col");
+                var head = Add(col, "row-left");
+                Text(head, G.BodyName(bodyId), "h2");
+                Text(head, WorldView.TierName(colony.Tier), "chip");
+                if (colony.Focus != Focus.None) Text(head, Strings.T(FocusKey(colony.Focus)), "chip");
+                Text(col, Strings.F("hud.colonies.where", WorldView.TypeName(body.Type), G.SystemName(WorldGenerator.SystemOf(bodyId))), "sub");
+                var stock = Text(col, "", "body");
                 Live(stock, () => Strings.F("hud.colonies.stock", Format.Amount(colony.Inv.Ore, Res.Ore), Format.Amount(G.LocCap(colonyId, Res.Ore), Res.Ore),
                                             Format.Amount(colony.Inv.Alloy, Res.Alloy), Format.Amount(G.LocCap(colonyId, Res.Alloy), Res.Alloy)));
-                var status = Text(card, "", "sub");
+                var status = Text(col, "", "sub");
                 Live(status, () => ColonyStatus(colonyId));
+                var chevron = HudIcons.Make(IconId.Chevron, 36f, HudSkin.TextMid, HudSkin.Border);
+                chevron.AddToClassList("colony-chevron");
+                card.Add(chevron);
+            }
+        }
+
+        /// <summary>The icon of a facility in the build menu.</summary>
+        private static IconId FacilityIcon(FacilityType type)
+        {
+            switch (type)
+            {
+                case FacilityType.Generator: return IconId.Power;
+                case FacilityType.Extractor: return IconId.Ore;
+                case FacilityType.Refinery: return IconId.Alloy;
+                case FacilityType.Laboratory: return IconId.Data;
+                case FacilityType.Harvester: return IconId.Credits;
+                default: return IconId.Station;
             }
         }
 
@@ -1089,7 +1578,7 @@ namespace LongOrbit.Client
                     if (ship.Level < G.Config.HaulerMaxLevel)
                     {
                         long credits = G.Config.HaulerUpgradeCredits(ship.Level + 1), alloy = G.Config.HaulerUpgradeAlloy(ship.Level + 1);
-                        var up = Btn(buttons, "hauler-upgrade-" + haulerNumber, Strings.F("hud.fleet.upgrade", Cost(credits, alloy, 0)), "btn-amber btn-small btn-flex", () => _app.Run(G.UpgradeHauler(shipId, Now)));
+                        var up = CostButton(buttons, "hauler-upgrade-" + haulerNumber, Strings.F("hud.fleet.upgrade_title", ship.Level + 1), credits, alloy, 0, 0, "btn-amber btn-small btn-flex", () => _app.Run(G.UpgradeHauler(shipId, Now)));
                         EnableWhen(up, () => HasColony() && CanPay(credits, alloy, 0));
                         PayReason(card, credits, alloy, 0);
                     }
@@ -1100,7 +1589,7 @@ namespace LongOrbit.Client
             if (scouts < G.MaxScouts())
             {
                 long credits = G.ScoutBuyCredits(), alloy = G.ScoutBuyAlloy();
-                var buyScout = Btn(sheet, "scout-buy", Strings.F("hud.fleet.buy_scout", Cost(credits, alloy, 0)), "btn-amber", () => _app.Run(G.BuyScout(Now)));
+                var buyScout = CostButton(sheet, "scout-buy", Strings.T("hud.fleet.buy_scout_title"), credits, alloy, 0, 0, "btn-amber", () => _app.Run(G.BuyScout(Now)));
                 EnableWhen(buyScout, () => HasColony() && CanPay(credits, alloy, 0));
                 PayReason(sheet, credits, alloy, 0);
             }
@@ -1109,7 +1598,7 @@ namespace LongOrbit.Client
             if (owned < G.MaxHaulers())
             {
                 long credits = G.Config.HaulerBuyCredits(owned), alloy = G.Config.HaulerBuyAlloy(owned);
-                var buy = Btn(sheet, "hauler-buy", Strings.F("hud.fleet.buy_hauler", Cost(credits, alloy, 0)), "btn-amber", () => _app.Run(G.BuyHauler(Now)));
+                var buy = CostButton(sheet, "hauler-buy", Strings.T("hud.fleet.buy_hauler_title"), credits, alloy, 0, 0, "btn-amber", () => _app.Run(G.BuyHauler(Now)));
                 EnableWhen(buy, () => HasColony() && CanPay(credits, alloy, 0));
                 PayReason(sheet, credits, alloy, 0);
             }
@@ -1185,9 +1674,21 @@ namespace LongOrbit.Client
             int id = def.Id;
             var card = Add(sheet, "inner");
             var head = Add(card, "row");
-            Text(head, Strings.ResearchName(id), "h2");
-            if (state.Status == ResearchStatus.Done) Text(head, Strings.T("hud.research.done"), "sub good");
-            else Text(head, Strings.F("hud.research.cost", Cost(0, def.CostAlloy, def.CostData), Format.Duration(def.Seconds * 1000L)), "sub");
+            Text(head, Strings.ResearchName(id), "h2 grow");
+            if (state.Status == ResearchStatus.Done)
+            {
+                var done = Add(head, "row-left");
+                var check = HudIcons.Make(IconId.Check, 30f, HudSkin.Teal, HudSkin.TextMid);
+                check.AddToClassList("row-icon");
+                done.Add(check);
+                Text(done, Strings.T("hud.research.done"), "sub good");
+            }
+            else
+            {
+                // Price and time as chips; the price chips turn red while it cannot be paid.
+                var chips = state.Status == ResearchStatus.NotStarted ? CostChips(card, 0, def.CostAlloy, def.CostData) : PlainChips(card, 0, def.CostAlloy, def.CostData);
+                TimeChip(chips, def.Seconds * 1000L);
+            }
             Text(card, Strings.ResearchBlurb(id), "sub");
 
             if (state.Status == ResearchStatus.InProgress)
@@ -1317,9 +1818,10 @@ namespace LongOrbit.Client
             foreach (string line in StationGains(level, target)) Text(card, line, "sub good");
 
             long credits = G.Config.StationUpgradeCredits(target), alloy = G.Config.StationUpgradeAlloy(target);
-            string label = G.StationUpgrading() ? Strings.T("hud.station.under_way")
-                : Strings.F("hud.station.upgrade", target, Cost(credits, alloy, 0), Format.Duration(G.StationUpgradeMs(target)));
-            var up = Btn(card, "act-station-upgrade", label, "btn-amber", () => _app.Run(G.UpgradeStation(Now)));
+            var up = G.StationUpgrading()
+                ? Btn(card, "act-station-upgrade", Strings.T("hud.station.under_way"), "btn-amber", () => _app.Run(G.UpgradeStation(Now)))
+                : CostButton(card, "act-station-upgrade", Strings.F("hud.station.upgrade_title", target), credits, alloy, 0, G.StationUpgradeMs(target), "btn-amber",
+                    () => _app.Run(G.UpgradeStation(Now)));
             EnableWhen(up, () => !G.StationUpgrading() && CanPay(credits, alloy, 0));
             ReasonLine(card, () => G.StationUpgrading() ? "" : NeedText(credits, alloy, 0));
         }
@@ -1457,15 +1959,24 @@ namespace LongOrbit.Client
             var bg = Add(_modalHost, "modal-bg");
             PadSafe(bg, 0f);
             var modal = Add(bg, "modal");
+            ShadowUnder(bg, modal, 28f);
+            // Add framed it; a warm sheen under the frame, for a summary of what was earned.
+            HudSkin.Decorate(modal, SkinPart.GradientGold, new Color(1f, 0.84f, 0.42f, 0.10f));
+            // The entrance and the count-up play once, when the summary first opens; a rebuild while
+            // it is open (a job finishing) shows it as it is.
+            bool first = !ReferenceEquals(_awayShown, report);
+            _awayShown = report;
+            if (first && !Still) HudMotion.Enter(modal);
+            bool countUp = first && !Still;
             Text(modal, Strings.T("hud.away.eyebrow"), "eyebrow");
             Text(modal, Strings.F("hud.away.title", Format.Duration(report.ElapsedMs)), "h1");
             Text(modal, Strings.T("hud.away.text"), "sub");
 
             var stats = Add(modal, "inner");
-            StatRow(stats, Strings.T("hud.away.credits"), Strings.F("hud.common.plus", Format.Amount(report.CreditsEarned, Res.Credits)), "gold");
-            StatRow(stats, Strings.T("hud.away.ore"), Strings.F("hud.common.plus", Format.Amount(report.OreExtracted, Res.Ore)));
-            StatRow(stats, Strings.T("hud.away.alloy"), Strings.F("hud.common.plus", Format.Amount(report.AlloyProduced, Res.Alloy)));
-            StatRow(stats, Strings.T("hud.away.data"), Strings.F("hud.common.plus", Format.Amount(report.DataProduced, Res.Data)));
+            AwayRow(stats, Res.Credits, Strings.T("hud.away.credits"), report.CreditsEarned, "gold", countUp);
+            AwayRow(stats, Res.Ore, Strings.T("hud.away.ore"), report.OreExtracted, null, countUp);
+            AwayRow(stats, Res.Alloy, Strings.T("hud.away.alloy"), report.AlloyProduced, null, countUp);
+            AwayRow(stats, Res.Data, Strings.T("hud.away.data"), report.DataProduced, null, countUp);
 
             if (report.Completed.Count > 0)
             {
@@ -1493,11 +2004,43 @@ namespace LongOrbit.Client
             });
         }
 
+        /// <summary>The welcome-back report last shown, so its entrance and count-up play only once.</summary>
+        private SettleReport _awayShown;
+
+        /// <summary>
+        /// A welcome-back row: the resource's icon, what it is, and "+amount" counting up from 0 when
+        /// <paramref name="countUp"/> (it snaps with Reduced motion).
+        /// </summary>
+        private void AwayRow(VisualElement parent, Res res, string name, long amount, string valueClass, bool countUp)
+        {
+            var row = Add(parent, "stat-row away-row");
+            Color a, b;
+            ResColors(res, out a, out b);
+            var icon = HudIcons.Make(HudIcons.ForRes(res), 40f, a, b);
+            icon.AddToClassList("row-icon");
+            row.Add(icon);
+            Text(row, name, "sub grow");
+            var value = Text(row, Strings.F("hud.common.plus", Format.Amount(amount, res)), "body away-val " + valueClass);
+            if (!countUp) return;
+            bool started = false;
+            _live.Add(HudMotion.Roll(value, () =>
+            {
+                // 0 on the first frame, then the amount: the value rolls up over HudMotion.RollSeconds.
+                if (started) return amount;
+                started = true;
+                return 0L;
+            }, v => Strings.F("hud.common.plus", Format.Amount(v, res))));
+        }
+
         // ------------------------------------------------------------------ world labels
+
+        /// <summary>The labels on screen this frame, reused every frame (the solver allocates nothing).</summary>
+        private readonly List<LabelView> _labelOrder = new List<LabelView>(48);
 
         private void UpdateLabels()
         {
             foreach (var kv in _labels) kv.Value.Used = false;
+            _labelOrder.Clear();
             var cam = _app.Cam;
             if (_root.panel != null)
             {
@@ -1508,20 +2051,27 @@ namespace LongOrbit.Client
                     LabelView view;
                     if (!_labels.TryGetValue(wl.Id, out view))
                     {
-                        view = new LabelView { Root = Add(_labelLayer, "wl") };
+                        // A name plate: a status pictogram, then the name over its status line.
+                        view = new LabelView { Root = Add(_labelLayer, "wl wl-plate") };
                         view.Root.pickingMode = PickingMode.Ignore;
-                        view.Title = Text(view.Root, "", "wl-title");
-                        view.Sub = Text(view.Root, "", "wl-sub");
+                        view.Icon = HudIcons.Make(IconId.Alert, 28f, HudSkin.Gold, HudSkin.Surface0);
+                        view.Icon.AddToClassList("wl-icon");
+                        view.Root.Add(view.Icon);
+                        var col = Add(view.Root, "wl-col");
+                        col.pickingMode = PickingMode.Ignore;
+                        view.Title = Text(col, "", "wl-title");
+                        view.Sub = Text(col, "", "wl-sub");
                         _labels[wl.Id] = view;
                     }
                     view.Used = true;
                     Vector2 p = RuntimePanelUtils.CameraTransformWorldToPanel(_root.panel, wl.World, cam);
-                    view.Root.style.left = p.x;
-                    view.Root.style.top = p.y - wl.Lift;
+                    view.AnchorX = p.x;
+                    view.AnchorY = p.y - wl.Lift;
                     string sub = wl.Sub ?? "";
                     int tone = wl.Tone;
                     GuideLabel(wl.Id, ref sub, ref tone);
                     ShowLabel(view, wl.Title ?? "", sub, tone);   // texts, status mark and tone colour
+                    _labelOrder.Add(view);
                 }
             }
             foreach (var kv in _labels)
@@ -1529,6 +2079,93 @@ namespace LongOrbit.Client
                 var show = kv.Value.Used ? DisplayStyle.Flex : DisplayStyle.None;
                 if (kv.Value.Root.style.display != show) kv.Value.Root.style.display = show;
             }
+            PlaceLabels();
+        }
+
+        /// <summary>
+        /// The label solver, once a frame with no allocation. Plates are placed from the lowest on
+        /// screen up; one that would overlap a plate already placed is pushed up above it. Each is
+        /// kept inside the screen's width and below the top area, and hidden (not removed) when its
+        /// anchor lies under the top area or the bottom sheet, so a name never shows through a panel.
+        /// Sizes are last frame's layout; a new plate is placed by its anchor until it has one.
+        /// </summary>
+        private void PlaceLabels()
+        {
+            int n = _labelOrder.Count;
+            if (n == 0) return;
+            // Lowest anchor first (insertion sort: a handful of labels, no comparer allocation).
+            for (int i = 1; i < n; i++)
+            {
+                var v = _labelOrder[i];
+                int j = i - 1;
+                while (j >= 0 && _labelOrder[j].AnchorY < v.AnchorY) { _labelOrder[j + 1] = _labelOrder[j]; j--; }
+                _labelOrder[j + 1] = v;
+            }
+            float width = _root.resolvedStyle.width;
+            if (float.IsNaN(width) || width <= 0f) width = 1080f;
+            float bandTop, bandBottom;
+            FreeBandPanel(out bandTop, out bandBottom);
+            const float gap = 4f, edge = 8f;
+            for (int i = 0; i < n; i++)
+            {
+                var v = _labelOrder[i];
+                Rect r = v.Root.layout;
+                float w = float.IsNaN(r.width) ? 0f : r.width, h = float.IsNaN(r.height) ? 0f : r.height;
+                float x = v.AnchorX, y = v.AnchorY;
+                // A world beside the screen is not pinned to its edge: its plate is hidden.
+                bool beside = v.AnchorX < 0f || v.AnchorX > width;
+                if (w > 0f && !beside) x = Mathf.Clamp(x, Mathf.Min(edge + w * 0.5f, width * 0.5f), Mathf.Max(width - edge - w * 0.5f, width * 0.5f));
+                // Push up past every plate already placed that this one would overlap.
+                for (int pass = 0; pass < 4 && w > 0f && !beside; pass++)
+                {
+                    bool moved = false;
+                    for (int j = 0; j < i; j++)
+                    {
+                        var u = _labelOrder[j];
+                        if (!u.Placed) continue;
+                        bool across = Mathf.Abs(x - u.X) < (w + u.W) * 0.5f + gap;
+                        bool down = y > u.Y - u.H - gap && y - h < u.Y + gap;
+                        if (!across || !down) continue;
+                        y = u.Y - u.H - gap;
+                        moved = true;
+                    }
+                    if (!moved) break;
+                }
+                // Never above the top area; hidden when the anchor is under the top area or the sheet.
+                if (y - h < bandTop) y = bandTop + h;
+                bool hidden = beside || v.AnchorY < bandTop || v.AnchorY > bandBottom || y > bandBottom;
+                v.X = x; v.Y = y; v.W = w; v.H = h;
+                v.Placed = !hidden;
+                if (v.Root.style.left.value.value != x) v.Root.style.left = x;
+                if (v.Root.style.top.value.value != y) v.Root.style.top = y;
+                if (v.Hidden != hidden)
+                {
+                    v.Hidden = hidden;
+                    v.Root.style.visibility = hidden ? Visibility.Hidden : Visibility.Visible;
+                }
+            }
+        }
+
+        /// <summary>
+        /// The free band (FreeBandPixels) in panel units, for the labels: from the bottom of the top
+        /// area to the top of the sheet (or tab bar). The whole HUD while the introduction hides the
+        /// top area and the tab bar, or before there is a layout.
+        /// </summary>
+        private void FreeBandPanel(out float top, out float bottom)
+        {
+            Rect root = _root.worldBound;
+            top = root.yMin;
+            bottom = root.yMax;
+            if (float.IsNaN(root.height) || root.height <= 1f || _root.ClassListContains("intro-on")) { top = 0f; bottom = float.MaxValue; return; }
+            float topEnd = _contractHost.worldBound.yMax;
+            if (_guideHint != null && _guideHint.resolvedStyle.display != DisplayStyle.None) topEnd = Mathf.Max(topEnd, _guideHint.worldBound.yMax);
+            if (_toastHost.childCount > 0) topEnd = Mathf.Max(topEnd, _toastHost.worldBound.yMax);
+            Rect sheet = _sheetHost.worldBound;
+            bool sheetShown = _sheetHost.childCount > 0 && sheet.height > 1f;
+            float end = sheetShown ? sheet.yMin : _tabbar.worldBound.yMin;
+            if (float.IsNaN(topEnd) || float.IsNaN(end) || end <= topEnd) { top = 0f; bottom = float.MaxValue; return; }
+            top = topEnd;
+            bottom = end;
         }
 
         private static void SetTone(Label label, int tone)

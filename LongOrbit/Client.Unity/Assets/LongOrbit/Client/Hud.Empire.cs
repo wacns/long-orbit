@@ -85,9 +85,12 @@ namespace LongOrbit.Client
             Text(left, Strings.T("hud.empire.tier." + def.Tier), "chip");
             Btn(head, "milestone-claim-" + id, Strings.T("hud.empire.claim"), "btn-gold btn-small btn-inline", () =>
             {
-                if (_app.Run(G.ClaimMilestone(id, Now), Sfx.Reward)) _empireBackInView = true;
+                if (!_app.Run(G.ClaimMilestone(id, Now), Sfx.Reward)) return;
+                _empireBackInView = true;
+                if (!Still) HudMotion.Flare(_resbar, HudSkin.Gold);
             });
-            Text(item, Strings.F("hud.empire.claim_detail", Strings.MilestoneGoal(def), Cost(def.RewardCredits, 0, def.RewardData)), "sub gold");
+            Text(item, Strings.MilestoneGoal(def), "sub");
+            RewardChips(item, def.RewardCredits, 0, def.RewardData);
         }
 
         /// <summary>A milestone still ahead: name, goal, "12 / 25" and a bar, kept current every frame.</summary>

@@ -53,7 +53,7 @@ namespace LongOrbit.Client
                 Text(sheet, Strings.F("hud.body.max_colonies", G.MaxColonies()), "sub warn");
                 return;
             }
-            var b = Btn(sheet, "act-outpost", Strings.F("hud.body.establish_orbital", Cost(credits, alloy, 0)), "btn-amber", () => _app.Run(G.EstablishOutpost(bodyId, Now)));
+            var b = CostButton(sheet, "act-outpost", Strings.T("hud.body.establish_orbital_title"), credits, alloy, 0, 0, "btn-amber", () => _app.Run(G.EstablishOutpost(bodyId, Now)));
             EnableWhen(b, () => CanPay(credits, alloy, 0));
             PayReason(sheet, credits, alloy, 0);
         }
@@ -88,7 +88,7 @@ namespace LongOrbit.Client
             string reason = type == FacilityType.Extractor
                 ? Strings.F("hud.slot.no_extractor_orbital", Strings.FacilityWithArticle(FacilityType.Harvester))
                 : Format.ErrorText(Err.NotAllowed);
-            var option = Option(sheet, "build-" + type, Strings.F("hud.slot.option_unavailable", Strings.FacilityName(type)), reason, "btn-ghost", () => { });
+            var option = Option(sheet, "build-" + type, FacilityIcon(type), Strings.F("hud.slot.option_unavailable", Strings.FacilityName(type)), 0, 0, 0, 0, reason, Strings.FacilityBlurb(type), "btn-ghost", () => { });
             option.SetEnabled(false);
         }
     }

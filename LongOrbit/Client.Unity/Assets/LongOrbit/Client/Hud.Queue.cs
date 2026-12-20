@@ -59,7 +59,10 @@ namespace LongOrbit.Client
                 Live(when, () => Strings.F(Settings.StatusMarkers ? "hud.queue.when_marked" : "hud.queue.when",
                     Format.Duration(System.Math.Max(0, start - Now)), Format.Duration(System.Math.Max(0, end - Now))));
             }
-            Text(row, Strings.F("hud.queue.paid", Cost(item.Credits, item.Alloy, item.Data)), "sub");
+            // What was paid, as chips (already paid, so never red).
+            var paid = Add(row, "row-left");
+            Text(paid, Strings.T("hud.queue.paid_title"), "sub");
+            PlainChips(paid, item.Credits, item.Alloy, item.Data);
             int id = item.Id;
             Btn(row, "queue-cancel-" + p.Position, Strings.T("hud.queue.cancel"), "btn-ghost btn-small", () => CancelQueued(id));
         }

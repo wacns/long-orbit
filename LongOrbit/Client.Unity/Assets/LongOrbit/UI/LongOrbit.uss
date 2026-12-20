@@ -1,5 +1,15 @@
 /* Long Orbit HUD. Sizes are for a 1080-wide portrait reference; the panel scales with screen width.
-   Palette follows the spec: deep indigo space, cyan/teal for science, amber for industry, gold for rewards. */
+
+   Dark holographic glass: near-opaque tinted indigo panels (the project renders in linear colour,
+   where translucent white overlays turn into flat grey, so fills are tinted and nearly opaque).
+     surface-0 rgba(8, 11, 32, 0.94)    the resource bar, sheet, tab bar, cards on the 3D view
+     surface-1 rgba(20, 26, 68, 0.92)   cards inside a sheet or overlay
+     surface-2 rgba(30, 38, 92, 0.92)   raised items: nested cards, plain buttons
+     border    rgba(120, 150, 255, 0.35)
+   One colour per meaning: teal = act, gold = reward only, amber (and red) with an icon = a problem.
+   Type scale: display 56, h1 42, h2 32, body 28, caption 24, micro 20; eyebrows are tracked capitals.
+   The frames, sheens, bar fills and glows are generated textures put on by HudSkin.Decorate (the
+   .skin classes); high contrast hides them all and draws opaque panels with 3-unit borders. */
 
 .root {
     flex-grow: 1;
@@ -20,21 +30,45 @@
     flex-grow: 1;
 }
 
-/* ---------- resource bar */
+/* ---------- generated panel textures (HudSkin.Decorate) */
+
+.skin {
+    position: absolute;
+    left: 0; top: 0; right: 0; bottom: 0;
+}
+
+.skin-frame { position: absolute; }
+.skin-gradientsurface { position: absolute; }
+.skin-gradientteal { position: absolute; }
+.skin-gradientgold { position: absolute; }
+.skin-barfill { border-radius: 9px; }
+.skin-bartip { left: auto; right: -12px; width: 24px; }
+.skin-shadow { left: -18px; top: -10px; right: -18px; bottom: -26px; }
+.skin-shimmer { position: absolute; }
+.skin-flare { position: absolute; }
+
+.icon {
+    flex-shrink: 0;
+}
+
+/* ---------- resource bar: icon, then the value in pure white over its caption, right-aligned
+   in a box a quarter of the bar wide (a changing number never moves the others) */
 
 .resbar {
     flex-direction: row;
     justify-content: space-between;
-    background-color: rgba(12, 16, 44, 0.86);
-    border-radius: 28px;
+    background-color: rgba(8, 11, 32, 0.94);
+    border-radius: 14px;
     padding: 14px 22px;
     border-width: 2px;
-    border-color: rgba(130, 150, 255, 0.22);
+    border-color: rgba(120, 150, 255, 0.35);
 }
 
 .res {
     flex-direction: row;
     align-items: center;
+    flex-grow: 1;
+    flex-basis: 0;
 }
 
 .res-dot {
@@ -44,31 +78,44 @@
     margin-right: 10px;
 }
 
+.res-icon {
+    margin-right: 8px;
+}
+
 .res-col {
     flex-direction: column;
+    flex-grow: 1;
+    flex-shrink: 1;
+    align-items: flex-end;
+    margin-right: 12px;
 }
 
 .res-val {
     font-size: 32px;
     -unity-font-style: bold;
+    color: rgb(255, 255, 255);
+    -unity-text-align: middle-right;
+    white-space: nowrap;
     margin: 0; padding: 0;
 }
 
 .res-cap {
     font-size: 20px;
     color: rgb(154, 163, 214);
+    -unity-text-align: middle-right;
+    letter-spacing: 1px;
     margin: 0; padding: 0;
 }
 
 /* ---------- cards and sheets */
 
 .card {
-    background-color: rgba(12, 16, 44, 0.88);
-    border-radius: 26px;
+    background-color: rgba(8, 11, 32, 0.94);
+    border-radius: 14px;
     padding: 18px 22px;
     margin-top: 14px;
     border-width: 2px;
-    border-color: rgba(130, 150, 255, 0.22);
+    border-color: rgba(120, 150, 255, 0.35);
 }
 
 .card-gold {
@@ -76,40 +123,54 @@
 }
 
 .inner {
-    background-color: rgba(255, 255, 255, 0.05);
-    border-radius: 22px;
+    background-color: rgba(20, 26, 68, 0.92);
+    border-radius: 10px;
     padding: 16px 20px;
     margin-top: 12px;
+    border-width: 1px;
+    border-color: rgba(120, 150, 255, 0.22);
 }
 
+/* A card inside a card is one step lighter. */
+.inner .inner { background-color: rgba(30, 38, 92, 0.92); }
+
 .sheet {
-    background-color: rgba(10, 13, 38, 0.96);
-    border-top-left-radius: 34px;
-    border-top-right-radius: 34px;
+    background-color: rgba(8, 11, 32, 0.96);
+    border-top-left-radius: 22px;
+    border-top-right-radius: 22px;
     padding: 22px 24px 10px 24px;
     border-top-width: 2px;
-    border-color: rgba(130, 150, 255, 0.28);
+    border-color: rgba(120, 150, 255, 0.45);
     flex-shrink: 1;
+}
+
+.sheet-body {
+    flex-shrink: 0;
 }
 
 .hint {
     align-self: center;
-    background-color: rgba(12, 16, 44, 0.8);
-    border-radius: 24px;
+    background-color: rgba(8, 11, 32, 0.90);
+    border-radius: 20px;
+    border-width: 1px;
+    border-color: rgba(120, 150, 255, 0.30);
     padding: 12px 24px;
     margin-bottom: 16px;
-    color: rgb(154, 163, 214);
-    font-size: 26px;
+    color: rgb(170, 178, 226);
+    font-size: 24px;
 }
 
-.h1 { font-size: 42px; -unity-font-style: bold; margin: 0; padding: 0; }
-.h2 { font-size: 32px; -unity-font-style: bold; margin: 0; padding: 0; }
+.h1 { font-size: 42px; -unity-font-style: bold; color: rgb(255, 255, 255); margin: 0; padding: 0; }
+.h2 { font-size: 32px; -unity-font-style: bold; color: rgb(244, 246, 255); margin: 0; padding: 0; }
 .body { font-size: 28px; white-space: normal; margin: 0; padding: 0; }
-.sub { font-size: 25px; color: rgb(154, 163, 214); white-space: normal; margin: 0; padding: 0; }
-.eyebrow { font-size: 21px; color: rgb(255, 214, 107); -unity-font-style: bold; letter-spacing: 3px; margin: 0; padding: 0; }
+.sub { font-size: 24px; color: rgb(160, 170, 222); white-space: normal; margin: 0; padding: 0; }
+.eyebrow { font-size: 20px; color: rgb(150, 176, 255); -unity-font-style: bold; letter-spacing: 4px; margin: 0; padding: 0; }
 .good { color: rgb(95, 240, 230); }
 .warn { color: rgb(255, 182, 64); }
 .gold { color: rgb(255, 214, 107); }
+
+/* Gold is for rewards: the contract and the welcome-back summary keep gold eyebrows. */
+.card-gold .eyebrow, .quest-pill .eyebrow { color: rgb(255, 214, 107); }
 
 .row {
     flex-direction: row;
@@ -123,21 +184,31 @@
     flex-wrap: wrap;
 }
 
+.row-icon {
+    margin-right: 12px;
+}
+
 .grow { flex-grow: 1; flex-shrink: 1; }
 
 .chip {
     font-size: 22px;
-    padding: 4px 16px;
-    border-radius: 16px;
-    background-color: rgba(255, 255, 255, 0.1);
+    padding: 4px 14px;
+    border-radius: 12px;
+    background-color: rgb(34, 42, 98);
+    border-width: 1px;
+    border-color: rgba(120, 150, 255, 0.35);
     margin-left: 10px;
     color: rgb(214, 220, 255);
 }
 
+/* ---------- progress bars: a gradient fill with a glowing leading edge; ticks split tier and stage goals */
+
 .bar {
-    height: 14px;
-    border-radius: 7px;
-    background-color: rgba(255, 255, 255, 0.12);
+    height: 20px;
+    border-radius: 10px;
+    background-color: rgb(6, 9, 28);
+    border-width: 1px;
+    border-color: rgba(120, 150, 255, 0.28);
     overflow: hidden;
     margin: 8px 0 8px 0;
 }
@@ -145,22 +216,73 @@
 .bar-fill {
     height: 100%;
     width: 0;
-    border-radius: 7px;
+    border-radius: 9px;
     background-color: rgb(53, 208, 200);
 }
 
 .bar-amber { background-color: rgb(245, 165, 36); }
 .bar-gold { background-color: rgb(255, 214, 107); }
 .bar-steel { background-color: rgb(140, 190, 255); }
+.bar-good { background-color: rgb(53, 208, 200); }
+
+.bar-tick {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 3px;
+    margin-left: -1px;
+    background-color: rgb(8, 11, 32);
+}
+
+/* ---------- price, reward and time chips */
+
+.chips {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    margin-top: 4px;
+}
+
+.chip-cost {
+    flex-direction: row;
+    align-items: center;
+    background-color: rgba(4, 8, 24, 0.80);
+    border-radius: 14px;
+    border-width: 1px;
+    border-color: rgba(120, 150, 255, 0.40);
+    padding: 3px 12px 3px 6px;
+    margin: 4px 8px 0 0;
+}
+
+.chip-icon {
+    margin-right: 6px;
+}
+
+.chip-val {
+    font-size: 22px;
+    -unity-font-style: bold;
+    color: rgb(255, 255, 255);
+    white-space: nowrap;
+    margin: 0; padding: 0;
+}
+
+/* Not enough of this resource yet: red outline and text (the reason line under the button says it in words). */
+.chip-short { border-color: rgb(255, 96, 86); background-color: rgba(64, 8, 14, 0.88); }
+.chip-short > .chip-val { color: rgb(255, 156, 146); }
+.chip-reward { border-color: rgba(255, 214, 107, 0.65); }
+.chip-reward > .chip-val { color: rgb(255, 226, 150); }
+.chip-time > .chip-val { color: rgb(206, 212, 244); }
 
 /* ---------- buttons */
 
 .root .btn {
-    background-color: rgb(42, 58, 140);
+    background-color: rgb(30, 38, 92);
     color: rgb(255, 255, 255);
-    border-radius: 20px;
+    border-radius: 14px;
     padding: 18px 24px;
-    border-width: 0;
+    border-width: 2px;
+    border-color: rgba(120, 150, 255, 0.35);
+    border-top-color: rgba(170, 190, 255, 0.55);
     font-size: 29px;
     -unity-font-style: bold;
     margin: 8px 0 0 0;
@@ -169,25 +291,28 @@
     transition-duration: 0.08s;
 }
 
-.root .btn:hover { background-color: rgb(54, 74, 172); }
-.root .btn:active { background-color: rgb(30, 42, 106); scale: 0.98 0.98; }
-.root .btn:disabled { opacity: 0.4; }
+/* Press: a lighter fill (HudMotion.Pressable adds the 0.95 squash, not with Reduced motion). */
+.root .btn:hover { background-color: rgb(40, 50, 116); }
+.root .btn:active { background-color: rgb(58, 72, 150); }
 
-.root .btn-primary { background-color: rgb(24, 184, 174); color: rgb(4, 32, 31); }
+/* Teal fills the one main action; outlined teal glass is every other action. */
+.root .btn-primary { background-color: rgb(24, 184, 174); color: rgb(4, 32, 31); border-color: rgb(95, 240, 230); }
 .root .btn-primary:hover { background-color: rgb(48, 212, 202); }
-.root .btn-primary:active { background-color: rgb(18, 150, 142); }
+.root .btn-primary:active { background-color: rgb(110, 236, 228); }
 
-.root .btn-amber { background-color: rgb(245, 165, 36); color: rgb(42, 26, 0); }
-.root .btn-amber:hover { background-color: rgb(255, 186, 72); }
-.root .btn-amber:active { background-color: rgb(210, 138, 24); }
+.root .btn-amber { background-color: rgb(14, 52, 68); color: rgb(160, 248, 240); border-color: rgb(53, 208, 200); border-top-color: rgb(120, 240, 232); }
+.root .btn-amber:hover { background-color: rgb(18, 66, 84); }
+.root .btn-amber:active { background-color: rgb(28, 92, 112); }
 
-.root .btn-gold { background-color: rgb(255, 214, 107); color: rgb(46, 32, 0); }
+/* Gold is only for claiming a reward. */
+.root .btn-gold { background-color: rgb(255, 214, 107); color: rgb(46, 32, 0); border-color: rgb(255, 236, 170); }
 .root .btn-gold:hover { background-color: rgb(255, 226, 150); }
+.root .btn-gold:active { background-color: rgb(255, 238, 190); }
 
-.root .btn-ghost { background-color: rgba(255, 255, 255, 0.09); color: rgb(214, 220, 255); }
-.root .btn-ghost:hover { background-color: rgba(255, 255, 255, 0.16); }
+.root .btn-ghost { background-color: rgb(24, 30, 74); color: rgb(214, 220, 255); border-color: rgba(120, 150, 255, 0.30); }
+.root .btn-ghost:hover { background-color: rgb(32, 40, 94); }
 
-.root .btn-on { background-color: rgba(53, 208, 200, 0.24); color: rgb(95, 240, 230); border-width: 2px; border-color: rgb(53, 208, 200); }
+.root .btn-on { background-color: rgb(12, 62, 72); color: rgb(95, 240, 230); border-width: 2px; border-color: rgb(53, 208, 200); }
 
 /* Every tappable button is at least 88 px tall (about 44 pt at the 1080-wide reference; the text
    size setting scales it further). Small buttons keep their smaller text and padding. */
@@ -198,44 +323,200 @@
 .root .btn-option {
     flex-direction: column;
     align-items: flex-start;
+    -unity-text-align: middle-left;
 }
 
+/* An option row: icon, then title, chips and detail. */
+.root .btn-row {
+    flex-direction: row;
+    align-items: center;
+}
+
+.opt-icon { margin-right: 18px; }
+.opt-col { flex-grow: 1; flex-shrink: 1; align-items: flex-start; }
+
 .opt-title { font-size: 29px; -unity-font-style: bold; margin: 0; padding: 0; }
-.opt-sub { font-size: 23px; color: rgb(190, 198, 240); white-space: normal; margin: 0; padding: 0; -unity-font-style: normal; }
+.opt-sub { font-size: 24px; color: rgb(190, 198, 240); white-space: normal; margin: 2px 0 0 0; padding: 0; -unity-font-style: normal; }
 /* On the filled buttons the pale detail line would vanish: use the button's own dark text colour, a little softer. */
 .root .btn-primary .opt-sub { color: rgba(4, 32, 31, 0.82); }
-.root .btn-amber .opt-sub { color: rgba(42, 26, 0, 0.82); }
+.root .btn-amber .opt-sub { color: rgb(170, 220, 224); }
 .root .btn-gold .opt-sub { color: rgba(46, 32, 0, 0.82); }
 
-/* ---------- tab bar */
+/* The longer descriptions behind the Details button. */
+.details { display: none; }
+.details-open .details { display: flex; }
+.root .details-toggle { margin-top: 10px; }
+
+/* Greyed out: an explicit dark fill, readable text (4.5:1) and a lock at the right end. */
+.btn-lock {
+    position: absolute;
+    right: 16px;
+    top: 50%;
+    translate: 0 -50%;
+    display: none;
+}
+
+.root .btn:disabled { background-color: rgb(40, 44, 70); color: rgb(150, 156, 190); border-color: rgba(150, 156, 190, 0.35); padding-right: 60px; opacity: 1; }
+/* Drawn as set here, not dimmed again by the default theme's disabled look. */
+.root .btn:disabled .unity-label, .root .btn:disabled .icon { opacity: 1; }
+.root .btn:disabled .opt-sub { color: rgb(150, 156, 190); }
+.root .btn:disabled > .btn-lock { display: flex; }
+/* The small square buttons in a row (volume - and +) keep their size and show no lock: the value beside them says why. */
+.root .btn-inline:disabled { padding-right: 20px; }
+.root .btn-inline:disabled > .btn-lock { display: none; }
+/* The selected choice (a focus already chosen) is disabled too, but it is not locked. */
+.root .btn-on:disabled { background-color: rgb(12, 62, 72); color: rgb(95, 240, 230); border-color: rgb(53, 208, 200); padding-right: 20px; }
+.root .btn-on:disabled > .btn-lock { display: none; }
+
+/* ---------- contract: the quest pill */
+
+.quest-pill {
+    padding: 0 12px 8px 12px;
+    overflow: hidden;
+}
+
+.quest-main {
+    flex-direction: row;
+    align-items: center;
+}
+
+.quest-head {
+    flex-direction: row;
+    align-items: center;
+    flex-grow: 1;
+    flex-shrink: 1;
+    min-height: 88px;
+}
+
+.quest-icon { margin-right: 14px; }
+
+.quest-words {
+    flex-grow: 1;
+    flex-shrink: 1;
+}
+
+.quest-title {
+    font-size: 28px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.root .quest-claim { margin: 0 0 0 12px; flex-shrink: 0; }
+
+.quest-bar {
+    position: absolute;
+    left: 14px;
+    right: 14px;
+    bottom: 5px;
+    height: 6px;
+    margin: 0;
+    border-width: 0;
+    border-radius: 3px;
+}
+
+.quest-more { margin-bottom: 8px; }
+
+/* Ready to claim: a warm glow (and HudMotion's shimmer sweep, still with Reduced motion). */
+.quest-ready {
+    background-color: rgba(48, 36, 8, 0.95);
+    border-width: 3px;
+    border-color: rgb(255, 214, 107);
+}
+
+/* ---------- colony cards: the whole card opens the colony */
+
+.root .colony-card {
+    flex-direction: row;
+    align-items: center;
+    background-color: rgba(20, 26, 68, 0.92);
+    border-radius: 12px;
+    border-width: 1px;
+    border-color: rgba(120, 150, 255, 0.35);
+    padding: 16px 18px;
+    margin-top: 12px;
+    color: rgb(233, 236, 255);
+    -unity-text-align: middle-left;
+}
+
+.root .colony-card:hover { background-color: rgba(30, 38, 92, 0.95); }
+.root .colony-card:active { background-color: rgba(44, 56, 126, 0.95); }
+
+.colony-icon { margin-right: 16px; }
+.colony-col { flex-grow: 1; flex-shrink: 1; align-items: flex-start; }
+.colony-chevron { margin-left: 12px; }
+
+/* ---------- welcome back */
+
+.away-row { align-items: center; }
+.away-val { font-size: 30px; -unity-font-style: bold; }
+
+/* ---------- tab bar: an icon over its caption; the open tab's icon lifts and glows over a bar */
 
 .tabbar {
     flex-direction: row;
-    background-color: rgba(8, 10, 32, 0.97);
-    padding: 10px 10px 22px 10px;
+    background-color: rgba(6, 8, 26, 0.97);
+    padding: 8px 10px 18px 10px;
     border-top-width: 2px;
-    border-color: rgba(130, 150, 255, 0.2);
+    border-color: rgba(120, 150, 255, 0.35);
 }
 
 .root .tab {
     flex-grow: 1;
     flex-basis: 0;
-    padding: 16px 0;
-    border-radius: 20px;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 8px 0 6px 0;
+    border-radius: 14px;
     background-color: rgba(0, 0, 0, 0);
     border-width: 0;
     color: rgb(154, 163, 214);
-    font-size: 25px;
+    font-size: 22px;
     -unity-font-style: bold;
     margin: 0 4px;
     min-height: 88px;
 }
 
-.root .tab:hover { background-color: rgba(255, 255, 255, 0.07); }
-/* The open tab is told by a bar under its name as well as by colour. */
-.root .tab-on { background-color: rgba(53, 208, 200, 0.18); color: rgb(95, 240, 230); border-bottom-width: 5px; border-color: rgb(95, 240, 230); }
+.root .tab:hover { background-color: rgb(16, 20, 50); }
+/* The open tab is told by a bar under its name and its lifted icon as well as by colour. */
+.root .tab-on { background-color: rgb(10, 40, 52); color: rgb(95, 240, 230); border-bottom-width: 5px; border-color: rgb(95, 240, 230); }
 
-/* ---------- world labels */
+.tab-icon {
+    transition-property: translate;
+    transition-duration: 0.16s;
+    transition-timing-function: ease-out;
+}
+
+.root .tab-on > .tab-icon { translate: 0 -6px; }
+
+.tab-label {
+    font-size: 22px;
+    margin: 2px 0 0 0;
+    padding: 0;
+    -unity-text-align: middle-center;
+    white-space: nowrap;
+}
+
+/* A count of things waiting on that tab (rewards to claim, results ready). */
+.tab-badge {
+    position: absolute;
+    top: 2px;
+    right: 14px;
+    min-width: 34px;
+    height: 34px;
+    border-radius: 17px;
+    padding: 0 8px;
+    background-color: rgb(255, 214, 107);
+    border-width: 2px;
+    border-color: rgb(6, 8, 26);
+    color: rgb(46, 32, 0);
+    font-size: 20px;
+    -unity-font-style: bold;
+    -unity-text-align: middle-center;
+}
+
+/* ---------- world labels: name plates with a status pictogram */
 
 .wl {
     position: absolute;
@@ -243,18 +524,41 @@
     translate: -50% -100%;
 }
 
+.wl-plate {
+    flex-direction: row;
+    align-items: center;
+    background-color: rgba(10, 14, 40, 0.70);
+    border-radius: 18px;
+    border-width: 1px;
+    border-color: rgba(120, 150, 255, 0.30);
+    padding: 4px 14px 5px 10px;
+}
+
+/* A label with no text keeps its place but draws no plate. */
+.wl-bare { background-color: rgba(0, 0, 0, 0); border-width: 0; padding: 0; }
+
+.wl-icon { margin-right: 8px; }
+
+.wl-col {
+    align-items: flex-start;
+}
+
 .wl-title {
     font-size: 25px;
     -unity-font-style: bold;
     color: rgb(255, 255, 255);
-    text-shadow: 0 2px 5px rgba(0, 0, 0, 0.95);
+    -unity-text-outline-width: 1px;
+    -unity-text-outline-color: rgba(0, 0, 0, 0.85);
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
     margin: 0; padding: 0;
 }
 
 .wl-sub {
     font-size: 20px;
     color: rgb(190, 198, 240);
-    text-shadow: 0 2px 4px rgba(0, 0, 0, 0.95);
+    -unity-text-outline-width: 1px;
+    -unity-text-outline-color: rgba(0, 0, 0, 0.85);
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
     margin: 0; padding: 0;
 }
 
@@ -270,13 +574,13 @@
 }
 
 .toast {
-    background-color: rgba(22, 30, 82, 0.96);
-    border-radius: 22px;
+    background-color: rgba(14, 20, 56, 0.96);
+    border-radius: 16px;
     padding: 12px 26px;
     margin-top: 10px;
     font-size: 26px;
     border-width: 2px;
-    border-color: rgba(95, 240, 230, 0.35);
+    border-color: rgba(95, 240, 230, 0.40);
 }
 
 /* A long message wraps instead of running off the screen (larger text sizes make this likelier). */
@@ -285,7 +589,7 @@
 .modal-bg {
     position: absolute;
     left: 0; top: 0; right: 0; bottom: 0;
-    background-color: rgba(4, 6, 20, 0.76);
+    background-color: rgba(2, 4, 14, 0.80);
     align-items: center;
     justify-content: center;
 }
@@ -293,11 +597,12 @@
 .modal {
     width: 86%;
     max-height: 88%;   /* long cards (story, Handbook) scroll inside instead of running off a short screen */
-    background-color: rgb(16, 20, 58);
-    border-radius: 34px;
+    background-color: rgb(12, 16, 46);
+    border-radius: 18px;
     padding: 36px;
     border-width: 2px;
     border-color: rgba(255, 214, 107, 0.55);
+    border-top-color: rgba(255, 228, 160, 0.80);
 }
 
 .stat-row {
@@ -305,7 +610,7 @@
     justify-content: space-between;
     padding: 8px 0;
     border-bottom-width: 1px;
-    border-color: rgba(255, 255, 255, 0.08);
+    border-color: rgba(120, 150, 255, 0.16);
 }
 
 /* ---------- introduction, story cards, briefing notes and the Handbook (Hud.Story, Hud.Tips, Hud.Help) */
@@ -323,7 +628,14 @@
     justify-content: flex-end;
 }
 
-.root .intro-card { width: 100%; padding: 30px 32px; }
+/* The story is told in teal glass: the mission, not a reward. */
+.root .intro-card {
+    width: 100%;
+    padding: 30px 32px;
+    background-color: rgba(8, 11, 32, 0.94);
+    border-color: rgba(95, 240, 230, 0.50);
+    border-top-color: rgba(150, 250, 244, 0.80);
+}
 .intro-body { margin-top: 12px; }
 .intro-note { margin-top: 12px; }
 .intro-row { margin-top: 16px; }
@@ -335,21 +647,43 @@
 .story-body { margin-top: 12px; }
 .story-extra { margin-top: 14px; }
 
-/* A briefing note at the top of the bottom sheet. */
+/* Page dots in place of "1 of 3": the current page is a longer bar, so it is not told by colour alone. */
+.page-dots {
+    flex-direction: row;
+    align-items: center;
+}
+
+.page-dot {
+    width: 14px;
+    height: 14px;
+    border-radius: 7px;
+    margin-right: 10px;
+    background-color: rgb(70, 80, 140);
+}
+
+.page-dot-on {
+    width: 36px;
+    background-color: rgb(95, 240, 230);
+}
+
+/* A briefing note at the top of the bottom sheet: information, so cool glass with a teal edge. */
 .card-brief {
-    background-color: rgba(255, 214, 107, 0.1);
+    background-color: rgba(18, 40, 64, 0.94);
     border-width: 2px;
-    border-color: rgba(255, 214, 107, 0.5);
+    border-color: rgba(95, 240, 230, 0.45);
 }
 
 .tip-text { margin-top: 6px; }
+
+/* Handbook entries in the expedition log. */
+.help-entry { color: rgb(244, 246, 255); }
 
 /* ---------- first-session guidance (Hud.Guide). Kept last so it wins over the button rules. */
 
 .guide-hint {
     align-self: center;
-    background-color: rgba(12, 16, 44, 0.86);
-    border-radius: 22px;
+    background-color: rgba(8, 11, 32, 0.92);
+    border-radius: 20px;
     padding: 8px 22px;
     margin-top: 10px;
     border-width: 2px;
@@ -367,7 +701,7 @@
     left: 0; top: 0; right: 0; bottom: 0;
     border-width: 4px;
     border-color: rgb(255, 214, 107);
-    border-radius: 20px;
+    border-radius: 14px;
     background-color: rgba(255, 214, 107, 0.08);
     opacity: 1;
     transition-property: opacity;
@@ -380,12 +714,24 @@
 /* Gold on a gold button would vanish: the claim button gets a white ring. */
 .root .btn-gold > .guide-ring { border-color: rgb(255, 255, 255); background-color: rgba(255, 255, 255, 0.12); }
 
+/* ---------- reduced motion (Settings.ReducedMotion puts "reduced-motion" on the root): no USS transitions. */
+
+.root.reduced-motion .btn, .root.reduced-motion .tab, .root.reduced-motion .tab-icon { transition-duration: 0s; }
+
 /* ---------- high contrast (Settings.HighContrast puts "hc" on the root). Kept last, and every rule
    starts with .root.hc, so it wins over the rules above whatever their order. Secondary text is
-   brighter, panels are opaque, borders and the guidance ring are thicker. */
+   brighter, panels are opaque with 3-unit borders, the generated textures are hidden, and the icons
+   draw white with a dark outline (HudIcons). */
+
+.root.hc .skin { display: none; }
+.root.hc .skin-frame, .root.hc .skin-shadow, .root.hc .skin-gradientsurface, .root.hc .skin-gradientteal, .root.hc .skin-gradientgold,
+.root.hc .skin-barfill, .root.hc .skin-bartip, .root.hc .skin-shimmer, .root.hc .skin-flare { display: none; }
+.root.hc .icon { opacity: 1; }
 
 .root.hc .sub, .root.hc .res-cap, .root.hc .hint, .root.hc .opt-sub, .root.hc .wl-sub { color: rgb(228, 232, 255); }
-.root.hc .chip { background-color: rgba(255, 255, 255, 0.2); color: rgb(255, 255, 255); }
+.root.hc .eyebrow { color: rgb(214, 226, 255); }
+.root.hc .card-gold .eyebrow, .root.hc .quest-pill .eyebrow { color: rgb(255, 224, 140); }
+.root.hc .chip { background-color: rgb(30, 36, 80); border-width: 2px; border-color: rgb(214, 220, 255); color: rgb(255, 255, 255); }
 .root.hc .good { color: rgb(130, 255, 246); }
 .root.hc .warn { color: rgb(255, 200, 110); }
 .root.hc .gold { color: rgb(255, 224, 140); }
@@ -395,22 +741,59 @@
 .root.hc .wl-title, .root.hc .wl-sub { text-shadow: 0 0 6px rgb(0, 0, 0); }
 
 .root.hc .resbar, .root.hc .card, .root.hc .sheet, .root.hc .hint, .root.hc .toast, .root.hc .guide-hint { background-color: rgb(6, 8, 26); }
-.root.hc .resbar, .root.hc .card, .root.hc .sheet { border-color: rgba(200, 210, 255, 0.75); }
+.root.hc .resbar, .root.hc .card, .root.hc .sheet, .root.hc .toast { border-color: rgba(200, 210, 255, 0.75); border-width: 3px; }
+.root.hc .sheet { border-left-width: 0; border-right-width: 0; border-bottom-width: 0; }
 .root.hc .card-gold { border-color: rgb(255, 214, 107); }
-.root.hc .inner { background-color: rgb(22, 27, 62); border-width: 2px; border-color: rgba(200, 210, 255, 0.4); }
-.root.hc .tabbar { background-color: rgb(4, 5, 18); border-color: rgba(200, 210, 255, 0.75); }
-.root.hc .modal { background-color: rgb(10, 13, 40); }
+.root.hc .inner { background-color: rgb(22, 27, 62); border-width: 3px; border-color: rgba(200, 210, 255, 0.55); }
+.root.hc .inner .inner { background-color: rgb(30, 36, 80); }
+.root.hc .tabbar { background-color: rgb(4, 5, 18); border-color: rgba(200, 210, 255, 0.75); border-top-width: 3px; }
+.root.hc .modal { background-color: rgb(10, 13, 40); border-width: 3px; }
 .root.hc .intro-card { background-color: rgb(10, 13, 40); border-width: 3px; border-color: rgb(255, 214, 107); }
 .root.hc .card-brief { background-color: rgb(22, 27, 62); border-width: 3px; border-color: rgb(255, 214, 107); }
-.root.hc .bar { background-color: rgba(255, 255, 255, 0.28); }
+.root.hc .bar { background-color: rgb(40, 44, 70); border-width: 2px; border-color: rgb(214, 220, 255); }
+.root.hc .bar-tick { background-color: rgb(255, 255, 255); }
+.root.hc .stat-row { border-color: rgba(214, 220, 255, 0.45); }
 
 .root.hc .btn { border-width: 3px; border-color: rgba(255, 255, 255, 0.6); }
-.root.hc .btn-ghost { background-color: rgba(255, 255, 255, 0.14); color: rgb(240, 242, 255); border-color: rgba(214, 220, 255, 0.85); }
+.root.hc .btn-ghost { background-color: rgb(30, 36, 80); color: rgb(240, 242, 255); border-color: rgba(214, 220, 255, 0.85); }
+.root.hc .btn-amber { background-color: rgb(10, 44, 56); color: rgb(190, 255, 250); border-color: rgb(130, 255, 246); }
 .root.hc .btn-on { border-color: rgb(130, 255, 246); }
 .root.hc .btn-primary .opt-sub { color: rgb(4, 32, 31); }
-.root.hc .btn-amber .opt-sub { color: rgb(42, 26, 0); }
+.root.hc .btn-amber .opt-sub { color: rgb(228, 232, 255); }
 .root.hc .btn-gold .opt-sub { color: rgb(46, 32, 0); }
+.root.hc .btn:disabled { background-color: rgb(40, 44, 70); color: rgb(214, 218, 240); border-color: rgba(214, 218, 240, 0.7); }
+.root.hc .btn:disabled .opt-sub { color: rgb(214, 218, 240); }
+.root.hc .btn-on:disabled { background-color: rgb(12, 62, 72); color: rgb(130, 255, 246); border-color: rgb(130, 255, 246); }
+.root.hc .btn-lock { opacity: 1; }
+.root.hc .details-toggle { color: rgb(255, 255, 255); }
 .root.hc .tab { color: rgb(214, 220, 255); }
 .root.hc .tab-on { color: rgb(130, 255, 246); border-bottom-width: 6px; border-color: rgb(130, 255, 246); }
+.root.hc .tab-label { color: rgb(240, 242, 255); }
+.root.hc .tab-on .tab-label { color: rgb(130, 255, 246); }
+.root.hc .tab-icon { opacity: 1; }
+.root.hc .tab-badge { background-color: rgb(255, 255, 255); color: rgb(0, 0, 0); border-width: 3px; border-color: rgb(0, 0, 0); }
 .root.hc .guide-ring { border-width: 8px; }
 .root.hc .guide-ring-dim { opacity: 0.55; }
+
+.root.hc .res-icon, .root.hc .opt-icon, .root.hc .chip-icon, .root.hc .row-icon, .root.hc .wl-icon, .root.hc .quest-icon, .root.hc .colony-icon, .root.hc .colony-chevron { opacity: 1; }
+.root.hc .chips { margin-top: 6px; }
+.root.hc .chip-cost { background-color: rgb(6, 8, 26); border-width: 3px; border-color: rgb(214, 220, 255); }
+.root.hc .chip-val { color: rgb(255, 255, 255); }
+.root.hc .chip-short { border-color: rgb(255, 120, 110); }
+.root.hc .chip-reward { border-color: rgb(255, 224, 140); }
+.root.hc .chip-time { border-color: rgb(214, 220, 255); }
+.root.hc .quest-pill { background-color: rgb(6, 8, 26); border-width: 3px; border-color: rgb(255, 214, 107); }
+.root.hc .quest-ready { background-color: rgb(40, 30, 6); border-color: rgb(255, 255, 255); }
+.root.hc .quest-bar { background-color: rgb(40, 44, 70); border-width: 0; }
+.root.hc .quest-head, .root.hc .quest-main, .root.hc .quest-words, .root.hc .quest-more { color: rgb(255, 255, 255); }
+.root.hc .quest-title { color: rgb(255, 255, 255); }
+.root.hc .colony-card { background-color: rgb(22, 27, 62); border-width: 3px; border-color: rgba(214, 220, 255, 0.85); color: rgb(255, 255, 255); }
+.root.hc .colony-col { color: rgb(255, 255, 255); }
+.root.hc .away-val { color: rgb(255, 255, 255); }
+.root.hc .wl-plate { background-color: rgb(6, 8, 26); border-width: 3px; border-color: rgba(214, 220, 255, 0.85); }
+.root.hc .wl-bare { background-color: rgba(0, 0, 0, 0); border-width: 0; }
+.root.hc .page-dots { margin-top: 2px; }
+.root.hc .details { color: rgb(228, 232, 255); }
+.root.hc .page-dot { background-color: rgb(110, 116, 150); border-width: 2px; border-color: rgb(255, 255, 255); }
+.root.hc .page-dot-on { background-color: rgb(255, 255, 255); }
+.root.hc .help-entry { color: rgb(255, 255, 255); }
