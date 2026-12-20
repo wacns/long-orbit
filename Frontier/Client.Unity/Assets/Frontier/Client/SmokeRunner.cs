@@ -1175,13 +1175,16 @@ namespace Frontier.Client
                 if (stage == 1)
                 {
                     Check(hud.Has("terraform-status") && !hud.Has("terraform-start"), "the card shows the stage under way with its progress instead of a Start button");
-                    // One world at a time: another colony cannot start while this one works.
+                    // One world at a time: another colony that could start (grown far enough) is busy
+                    // while this one works. A smaller colony would fail on its tier first, so it is not asked.
+                    Colony other = null;
                     foreach (var c in G.State.Colonies)
-                        if (c.Id != colonyId && Game.CanBeTerraformed(G.FindBody(c.BodyId)))
-                        {
-                            Check(G.StartTerraform(c.Id, _app.NowMs) == Err.Busy, "only one world is terraformed at a time");
-                            break;
-                        }
+                    {
+                        var otherBody = G.FindBody(c.BodyId);
+                        if (other == null && c.Id != colonyId && Game.CanBeTerraformed(otherBody) && c.Tier >= G.TerraformTierNeeded(otherBody)) other = c;
+                    }
+                    if (other != null) Check(G.StartTerraform(other.Id, _app.NowMs) == Err.Busy, "only one world is terraformed at a time (" + G.BodyName(other.BodyId) + " waits)");
+                    else Check(true, "one-at-a-time check skipped: no other colony of this run is grown far enough to terraform");
                     Advance((active.EndMs - _app.NowMs) / 2);   // halfway, for the progress bar in the shot
                     yield return Frames(2);
                     hud.ScrollTo("terraform-card");

@@ -380,13 +380,23 @@ namespace Frontier.Client
             }
         }
 
-        /// <summary>Raises the sea to <paramref name="level"/> (the top of the lowest palette step) and colours it, with shallows.</summary>
+        /// <summary>
+        /// Fills the lowest palette step with sea, its shoreline rising to <paramref name="level"/>
+        /// (the step's own top) as the water comes in: a partly watered world has smaller seas, not
+        /// shallower ones. The sea takes the step's colour, so the step turns <paramref name="deep"/>
+        /// (in the first quarter of the blend, so it never shows as a muddy half-colour).
+        /// </summary>
         private static void Sea(Material m, float level, string deep, float water)
         {
             if (water <= 0f) return;
-            m.SetFloat("_SeaLevel", level * water);
-            Blend(m, "_ColA", deep, water);
-            m.SetColor("_ShallowColor", new Color(0.24f, 0.74f, 0.80f, 0.035f * water));
+            float shore = Mathf.Lerp(level - 0.1f, level, water);
+            m.SetFloat("_SeaLevel", shore);
+            Vector4 steps = m.GetVector("_Steps");
+            steps.x = shore;
+            m.SetVector("_Steps", steps);
+            float k = Mathf.Clamp01(water * 4f);
+            Blend(m, "_ColA", deep, k);
+            m.SetColor("_ShallowColor", new Color(0.24f, 0.74f, 0.80f, 0.035f * k));
         }
 
         private static void Blend(Material m, string property, string target, float k)

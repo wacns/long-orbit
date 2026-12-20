@@ -444,9 +444,10 @@ namespace Frontier.Core
         // in TerraformCatalog.StageCount stages (which attribute each changes depends on the world
         // type). Stage s (1 to 4) costs the base grown by the growth factor s - 1 times: 500K,
         // 1.15M, 2.6M and 6.1M credits (10.4M a world, 6-10 hours of a built-up economy), 200 to
-        // 1,600 alloy and 4K to 32K data, and takes 3 to 12.3 hours (28 hours a world). Every world
-        // already complete adds TerraformCompletedPermille to the credits and data of later stages,
-        // so the first world is a mid-game option and the fifth a late-game goal. See docs/BALANCE.md.
+        // 1,600 alloy and 4K to 32K data, and takes 4 to 16.4 hours (37 hours a world). Every world
+        // already complete adds TerraformCompletedPermille to the credits and data of later stages (the
+        // fifth world costs 52M), so the first world is a mid-game option and the last a late-game goal.
+        // See docs/BALANCE.md.
         public long TerraformBaseCredits = 500_000;
         public int TerraformCreditGrowthPermille = 2300;
         public long TerraformBaseAlloy = 200;

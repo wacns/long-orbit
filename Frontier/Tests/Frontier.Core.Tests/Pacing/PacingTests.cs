@@ -246,7 +246,7 @@ namespace Frontier.Core.Tests.Pacing
             foreach (var r in AllRuns())
             {
                 // Not in the first days: it needs the last research project, and this player
-                // finishes the station first (the first stage ends on day 4.7-8.6 across five seeds).
+                // finishes the station first (the first stage ends on day 4.7-11.6 across five seeds).
                 double first = r.FirstHours("terraform");
                 Assert.True(first >= 3 * 24, Why(r) + ", first terraforming stage at " + first.ToString("0.0") + " h");
                 // Something to come back to for weeks: two to five worlds in the month.

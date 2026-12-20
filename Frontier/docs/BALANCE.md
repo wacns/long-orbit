@@ -74,8 +74,9 @@ small: one long project per world.
 ## Why these numbers
 
 - **A mid-game option, a late-game goal.** A first world costs 6-10 hours of a built-up
-  economy's income (1-1.7M an hour), well under one megaproject (63M). The doubling per world
-  makes the fourth and fifth worlds a goal for the end of the month.
+  economy's income (1-1.7M an hour), well under one megaproject (63M). Each finished world adds
+  the base price again to the next, so the fourth and fifth worlds (41.5M and 52M) are a goal
+  for the end of the month.
 - **The bonus is felt, not decisive.** +40% to one world's groups is about a fifth more of that
   world's output once research is done (the groups already stand at +60-115%). The extra site is
   worth more than the bonus.
@@ -121,8 +122,9 @@ Planetary Engineering, so the same bot never terraforms).
   megaprojects, while the daily bot banks hundreds of millions between visits.
 - Megaprojects keep their pace: terraforming raises income, which pays for more stages (casual
   seed 31337 builds 3 fewer, daily seeds up to 6 more).
-- Production on day 29 is up to 24% higher; one engaged seed ends 9% lower. Where credits run
-  short first is chaotic and goes both ways across seeds, as in earlier releases.
+- Production on day 29 is up to 24% higher, but seed 31337 ends 6-9% lower in every profile.
+  Where credits run short first is chaotic and goes both ways across seeds, as in earlier
+  releases.
 
 ## Pacing tests changed
 
@@ -144,8 +146,8 @@ Planetary Engineering, so the same bot never terraforms).
 
 - **Engaged players terraform slowly.** The bot's quarter-of-credits rule keeps megaprojects
   first; a player who prefers worlds will finish all five sooner.
-- **The fifth world opens late.** At 52M a stage set, it is a goal for players beyond a month.
-  Nothing more is planned after it.
+- **The ladder ends.** Casual and daily players finish four or five worlds by day 29 (a colony
+  limit of seven, gas giants excluded). After the last world there is nothing more to terraform.
 - **The extra site re-opens the facility ladder** late in the month (a new facility from level 1),
   which is intended but makes "all facilities maxed" a moving target.
 

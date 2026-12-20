@@ -35,7 +35,7 @@ namespace Frontier.Core.Tests.Pacing
         /// </summary>
         public static GameConfig V015Config()
         {
-            var c = GameConfig.CreateDefault();
+            var c = V020Config();
             c.Megaprojects.Clear();
             var ao = c.FindResearch(7);
             ao.CostData = 80; ao.CostAlloy = 20; ao.Seconds = 300; ao.Prereqs = new[] { 5 };
@@ -61,7 +61,7 @@ namespace Frontier.Core.Tests.Pacing
         /// </summary>
         public static GameConfig V019Config()
         {
-            var c = GameConfig.CreateDefault();
+            var c = V020Config();
             c.EventsEnabled = false;
             return c;
         }
@@ -72,7 +72,7 @@ namespace Frontier.Core.Tests.Pacing
         /// </summary>
         public static GameConfig V016Config()
         {
-            var c = GameConfig.CreateDefault();
+            var c = V020Config();
             c.AnomaliesPerSystem = 0;
             c.Research.RemoveAll(r => r.Id == GameConfig.ResearchAnomalyScience);
             return c;
