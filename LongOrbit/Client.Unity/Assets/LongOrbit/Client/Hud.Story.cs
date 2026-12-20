@@ -9,11 +9,15 @@ namespace LongOrbit.Client
     /// with the welcome-back summary and the Handbook; when more than one wants it, the
     /// introduction wins, then the welcome-back summary, then a story card, then the Handbook.
     ///
-    /// The introduction is three tap-paced cards over the live 3D view, each with its own camera
-    /// shot: the star, the station, then back out to the usual system view. Nothing advances by
-    /// itself. With Reduced motion each card is a still at its final framing. Skip is on the first
-    /// two cards; Settings has "Replay the introduction". Arrival (beat 0) is recorded on Begin or
-    /// Skip, never on show, so closing the app mid-introduction shows it again next time.
+    /// The introduction (one card since v0.28.0; three before) lies over the live 3D view while the
+    /// camera drifts in on the home star: the arrival and the charter together, naming the star and
+    /// the first world to survey, with Begin (Close on a replay) and Skip. Begin and Close pull the
+    /// camera back out to the usual system view over <see cref="IntroPullSeconds"/> with the HUD
+    /// already in place; Skip hands straight over. With Reduced motion the card is a still at its
+    /// final framing and the system view comes back at once. Settings has "Replay the introduction".
+    /// Arrival (beat 0) is recorded on Begin or Skip, never on show, so closing the app
+    /// mid-introduction shows it again next time. Neither the introduction nor a story card opens
+    /// while the HUD's tab reveal card ("reveal-card") is up.
     ///
     /// Story cards are short, one tap to close, never stacked: one at a time, at least 20 seconds
     /// after any overlay closed and 60 after the last card, and never over the route editor or a
@@ -37,17 +41,18 @@ namespace LongOrbit.Client
         /// <summary>Test hook for the smoke run: story cards ignore their waiting times.</summary>
         public static bool StoryNoWait;
 
-        private const float IntroStarSeconds = 8f, IntroStationSeconds = 6f, IntroPullSeconds = 2.4f;
+        private const float IntroStarSeconds = 8f, IntroPullSeconds = 2.4f;
         private const float StoryPollSeconds = 0.5f, StoryAfterOverlay = 20f, StoryAfterStory = 60f;
 
         private bool _openingBegun;
-        /// <summary>Introduction card on screen (0 to 2), or -1.</summary>
+        /// <summary>Introduction card on screen (0: there is one), or -1.</summary>
         private int _introPage = -1;
         private bool _introReplay;
-        private float _shotStart;
-        private bool _pullDone;
+        private float _shotStart, _pullStart;
+        /// <summary>True while Begin's pull back to the system view runs (the card has already gone).</summary>
+        private bool _introPulling;
         private Vector3 _pullTarget;
-        private float _pullYaw, _pullPitch, _pullDistance, _pullLift, _stillYaw;
+        private float _pullYaw, _pullPitch, _pullDistance, _pullLift;
         /// <summary>Story card on screen (a Story beat id), or -1.</summary>
         private int _storyCard = -1;
         private bool _helpOpen;
@@ -55,8 +60,6 @@ namespace LongOrbit.Client
         /// <summary>The safe-area insets ApplySafeArea worked out (left, top, right, bottom), in panel units.</summary>
         private Vector4 _safeInsets;
 
-        /// <summary>Cards in the introduction, one page dot each.</summary>
-        private const int IntroPages = 3;
         /// <summary>Panel units of the small icon beside a card's eyebrow.</summary>
         private const float OverlayIconSize = 28f;
         /// <summary>
@@ -72,7 +75,7 @@ namespace LongOrbit.Client
         }
 
         public bool IntroOpen { get { return _introPage >= 0; } }
-        /// <summary>The introduction card on screen, 0 to 2, or -1.</summary>
+        /// <summary>The introduction card on screen (0, the only one since v0.28.0), or -1.</summary>
         public int IntroPage { get { return _introPage; } }
         public int StoryCardShown { get { return _storyCard; } }
         public bool HandbookOpen { get { return _helpOpen; } }
@@ -92,7 +95,7 @@ namespace LongOrbit.Client
         {
             if (_openingBegun || _app == null || _app.Game == null) return;
             _openingBegun = true;
-            if (!StoryAuto || !Story.IntroDue(G)) return;
+            if (!StoryAuto || !Story.IntroDue(G) || FeelTabCardUp()) return;   // UpdateStory opens it once the card has gone
             if (_app.RecoveredFromBackup || _app.UnreadableSaveCopy != null)
             {
                 G.MarkStory(Story.Arrival);
@@ -104,13 +107,16 @@ namespace LongOrbit.Client
         /// <summary>Per frame, before the HUD is rebuilt.</summary>
         private void UpdateStory()
         {
+            UpdateFeel();   // Hud.Feel: docking pops and the survey name plate, every frame
+
             // The opening begins only when GameApp calls BeginOpening(), after the loading screen
             // has gone (GameApp.Startup: Ready); until then the story does nothing.
             if (!_openingBegun) return;
 
-            // Start over makes a new game: it gets the introduction too.
-            if (_introPage < 0 && StoryAuto && Story.IntroDue(G)) OpenIntro(false);
+            // Start over makes a new game: it gets the introduction too (after a tab reveal card).
+            if (_introPage < 0 && StoryAuto && Story.IntroDue(G) && !FeelTabCardUp()) OpenIntro(false);
             if (_introPage >= 0) DriveIntroCamera();
+            else if (_introPulling) DriveIntroPull();
 
             if (Time.unscaledTime < _storyPollAt) return;
             _storyPollAt = Time.unscaledTime + StoryPollSeconds;
@@ -135,51 +141,24 @@ namespace LongOrbit.Client
         private void OpenIntro(bool replay)
         {
             _introReplay = replay;
+            _introPulling = false;
             _root.AddToClassList("intro-on");
             _app.Rig.FrameYaw = 0f;   // a close-up left before Start over may have left the planet's spin here
-            EnterIntroPage(0);
-        }
-
-        private void EnterIntroPage(int page)
-        {
-            _introPage = page;
+            _introPage = 0;
             _overlayOpening++;
             _shotStart = Time.unscaledTime;
-            _labelLayer.style.display = page < 2 ? DisplayStyle.None : DisplayStyle.Flex;
-            var rig = _app.Rig;
-            if (page < 2)
-            {
-                // A cut: straight to the first framing (the last one with Reduced motion).
-                if (page == 1)
-                {
-                    Vector3 s = StationFlat();
-                    _stillYaw = Bearing(s) + 18f;
-                }
-                WriteShot(page, Settings.ReducedMotion ? 1f : 0f);
-                rig.Snap();
-            }
-            else if (Settings.ReducedMotion)
-            {
-                _pullDone = true;
-                _app.World.OnFocusChanged();
-                rig.Snap();
-            }
-            else
-            {
-                // No cut: from wherever the camera is now, back out to the system view.
-                _pullDone = false;
-                _pullTarget = rig.Target; _pullYaw = rig.Yaw; _pullPitch = rig.Pitch; _pullDistance = rig.Distance; _pullLift = rig.Lift;
-            }
+            _labelLayer.style.display = DisplayStyle.None;
+            // A cut: straight to the star shot (its final framing with Reduced motion).
+            WriteShot(Settings.ReducedMotion ? 1f : 0f);
+            _app.Rig.Snap();
             _app.StructureVersion++;
         }
 
-        private void NextIntroPage()
-        {
-            if (_introPage >= 0 && _introPage < 2) EnterIntroPage(_introPage + 1);
-        }
-
-        /// <summary>Begin (or Close on a replay) on the last card, or Skip on the first two.</summary>
-        private void CloseIntro(bool begin)
+        /// <summary>
+        /// Begin (<paramref name="pull"/> on: back out to the system view over IntroPullSeconds),
+        /// Close on a replay (the same pull, nothing recorded) or Skip (straight to the system view).
+        /// </summary>
+        private void CloseIntro(bool begin, bool pull)
         {
             if (_introPage < 0) return;
             bool replay = _introReplay;
@@ -187,8 +166,19 @@ namespace LongOrbit.Client
             _introReplay = false;
             _root.RemoveFromClassList("intro-on");
             _labelLayer.style.display = DisplayStyle.Flex;
-            _app.World.OnFocusChanged();
-            if (Settings.ReducedMotion) _app.Rig.Snap();
+            var rig = _app.Rig;
+            if (pull && !Settings.ReducedMotion)
+            {
+                // No cut: from the star shot back out to the system view, the HUD already in place.
+                _introPulling = true;
+                _pullStart = Time.unscaledTime;
+                _pullTarget = rig.Target; _pullYaw = rig.Yaw; _pullPitch = rig.Pitch; _pullDistance = rig.Distance; _pullLift = rig.Lift;
+            }
+            else
+            {
+                _app.World.OnFocusChanged();
+                if (Settings.ReducedMotion) rig.Snap();
+            }
             _overlayClosedAt = Time.unscaledTime;
             if (!replay)
             {
@@ -203,61 +193,57 @@ namespace LongOrbit.Client
 
         private static float Smooth(float t) { return Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(t)); }
 
-        private Vector3 StationFlat()
-        {
-            Vector3 s = _app.World.StationWorld();
-            return new Vector3(s.x, 0f, s.z);
-        }
-
-        /// <summary>The yaw that puts the star behind a point: the camera looks from beyond it towards the centre.</summary>
-        private static float Bearing(Vector3 s) { return Mathf.Atan2(-s.x, -s.z) * Mathf.Rad2Deg; }
-
-        /// <summary>Writes the camera of card 1 or 2 at <paramref name="u"/> (0 to 1) through its drift.</summary>
-        private void WriteShot(int page, float u)
+        /// <summary>Writes the star shot at <paramref name="u"/> (0 to 1) through its drift.</summary>
+        private void WriteShot(float u)
         {
             var rig = _app.Rig;
-            if (page == 0)
-            {
-                rig.Target = Vector3.zero;
-                rig.Yaw = Mathf.Lerp(-50f, -30f, u);
-                rig.Pitch = Mathf.Lerp(14f, 20f, u);
-                rig.Distance = Mathf.Lerp(60f, 48f, u);
-                rig.Lift = 0.22f;
-                return;
-            }
-            // The station moves along its orbit: follow it, with the star glowing behind it.
-            Vector3 s = StationFlat();
-            rig.Target = s;
-            // With Reduced motion the angle stays as it was on entry: the view only follows the station.
-            rig.Yaw = Settings.ReducedMotion ? _stillYaw : Bearing(s) + Mathf.Lerp(28f, 18f, u);
-            rig.Pitch = Mathf.Lerp(22f, 18f, u);
-            rig.Distance = Mathf.Lerp(6.5f, 5.5f, u);
-            rig.Lift = 0.25f;
+            rig.Target = Vector3.zero;
+            rig.Yaw = Mathf.Lerp(-50f, -30f, u);
+            rig.Pitch = Mathf.Lerp(14f, 20f, u);
+            rig.Distance = Mathf.Lerp(60f, 48f, u);
+            rig.Lift = 0.22f;
         }
 
         /// <summary>Per frame while the introduction is open. The rig's own easing smooths what is written here.</summary>
         private void DriveIntroCamera()
         {
             float t = Time.unscaledTime - _shotStart;
-            if (_introPage == 0) WriteShot(0, Settings.ReducedMotion ? 1f : Smooth(t / IntroStarSeconds));
-            else if (_introPage == 1) WriteShot(1, Settings.ReducedMotion ? 1f : Smooth(t / IntroStationSeconds));
-            else if (!_pullDone)
+            WriteShot(Settings.ReducedMotion ? 1f : Smooth(t / IntroStarSeconds));
+        }
+
+        /// <summary>
+        /// Per frame after Begin or Close: from the star shot back out to the system view. Stops at
+        /// once if the player opens a world, the galaxy map or the introduction again meanwhile.
+        /// </summary>
+        private void DriveIntroPull()
+        {
+            if (_app.FocusedBody >= 0 || _app.GalaxyOpen || _introPage >= 0) { _introPulling = false; return; }
+            float t = Time.unscaledTime - _pullStart;
+            float u = Smooth(t / IntroPullSeconds);
+            var rig = _app.Rig;
+            rig.Target = Vector3.Lerp(_pullTarget, Vector3.zero, u);
+            rig.Yaw = Mathf.LerpAngle(_pullYaw, 20f, u);
+            rig.Pitch = Mathf.Lerp(_pullPitch, 46f, u);
+            rig.Distance = Mathf.Lerp(_pullDistance, 37f, u);
+            rig.Lift = Mathf.Lerp(_pullLift, 0.06f, u);
+            if (t >= IntroPullSeconds)
             {
-                float u = Smooth(t / IntroPullSeconds);
-                var rig = _app.Rig;
-                rig.Target = Vector3.Lerp(_pullTarget, Vector3.zero, u);
-                rig.Yaw = Mathf.LerpAngle(_pullYaw, 20f, u);
-                rig.Pitch = Mathf.Lerp(_pullPitch, 46f, u);
-                rig.Distance = Mathf.Lerp(_pullDistance, 37f, u);
-                rig.Lift = Mathf.Lerp(_pullLift, 0.06f, u);
-                if (t >= IntroPullSeconds)
-                {
-                    _pullDone = true;
-                    _app.World.OnFocusChanged();   // the same values, and the usual limits back
-                }
+                _introPulling = false;
+                _app.World.OnFocusChanged();   // the same values, and the usual limits back
             }
         }
 
+        /// <summary>True while the HUD's tab reveal card is up: the introduction and story cards wait for it.</summary>
+        private bool FeelTabCardUp()
+        {
+            return _modalHost != null && _modalHost.Q("reveal-card") != null;
+        }
+
+        /// <summary>
+        /// The one introduction card: the arrival and the charter (the star and the first world to
+        /// survey), the reminder that work carries on (or the expedition-record note on a replay),
+        /// then Begin (Close on a replay). Skip sits at the top.
+        /// </summary>
         private void BuildIntro()
         {
             var intro = Add(_modalHost, "intro");
@@ -267,48 +253,25 @@ namespace LongOrbit.Client
 
             var top = Add(intro, "intro-top");
             top.pickingMode = PickingMode.Ignore;
-            if (_introPage < 2) Btn(top, "intro-skip", Strings.T("intro.skip"), "btn-small btn-ghost", () => CloseIntro(false));
+            Btn(top, "intro-skip", Strings.T("intro.skip"), "btn-small btn-ghost", () => CloseIntro(false, false));
             Add(intro, "spacer").pickingMode = PickingMode.Ignore;
 
             var card = Add(intro, "modal intro-card");
             card.name = "intro-card";
-            string eyebrow, title, body, note = null;
-            switch (_introPage)
-            {
-                case 0:
-                    eyebrow = Strings.T("story.mission").ToUpperInvariant();
-                    title = Strings.T("intro.arrival.title");
-                    body = Strings.F("intro.arrival.body", G.SystemName(0));
-                    if (_introReplay) note = Strings.T("intro.replay.note");
-                    break;
-                case 1:
-                    eyebrow = Strings.T("intro.station.eyebrow");
-                    title = Strings.T("intro.station.title");
-                    body = Strings.T("intro.station.body");
-                    break;
-                default:
-                    eyebrow = Strings.T("intro.charter.eyebrow");
-                    title = Strings.T("intro.charter.title");
-                    int world = Story.IntroWorld(G);
-                    body = Strings.F("intro.charter.body", world >= 0 ? G.BodyName(world) : G.SystemName(0));
-                    note = Strings.T("intro.charter.note");
-                    break;
-            }
-            OverlayEyebrow(card, eyebrow, _introPage == 0 ? IconId.Star : _introPage == 1 ? IconId.Station : IconId.Planet);
-            Text(card, title, "h1");
+            int world = Story.IntroWorld(G);
+            // Two sentences each, typed out together: the arrival, then the charter.
+            string body = Strings.F("intro.arrival.body", G.SystemName(0)) + "\n"
+                          + Strings.F("intro.charter.body", world >= 0 ? G.BodyName(world) : G.SystemName(0));
+            OverlayEyebrow(card, Strings.T("story.mission").ToUpperInvariant(), IconId.Star);
+            Text(card, Strings.T("intro.arrival.title"), "h1");
             var bodyLabel = Text(card, "", "body intro-body");
-            if (note != null) Text(card, note, "sub good intro-note");
+            Text(card, Strings.T(_introReplay ? "intro.replay.note" : "intro.charter.note"), "sub good intro-note");
 
             var row = Add(card, "row intro-row");
-            // Page dots where "1 of 3" used to be (the key stays in the table).
-            var dots = Add(row, "page-dots");
-            dots.name = "intro-dots";
-            dots.pickingMode = PickingMode.Ignore;
-            for (int i = 0; i < IntroPages; i++) Add(dots, i == _introPage ? "page-dot page-dot-on" : "page-dot").pickingMode = PickingMode.Ignore;
+            Add(row, "spacer").pickingMode = PickingMode.Ignore;   // the button to the right
             OverlayReveal(card, bodyLabel, body);
-            if (_introPage < 2) Btn(row, "intro-next", Strings.T("intro.next"), "btn-primary intro-button", NextIntroPage);
-            else if (_introReplay) Btn(row, "intro-close", Strings.T("intro.close"), "btn-primary intro-button", () => CloseIntro(false));
-            else Btn(row, "intro-begin", Strings.T("intro.begin"), "btn-primary intro-button", () => CloseIntro(true));
+            if (_introReplay) Btn(row, "intro-close", Strings.T("intro.close"), "btn-primary intro-button", () => CloseIntro(false, true));
+            else Btn(row, "intro-begin", Strings.T("intro.begin"), "btn-primary intro-button", () => CloseIntro(true, true));
         }
 
         /// <summary>True when the introduction card lies inside the HUD and its top is below 35% of its height. Used by the scripted smoke run.</summary>
@@ -430,7 +393,7 @@ namespace LongOrbit.Client
         /// <summary>Opens the next story card when it is due and nothing else is in the way.</summary>
         private void PollStory()
         {
-            if (!StoryAuto || OverlayOpen) return;
+            if (!StoryAuto || OverlayOpen || FeelTabCardUp()) return;
             // Only while the route editor or a confirmation is on screen: the flags outlive a tab change.
             bool routeEditor = _routeShip >= 0 && _app.Tab == Tab.Fleet;
             bool resetConfirm = _confirmReset && _app.Tab == Tab.Command;
