@@ -258,7 +258,35 @@ jobs:
           AFTER: Windows build
           STAGGER_SECONDS: '0'
         run: *take-turns
+      # Gradle fetches the Android build plugins from Google's package servers, which now and then
+      # fail for a minute. The first attempt may fail; a second one runs after a pause, and only
+      # its result decides the job.
       - name: Build (Unity, Android, IL2CPP ARM64 APK)
+        id: android_build
+        continue-on-error: true
+        uses: game-ci/unity-builder@0f5bb589bc44895b88a5ce023182e4271420cf54 # v6.0.1
+        env:
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+        with:
+          cliVersion: ${{ env.GAMECI_CLI_VERSION }}
+          unityVersion: ${{ env.UNITY_VERSION }}
+          customImage: ${{ env.UNITY_IMAGE_ANDROID }}
+          containerRegistryImageVersion: ${{ env.UNITY_IMAGE_VERSION }}
+          projectPath: ${{ env.UNITY_PROJECT }}
+          targetPlatform: Android
+          buildMethod: LongOrbit.EditorTools.LongOrbitBuild.ReleaseAndroid
+          buildsPath: LongOrbit/Build
+          versioning: None
+      - name: Wait before the second attempt
+        if: steps.android_build.outcome == 'failure'
+        run: |
+          echo "::warning::The first Android build attempt failed; trying once more in 90 seconds."
+          sudo rm -rf LongOrbit/Build/Android || true
+          sleep 90
+      - name: Build again (Unity, Android, second attempt)
+        if: steps.android_build.outcome == 'failure'
         uses: game-ci/unity-builder@0f5bb589bc44895b88a5ce023182e4271420cf54 # v6.0.1
         env:
           UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
