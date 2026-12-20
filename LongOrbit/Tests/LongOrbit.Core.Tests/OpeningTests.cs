@@ -109,6 +109,7 @@ namespace LongOrbit.Core.Tests
             Assert.Equal(5, first);
             Assert.Equal(30, delay);
             Assert.Equal(2000, permille);
+            Assert.Equal(170, c.GrowthAfterFirstBreakpointPermille);   // the v0.29.0 tuning (BALANCE.md)
             Assert.Equal(14, c.RulesVersion);
             Assert.True(pending);
             Assert.Equal(0, at + autopilotAt + queued);

@@ -73,7 +73,9 @@ namespace LongOrbit.Core.Tests.Pacing
             foreach (var r in AllRuns(x))
             {
                 double firstLight = r.FirstHours("contract", 1);
-                Assert.InRange(firstLight, 0, 1 / 60.0);   // the first world is surveyed within a minute
+                // The first world is surveyed within half a minute (a minute before v0.29.0: the first
+                // survey takes 5 s now, 20 s before).
+                Assert.InRange(firstLight, 0, 0.5 / 60.0);
                 Assert.InRange(r.FirstHours("contract", 2), 0, 2 / 60.0);
                 // The first session (10-15 minutes) finishes contracts and opens a second colony.
                 Assert.InRange(r.FirstHours("colonies", 2), 0, 15 / 60.0);
@@ -200,10 +202,11 @@ namespace LongOrbit.Core.Tests.Pacing
         {
             foreach (var r in EngagedRuns(x))
             {
-                // The first stage in the first ten days, not in the first session. v0.29.0: it was the
-                // first week (day 1.0-1.1 in v0.27); with stages at twice the price the engaged player
-                // finishes the station first and starts one on day 5.5-8.1 (docs/BALANCE.md).
-                Assert.InRange(r.FirstHours("mega", 1), 12, 10 * 24);
+                // The first stage in the first twelve days, not in the first session. v0.29.0: it was
+                // the first week (day 1.0-1.1 in v0.27); with stages at twice the price the engaged
+                // player finishes the station first and starts one on day 4.6-10.6 across five seeds
+                // (docs/BALANCE.md).
+                Assert.InRange(r.FirstHours("mega", 1), 12, 12 * 24);
                 // At least one whole project and ten stages in the month (two to three and 13-19).
                 Assert.True(r.DayStats[Days - 1].MegaComplete >= 1, Why(r));
                 Assert.True(r.DayStats[Days - 1].MegaStages >= 10, Why(r) + ", stages by day 30: " + r.DayStats[Days - 1].MegaStages);

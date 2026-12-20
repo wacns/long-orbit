@@ -74,7 +74,7 @@ retiring that promise for v0.29.0; the written target curve below replaces it.
 | | v0.27.1 | v0.29.0 | Why |
 |---|---|---|---|
 | Output growth per level: Generator, Extractor, Refinery, Laboratory, Harvester | 500, 350, 350, 400, 450 | 250, 160, 160, 200, 225 | the breakpoints carry the growth |
-| Share of that growth kept past the first breakpoint (`GrowthAfterFirstBreakpointPermille`) | (all) | 180 (18%) | levels 6-9 are steps towards Deep Bore; level 10 is 7.1x level 1, not 10x |
+| Share of that growth kept past the first breakpoint (`GrowthAfterFirstBreakpointPermille`, new) | (all) | 170 (17%) | levels 6-9 are steps towards Deep Bore; level 10 is 7.1x level 1, not 10x |
 | Facility cost growth (Generator) | 1550-1600 (1500) | 1300 (1500) | levels 2-5 cheap: the first breakpoint in minutes |
 | First level that costs alloy | 3 | 6 | the first breakpoint needs no refinery |
 | `UpgradeSteepGrowthPermille` (levels 6-10) | 3000 | 5000 | the last breakpoint stays a goal for days |
@@ -82,11 +82,14 @@ retiring that promise for v0.29.0; the written target curve below replaces it.
 | Megaproject stage 1 (`MegaBaseCredits`) | 4M | 8M | a built-up economy earns about twice as much |
 | Lane Plotting, Standard Parts, Trade Exchange; Deep-Core Drills; Orbital Platforms | 10, 10, 10; 15; 30 min | 5, 5, 5; 7.5; 15 min | the first hour's longest stretches without news |
 
-- **Output against v0.27, per level** (Extractor): level 2 1.16x (was 1.35x), 4 1.48x (2.05x),
-  5 3.28x (2.4x), 9 3.51x (3.8x), 10 7.14x (4.15x). Haulers: level 3 1.5x (1.6x), 4 3.5x (1.9x),
-  8 7.7x (3.1x). Old saves keep their levels and get these rates: a level 2-4 or 6-9 facility
-  produces up to 30% less, a level 5 or 10 one more. The `save_v0.27.1.json` colony is held back by
-  its hauler, so its income does not change.
+- **Output against v0.27, per level** (Extractor, from the formula): level 2 1.16x (was 1.35x),
+  4 1.48x (2.05x), 5 3.28x (2.4x), 6 3.33x (2.75x), 8 3.44x (3.45x), 9 3.50x (3.8x), 10 7.10x
+  (4.15x). Haulers: level 3 1.5x (1.6x), 4 3.5x (1.9x), 8 7.7x (3.1x). Old saves keep their levels
+  and get these rates: a facility at level 2-4 produces up to 28% less, at 9 8% less, at 5-7 and
+  10 more; generators lose the same way at levels 2-4, so a colony there may also run short of
+  power. Not measured on a real mid-game save. The `save_v0.27.1.json` colony is held back by its
+  hauler, so its income does not change. Queued megaproject stages keep the price they were paid
+  (a reprice only ever lowers it).
 - **The Generator keeps its cost growth (1500).** Its level 2 costs 90 as before, which keeps the
   v0.1.0 golden save playing exactly as before (`OrbitalTests.OldSaveLoadsAndPlaysExactlyAsBefore`).
 - **Why not more.** Every sweep that took the first hour past these numbers sent the 30-day
@@ -120,7 +123,7 @@ player first saved for goals up to three hours of income away, as the 30-day pla
 | 10 minutes | 10-15x | 7.0-12.1x | 6.7-12.0x | **11.6-15.4x** | 10-16x (missed by 0.4x on two seeds) |
 | 60 minutes | about 100x | 47-73x | 152-195x | **96-122x** | 70-140x |
 | Day 1 | about 1,000x | 128-173x | 374-586x | **161-195x** | 140-240x (not reachable, below) |
-| Day 7 | 250-450x (written for this release) | 174-239x | 1,286-1,599x | **280-383x** | 250-450x, and at least 1.4x day 1 |
+| Day 7 | 2,000-5,000x before tuning; replaced by the measured band | 174-239x | 1,286-1,599x | **280-383x** | 250-450x, and at least 1.4x day 1 |
 | Seconds between purchases, minutes 3-10 | 10-20 s | 24-34 s | 27.5-33.5 s | **18-22 s** | 10-25 s (missed by 2 s on two seeds) |
 | ... in hour 1 | under 60 s | 19-27.5 s | 20-24 s | **17.5-23 s** | under 60 s |
 | Longest stretch without a big moment, minutes 1-60 | 5 min | 5.4-13.4 min | 5.3-10.4 min | **4.5-5.7 min** | 6 min (missed by up to 0.7 min) |
@@ -219,10 +222,14 @@ Five seeds × three profiles × 30 days, the unchanged 30-day player. Before is 
 
 ## Pacing tests changed
 
-- `TheFirstDiscoveryAndContractComeInTheFirstMinutes` and the other first-session bands: unchanged
-  and still pass (the first world within a minute, now in 6 s for the opening player).
-- `MegaprojectsAreTheLateGameCreditSink`: the first stage within ten days (was seven): with stages
-  at twice the price the engaged player finishes the station first (day 4.6-10.6, was 1.0-1.1).
+- `TheFirstDiscoveryAndContractComeInTheFirstMinutes`: the first world surveyed within half a
+  minute (was a minute): the first survey takes 5 s. Its other lines are unchanged; they did not
+  get tighter, because the 30-day player (one level per command, a look every 15 s) does not chase
+  breakpoints: its minutes 30-60 earn 38-88K an hour (v0.27: 47-134K) and station 5 comes up to 20
+  minutes later in three seeds. The opening pays a player who follows the facility card.
+- `MegaprojectsAreTheLateGameCreditSink`: the first stage within twelve days (was seven): with
+  stages at twice the price the engaged player finishes the station first (day 4.6-10.6 across five
+  seeds, was 1.0-1.1).
 - `MegaprojectsAreTheLateGameCreditSink`: the casual player's 250M on day 29 holds unless everything
   is built, as the build queue band already allowed: casual players now finish all six projects.
 - New: `TargetCurveTests` (the curve above, 11 tests on five opening runs), `OpeningTests`,
@@ -240,8 +247,10 @@ Five seeds × three profiles × 30 days, the unchanged 30-day player. Before is 
   phone, once on v0.27.1 and once on v0.29.0, before any store promotion.
 - **Minutes 43-60 are still the quietest** (up to 5.7 minutes without news). No Transients,
   Overdrive or Long sweep yet (v0.30+); they are meant to fill exactly this part.
-- **Day 1 and day 7 grow less than the research asked** (161-195x and 280-383x against 1,000x):
-  without a relaunch loop the finite sinks set the ceiling.
+- **Day 1 and day 7 grow less than the research asked** (161-195x and 280-383x against 1,000x and
+  the 2,000-5,000x first written for day 7): without a relaunch loop the finite sinks set the ceiling.
+- **The 30-day player's first hour is slower than v0.27's** (above): the curve depends on the
+  facility card's "next breakpoint" line (`hud.breakpoint.next`) reaching the player.
 - **Old saves lose some output** at levels 2-4 and 6-9 (up to 30% at level 4) and gain at 5 and
   10. A game in the middle of its first week may earn less for a while after updating.
 - **The late game runs out sooner for players who look in rarely**: casual and daily players
