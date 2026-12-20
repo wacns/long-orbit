@@ -22,6 +22,7 @@ Groundwork for more languages.
 
 - Every piece of text the game shows, from buttons and hints to research names and contract goals, now comes from a single string table. English reads exactly as before; adding another language is now a matter of adding a table.
 - Numbers are formatted the same way whatever language the device is set to.
+- City lights on young colonies are now a small cluster around the buildings instead of a wide speckle, growing as the colony does.
 
 ## v0.10.0 - 2026-12-20
 
