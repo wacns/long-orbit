@@ -61,6 +61,8 @@ namespace LongOrbit.Client
                 _root.EnableInClassList("hc", contrast);
                 // The icons draw white with a dark outline in high contrast: redraw them all.
                 HudIcons.RepaintAll(_root);
+                // The padlocks of greyed-out buttons are drawn by the buttons themselves (Hud.DrawLock).
+                _root.Query<Button>(className: "btn").ForEach(RepaintButton);
             }
             // USS transitions (button press, tab lift) stop with Reduced motion; HudMotion checks it itself.
             bool reduced = Settings.ReducedMotion;

@@ -9,7 +9,7 @@ namespace LongOrbit.Client
 
     /// <summary>
     /// The HUD's panel material: the palette and a handful of small textures generated in code
-    /// (no files): a bevelled 9-slice frame, a soft drop shadow, vertical gradient strips, a bar
+    /// (no files): a 9-slice frame (a lit top edge on rounded corners), a soft drop shadow, vertical gradient strips, a bar
     /// fill with a glowing tip, a shimmer streak and a radial flare (for HudMotion.Flare).
     ///
     /// Every texture is white (or a white-to-grey ramp) with alpha, so one texture serves every
@@ -69,9 +69,9 @@ namespace LongOrbit.Client
 
         // ------------------------------------------------------------------ geometry of the textures
 
-        /// <summary>Size of the frame's corner notch, in texels (inside its 16-texel slice).</summary>
+        /// <summary>The frame's 9-slice and the corner radius drawn inside it, in texels.</summary>
         private const int FrameSlice = 16;
-        private const int FrameNotch = 9;
+        private const float FrameRadius = 12f;
         /// <summary>How far the shadow element reaches outside its host on every side, in panel units, and its 9-slice size.</summary>
         private const int ShadowReach = 20;
         private const int ShadowSlice = 24;
@@ -92,6 +92,7 @@ namespace LongOrbit.Client
         private static Texture2D _flare;
         private static bool _inited;
         private static readonly EventCallback<GeometryChangedEvent> MatchRadiusCallback = MatchHostRadius;
+        private static readonly EventCallback<GeometryChangedEvent> FrameScaleCallback = FitFrameToHost;
 
         /// <summary>
         /// Builds every texture once. Idempotent and lazy (Get and Decorate call it); safe to call
@@ -140,7 +141,9 @@ namespace LongOrbit.Client
         /// Adds a decoration to a host: an absolute, unpickable child inserted ahead of the host's
         /// content (index 0 for the first one; several stack shadow, fills, tip and shimmer, frame), with the classes "skin skin-&lt;part&gt;", the part's texture,
         /// its 9-slice margins and the tint. Placement per part:
-        /// - Frame: fills the host (9-slice, 16 texels: hairline, bright top inner edge, notched corners).
+        /// - Frame: fills the host inside its border (9-slice, 16 texels): a lit top edge that follows
+        ///   the host's rounded top corners (the slice is scaled to the host's inner radius) and a
+        ///   faint glow under it. No outline of its own: the host's USS border is the one outline.
         /// - Shadow: reaches 20 units outside the host on every side (9-slice, 24 texels), dropped 4
         ///   units, and clear under the host itself. Tint it dark (for example Color.black).
         /// - GradientSurface / GradientTeal / GradientGold: fill the host and follow its corner radii.
@@ -169,6 +172,7 @@ namespace LongOrbit.Client
                 case SkinPart.Frame:
                     Inset(s, 0f, 0f, 0f, 0f);
                     Slice(s, FrameSlice, FrameSlice, FrameSlice, FrameSlice);
+                    d.RegisterCallback(FrameScaleCallback);
                     break;
                 case SkinPart.Shadow:
                     Inset(s, -ShadowReach, -ShadowReach, -ShadowReach, -ShadowReach);
@@ -282,6 +286,24 @@ namespace LongOrbit.Client
             if (r.borderBottomRightRadius != h.borderBottomRightRadius) d.style.borderBottomRightRadius = h.borderBottomRightRadius;
         }
 
+        /// <summary>
+        /// Scales a frame's 9-slice so its drawn corner radius (12 texels) matches the host's inner
+        /// top corner radius (the frame sits inside the border), and never past half the host.
+        /// </summary>
+        private static void FitFrameToHost(GeometryChangedEvent evt)
+        {
+            var d = evt.currentTarget as VisualElement;
+            var host = d != null ? d.parent : null;
+            if (host == null) return;
+            var h = host.resolvedStyle;
+            float inner = Mathf.Max(h.borderTopLeftRadius, h.borderTopRightRadius) - h.borderTopWidth;
+            float scale = Mathf.Clamp(inner / FrameRadius, 0.25f, 2f);
+            Rect r = d.layout;
+            if (!float.IsNaN(r.width) && !float.IsNaN(r.height))
+                scale = Mathf.Max(0.05f, Mathf.Min(scale, Mathf.Min(r.width, r.height) / (2f * FrameSlice)));
+            if (Mathf.Abs(d.resolvedStyle.unitySliceScale - scale) > 0.001f) d.style.unitySliceScale = scale;
+        }
+
         private static long Bytes(Texture2D t)
         {
             return t == null ? 0 : (long)t.width * t.height * 4;
@@ -329,33 +351,19 @@ namespace LongOrbit.Client
             return Mathf.Clamp01(0.5f - signedDistance);
         }
 
-        /// <summary>
-        /// Signed distance (negative inside) to a w x h box with its top-left and bottom-right
-        /// corners cut at 45 degrees by <paramref name="notch"/> texels. Pixel centres.
-        /// </summary>
-        private static float NotchedBox(float px, float py, float w, float h, float notch)
-        {
-            float d = Mathf.Max(Mathf.Max(-px, px - w), Mathf.Max(-py, py - h));
-            const float invSqrt2 = 0.70710678f;
-            float topLeft = (notch - px - py) * invSqrt2;
-            float bottomRight = (px + py - (w + h - notch)) * invSqrt2;
-            return Mathf.Max(d, Mathf.Max(topLeft, bottomRight));
-        }
-
-        // The frame: a 2-texel hairline along the notched outline, a bright 1-texel line just inside
-        // the top edge and a faint inner glow under it. Transparent elsewhere.
+        // The frame: a lit 1.5-texel edge along the rounded outline, full at the top and fading out
+        // down the corner arcs (gone by the end of the corner), and a faint inner glow under it.
+        // Transparent elsewhere: nothing outside the rounded corners, no outline of its own.
         private static Vector2 FramePixel(int x, int y, int w, int h)
         {
             float px = x + 0.5f, py = y + 0.5f;
-            float sd = NotchedBox(px, py, w, h, FrameNotch);
+            float sd = RoundedBox(px, py, 0f, 0f, w, h, FrameRadius);
             float inside = Coverage(sd);
-            float inner = Coverage(sd + 2f);
-            float hairline = inside - inner;
-            float alpha = hairline * 0.75f;
-            // Bright top inner edge: the row right under the hairline, inside the notched outline.
-            if (y == 2) alpha = Mathf.Max(alpha, inner);
+            float rim = inside - Coverage(sd + 1.5f);
+            float top = Mathf.Clamp01(1f - py / FrameRadius);
+            float alpha = rim * top;
             // Soft inner glow fading down from the top edge.
-            else if (y > 2 && y < 12) alpha = Mathf.Max(alpha, inner * 0.1f * (1f - (y - 3) / 9f));
+            if (py < FrameRadius) alpha = Mathf.Max(alpha, inside * 0.1f * (1f - py / FrameRadius));
             return new Vector2(1f, alpha);
         }
 

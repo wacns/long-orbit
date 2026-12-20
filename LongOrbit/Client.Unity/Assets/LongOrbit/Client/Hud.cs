@@ -151,8 +151,8 @@ namespace LongOrbit.Client
         {
             var e = new VisualElement();
             AddClasses(e, classes);
-            // Every card in a sheet or overlay gets the panel frame (a bright top edge and a
-            // hairline); high contrast hides it and draws a solid 3-unit border instead.
+            // Every card in a sheet or overlay gets the panel frame (a lit top edge on its rounded
+            // corners, inside its own border); high contrast hides it and draws a solid 3-unit border instead.
             if (e.ClassListContains("inner")) HudSkin.Decorate(e, SkinPart.Frame, CardFrameTint);
             // Every overlay card (story, introduction, Handbook, credits, welcome back) gets it too.
             else if (e.ClassListContains("modal")) HudSkin.Decorate(e, SkinPart.Frame, ModalFrameTint);
@@ -161,6 +161,20 @@ namespace LongOrbit.Client
         }
 
         private static readonly Color CardFrameTint = new Color(0.47f, 0.59f, 1f, 0.55f);
+
+        /// <summary>Sheen ramps (HudSkin GradientSurface): surface colours at full strength, top of the ramp.</summary>
+        private static readonly Color PanelSheen = new Color32(22, 29, 74, 240);
+        private static readonly Color SheetSheen = new Color32(16, 21, 56, 245);
+        private static readonly Color ModalSheen = new Color32(24, 30, 80, 245);
+
+        /// <summary>
+        /// Icon accents. On a teal body: a deep teal-blue that still parts from the teal (3:1) and
+        /// from the dark card behind (about 3:1), since some icons use the accent as a separate part.
+        /// On a pale (TextMid) body: an opaque mid indigo. A pure cut-out (the tick) uses the dark one.
+        /// </summary>
+        private static readonly Color IconTealAccent = new Color32(40, 110, 140, 255);
+        private static readonly Color IconMidAccent = new Color32(70, 82, 150, 255);
+        private static readonly Color IconCutDark = new Color32(10, 40, 52, 255);
         private static readonly Color ModalFrameTint = new Color(0.85f, 0.88f, 1f, 0.60f);
 
         private static void AddClasses(VisualElement e, string classes)
@@ -220,14 +234,33 @@ namespace LongOrbit.Client
             b.AddToClassList("btn");
             AddClasses(b, classes);
             ApplyFace(b, null);
-            // A lock drawn at the right end of every greyed-out button (USS shows it on :disabled
-            // only), so a disabled button is told by shape as well as by its grey fill.
-            var lockIcon = HudIcons.Make(IconId.Locked, 30f, HudSkin.DisabledText, HudSkin.DisabledFill);
-            lockIcon.AddToClassList("btn-lock");
-            b.Add(lockIcon);
+            // A lock at the right end of every greyed-out button, so a disabled button is told by
+            // shape as well as by its grey fill. The button draws it itself: a child element would
+            // stop a text button sizing to its text.
+            b.generateVisualContent += DrawLockCallback;
             HudMotion.Pressable(b);
             parent.Add(b);
             return b;
+        }
+
+        private const float LockSize = 30f, LockInset = 16f;
+        private static readonly Action<MeshGenerationContext> DrawLockCallback = DrawLock;
+        private static readonly Action<Button> RepaintButton = b => b.MarkDirtyRepaint();
+
+        /// <summary>
+        /// The padlock of a disabled button, in the right padding the style sheet gives it
+        /// (.btn:disabled padding-right). None on the small inline buttons (the value beside them
+        /// says why) or on a selected choice (.btn-on, disabled but not locked).
+        /// </summary>
+        private static void DrawLock(MeshGenerationContext ctx)
+        {
+            var e = ctx.visualElement;
+            if (e == null || e.enabledInHierarchy || e.ClassListContains("btn-inline") || e.ClassListContains("btn-on")) return;
+            Rect box = e.layout;
+            if (float.IsNaN(box.width) || float.IsNaN(box.height) || box.width < LockSize * 2f || box.height < LockSize) return;
+            float x = box.width - e.resolvedStyle.borderRightWidth - LockInset - LockSize;
+            float y = (box.height - LockSize) * 0.5f;
+            HudIcons.DrawInto(ctx, new Rect(x, y, LockSize, LockSize), IconId.Locked, HudSkin.DisabledText, HudSkin.DisabledFill);
         }
 
         /// <summary>A button with a title line and a smaller detail line.</summary>
@@ -286,7 +319,7 @@ namespace LongOrbit.Client
         private static Color IconShade(string classes)
         {
             if (classes != null && (classes.Contains("btn-primary") || classes.Contains("btn-gold"))) return new Color(0.02f, 0.10f, 0.12f, 0.55f);
-            return HudSkin.TextMid;
+            return IconTealAccent;
         }
 
         /// <summary>
@@ -331,7 +364,8 @@ namespace LongOrbit.Client
             var bar = Add(parent, "bar");
             var fill = Add(bar, "bar-fill " + fillClass);
             Color tint = BarTint(fillClass);
-            var tip = HudSkin.Decorate(fill, SkinPart.BarTip, tint);
+            // The tip is a whiter spark than the fill (as on the loading bar), so it reads as a glow.
+            var tip = HudSkin.Decorate(fill, SkinPart.BarTip, Color.Lerp(tint, Color.white, 0.55f));
             tip.style.left = StyleKeyword.Auto;
             tip.style.right = -12f;
             tip.style.width = 24f;
@@ -425,7 +459,7 @@ namespace LongOrbit.Client
         {
             var chip = Add(row, "chip-cost chip-time");
             chip.pickingMode = PickingMode.Ignore;
-            var icon = HudIcons.Make(IconId.Timer, 28f, HudSkin.TextMid, HudSkin.Border);
+            var icon = HudIcons.Make(IconId.Timer, 28f, HudSkin.TextMid, IconMidAccent);
             icon.AddToClassList("chip-icon");
             chip.Add(icon);
             Text(chip, Format.Duration(ms), "chip-val");
@@ -445,7 +479,7 @@ namespace LongOrbit.Client
 
         private void Live(Label label, Func<string> text) { _live.Add(() => { string t = text(); if (label.text != t) label.text = t; }); }
 
-        private void EnableWhen(Button b, Func<bool> condition) { _live.Add(() => { bool on = condition(); if (b.enabledSelf != on) b.SetEnabled(on); }); }
+        private void EnableWhen(Button b, Func<bool> condition) { _live.Add(() => { bool on = condition(); if (b.enabledSelf != on) { b.SetEnabled(on); b.MarkDirtyRepaint(); } }); }
 
         private static void StatRow(VisualElement parent, string name, string value, string valueClass = null)
         {
@@ -481,8 +515,10 @@ namespace LongOrbit.Client
             _resbar = bar;
             ShadowUnder(top, bar);
             // The glass sheen and the frame over it (HudSkin stacks decorations in a fixed order).
+            // The ramp is tinted with a surface colour at full strength, so it replaces the fill:
+            // a light tint at low alpha, blended in linear space, would lift the indigo to slate.
             HudSkin.Decorate(bar, SkinPart.Frame, HudSkin.Border);
-            HudSkin.Decorate(bar, SkinPart.GradientSurface, new Color(0.47f, 0.59f, 1f, 0.16f));
+            HudSkin.Decorate(bar, SkinPart.GradientSurface, PanelSheen);
             Resource(bar, Res.Credits, "credits", Strings.T("res.credits"), () => G.State.Credits);
             Resource(bar, Res.Ore, "ore", Strings.T("res.ore"), () => G.State.Station.Ore);
             Resource(bar, Res.Alloy, "alloy", Strings.T("res.alloy"), () => G.State.Station.Alloy);
@@ -722,7 +758,9 @@ namespace LongOrbit.Client
             var pill = Add(_contractHost, "card card-gold quest-pill");
             pill.name = "quest-pill";
             HudSkin.Decorate(pill, SkinPart.Frame, new Color(1f, 0.84f, 0.42f, 0.75f));
-            HudSkin.Decorate(pill, SkinPart.GradientGold, new Color(1f, 0.84f, 0.42f, 0.10f));
+            // Indigo glass like the resource bar: gold stays on the frame and border (a gold wash
+            // over the dark fill turns olive-brown in linear blending).
+            HudSkin.Decorate(pill, SkinPart.GradientSurface, PanelSheen);
             var main = Add(pill, "quest-main");
             var head = Add(main, "quest-head");
             head.AddManipulator(new Clickable(() =>
@@ -806,8 +844,9 @@ namespace LongOrbit.Client
             if (on) b.AddToClassList("tab-on");
             ApplyFace(b, null);
             // The open tab's glow: a teal sheen behind its lifted icon (hidden in high contrast, where the bar under it stays).
-            if (on) HudSkin.Decorate(b, SkinPart.GradientTeal, new Color(0.37f, 0.94f, 0.90f, 0.35f));
-            var icon = HudIcons.Make(HudIcons.ForTab(tab), 56f, on ? HudSkin.Teal : HudSkin.TextMid, on ? new Color(0.10f, 0.45f, 0.50f, 1f) : HudSkin.Border);
+            // A deep teal ramp at full strength: a light teal wash would drown the teal icon and caption.
+            if (on) HudSkin.Decorate(b, SkinPart.GradientTeal, new Color32(14, 64, 76, 255));
+            var icon = HudIcons.Make(HudIcons.ForTab(tab), 56f, on ? HudSkin.Teal : HudSkin.TextMid, on ? new Color(0.10f, 0.45f, 0.50f, 1f) : IconMidAccent);
             icon.name = "tab-icon-" + id;
             icon.AddToClassList("tab-icon");
             b.Add(icon);
@@ -930,7 +969,7 @@ namespace LongOrbit.Client
                 _sheet = new VisualElement();
                 _sheet.AddToClassList("sheet");
                 HudSkin.Decorate(_sheet, SkinPart.Frame, HudSkin.Border);
-                HudSkin.Decorate(_sheet, SkinPart.GradientSurface, new Color(0.47f, 0.59f, 1f, 0.12f));
+                HudSkin.Decorate(_sheet, SkinPart.GradientSurface, SheetSheen);
                 _sheetScroll = new ScrollView(ScrollViewMode.Vertical);
                 _sheetScroll.horizontalScrollerVisibility = ScrollerVisibility.Hidden;
                 _sheetScroll.verticalScrollerVisibility = ScrollerVisibility.Hidden;
@@ -1441,7 +1480,7 @@ namespace LongOrbit.Client
                 var body = G.FindBody(bodyId);
                 // The whole card is the button ("colony-open-ID"): a type icon, the facts, and a chevron.
                 var card = Btn(sheet, "colony-open-" + colonyId, "", "colony-card", () => _app.FocusBody(bodyId));
-                var glyph = HudIcons.Make(colony.Tier > 1 ? IconId.Colony : IconId.Outpost, 56f, HudSkin.Teal, HudSkin.TextMid);
+                var glyph = HudIcons.Make(colony.Tier > 1 ? IconId.Colony : IconId.Outpost, 56f, HudSkin.Teal, IconTealAccent);
                 glyph.AddToClassList("colony-icon");
                 card.Add(glyph);
                 var col = Add(card, "colony-col");
@@ -1681,7 +1720,7 @@ namespace LongOrbit.Client
             if (state.Status == ResearchStatus.Done)
             {
                 var done = Add(head, "row-left");
-                var check = HudIcons.Make(IconId.Check, 30f, HudSkin.Teal, HudSkin.TextMid);
+                var check = HudIcons.Make(IconId.Check, 30f, HudSkin.Teal, IconCutDark);
                 check.AddToClassList("row-icon");
                 done.Add(check);
                 Text(done, Strings.T("hud.research.done"), "sub good");
@@ -1929,6 +1968,7 @@ namespace LongOrbit.Client
             b.text = text;
             b.EnableInClassList("btn-on", on);
             b.EnableInClassList("btn-ghost", !on);
+            b.MarkDirtyRepaint();   // its padlock (DrawLock) depends on btn-on
         }
 
         private void StockLine(VisualElement parent, string name, Res res, string barClass)
@@ -1963,8 +2003,8 @@ namespace LongOrbit.Client
             PadSafe(bg, 0f);
             var modal = Add(bg, "modal");
             ShadowUnder(bg, modal);
-            // Add framed it; a warm sheen under the frame, for a summary of what was earned.
-            HudSkin.Decorate(modal, SkinPart.GradientGold, new Color(1f, 0.84f, 0.42f, 0.10f));
+            // Add framed it; the glass sheen under the frame (gold stays on its eyebrow and chips).
+            HudSkin.Decorate(modal, SkinPart.GradientSurface, ModalSheen);
             // The entrance and the count-up play once, when the summary first opens; a rebuild while
             // it is open (a job finishing) shows it as it is.
             bool first = !ReferenceEquals(_awayShown, report);

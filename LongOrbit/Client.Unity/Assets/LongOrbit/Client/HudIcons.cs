@@ -240,7 +240,18 @@ namespace LongOrbit.Client
         {
             var e = ctx.visualElement as IconElement;
             if (e == null) return;
-            Rect r = e.contentRect;
+            DrawInto(ctx, e.contentRect, e.Id, e.A, e.B);
+        }
+
+        /// <summary>
+        /// Draws an icon into another element's own visual content (from its generateVisualContent),
+        /// centred in <paramref name="r"/> (the element's local space), with the same pen and the
+        /// same high-contrast look as an icon element. Lets a text element show an icon without
+        /// holding a child, which would stop it sizing to its text.
+        /// </summary>
+        public static void DrawInto(MeshGenerationContext ctx, Rect r, IconId id, Color a, Color b)
+        {
+            if (ctx == null) return;
             float size = Mathf.Min(r.width, r.height);
             if (!(size > 0.5f)) return;
             _p = ctx.painter2D;
@@ -248,11 +259,11 @@ namespace LongOrbit.Client
             _origin = new Vector2(r.x + (r.width - size) * 0.5f, r.y + (r.height - size) * 0.5f);
             _hc = Settings.HighContrast;
             _outline = Mathf.Min(3f, size * 0.08f);
-            _a = e.A;
-            _b = e.B;
+            _a = a;
+            _b = b;
             _p.lineCap = LineCap.Round;
             _p.lineJoin = LineJoin.Round;
-            DrawShape(e.Id);
+            DrawShape(id);
             _p = null;
         }
 

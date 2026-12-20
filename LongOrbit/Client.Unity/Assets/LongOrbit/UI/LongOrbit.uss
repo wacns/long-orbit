@@ -347,26 +347,16 @@
 .details-open .details { display: flex; }
 .root .details-toggle { margin-top: 10px; }
 
-/* Greyed out: an explicit dark fill, readable text (4.5:1) and a lock at the right end. */
-.btn-lock {
-    position: absolute;
-    right: 16px;
-    top: 50%;
-    translate: 0 -50%;
-    display: none;
-}
-
+/* Greyed out: an explicit dark fill, readable text (4.5:1) and a lock at the right end (drawn by
+   the button itself, Hud.DrawLock, in the right padding given here). */
 .root .btn:disabled { background-color: rgb(40, 44, 70); color: rgb(150, 156, 190); border-color: rgba(150, 156, 190, 0.35); padding-right: 60px; opacity: 1; }
 /* Drawn as set here, not dimmed again by the default theme's disabled look. */
 .root .btn:disabled .unity-label, .root .btn:disabled .icon { opacity: 1; }
 .root .btn:disabled .opt-sub { color: rgb(150, 156, 190); }
-.root .btn:disabled > .btn-lock { display: flex; }
 /* The small square buttons in a row (volume - and +) keep their size and show no lock: the value beside them says why. */
 .root .btn-inline:disabled { padding-right: 20px; }
-.root .btn-inline:disabled > .btn-lock { display: none; }
 /* The selected choice (a focus already chosen) is disabled too, but it is not locked. */
 .root .btn-on:disabled { background-color: rgb(12, 62, 72); color: rgb(95, 240, 230); border-color: rgb(53, 208, 200); padding-right: 20px; }
-.root .btn-on:disabled > .btn-lock { display: none; }
 
 /* ---------- contract: the quest pill */
 
@@ -417,9 +407,10 @@
 
 .quest-more { margin-bottom: 8px; }
 
-/* Ready to claim: a warm glow (and HudMotion's shimmer sweep, still with Reduced motion). */
+/* Ready to claim: a gold border (and HudMotion's shimmer sweep, still with Reduced motion) on the
+   indigo glass; a warm fill would turn muddy brown in linear blending. */
 .quest-ready {
-    background-color: rgba(48, 36, 8, 0.95);
+    background-color: rgba(20, 22, 52, 0.95);
     border-width: 3px;
     border-color: rgb(255, 214, 107);
 }
@@ -764,7 +755,6 @@
 .root.hc .btn:disabled { background-color: rgb(40, 44, 70); color: rgb(214, 218, 240); border-color: rgba(214, 218, 240, 0.7); }
 .root.hc .btn:disabled .opt-sub { color: rgb(214, 218, 240); }
 .root.hc .btn-on:disabled { background-color: rgb(12, 62, 72); color: rgb(130, 255, 246); border-color: rgb(130, 255, 246); }
-.root.hc .btn-lock { opacity: 1; }
 .root.hc .details-toggle { color: rgb(255, 255, 255); }
 .root.hc .tab { color: rgb(214, 220, 255); }
 .root.hc .tab-on { color: rgb(130, 255, 246); border-bottom-width: 6px; border-color: rgb(130, 255, 246); }

@@ -162,7 +162,8 @@ namespace LongOrbit.Client
         // ------------------------------------------------------------------ flare and shimmer
 
         /// <summary>
-        /// A claim or unlock: a radial flare over the host, growing from 0.6 to 1.4 while it fades,
+        /// A claim or unlock: a round radial flare centred on the host, behind its content (2.2 times
+        /// the host's height across), growing from 0.6 to 1.4 while it fades,
         /// then removed. Its classes are "skin skin-flare", so high contrast hides it.
         /// Reduced motion: it only fades. None while <see cref="InstantText"/>.
         /// </summary>
@@ -175,16 +176,23 @@ namespace LongOrbit.Client
             f.AddToClassList("skin-flare");
             var s = f.style;
             s.position = Position.Absolute;
-            s.left = Length.Percent(-20f);
-            s.right = Length.Percent(-20f);
-            s.top = Length.Percent(-20f);
-            s.bottom = Length.Percent(-20f);
+            // A round burst centred on the host, behind its content (the values stay on top).
+            float h = host.layout.height;
+            float size = (float.IsNaN(h) || h < 1f ? 120f : h) * 2.2f;
+            s.width = size;
+            s.height = size;
+            s.left = Length.Percent(50f);
+            s.top = Length.Percent(50f);
+            s.right = StyleKeyword.Auto;    // .skin sets all four insets
+            s.bottom = StyleKeyword.Auto;
+            s.marginLeft = -size * 0.5f;
+            s.marginTop = -size * 0.5f;
             s.backgroundImage = new StyleBackground(HudSkin.FlareTexture());
             s.unityBackgroundImageTintColor = color;
             s.opacity = 1f;
             if (!reduced) s.scale = new Scale(new Vector2(0.6f, 0.6f));
             SetTransitions(f, FlareSeconds, FlareSeconds, FlareSeconds, EasingMode.EaseOut);
-            host.Add(f);
+            host.Insert(FirstContentIndex(host), f);
             f.schedule.Execute(() =>
             {
                 f.style.opacity = 0f;
@@ -233,6 +241,9 @@ namespace LongOrbit.Client
             ss.top = 0; ss.bottom = 0; ss.left = 0;
             ss.width = Length.Percent(40f);
             ss.backgroundImage = new StyleBackground(HudSkin.Get(SkinPart.Shimmer));
+            // A warm, faint streak (peak alpha about 0.17): white at the texture's full 0.55 would
+            // wash out the white title it passes behind (linear blending lifts it a lot).
+            ss.unityBackgroundImageTintColor = ShimmerTint;
             wrap.Add(streak);
 
             var state = new ShimmerState(streak);
@@ -249,6 +260,11 @@ namespace LongOrbit.Client
             return i;
         }
 
+        private static readonly Color ShimmerTint = new Color(1f, 0.92f, 0.7f, 0.3f);
+
+        /// <summary>Where a still streak rests, in percent of its own width (40% of the host): it covers 60-100% of the host.</summary>
+        private const float StillAt = 150f;
+
         private sealed class ShimmerState
         {
             private readonly VisualElement _streak;
@@ -261,8 +277,8 @@ namespace LongOrbit.Client
             {
                 if (still)
                 {
-                    // A static highlight a little right of the middle.
-                    _streak.style.translate = new Translate(Length.Percent(110f), 0f);
+                    // A static highlight at the right end, behind the Claim button, not the title.
+                    _streak.style.translate = new Translate(Length.Percent(StillAt), 0f);
                     return;
                 }
                 _streak.style.translate = new Translate(Length.Percent(-110f), 0f);
@@ -283,7 +299,7 @@ namespace LongOrbit.Client
                     // The setting changed while it was running: settle on the static streak.
                     _cycle.Pause();
                     _streak.style.transitionDuration = new List<TimeValue> { new TimeValue(0f) };
-                    _streak.style.translate = new Translate(Length.Percent(110f), 0f);
+                    _streak.style.translate = new Translate(Length.Percent(StillAt), 0f);
                     return;
                 }
                 // Jump back to the start without a transition, then sweep across on the next frame.
