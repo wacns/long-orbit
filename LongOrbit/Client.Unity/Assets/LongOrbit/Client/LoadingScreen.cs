@@ -304,8 +304,15 @@ namespace LongOrbit.Client
                 if (!_holdsPanel) { _panelScale0 = _panel.scale; _holdsPanel = true; }
                 _panel.scale = _panelScale0 * Settings.TextScale(Settings.TextSize);
             }
-            _root.Add(_overlay);
+            PutOnTop();
             ApplySafeArea();
+        }
+
+        /// <summary>Makes the screen the last child of the root, which is the one drawn over all the others.</summary>
+        private void PutOnTop()
+        {
+            if (_overlay.parent == _root) _overlay.BringToFront();
+            else _root.Add(_overlay);
         }
 
         /// <summary>
@@ -338,7 +345,7 @@ namespace LongOrbit.Client
             if (Removed) return;
             if (_root == null) _root = _document != null ? _document.rootVisualElement : null;
             if (_root == null) return;
-            _root.Add(_overlay);   // Add moves an element that is already there to the end, which draws last
+            PutOnTop();
             ApplySafeArea();
         }
 
