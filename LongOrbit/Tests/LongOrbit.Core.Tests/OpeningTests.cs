@@ -125,25 +125,46 @@ namespace LongOrbit.Core.Tests
         {
             var keys = new List<string>
             {
-                "hud.buy.x1", "hud.buy.x10", "hud.buy.max", "hud.buy.selected", "hud.buy.upgrade_levels", "hud.buy.queued",
-                "hud.breakpoint.next", "hud.breakpoint.facility_link", "hud.breakpoint.facility_output", "hud.breakpoint.hauler",
-                "hud.breakpoint.route_bonus", "hud.launch.waiting", "hud.launch.hold", "hud.launch.tap", "hud.launch.autopilot_in",
-                "hud.survey.first_quick", "guide.launch.open_fleet", "guide.launch.hold", "job.autopilot_launched", "job.breakpoint",
-                "breakpoint.hauler.4.name", "breakpoint.hauler.8.name",
+                "hud.buy.x1", "hud.buy.next", "hud.buy.max", "hud.buy.selected", "hud.buy.upgrade_one", "hud.buy.upgrade_levels",
+                "hud.buy.upgrade_breakpoint", "hud.buy.gain", "hud.buy.queued", "hud.slot.level_gain",
+                "hud.breakpoint.next", "hud.breakpoint.next_cost", "hud.breakpoint.route_bonus", "hud.breakpoint.hauler_reached",
+                "hud.launch.waiting", "hud.launch.hold", "hud.launch.keep_holding", "hud.launch.tap", "hud.launch.autopilot_in", "hud.launch.done",
+                "hud.survey.first_quick", "guide.launch.open_fleet", "guide.launch.hold", "guide.breakpoint.extractor", "guide.breakpoint.extractor_one",
+                "guide.breakpoint.save", "guide.breakpoint.label", "next.goal.launch", "next.goal.breakpoint", "job.autopilot_launched",
+                "hud.rules_note.title", "hud.rules_note.text", "hud.rules_note.ok",
+                "breakpoint.hauler.4.name", "breakpoint.hauler.8.name", "breakpoint.effect.hauler",
             };
             foreach (var type in new[] { "generator", "extractor", "refinery", "laboratory", "harvester" })
+            {
                 foreach (int level in new[] { 5, 10 }) keys.Add("breakpoint." + type + "." + level + ".name");
+                keys.Add("breakpoint.effect." + type);
+                keys.Add("job.breakpoint." + type);
+            }
             foreach (string key in keys)
             {
                 Assert.True(Strings.English.Has(key), key + " is missing");
-                Assert.False(StringTable.IsMissing(Strings.English.F(key, "a", "b", "c")), key);
+                Assert.False(StringTable.IsMissing(Strings.English.F(key, "a", "b", "c", "d", "e")), key);
             }
             Assert.Equal("Twin Drills", Strings.BreakpointName(FacilityType.Extractor, 5));
             Assert.Equal("Deep Bore", Strings.BreakpointName(FacilityType.Extractor, 10));
             Assert.Equal("Upgrade to Lv 7 (+3)", Strings.F("hud.buy.upgrade_levels", 7, 3));
+            Assert.Equal("Upgrade to Lv 2", Strings.F("hud.buy.upgrade_one", 2));
+            Assert.Equal("Upgrade to Lv 5: Twin Drills", Strings.F("hud.buy.upgrade_breakpoint", 5, Strings.BreakpointName(FacilityType.Extractor, 5)));
+            Assert.Equal("Upgrade to Lv 6, +2%", Strings.F("hud.buy.gain", Strings.F("hud.buy.upgrade_one", 6), 2));
+            Assert.Equal("Next: Twin Drills at Lv 5 (x2 ore, x2 ore cargo), 3 levels for 610 cr",
+                         Strings.F("hud.breakpoint.next_cost", "Twin Drills", 5, Strings.BreakpointEffect(FacilityType.Extractor), 3, Strings.F("hud.cost.credits", 610)));
+            Assert.Equal("Next: Twin Holds at Lv 4 (x2 cargo)", Strings.F("hud.breakpoint.next", Strings.HaulerBreakpointName(4), 4, Strings.HaulerBreakpointEffect()));
             Assert.Equal("x4 cargo from Kepra", Strings.F("hud.breakpoint.route_bonus", 4, "Kepra"));
-            // Supply Line's goal follows the launch; the progress rule is unchanged.
-            Assert.Equal("Launch your hauler and deliver 100 ore to the station.", Strings.ContractGoal(GameConfig.CreateDefault().Contracts[3]));
+            // An Extractor's breakpoint doubles ore cargo only, a Refinery's alloy cargo only (RouteCargoPermille).
+            Assert.Contains("ore cargo", Strings.BreakpointEffect(FacilityType.Extractor));
+            Assert.Contains("alloy cargo", Strings.BreakpointEffect(FacilityType.Refinery));
+            Assert.Equal("Twin Drills! The Extractor on Kepra digs x2 ore, and its haulers carry x2", Strings.BreakpointReached(FacilityType.Extractor, 5, "Kepra"));
+            // The Autopilot launching because nobody did is told plainly; warmth is for the player's own launch.
+            Assert.Equal("Autopilot launched your hauler from Kepra.", Strings.F("job.autopilot_launched", "Kepra"));
+            Assert.DoesNotContain("!", Strings.F("job.autopilot_launched", "Kepra"));
+            // Supply Line's goal reads true however the hauler leaves (a launch, the Autopilot or an
+            // older save's route editor); the progress rule is unchanged.
+            Assert.Equal("Send your hauler out and deliver 100 ore to the station.", Strings.ContractGoal(GameConfig.CreateDefault().Contracts[3]));
         }
 
         // ------------------------------------------------------------------ the first survey

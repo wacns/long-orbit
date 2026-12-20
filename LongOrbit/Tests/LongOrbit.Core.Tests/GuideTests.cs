@@ -79,9 +79,33 @@ namespace LongOrbit.Core.Tests
             Assert.Equal(Strings.T("guide.launch.hold"), t.Hint);
 
             Assert.Equal(Err.Ok, g.LaunchFirstHauler(now));
+            // v0.29.0 review: once the hauler flies, the guide works towards Twin Drills (the Extractor
+            // feeding the route at level 5) instead of only waiting. With nothing to pay, it says what to save for.
+            long credits = g.State.Credits;
+            g.State.Credits = 0;
+            t = Guide.Next(g, Ui(GuideTab.Fleet));
+            Assert.Equal(GuideKind.None, t.Kind);
+            Assert.StartsWith("Save up for Twin Drills: an Extractor at Lv 5", t.Hint);
+            // With the next level affordable: to the outpost, its Extractor's site, then the upgrade button.
+            g.State.Credits = 100_000L * Units.Credits;
+            t = Guide.Next(g, Ui(GuideTab.Fleet));
+            Assert.NotEqual(GuideKind.None, t.Kind);
+            var close = Ui();
+            close.FocusedBody = colony.BodyId;
+            close.SelectedBody = colony.BodyId;
+            t = Guide.Next(g, close);
+            Assert.Equal(GuideKind.Site, t.Kind);
+            Assert.Equal(1, t.Slot);
+            Assert.Equal(Strings.F("guide.breakpoint.extractor", 5, "Twin Drills", 4, Strings.F("hud.cost.credits", Format.Compact(g.QuoteFacilityUpgrade(colony.Id, 1, 4).Credits, 1))), t.Hint);
+            close.SelectedSlot = 1;
+            t = Guide.Next(g, close);
+            Assert.Equal("act-upgrade", t.Button);
+            // Levels paid ahead count: with Twin Drills paid for, the guide waits for the ore again.
+            Assert.Equal(Err.Ok, g.UpgradeFacilityTo(colony.Id, 1, 5, now));
             t = Guide.Next(g, Ui(GuideTab.Fleet));
             Assert.Equal(GuideKind.None, t.Kind);
             Assert.Equal(Strings.T("guide.supply.wait"), t.Hint);
+            g.State.Credits = credits;
 
             // The same moment in a game with no launch to wait for: the route editor.
             var config = GameConfig.CreateDefault();

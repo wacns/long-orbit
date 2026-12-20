@@ -37,7 +37,7 @@ namespace LongOrbit.Core.Tests
         /// The opening through the rules: an outpost with a Generator and an Extractor, built, and no route yet.
         /// v0.29.0: the game is made with no first launch (AutopilotDelaySeconds = 0), so the minute
         /// waited here does not let the Autopilot put the starting hauler on a route; the waiting
-        /// hauler and its Autopilot have their own fixtures (OpeningTests, NextGoalsTests).
+        /// hauler and its Autopilot have their own fixtures (OpeningTests, BuyAmountTests).
         /// </summary>
         internal static Game WithExtractor(out long now, out Colony colony)
         {

@@ -403,6 +403,12 @@ namespace LongOrbit.Core
         public bool LaunchPending;
         /// <summary>When the Autopilot launches the waiting hauler (epoch ms); 0 when nothing is pending.</summary>
         public long AutopilotAtMs;
+        /// <summary>
+        /// True in a save brought up from version 1 that had built something, until the player has
+        /// seen the one note on the v0.29.0 levels (breakpoints at 5 and 10; levels 2 to 4 give less).
+        /// Deliberately no initializer, like StoryVersion. Set only by SaveMigration; a new game never has it.
+        /// </summary>
+        public bool RulesNoteDue;
     }
 
     /// <summary>What a settlement produced, for the return summary screen.</summary>
@@ -421,5 +427,10 @@ namespace LongOrbit.Core
         public List<string> Completed = new List<string>();
         /// <summary>Ids of the milestones announced in Completed ("Milestone reached: ..."), in the order announced.</summary>
         public List<int> Milestones = new List<int>();
+        /// <summary>
+        /// The lines in Completed that announce a facility reaching a breakpoint (v0.29.0), in order:
+        /// the HUD plays the reward sound and a flare for them.
+        /// </summary>
+        public List<string> Breakpoints = new List<string>();
     }
 }

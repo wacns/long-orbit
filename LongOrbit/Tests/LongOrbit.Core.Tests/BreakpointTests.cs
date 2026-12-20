@@ -120,7 +120,11 @@ namespace LongOrbit.Core.Tests
             long end = extractor.UpgradeEndMs;
             var report = g.Settle(end + 1000, true);
             Assert.Equal(5, extractor.Level);
-            Assert.Contains(Strings.F("job.breakpoint", "Twin Drills", g.BodyName(colony.BodyId), Strings.T("hud.breakpoint.facility_link")), report.Completed);
+            // v0.29.0 review: the breakpoint's own line replaces the routine "ready" line, and is listed for the reward sound and flare.
+            string line = Strings.F("job.breakpoint.extractor", "Twin Drills", g.BodyName(colony.BodyId));
+            Assert.Contains(line, report.Completed);
+            Assert.Equal(new[] { line }, report.Breakpoints.ToArray());
+            Assert.DoesNotContain(Strings.F("job.facility_ready", Strings.FacilityName(FacilityType.Extractor), 5, g.BodyName(colony.BodyId)), report.Completed);
             Assert.Equal(2000, g.RouteCargoPermille(colony.Id, Res.Ore));
             var def = g.Config.Facilities[FacilityType.Extractor];
             Assert.Equal(Plain(def, 5) * 2, g.Config.Output(def, 5));
@@ -153,7 +157,14 @@ namespace LongOrbit.Core.Tests
             Assert.Equal(Err.Ok, g.UpgradeLevels(colony.Id, 0, 4, now + 10_000));
             var report = g.Settle(now + 3600_000L, true);
             Assert.Equal(5, generator.Level);
-            Assert.Contains(Strings.F("job.breakpoint", "Twin Cores", g.BodyName(colony.BodyId), Strings.T("hud.breakpoint.facility_output")), report.Completed);
+            // Each type says what it doubles: a Generator only its power.
+            string line = Strings.F("job.breakpoint.generator", "Twin Cores", g.BodyName(colony.BodyId));
+            Assert.Equal("Twin Cores! x2 power on " + g.BodyName(colony.BodyId), line);
+            Assert.Contains(line, report.Completed);
+            Assert.Contains(line, report.Breakpoints);
+            // Levels 2 to 4 still get their routine line, and are not breakpoints.
+            Assert.Contains(Strings.F("job.facility_ready", Strings.FacilityName(FacilityType.Generator), 4, g.BodyName(colony.BodyId)), report.Completed);
+            Assert.Single(report.Breakpoints);
         }
 
         [Fact]

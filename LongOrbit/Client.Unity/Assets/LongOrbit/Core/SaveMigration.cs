@@ -8,8 +8,9 @@ namespace LongOrbit.Core
     ///
     /// Versions:
     ///   1: every save from v0.1.0 to v0.28.x.
-    ///   2: v0.29.0. GameState.LaunchPending and AutopilotAtMs (the first launch and its Autopilot)
-    ///      and Facility.QueuedLevels (levels bought ahead).
+    ///   2: v0.29.0. GameState.LaunchPending and AutopilotAtMs (the first launch and its Autopilot),
+    ///      Facility.QueuedLevels (levels bought ahead) and GameState.RulesNoteDue (the one note on
+    ///      the new levels for a game that had built something).
     /// </summary>
     public static class SaveMigration
     {
@@ -28,19 +29,27 @@ namespace LongOrbit.Core
 
         /// <summary>
         /// v1 to v2. An older game never waits for a launch and never gets an Autopilot (its opening,
-        /// if any, is played the old way: the route editor), and has no levels bought ahead.
+        /// if any, is played the old way: the route editor), and has no levels bought ahead. A game
+        /// that had built something is told once about the new levels (RulesNoteDue): its buildings
+        /// keep their levels but produce at the v0.29.0 rates.
         /// </summary>
         private static void V1ToV2(GameState s)
         {
             s.LaunchPending = false;
             s.AutopilotAtMs = 0;
+            bool built = false;
             if (s.Colonies != null)
                 foreach (var c in s.Colonies)
                 {
                     if (c == null || c.Facilities == null) continue;
                     foreach (var f in c.Facilities)
-                        if (f != null && f.QueuedLevels < 0) f.QueuedLevels = 0;
+                    {
+                        if (f == null) continue;
+                        if (f.QueuedLevels < 0) f.QueuedLevels = 0;
+                        if (f.Level > 0) built = true;
+                    }
                 }
+            s.RulesNoteDue = built;
             s.SaveVersion = 2;
         }
     }

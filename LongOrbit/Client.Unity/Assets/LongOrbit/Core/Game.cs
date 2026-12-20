@@ -1014,7 +1014,9 @@ namespace LongOrbit.Core
                         f.UpgradeEndMs = 0;
                         NoteFacilityReady(f);
                         changed = true;
-                        report.Completed.Add(Strings.F("job.facility_ready", Strings.FacilityName(f.Type), f.Level, BodyName(c.BodyId)));
+                        // A breakpoint level gets its own line instead (NoteOpeningFacility).
+                        if (!IsFacilityBreakpoint(f.Type, f.Level))
+                            report.Completed.Add(Strings.F("job.facility_ready", Strings.FacilityName(f.Type), f.Level, BodyName(c.BodyId)));
                         NoteOpeningFacility(c, f, endMs, report);
                         StartQueuedLevel(f, endMs);
                     }

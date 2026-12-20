@@ -110,14 +110,34 @@ namespace LongOrbit.Core.Tests
             Assert.False(state.LaunchPending);
             Assert.Equal(0, state.AutopilotAtMs);
             Assert.Equal(0, state.Colonies[0].Facilities[1].QueuedLevels);
+            // The fixture had built something, so its player is owed the note on the new levels.
+            Assert.True(state.RulesNoteDue);
 
-            // Nothing else moves: the migrated fixture differs from the file only in the version.
+            // Nothing else moves: the migrated fixture differs from the file only in the version and
+            // the note's flag (v0.29.0 review: a returning player is told why levels 2 to 4 give less).
             var plain = Fixture("save_v0.27.1.json");
             Assert.True(SaveMigration.Migrate(plain));
-            Assert.Equal(before.Replace("\"SaveVersion\":1,", "\"SaveVersion\":2,"), V029.Dump(plain));
-            // A second pass changes nothing.
+            Assert.Equal(before.Replace("\"SaveVersion\":1,", "\"SaveVersion\":2,").Replace("\"RulesNoteDue\":false", "\"RulesNoteDue\":true"), V029.Dump(plain));
+            // A second pass changes nothing, and the note, once seen, stays dismissed.
             Assert.True(SaveMigration.Migrate(plain));
             Assert.Equal(2, plain.SaveVersion);
+            var g = Game.FromState(GameConfig.CreateDefault(), plain);
+            Assert.True(g.RulesNoteDue);
+            g.DismissRulesNote();
+            Assert.False(g.RulesNoteDue);
+            Assert.True(SaveMigration.Migrate(g.State));
+            Assert.False(g.State.RulesNoteDue);
+        }
+
+        /// <summary>A new game, and an older save that never built anything, get no note on the new levels.</summary>
+        [Fact]
+        public void TheRulesNoteIsOnlyForOlderGamesThatBuilt()
+        {
+            Assert.False(Game.NewGame(GameConfig.CreateDefault(), 12345, 1_800_000_000_000).RulesNoteDue);
+            var state = Fixture("save_v0.27.1.json");
+            foreach (var c in state.Colonies) c.Facilities.Clear();
+            Assert.True(SaveMigration.Migrate(state));
+            Assert.False(state.RulesNoteDue);
         }
 
         [Fact]

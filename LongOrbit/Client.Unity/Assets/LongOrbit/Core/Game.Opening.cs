@@ -63,7 +63,8 @@ namespace LongOrbit.Core
 
         /// <summary>
         /// Called by ApplyDueJobs for every facility level that finishes, with its exact end time:
-        /// the first Extractor starts the Autopilot's countdown, and a breakpoint gets its own line.
+        /// the first Extractor starts the Autopilot's countdown, and a breakpoint gets its own line
+        /// (in place of the routine "ready" line), also listed in report.Breakpoints.
         /// </summary>
         private void NoteOpeningFacility(Colony c, Facility f, long endMs, SettleReport report)
         {
@@ -71,10 +72,23 @@ namespace LongOrbit.Core
                 State.AutopilotAtMs = checked(endMs + Config.AutopilotDelaySeconds * 1000L);
             if (IsFacilityBreakpoint(f.Type, f.Level))
             {
-                bool link = f.Type == FacilityType.Extractor || f.Type == FacilityType.Refinery;
-                string effect = Strings.T(link ? "hud.breakpoint.facility_link" : "hud.breakpoint.facility_output");
-                report.Completed.Add(Strings.F("job.breakpoint", Strings.BreakpointName(f.Type, f.Level), BodyName(c.BodyId), effect));
+                string line = Strings.BreakpointReached(f.Type, f.Level, BodyName(c.BodyId));
+                report.Completed.Add(line);
+                report.Breakpoints.Add(line);
             }
+        }
+
+        // ------------------------------------------------------------------ the note for older saves
+
+        /// <summary>True while a save brought up from before v0.29.0 still owes its player the note on the new levels.</summary>
+        public bool RulesNoteDue { get { return State.RulesNoteDue; } }
+
+        /// <summary>The player has seen the note on the new levels: it never shows again.</summary>
+        public void DismissRulesNote()
+        {
+            if (!State.RulesNoteDue) return;
+            State.RulesNoteDue = false;
+            State.Revision++;
         }
 
         /// <summary>
@@ -157,6 +171,31 @@ namespace LongOrbit.Core
             int highest = 0;
             foreach (var f in c.Facilities) if (f.Type == type && f.Level > highest) highest = f.Level;
             return (int)Math.Min(int.MaxValue, Config.ApplyBreakpoints(1000, Config.FacilityBreakpoints, highest));
+        }
+
+        /// <summary>
+        /// How much more a facility makes at <paramref name="toLevel"/> than at <paramref name="fromLevel"/>,
+        /// in whole percent (rounded); 0 when it makes nothing at the lower level. The output only:
+        /// the route cargo an Extractor or Refinery breakpoint also doubles is not counted.
+        /// </summary>
+        public int FacilityGainPercent(FacilityType type, int fromLevel, int toLevel)
+        {
+            FacilityDef def;
+            if (fromLevel <= 0 || toLevel <= fromLevel || !Config.Facilities.TryGetValue(type, out def)) return 0;
+            return GainPercent(Config.Output(def, fromLevel), Config.Output(def, Math.Min(toLevel, def.MaxLevel)));
+        }
+
+        /// <summary>How much more a hauler carries at <paramref name="toLevel"/> than at <paramref name="fromLevel"/>, in whole percent (rounded).</summary>
+        public int HaulerGainPercent(int fromLevel, int toLevel)
+        {
+            if (fromLevel <= 0 || toLevel <= fromLevel) return 0;
+            return GainPercent(Config.HaulerCapacity(fromLevel), Config.HaulerCapacity(Math.Min(toLevel, Config.HaulerMaxLevel)));
+        }
+
+        private static int GainPercent(long before, long after)
+        {
+            if (before <= 0 || after <= before) return 0;
+            return (int)Math.Min(int.MaxValue, checked(((after - before) * 100 + before / 2) / before));
         }
 
         // ------------------------------------------------------------------ measuring

@@ -350,13 +350,16 @@ namespace LongOrbit.Core
             foreach (var c in s.Colonies)
                 foreach (var f in c.Facilities)
                     if (f.Level > 0 && (f.Type == FacilityType.Extractor || f.Type == FacilityType.Refinery)) { if (producer == null) producer = c; }
+            var launchable = g.LaunchableHauler();
             if (producer != null)
                 foreach (var ship in s.Ships)
                     if (ship.Role == ShipRole.Hauler && g.FindRouteByShip(ship.Id) == null)
                     {
+                        // v0.29.0: the starting hauler waiting for its first launch is launched, not routed (as the guide says).
+                        bool launch = launchable != null && launchable.Id == ship.Id;
                         Offer(list, tabShown, new NextGoal
                         {
-                            Kind = NextGoalKind.HaulerRoute, Title = Strings.T("next.goal.hauler_route"),
+                            Kind = NextGoalKind.HaulerRoute, Title = Strings.T(launch ? "next.goal.launch" : "next.goal.hauler_route"),
                             Tab = TabFleet, ShipId = ship.Id, ColonyId = producer.Id, BodyId = producer.BodyId, EtaSeconds = 0, Ready = true,
                         }, 0);
                         break;
@@ -950,13 +953,54 @@ namespace LongOrbit.Core
                         break;
                 }
             }
+            // v0.29.0: a breakpoint doubles the output and, for an Extractor or Refinery, the cargo of
+            // its routes home, so it is worth what those already bring in, even where the haulers are full.
+            long doubled = cp != null ? BreakpointGain(g, c, cp, kind) : 0;
+            bool atBreakpoint = g.IsFacilityBreakpoint(kind, target);
             Offer(list, tabShown, Priced(g, rates, new NextGoal
             {
                 Kind = NextGoalKind.Upgrade,
-                Title = Strings.F("next.goal.upgrade", Strings.FacilityName(kind), target), Place = g.BodyName(c.BodyId),
+                Title = atBreakpoint ? Strings.F("next.goal.breakpoint", Strings.BreakpointName(kind, target), Strings.FacilityName(kind), target)
+                                     : Strings.F("next.goal.upgrade", Strings.FacilityName(kind), target),
+                Place = g.BodyName(c.BodyId),
                 Tab = TabMap, BodyId = c.BodyId, ColonyId = c.Id, Slot = pick.Slot, Level = target, Facility = kind,
                 Credits = g.FacilityCostCredits(def, target), Alloy = g.Config.CostAlloy(def, target),
-            }), gain);
+            }), atBreakpoint ? Math.Max(gain, doubled) : gain);
+
+            // ... and the next breakpoint itself, when it is more than one level away: every level to it, priced together.
+            int bp = g.NextFacilityBreakpoint(kind, pick.Level);
+            if (bp > target && doubled > 0)
+            {
+                var q = g.QuoteFacilityUpgrade(c.Id, pick.Slot, bp - pick.Level);
+                if (q.Levels == bp - pick.Level)
+                    Offer(list, tabShown, Priced(g, rates, new NextGoal
+                    {
+                        Kind = NextGoalKind.Upgrade,
+                        Title = Strings.F("next.goal.breakpoint", Strings.BreakpointName(kind, bp), Strings.FacilityName(kind), bp), Place = g.BodyName(c.BodyId),
+                        Tab = TabMap, BodyId = c.BodyId, ColonyId = c.Id, Slot = pick.Slot, Level = bp, Facility = kind,
+                        Credits = q.Credits, Alloy = q.Alloy,
+                    }), doubled);
+            }
+        }
+
+        /// <summary>
+        /// What a breakpoint of this kind adds on a colony, in internal credits per second: what its
+        /// routes home already bring in (Extractor: ore, Refinery: alloy, both doubled with their
+        /// cargo), or its gas sales (Harvester). 0 for other kinds or with nothing arriving yet.
+        /// </summary>
+        private static long BreakpointGain(Game g, Colony c, ColonyPlan cp, FacilityType kind)
+        {
+            switch (kind)
+            {
+                case FacilityType.Extractor:
+                    return PerSecond(Math.Min(CarriedHome(g, c, Res.Ore), Math.Max(0, cp.ExtractRate - cp.RefineOreRate)), g.MarketPrice(Res.Ore));
+                case FacilityType.Refinery:
+                    return PerSecond(Math.Min(CarriedHome(g, c, Res.Alloy), cp.RefineOutRate), g.MarketPrice(Res.Alloy));
+                case FacilityType.Harvester:
+                    return Math.Max(0, cp.HarvestRate) * Math.Max(1, 1000 / Units.TickMs);
+                default:
+                    return 0;
+            }
         }
 
         /// <summary>

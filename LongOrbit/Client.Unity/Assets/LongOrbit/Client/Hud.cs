@@ -83,6 +83,7 @@ namespace LongOrbit.Client
             // The body face for everything; Text and Btn put the display face on titles, values and buttons.
             HudFonts.ApplyBody(_root);
             _root.pickingMode = PickingMode.Ignore;
+            HookLaunchHold(_root);   // Hud.Buy: a lifted finger anywhere ends a launch hold
 
             _worldInput = Add(_root, "fill");
             _worldInput.pickingMode = PickingMode.Position;
@@ -1481,9 +1482,16 @@ namespace LongOrbit.Client
             {
                 var stats = Add(sheet, "inner");
                 StatRow(stats, Strings.T("hud.slot.now"), Strings.F("hud.stat.line", FacilityStat(f.Type, f.Level, body), PowerNeed(f.Type, f.Level, body)));
-                if (f.Level < fdef.MaxLevel) StatRow(stats, Strings.F("hud.slot.level", f.Level + 1), Strings.F("hud.stat.line", FacilityStat(f.Type, f.Level + 1, body), PowerNeed(f.Type, f.Level + 1, body)), "good");
+                if (f.Level < fdef.MaxLevel)
+                {
+                    // v0.29.0: the gain in percent, and "good" only for a breakpoint or a gain worth having (5% or more).
+                    int gain = G.FacilityGainPercent(f.Type, f.Level, f.Level + 1);
+                    bool worth = G.IsFacilityBreakpoint(f.Type, f.Level + 1) || gain >= 5;
+                    StatRow(stats, gain > 0 ? Strings.F("hud.slot.level_gain", f.Level + 1, gain) : Strings.F("hud.slot.level", f.Level + 1),
+                            Strings.F("hud.stat.line", FacilityStat(f.Type, f.Level + 1, body), PowerNeed(f.Type, f.Level + 1, body)), worth ? "good" : null);
+                }
             }
-            if (f.Level < fdef.MaxLevel) BuildFacilityBuy(sheet, colonyId, slot, f, fdef);   // Hud.Buy: x1 / x10 / Max, queued behind a running upgrade
+            if (f.Level < fdef.MaxLevel) BuildFacilityBuy(sheet, colonyId, slot, f, fdef);   // Hud.Buy: x1 / Next / Max, queued behind a running upgrade
             else if (f.Level >= fdef.MaxLevel) Text(sheet, Strings.T("hud.slot.max_level"), "sub good");
 
             if (_confirmDemolishSlot == slot)
@@ -1767,7 +1775,10 @@ namespace LongOrbit.Client
         private void BuildFleet(VisualElement sheet)
         {
             Text(sheet, Strings.T("hud.fleet.title"), "h1");
-            BuildBuyAmount(sheet);   // Hud.Buy
+            // v0.29.0: while the starting hauler waits for its first launch, its card shows only the
+            // launch, and the buy amounts wait too (nothing else on the tab buys levels yet).
+            var launchable = G.LaunchableHauler();
+            if (launchable == null) BuildBuyAmount(sheet);   // Hud.Buy
             int haulerNumber = 0, scoutNumber = 0, vesselNumber = 0;
             foreach (var ship in G.State.Ships)
             {
@@ -1806,6 +1817,11 @@ namespace LongOrbit.Client
                 Text(head, Strings.F("hud.fleet.hauler", haulerNumber), "h2");
                 Text(head, Strings.F("hud.fleet.hauler_level", ship.Level, Format.Compact(G.Config.HaulerCapacity(ship.Level) * (1000 + G.Bonus(EffectKind.HaulPermille)) / 1000, 1)), "sub");
                 var route = G.FindRouteByShip(shipId);
+                if (launchable != null && launchable.Id == shipId)
+                {
+                    BuildLaunchControl(card, ship, haulerNumber);   // Hud.Buy: the launch alone, no route editor, upgrade or warning
+                    continue;
+                }
                 if (route == null) Text(card, Strings.T("hud.fleet.no_route"), "sub warn");
                 else
                 {
@@ -1814,8 +1830,8 @@ namespace LongOrbit.Client
                     Text(card, Strings.F("hud.fleet.route", G.LocName(route.FromLoc), G.LocName(route.ToLoc), Strings.T(res == Res.Ore ? "cargo.ore" : "cargo.alloy"), G.TravelSeconds(route.FromLoc, route.ToLoc)), "body");
                     var status = Text(card, "", "sub");
                     LiveTone(status, () => RouteStatus(shipId, routeNow, res), () => RouteStalled(shipId));
+                    BuildRouteBonus(card, shipId);   // Hud.Buy: the pick-up's breakpoint cargo, at any hauler level
                 }
-                BuildLaunchControl(card, ship, haulerNumber);   // Hud.Buy: only while this hauler waits for the first launch
 
                 if (_routeShip == shipId) BuildRouteEditor(card, ship);
                 else

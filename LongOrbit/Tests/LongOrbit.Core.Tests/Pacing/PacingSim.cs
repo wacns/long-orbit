@@ -1773,8 +1773,8 @@ namespace LongOrbit.Core.Tests.Pacing
                 if (rp.Limit != LimitReason.HaulerCapacity) continue;
                 candidates.Add(new[] { _g.Config.HaulerUpgradeCredits(ship.Level + 1), 1, ship.Id, 0, _g.Config.HaulerUpgradeAlloy(ship.Level + 1) });
             }
-            // The opening player (v0.29.0) reads the facility card: "next: Twin Drills, x2 output and x2
-            // cargo on every route from here" (hud.breakpoint.next). While a route from a colony is held
+            // The opening player (v0.29.0) reads the facility card ("Next: Twin Drills at Lv 5 (x2 ore,
+            // x2 ore cargo)", hud.breakpoint.next) and follows the guide's breakpoint step. While a route from a colony is held
             // back by its hauler, the Extractor (ore) or Refinery (alloy) there is worth levelling
             // towards its next breakpoint, which doubles that route's cargo.
             if (_multiBuy)
@@ -1837,7 +1837,9 @@ namespace LongOrbit.Core.Tests.Pacing
 
         /// <summary>
         /// The opening player's buy (v0.29.0): as many levels as the credits above the reserve pay
-        /// for, up to ten. With nothing held back that is the Max button (BuyMax), otherwise x1 to x10.
+        /// for, up to ten (BuyMax with nothing held back, otherwise a count of 1 to 10). The HUD's
+        /// Max button stops at the next breakpoint (v0.29.0 review) and this player may not; it is
+        /// left as it was, since the 30-day bands were tuned with it.
         /// </summary>
         private Err BuyLevels(long[] cand, long reserve, long now)
         {
