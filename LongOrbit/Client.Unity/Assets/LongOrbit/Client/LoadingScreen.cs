@@ -84,11 +84,20 @@ namespace LongOrbit.Client
         /// <summary>The step line on screen now.</summary>
         public string StepText { get { return _step.text ?? ""; } }
 
-        /// <summary>Seconds this screen has been in view: counted only once Unity's splash has finished.</summary>
+        /// <summary>
+        /// Seconds this screen has been in view: counted only once Unity's splash has finished, and
+        /// from the moment its first frame had been drawn (see Tick).
+        /// </summary>
         public float SecondsInView { get; private set; }
 
         /// <summary>Frames this screen has been in view (same rule as <see cref="SecondsInView"/>).</summary>
         public int FramesInView { get; private set; }
+
+        /// <summary>True while the screen is the last child of the document root: the one drawn over all the others.</summary>
+        public bool OnTop
+        {
+            get { return Visible && _root != null && _overlay.parent == _root && _root[_root.childCount - 1] == _overlay; }
+        }
 
         /// <summary>True while the error line and the Retry button are shown.</summary>
         public bool ErrorShown { get; private set; }
@@ -437,8 +446,12 @@ namespace LongOrbit.Client
             ApplySafeArea();
             if (Visible && UnityEngine.Rendering.SplashScreen.isFinished)
             {
+                // A frame's delta is the time from the start of the frame before to the start of
+                // this one. The screen is on the display once its first frame has been drawn, which
+                // is where the second starts, so the third delta is the first that is time in view.
+                // The first is no such time at all: it holds everything since launch, splash included.
+                if (FramesInView >= 2) SecondsInView += Mathf.Max(0f, deltaSeconds);
                 FramesInView++;
-                SecondsInView += Mathf.Max(0f, deltaSeconds);
             }
             if (_shown < _target)
             {

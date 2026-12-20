@@ -17,8 +17,12 @@ namespace LongOrbit.Client
     ///    pipeline state is built, the first time it is drawn with a given vertex layout, blend state
     ///    and render target. Drawing through the game's own camera gets all of those exactly right,
     ///    which a shader variant collection or an off-screen camera cannot promise. The star system
-    ///    itself is on stage at the same time, so its shaders (planet, atmosphere, sky, corona, the
-    ///    post-processing passes) are compiled under the loading screen too.
+    ///    itself goes on stage just before, so its shaders (planet, atmosphere, sky, corona) are
+    ///    compiled under the loading screen too.
+    ///
+    ///  - HoldSystem lets the startup spread that over frames: first only the sky and the star field
+    ///    are drawn, then the star system, then the warm-up objects. Each frame compiles its own share
+    ///    and the progress bar moves in between, where one frame would otherwise pay for everything.
     /// </summary>
     public sealed partial class WorldView
     {
@@ -27,6 +31,19 @@ namespace LongOrbit.Client
 
         private Transform _warmRoot, _warmTrailCarrier;
         private readonly List<Material> _warmMaterials = new List<Material>();
+        private bool _systemHeld;
+
+        /// <summary>
+        /// Startup only. While held, the star system Init has built stays off stage and LateUpdate
+        /// leaves the view alone (it would put the system straight back, see UpdateViewMode), so the
+        /// frame drawn meanwhile shows the sky and the star field alone. Releasing puts the system on
+        /// stage for the frame that follows. The startup holds it for one frame.
+        /// </summary>
+        public void HoldSystem(bool hold)
+        {
+            _systemHeld = hold;
+            if (_root != null && _app != null) _root.gameObject.SetActive(!hold && !_app.GalaxyOpen);
+        }
 
         /// <summary>
         /// Generates the meshes the first view of <paramref name="app"/>'s game will ask for, one batch per

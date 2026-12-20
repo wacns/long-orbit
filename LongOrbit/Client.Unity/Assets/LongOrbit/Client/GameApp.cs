@@ -101,8 +101,8 @@ namespace LongOrbit.Client
 
         // Start rather than Awake: the UIDocument on another object must have created its root first.
         //
-        // Only what the loading screen itself needs happens here, before the first frame: the device
-        // settings, the command line, and for the scripted checks the off-screen UI and the runner.
+        // Only what the first frame needs happens here: the device settings, the command line, the
+        // rendering set-up (cheap), and for the scripted checks the off-screen UI and the runner.
         // Everything that takes time (the save, the time away, sounds, the star system, shaders, the
         // HUD) runs in steps behind the loading screen: see GameApp.Startup.cs.
         private void Start()
@@ -149,13 +149,30 @@ namespace LongOrbit.Client
                 HoldLoadingScreen = true;
             }
 
+            // The look is set before the first frame is drawn, as it always was. Otherwise that frame
+            // renders with the scene's own post-processing and render scale and compiles shaders for
+            // them, only for both to change two frames later. This sets properties and copies a small
+            // volume profile, nothing more. Should it fail, the "settings" step tries again behind
+            // the loading screen, where a failure can be shown.
+            try
+            {
+                ConfigureRendering();
+                _renderingConfigured = true;
+                ApplyQuality();
+            }
+            catch (Exception e)
+            {
+                Debug.LogError("[LongOrbit] startup: the rendering set-up failed before the first frame: " + e);
+            }
+
             BeginStartup((float)prelude.Elapsed.TotalMilliseconds);
         }
 
         private void ConfigureRendering()
         {
             var urp = GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
-            if (urp != null) _assetRenderScale = urp.renderScale;
+            // Read once: a second attempt (after a failure in Start) must not take a changed scale for the asset's.
+            if (urp != null && _assetRenderScale < 0f) _assetRenderScale = urp.renderScale;
             if (urp != null && !Application.isMobilePlatform)
             {
                 // The mobile pipeline asset renders at 0.8 scale without MSAA. Desktop can afford better.

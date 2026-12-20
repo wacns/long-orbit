@@ -216,12 +216,23 @@ namespace LongOrbit.Client
 
             // Let the startup go on, and follow it to the end.
             _app.HoldLoadingScreen = false;
+            bool sawFull = false;
+            string uncovered = null;
             while (!_app.Ready)
             {
                 if (loading != null)
                 {
                     if (loading.Percent < lastPercent) backwards = true;
                     lastPercent = loading.Percent;
+                    if (!loading.Removed)
+                    {
+                        // The bar only moves in Update and in the startup's own slices, so a 100 found here with the screen in the panel gets a frame.
+                        if (loading.Visible && loading.Percent == 100) sawFull = true;
+                        // Hud.Init empties the document root and the screen is put back in the same
+                        // slice of work: from here it must never be found missing or under the HUD.
+                        if (uncovered == null && !loading.OnTop)
+                            uncovered = (loading.Visible ? "under another element" : "not in the panel") + " at " + loading.Percent + "%, \"" + loading.StepText + "\"";
+                    }
                 }
                 if (_app.StartupError != null)
                 {
@@ -242,7 +253,10 @@ namespace LongOrbit.Client
             if (loading != null)
             {
                 Check(!backwards, "the loading percentage never went backwards");
-                Check(loading.PeakPercent == 100, "the loading screen reached 100% before it went away (peak " + loading.PeakPercent + "%)");
+                Check(loading.PeakPercent == 100 && sawFull, "the loading screen reached 100% before it went away (peak " + loading.PeakPercent + "%"
+                      + (sawFull ? "" : ", never seen on screen at 100%") + ")");
+                Check(uncovered == null, "the loading screen stayed on top until it had gone, also while the HUD was built"
+                      + (uncovered != null ? " (" + uncovered + ")" : ""));
                 Check(loading.MissingKeys.Count == 0, "no step of the loading screen showed a missing string key"
                       + (loading.MissingKeys.Count > 0 ? " (" + string.Join(", ", loading.MissingKeys) + ")" : ""));
                 Check(loading.Removed && !loading.Visible && _app.Document.rootVisualElement.Q(LoadingScreen.OverlayName) == null,

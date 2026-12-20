@@ -400,6 +400,7 @@ namespace LongOrbit.Client
         private void LateUpdate()
         {
             if (_app == null || _app.Game == null) return;
+            if (_systemHeld) return;   // startup only, one frame: see HoldSystem
             if (UpdateViewMode()) { UpdateGalaxy(); return; }
             if (_builtSystem != _app.ViewSystem || _builtSeed != _app.Game.State.UniverseSeed) Rebuild();
             else UpdateWorld(false);

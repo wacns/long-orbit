@@ -21,13 +21,14 @@ namespace LongOrbit.Client
     /// the last splash frame on screen for seconds. Now Start only builds the loading screen, and
     /// the work runs here in named steps, a slice at a time, so the screen keeps repainting:
     ///
-    ///   settings   rendering set-up and the graphics quality setting
+    ///   settings   the graphics quality setting (the rendering set-up itself is done in Start, before the first frame)
     ///   save       reading the save (or starting a new game)
     ///   catch_up   settling the time spent away, in one call exactly as before
     ///   sounds     synthesising the sound clips, one per slice, then the camera rig and the audio director
     ///   world      generating the first view's procedural meshes, a batch per slice
-    ///   shaders    putting the star system on stage and drawing it, with one of everything that only
-    ///              appears later, for a few frames under the loading screen (WorldView.Warmup)
+    ///   shaders    putting the sky, then the star system, then one of everything that only appears
+    ///              later on stage, and drawing each for a frame or more under the loading screen
+    ///              (WorldView.Warmup)
     ///   interface  building the HUD and letting it lay out and draw its text
     ///   reveal     back to the game's frame rate
     ///
@@ -245,6 +246,12 @@ namespace LongOrbit.Client
 
                 Debug.LogError("[LongOrbit] startup: " + failedStep + " failed: " + failure);
                 StartupError = failedStep + ": " + failure.Message;
+                // What was built so far must not run on while the button waits: a view or a HUD whose
+                // Init threw half-way has its _app set and would throw again in every frame. Disabled,
+                // they get no Update or LateUpdate, also not in the frame of the Retry press, where
+                // TearDownStartup clears the game under them before their Destroy has taken effect.
+                if (Hud != null) Hud.enabled = false;
+                if (World != null) World.enabled = false;
                 if (Loading == null) yield break;   // nothing to show the button on
                 // Hud.Init empties the document root; if it threw after that, the screen has to go back in.
                 Loading.BringToFront();
@@ -274,6 +281,9 @@ namespace LongOrbit.Client
                     yield return null;
                 }
                 Loading.ShowFull();   // already there, unless the limit above cut the wait short
+                // The fade's first frame shows the full bar. With reduced motion there is no fade and
+                // the screen goes at once, possibly in the slice that set 100: draw it once first.
+                if (Settings.ReducedMotion && !Loading.Removed) yield return null;
             }
 
             FinishStartup();
@@ -342,8 +352,8 @@ namespace LongOrbit.Client
 
         private IEnumerator StepSettings()
         {
-            // On a retry the rendering is already set up; doing it twice would take the lowered
-            // render scale for the pipeline asset's own.
+            // Start has normally done this already, before the first frame. Here only if it failed
+            // there. Never twice: that would take the lowered render scale for the pipeline asset's own.
             if (!_renderingConfigured)
             {
                 ConfigureRendering();
@@ -408,12 +418,24 @@ namespace LongOrbit.Client
             // compiled are drawn (and timed) in this step. Init is atomic, as it always was.
             World = gameObject.AddComponent<WorldView>();
             World.Init(this);
+
+            // A shader is compiled in the frame that first draws something with it. So the stage
+            // fills in three parts, each drawn by the real camera under the loading screen, and the
+            // bar moves after each: one frame does not pay for everything while the bar stands still.
+            const float frames = WorldView.WarmupFrames + 2;
+            int drawn = 0;
+            World.HoldSystem(true);
+            yield return null;   // the sky and the star field
+            StepProgress(++drawn / frames);
+            World.HoldSystem(false);
+            yield return null;   // the star system: star, corona, planets, atmospheres, station, orbit lines
+            StepProgress(++drawn / frames);
             World.BeginWarmup();
             for (int frame = 0; frame < WorldView.WarmupFrames; frame++)
             {
-                yield return null;   // one frame drawn by the real camera, under the loading screen
+                yield return null;   // one of everything that only appears later
                 World.TickWarmup();
-                StepProgress((frame + 1f) / WorldView.WarmupFrames);
+                StepProgress(++drawn / frames);
             }
             World.EndWarmup();
         }
