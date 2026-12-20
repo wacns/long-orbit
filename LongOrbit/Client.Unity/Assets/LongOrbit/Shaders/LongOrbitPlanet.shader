@@ -443,7 +443,9 @@ Shader "LongOrbit/Planet"
 
                     // Relief: the gradient tilts the normal, on land only (seas stay flat). The slope
                     // test for the detail layers uses the unscaled relief (0.03), so a stronger
-                    // _ReliefStrength sharpens the lighting without moving the layer blend.
+                    // _ReliefStrength sharpens the lighting without moving the layer blend (tune1;
+                    // on the types whose strength was below 1 the slope term is now that much larger,
+                    // which knowingly puts a little more of layer A on their slopes).
                     float3 tilt0 = (grad.x * t1 + grad.y * t2) * (0.03 * land * limbK);
                     float3 tilt = tilt0 * _ReliefStrength;
                     nObj = normalize(dir - tilt);
@@ -698,7 +700,9 @@ Shader "LongOrbit/Planet"
                     half3 cloudCol = _CloudColor.rgb * ((half)(_Ambient * 0.6) * sky + (half)((1.0 - _Ambient) * cl) * sunCol);
                     // Silver lining: thin cloud edges near the terminator glow when lit from behind,
                     // only where sunlight still reaches them.
-                    float edge = saturate(4.0 * cover * (1.0 - cover));
+                    // Thin cover only (tune1: with the bake's wide cloud edges most of a deck sits at
+                    // mid cover, where 4c(1-c) would light the whole deck near the terminator).
+                    float edge = smoothstep(0.02, 0.2, cover) * (1.0 - smoothstep(0.25, 0.55, cover));
                     float term = (1.0 - smoothstep(0.0, 0.3, abs(ndlS - 0.06))) * smoothstep(-0.08, 0.04, ndlS);
                     float fwd = saturate(dot(-V, L) * 0.5 + 0.5);
                     fwd *= fwd;

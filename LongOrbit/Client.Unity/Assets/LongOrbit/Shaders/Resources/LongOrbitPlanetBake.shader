@@ -424,7 +424,8 @@ Shader "Hidden/LongOrbit/PlanetBake"
                 float3 sp = float3(wp.x, wp.y * 1.3, wp.z);   // stretched along the parallels
                 float f = BkFbm(sp, lerp(2.2, 3.2, BkRand(62u)), 6, 0.5, BkSalt(71u)).x;
                 // Fine wisps, strongly stretched along the parallels: they fray the edges.
-                float wisp = BkFbm(float3(wp.x, wp.y * 2.6, wp.z), 9.0, 3, 0.5, BkSalt(72u)).x;
+                // (written as the across-wind frequency, 9 x 2.6, so BkFade sees the finest direction)
+                float wisp = BkFbm(float3(wp.x * (1.0 / 2.6), wp.y, wp.z * (1.0 / 2.6)), 23.4, 3, 0.5, BkSalt(72u)).x;
                 float v = f + lat + spiral + wisp * 0.14;
                 float thr = (0.5 - cover) * 0.8;
                 // A wide smoothstep (about 1.7 standard deviations of the field): thin fringes,
@@ -496,9 +497,11 @@ Shader "Hidden/LongOrbit/PlanetBake"
                 {
                     float steps = 6.0 + floor(BkRand(8u) * 8.0);
                     float mesa = smoothstep(0.05, 0.25, BkFbm(dir, 2.2, 3, 0.5, BkSalt(8u)).x);
+                    // tune1: half strength and wider risers. Fully flat treads each took one LUT
+                    // colour, so a desert read as a topographic heat map of flat-filled steps.
                     float t = h * steps;
-                    float terr = (floor(t) + smoothstep(0.55, 0.92, frac(t))) / steps;
-                    h = lerp(h, terr, mesa * land);
+                    float terr = (floor(t) + smoothstep(0.35, 0.95, frac(t))) / steps;
+                    h = lerp(h, terr, mesa * land * 0.5);
                 }
 
                 float code = 0.5;
@@ -677,14 +680,18 @@ Shader "Hidden/LongOrbit/PlanetBake"
                 float em = 1.0 - smoothstep(0.0, 0.28, dist);
                 float ft = lerp(3.5, 5.5, BkRand(33u));
                 float3 sq = float3(wp.x, wp.y * 3.0, wp.z);
-                float turb = BkNoise(sq * ft, BkSalt(34u)).x + 0.35 * BkNoise(sq * (ft * 2.1), BkSalt(35u)).x;
+                // Each tap fades by its frequency across the bands (3x the noise frequency), so a
+                // 128 face gets smooth edges rather than aliased ones.
+                float turb = BkNoise(sq * ft, BkSalt(34u)).x * BkFade(ft * 3.0)
+                           + 0.35 * BkNoise(sq * (ft * 2.1), BkSalt(35u)).x * BkFade(ft * 6.3);
                 tLat += turb * em * (0.2 / n);
 
                 float value = BkBands(tLat * n, bs, dist);
                 // Fine sub-bands inside each band (a noise of latitude alone), streaks along the
                 // parallels, and darker, mottled, less banded poles.
                 value += BkNoise(float3(tLat * n * 1.9, 0.37, 0.71), BkSalt(38u)).x * 0.07;
-                float streak = BkFbm(float3(wp.x, wp.y * 6.0, wp.z), 4.0, 4, 0.55, BkSalt(36u)).x;
+                // (written as the across-band frequency, 24, so BkFade sees the finest direction)
+                float streak = BkFbm(float3(wp.x * (1.0 / 6.0), wp.y, wp.z * (1.0 / 6.0)), 24.0, 4, 0.55, BkSalt(36u)).x;
                 float polar = smoothstep(0.78, 0.95, abs(wp.y));
                 float mott = BkFbm(wp, 5.0, 3, 0.5, BkSalt(37u)).x;
                 value = lerp(value, 0.5 + mott * 0.18, polar * 0.45) + streak * 0.035;

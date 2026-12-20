@@ -594,7 +594,7 @@ namespace LongOrbit.Client
             {
                 case BodyType.Rocky: return 2f;
                 case BodyType.Volcanic: return 1.4f;
-                case BodyType.Desert: return 0.9f;
+                case BodyType.Desert: return 0.6f;   // the terrace risers would outline every step
                 case BodyType.Ocean: return 1.3f;   // land only (the frame shader masks the sea)
                 case BodyType.Frozen: return 1f;
                 case BodyType.GasGiant: return 0f;
