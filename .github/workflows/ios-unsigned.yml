@@ -6,6 +6,17 @@
 #
 # An ad-hoc signed .ipa cannot be installed as-is either. The tool that installs it (for example a
 # sideloading tool using your own Apple ID) re-signs it.
+#
+# Compiler cache: Unity writes every file of the export afresh, so Xcode's own incremental build
+# (timestamps in DerivedData) cannot help. ccache keys on file contents instead. Two kinds of
+# compile go through it:
+#   - Xcode's own compiles (the trampoline: Classes, Libraries, UnityFramework), through the CC,
+#     CXX, LD and LDPLUSPLUS build settings;
+#   - the IL2CPP C++ (the bulk of the work), which Unity's build backend compiles from a Run Script
+#     phase with the clang found in --tool-chain-path. The script is pointed at a copy of the
+#     Xcode toolchain (symlinks) whose clang and clang++ are ccache wrappers.
+# The cache directory is kept between runs with actions/cache. If the cached build fails for any
+# reason, the job rebuilds once without ccache from the unmodified export.
 name: iOS unsigned IPA
 
 on:
@@ -28,9 +39,12 @@ jobs:
       GH_TOKEN: ${{ github.token }}
     steps:
       - name: Show toolchain
+        id: toolchain
         run: |
           sw_vers
           xcodebuild -version
+          # For the cache key: objects from another Xcode are not reused.
+          echo "xcode=$(xcodebuild -version | awk 'NR == 1 { v = $2 } /Build version/ { b = $3 } END { print v "-" b }')" >> "$GITHUB_OUTPUT"
 
       - name: Download the Xcode export
         run: |
@@ -43,21 +57,216 @@ jobs:
           find xcode -type f -name '*.sh' -exec chmod +x {} +
           if [ -d xcode/Il2CppOutputProject/IL2CPP/build ]; then chmod -R +x xcode/Il2CppOutputProject/IL2CPP/build; fi
 
+      # Not fatal: without ccache the build simply runs uncached, as it always did.
+      - name: Install ccache
+        id: ccache_install
+        run: |
+          if ! command -v ccache >/dev/null 2>&1; then
+            HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 HOMEBREW_NO_ENV_HINTS=1 brew install ccache || true
+          fi
+          if command -v ccache >/dev/null 2>&1; then
+            ccache --version | head -n 1
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::ccache could not be installed; building without a compiler cache"
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Each run saves a new entry (the key ends in the run id) and starts from the newest one made
+      # with the same Xcode. GitHub keeps 10 GB of caches per repository and evicts the oldest.
+      - name: Restore the compiler cache
+        if: steps.ccache_install.outputs.ok == 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.ccache
+          key: ccache-${{ runner.os }}-${{ runner.arch }}-xcode-${{ steps.toolchain.outputs.xcode }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            ccache-${{ runner.os }}-${{ runner.arch }}-xcode-${{ steps.toolchain.outputs.xcode }}-
+
+      - name: Set up the compiler cache
+        id: ccache_setup
+        if: steps.ccache_install.outputs.ok == 'true'
+        run: |
+          CCACHE_EXE=$(command -v ccache)
+          REAL_CLANG=$(xcrun -f clang)
+          REAL_TOOLCHAIN=$(cd "$(dirname "$REAL_CLANG")/../.." && pwd)
+          SHIM="$RUNNER_TEMP/ccache-toolchain"
+          CONF="$RUNNER_TEMP/ccache.conf"
+          mkdir -p "$HOME/.ccache"
+
+          # The settings live in a file that the wrappers name, because neither Xcode nor Unity's
+          # build backend is guaranteed to pass this job's environment on to the compilers.
+          #   base_dir: absolute paths under /Users/runner/work (checkout and RUNNER_TEMP, where
+          #     DerivedData is) are hashed as relative paths, so a moved checkout still hits.
+          #   compiler_check = content: hash the compiler binary itself, not its mtime.
+          #   sloppiness:
+          #     include_file_mtime, include_file_ctime: the export is unzipped seconds before the
+          #       build, and ccache otherwise refuses direct-mode hits on headers that new.
+          #     time_macros: cache files that mention __DATE__/__TIME__; the app does not depend
+          #       on the build time being exact.
+          #     pch_defines: allow caching when a precompiled header is in use (the cached build
+          #       also turns precompiled prefix headers off, see the build step).
+          #     modules: Xcode compiles Objective-C with -fmodules; without this ccache refuses to
+          #       cache those files at all. The system modules come from the SDK of this exact
+          #       Xcode, and the cache key includes the Xcode version.
+          #     system_headers: do not re-hash SDK headers for every file; they only change with
+          #       Xcode, which already changes the cache key.
+          #     ivfsoverlay: framework targets (UnityFramework) are compiled with -ivfsoverlay,
+          #       which ccache otherwise treats as uncacheable.
+          #     clang_index_store: ignore -index-store-path if Xcode passes it anyway.
+          cat > "$CONF" <<EOF
+          cache_dir = $HOME/.ccache
+          max_size = 2.5G
+          base_dir = $(dirname "$RUNNER_TEMP")
+          compiler_check = content
+          inode_cache = true
+          sloppiness = pch_defines,time_macros,include_file_mtime,include_file_ctime,modules,system_headers,ivfsoverlay,clang_index_store
+          EOF
+          echo "CCACHE_CONFIGPATH=$CONF" >> "$GITHUB_ENV"
+          export CCACHE_CONFIGPATH="$CONF"
+
+          # A copy of the toolchain made of symlinks, with clang and clang++ replaced by wrappers.
+          # Xcode's compiles use the wrappers through CC/CXX; Unity's IL2CPP script gets the whole
+          # directory as its --tool-chain-path. The wrappers run the real compiler by its own path,
+          # so it still finds its headers, libraries and linker.
+          mkdir -p "$SHIM/usr/bin"
+          for entry in "$REAL_TOOLCHAIN"/*; do [ "$(basename "$entry")" = usr ] || ln -s "$entry" "$SHIM/"; done
+          for entry in "$REAL_TOOLCHAIN"/usr/*; do [ "$(basename "$entry")" = bin ] || ln -s "$entry" "$SHIM/usr/"; done
+          for entry in "$REAL_TOOLCHAIN"/usr/bin/*; do ln -s "$entry" "$SHIM/usr/bin/"; done
+          for tool in clang clang++; do
+            rm -f "$SHIM/usr/bin/$tool"
+            printf '#!/bin/sh\nexport CCACHE_CONFIGPATH="%s"\nexec "%s" "%s" "$@"\n' \
+              "$CONF" "$CCACHE_EXE" "$REAL_TOOLCHAIN/usr/bin/$tool" > "$SHIM/usr/bin/$tool"
+            chmod +x "$SHIM/usr/bin/$tool"
+          done
+          "$SHIM/usr/bin/clang" --version | head -n 1
+          echo "CCACHE_TOOLCHAIN=$SHIM" >> "$GITHUB_ENV"
+
+          # Let Unity's IL2CPP script take its toolchain from IL2CPP_CCACHE_TOOLCHAIN when that
+          # build setting is given. Without it the script behaves exactly as exported, and the
+          # fallback build puts the original files back anyway. The script normally sits in the
+          # Xcode project (quotes escaped); a separate .sh file is handled too.
+          python3 - "$PWD/xcode" "$RUNNER_TEMP/il2cpp-patched.txt" <<'PY'
+          import os, shutil, sys
+          root, listing = sys.argv[1], sys.argv[2]
+          forms = [
+              ('--tool-chain-path=\\"$UNITY_TOOLCHAIN_DIR\\"',
+               '--tool-chain-path=\\"${IL2CPP_CCACHE_TOOLCHAIN:-$UNITY_TOOLCHAIN_DIR}\\"'),
+              ('--tool-chain-path="$UNITY_TOOLCHAIN_DIR"',
+               '--tool-chain-path="${IL2CPP_CCACHE_TOOLCHAIN:-$UNITY_TOOLCHAIN_DIR}"'),
+          ]
+          patched = []
+          for folder, dirs, files in os.walk(root):
+              dirs[:] = [d for d in dirs if d != "Data"]
+              for name in files:
+                  if name != "project.pbxproj" and not name.endswith(".sh"):
+                      continue
+                  path = os.path.join(folder, name)
+                  with open(path, encoding="utf-8", errors="surrogateescape", newline="") as f:
+                      text = f.read()
+                  changed = text
+                  for old, new in forms:
+                      changed = changed.replace(old, new)
+                  if changed != text:
+                      shutil.copy2(path, path + ".ccache-orig")
+                      with open(path, "w", encoding="utf-8", errors="surrogateescape", newline="") as f:
+                          f.write(changed)
+                      patched.append(path)
+          with open(listing, "w", encoding="utf-8", newline="\n") as f:
+              f.write("".join(p + "\n" for p in patched))
+          if patched:
+              print("IL2CPP compiles go through ccache; patched: " + ", ".join(os.path.relpath(p, root) for p in patched))
+          else:
+              print("::warning::IL2CPP toolchain argument not found in the export; only Xcode's own compiles are cached")
+          PY
+
+          # Unity's build backend has a content cache of its own, used only when the export turns
+          # it on and ships its cache tool (exports made on Windows may not). Report which applies;
+          # it is not kept between runs, as ccache already covers the same compiles.
+          if grep -rqs --include=project.pbxproj --include='*.sh' BEE_CACHE_DIRECTORY xcode; then
+            echo "Unity build cache: turned on in the export"
+          else
+            echo "Unity build cache: not turned on in the export"
+          fi
+
+          ccache --zero-stats > /dev/null
+          ccache --show-config | grep -E ' (cache_dir|max_size|base_dir|compiler_check|sloppiness) = ' || true
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
       - name: Build without code signing
+        id: build
         working-directory: xcode
+        env:
+          USE_CCACHE: ${{ steps.ccache_setup.outputs.ready == 'true' }}
         run: |
           set -o pipefail
-          xcodebuild \
-            -project Unity-iPhone.xcodeproj \
-            -scheme Unity-iPhone \
-            -configuration Release \
-            -sdk iphoneos \
-            -derivedDataPath "$RUNNER_TEMP/derived" \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" \
-            build | tee "$RUNNER_TEMP/xcodebuild.log" | grep -E "error:|warning: unable|BUILD |^=== |Ld |CompileC .*Il2Cpp.*0\.cpp" || true
-          grep -q "BUILD SUCCEEDED" "$RUNNER_TEMP/xcodebuild.log"
+          # $1 is the log file; any further arguments are extra build settings.
+          build() {
+            local log="$1"
+            shift
+            xcodebuild \
+              -project Unity-iPhone.xcodeproj \
+              -scheme Unity-iPhone \
+              -configuration Release \
+              -sdk iphoneos \
+              -derivedDataPath "$RUNNER_TEMP/derived" \
+              CODE_SIGNING_ALLOWED=NO \
+              CODE_SIGNING_REQUIRED=NO \
+              CODE_SIGN_IDENTITY="" \
+              "$@" \
+              build | tee "$log" | grep -E "error:|warning: unable|BUILD |^=== |Ld |CompileC .*Il2Cpp.*0\.cpp" || true
+            grep -q "BUILD SUCCEEDED" "$log"
+          }
+
+          if [ "$USE_CCACHE" = "true" ]; then
+            # Precompiled prefix headers are regenerated every build with new contents, which would
+            # make every file that includes one a cache miss, so the prefix header is included as
+            # plain text instead. Explicit modules and the index store are off for the same reason:
+            # they add per-build files to the compile commands.
+            if build "$RUNNER_TEMP/xcodebuild-ccache.log" \
+              CC="$CCACHE_TOOLCHAIN/usr/bin/clang" \
+              CXX="$CCACHE_TOOLCHAIN/usr/bin/clang++" \
+              LD="$CCACHE_TOOLCHAIN/usr/bin/clang" \
+              LDPLUSPLUS="$CCACHE_TOOLCHAIN/usr/bin/clang++" \
+              IL2CPP_CCACHE_TOOLCHAIN="$CCACHE_TOOLCHAIN" \
+              GCC_PRECOMPILE_PREFIX_HEADER=NO \
+              CLANG_ENABLE_EXPLICIT_MODULES=NO \
+              COMPILER_INDEX_STORE_ENABLE=NO; then
+              echo "Built with ccache"
+              echo "mode=ccache" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "::warning::The build with ccache failed; building again without it"
+            # Put the exported files back. Not fatal: without IL2CPP_CCACHE_TOOLCHAIN the patched
+            # script uses the normal toolchain anyway.
+            while IFS= read -r patched; do
+              mv -f "$patched.ccache-orig" "$patched" || echo "::warning::could not restore $patched"
+            done < "$RUNNER_TEMP/il2cpp-patched.txt" || true
+            rm -rf "$RUNNER_TEMP/derived"
+          fi
+          build "$RUNNER_TEMP/xcodebuild.log"
+          echo "mode=plain" >> "$GITHUB_OUTPUT"
+
+      - name: Compiler cache statistics
+        if: always() && steps.ccache_setup.outputs.ready == 'true'
+        run: |
+          ccache --show-stats --verbose || ccache -s
+          {
+            echo "### ccache (build mode: ${{ steps.build.outputs.mode || 'failed' }})"
+            echo '```'
+            ccache --show-stats --verbose || ccache -s
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Saved only when the cached build succeeded, so a cache that breaks the build is not kept.
+      - name: Save the compiler cache
+        if: steps.build.outputs.mode == 'ccache'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.ccache
+          key: ccache-${{ runner.os }}-${{ runner.arch }}-xcode-${{ steps.toolchain.outputs.xcode }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       # Ad-hoc signing (no certificate, no Apple account) gives the app a code signature, as most
       # sideloadable IPAs have. It does not make the app installable by itself: the installing
@@ -101,4 +310,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: xcodebuild-log
-          path: ${{ runner.temp }}/xcodebuild.log
+          path: |
+            ${{ runner.temp }}/xcodebuild.log
+            ${{ runner.temp }}/xcodebuild-ccache.log
