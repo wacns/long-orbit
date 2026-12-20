@@ -64,7 +64,7 @@ namespace LongOrbit.Client
         // ---- galaxy disc: one quad per sector, under the lowest star (stars sit within +-1.5 of the plane
         // and within 22 of their sector centre; the baked disc fades out before the quad's edge).
         private const float DiscY = -2.4f, DiscHalf = 32f;
-        private const float DiscBrightness = 0.6f, DiscUnexplored = 0.55f;   // shown at 0.33..0.6
+        private const float DiscBrightness = 0.6f, DiscUnexplored = 0.6f;   // shown at 0.36..0.6
         private const int DiscSizeHigh = 1024, DiscSizeLowMobile = 512;
         private const float DiscOctavesHigh = 7f, DiscOctavesLow = 5f;
         private const int DiscBakePass = 1;

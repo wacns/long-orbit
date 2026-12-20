@@ -15,7 +15,7 @@ Shader "LongOrbit/GalaxyDisc"
         [NoScaleOffset] _MaskTex ("Explored Mask", 2D) = "white" {}
         _MaskRect ("Mask Rect (xy min xz, zw 1/size)", Vector) = (0,0,0,0)
         _Brightness ("Brightness", Range(0,1)) = 0.6
-        _MaskFloor ("Unexplored Level", Range(0,1)) = 0.55
+        _MaskFloor ("Unexplored Level", Range(0,1)) = 0.6
         _Seed ("Seed (xyz offset, w turn)", Vector) = (0,0,0,0)
         _Arms ("Arm Count", Range(2,4)) = 2
         _Pitch ("Arm Pitch (tan)", Range(0.1,0.6)) = 0.3

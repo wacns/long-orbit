@@ -1,6 +1,6 @@
 // Every jump lane of the galaxy map in one mesh (Client/GalaxyArt.cs). Each lane is a ribbon of
 // 4 vertices that the vertex shader turns to face the camera and widens to at least a few pixels;
-// the fragment draws a soft Gaussian core whose width never drops below 1.5 px (fwidth), so far
+// the fragment draws a soft Gaussian core (windowed to 0 at the ribbon's edges) whose width never drops below 1.5 px (fwidth), so far
 // lanes stay smooth and unbroken without MSAA. Premultiplied alpha.
 //
 // VERTEX LAYOUT (4 per lane: start -, start +, end -, end +; triangles 0,1,2 1,3,2)
@@ -68,6 +68,7 @@ Shader "LongOrbit/Lane"
                 float4 positionCS : SV_POSITION;
                 float4 lane : TEXCOORD0;     // as TEXCOORD1 in
                 float across : TEXCOORD1;    // signed distance from the lane's centre line, map units
+                float edge : TEXCOORD2;      // -1 .. +1 from one long edge of the ribbon to the other
                 half4 color : COLOR;
             };
 
@@ -92,11 +93,12 @@ Shader "LongOrbit/Lane"
                 float4 centreCS = TransformWorldToHClip(here);
                 float pixel = 2.0 * max(centreCS.w, 1e-4) / max(abs(UNITY_MATRIX_P._m11) * _ScreenParams.y, 1.0);
                 float halfWidth = max(input.lane.y, 0.0);
-                float reach = max(halfWidth * 3.0, pixel * 3.0);
+                float reach = max(halfWidth * 3.5, pixel * 3.5);
 
                 o.positionCS = TransformWorldToHClip(here + across * side * reach);
                 o.lane = input.lane;
                 o.across = side * reach;
+                o.edge = side;
                 o.color = input.color;
                 return o;
             }
@@ -155,7 +157,10 @@ Shader "LongOrbit/Lane"
                     shape *= 0.9 + 0.1 * sin(6.2831853 * (u / (period * 5.0) - t * 0.3));   // faint shimmer
                 }
 
-                float lit = body * shape;
+                // The ribbon's long edges fade to exactly 0, so the glow's tail never shows a hard border.
+                float window = 1.0 - smoothstep(0.7, 1.0, abs(i.edge));
+                float lit = body * shape * window;
+                glow *= window;
                 half a = (half)saturate((lit + glow) * energy) * i.color.a;
                 half3 rgb = i.color.rgb * _Intensity * (half)((lit * (1.0 + flare) + glow) * energy) * i.color.a;
                 return half4(rgb, a);
