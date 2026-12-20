@@ -10,12 +10,19 @@ What it does, in order, stopping at the first failure:
   1. Preflight: clean git tree on main, tag not taken, changelog entry present, enough disk.
   2. Windows: rules tests, build from the committed scene, every scripted run (verify.ps1).
      Packages the build as a zip, then runs the packaged copy as a downloader would.
-  3. Android: IL2CPP ARM64 APK; checks its version and signature; clears the build cache.
-  4. iOS: exports the Xcode project, uploads it to the `ios-export` release, runs the
-     "iOS unsigned IPA" workflow on a GitHub-hosted Mac and downloads the .ipa.
-  5. Refuses to continue if the local Windows user name appears inside any file to be published.
-  6. Publishes a GitHub pre-release (draft, upload, publish) and re-downloads every file
+  3. iOS export: exports the Xcode project, uploads it to the `ios-export` release, deletes the
+     local copy and starts the "iOS unsigned IPA" workflow on a GitHub-hosted Mac, without
+     waiting for it.
+  4. Android: IL2CPP ARM64 APK; checks its version and signature; clears the build cache. The Mac
+     builds the iOS app (or waits for a free runner) meanwhile: Unity can only make one build at
+     a time here, so the export has to come first.
+  5. iOS: waits for the cloud build, downloads the .ipa and checks it.
+  6. Refuses to continue if the local Windows user name appears inside any file to be published.
+  7. Publishes a GitHub pre-release (draft, upload, publish) and re-downloads every file
      anonymously to confirm the checksums.
+
+With --resume, files already built from this commit are reused, and so is a cloud build started
+for it that is still running or has succeeded (recorded in Build/release/ios-run.json).
 
 All three builds come from the same commit: nothing is committed while it runs, and changes Unity
 makes to tracked files while switching platforms are discarded at the end.
@@ -54,6 +61,9 @@ REPO = "wacns/long-orbit"
 APP = "LongOrbit"
 DONT_SHIP = "LongOrbit_BackUpThisFolder_ButDontShipItWithYourGame"
 MIN_FREE_GB = {"windows": 2.0, "android": 8.0, "ios": 4.0}
+IOS_WORKFLOW = "ios-unsigned.yml"
+IOS_RUN_RECORD = "ios-run.json"  # in OUT: the cloud build started for this commit
+IOS_WAIT_MINUTES = 90  # from the dispatch: time queued for a Mac plus the job's own 60-minute limit
 # Package size limits in MB (v0.27.0 art budget): above the first a warning, above the second the release fails.
 SIZE_LIMITS_MB = {"apk": (45.0, 50.0), "ipa": (55.0, 60.0)}
 # The Windows zip may grow by at most this much over v0.26.0's (LongOrbit-0.26.0-win-x64.zip, 40,274,166 bytes).
@@ -285,7 +295,70 @@ def build_android(version: str) -> Path:
     return apk
 
 
-def build_ios(version: str, name: str, sha: str) -> Path:
+def ios_run_url(run_id: int) -> str:
+    return f"https://github.com/{REPO}/actions/runs/{run_id}"
+
+
+def ios_run_state(run_id: int) -> dict | None:
+    out = gh("run", "view", str(run_id), "--repo", REPO, "--json", "status,conclusion", check=False)
+    try:
+        return json.loads(out) if out else None
+    except ValueError:
+        return None
+
+
+def resumable_ios_run() -> dict | None:
+    """The cloud build recorded for this commit, if it is still running or has succeeded."""
+    try:
+        run = json.loads((OUT / IOS_RUN_RECORD).read_text(encoding="utf-8"))
+        run = {"run_id": int(run["run_id"]), "dispatched": float(run["dispatched"])}
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    run_id = run["run_id"]
+    state = ios_run_state(run_id)
+    if state is None:
+        log(f"resume: iOS cloud build {run_id} not found; starting a new one")
+        return None
+    if state["status"] != "completed":
+        log(f"resume: iOS cloud build {run_id} is {state['status']}; using it instead of exporting again")
+        return run
+    if state["conclusion"] == "success":
+        log(f"resume: iOS cloud build {run_id} already succeeded; using its .ipa")
+        return run
+    log(f"resume: iOS cloud build {run_id} ended with '{state['conclusion']}'; starting a new one")
+    return None
+
+
+def dispatch_ios_build() -> tuple[int, float]:
+    """Starts the iOS workflow and returns its run id and the time it was started."""
+    def recent_runs() -> list[dict]:
+        return json.loads(gh("run", "list", "--repo", REPO, "--workflow", IOS_WORKFLOW, "--limit", "5",
+                             "--json", "databaseId,createdAt,status"))
+
+    known = {r["databaseId"] for r in recent_runs()}
+    started = time.time()
+    gh("workflow", "run", IOS_WORKFLOW, "--repo", REPO, "-f", "export_tag=ios-export")
+    for _ in range(30):
+        time.sleep(6)
+        fresh = [r for r in recent_runs() if r["databaseId"] not in known
+                 and calendar.timegm(time.strptime(r["createdAt"], "%Y-%m-%dT%H:%M:%SZ")) >= started - 90]
+        if fresh:
+            return max(r["databaseId"] for r in fresh), started
+    raise ReleaseError("could not find the iOS workflow run that was just started")
+
+
+def start_ios(name: str, resuming: bool) -> dict:
+    """Exports the Xcode project, uploads it and starts the cloud build without waiting for it.
+
+    Returns {"run_id", "dispatched"} for finish_ios. The run is recorded in OUT so that --resume
+    can use a cloud build that is still running, or already done, instead of starting over.
+    """
+    if resuming:
+        run = resumable_ios_run()
+        if run:
+            return run
+    (OUT / IOS_RUN_RECORD).unlink(missing_ok=True)
+
     need_disk("ios")
     unity("iOS", "ReleaseIOS", LOGS / "build-ios.log", 45)
     export = BUILD / "iOS" / "Xcode"
@@ -309,30 +382,36 @@ def build_ios(version: str, name: str, sha: str) -> Path:
     log(f"ios: export zipped, scrubbed {scrubbed} account-name occurrences, {bundle.stat().st_size / 2**20:.0f} MB")
 
     gh("release", "upload", "ios-export", str(bundle), "--repo", REPO, "--clobber")
-    started = time.time()
-    gh("workflow", "run", "ios-unsigned.yml", "--repo", REPO, "-f", "export_tag=ios-export")
-    run_id = None
-    for _ in range(30):
-        time.sleep(6)
-        runs = json.loads(gh("run", "list", "--repo", REPO, "--workflow", "ios-unsigned.yml", "--limit", "3",
-                             "--json", "databaseId,createdAt,status"))
-        fresh = [r for r in runs if calendar.timegm(time.strptime(r["createdAt"], "%Y-%m-%dT%H:%M:%SZ")) >= started - 90]
-        if fresh:
-            run_id = fresh[0]["databaseId"]
-            break
-    if run_id is None:
-        raise ReleaseError("could not find the iOS workflow run that was just started")
+    # The cloud build works from the uploaded copy. Free the space now: the Android build needs it.
+    shutil.rmtree(export, ignore_errors=True)
+    bundle.unlink(missing_ok=True)
+    log("ios: export uploaded, local copy deleted")
+
+    run_id, dispatched = dispatch_ios_build()
+    run = {"run_id": run_id, "dispatched": dispatched}
+    (OUT / IOS_RUN_RECORD).write_text(json.dumps(run) + "\n", encoding="utf-8")
     log(f"ios: cloud build {run_id} started")
-    deadline = time.time() + 60 * 60
+    return run
+
+
+def finish_ios(version: str, run: dict) -> Path:
+    """Waits for the cloud build started by start_ios, then downloads and checks the .ipa."""
+    run_id = run["run_id"]
+    deadline = run["dispatched"] + IOS_WAIT_MINUTES * 60
+    reported = None
     while True:
         state = json.loads(gh("run", "view", str(run_id), "--repo", REPO, "--json", "status,conclusion"))
+        if state["status"] != reported:
+            reported = state["status"]
+            log(f"ios: cloud build {run_id} is {reported}")
         if state["status"] == "completed":
             break
         if time.time() > deadline:
-            raise ReleaseError(f"iOS cloud build {run_id} did not finish within an hour")
+            raise ReleaseError(f"iOS cloud build {run_id} did not finish within {IOS_WAIT_MINUTES} minutes "
+                               f"of being started: {ios_run_url(run_id)}")
         time.sleep(30)
     if state["conclusion"] != "success":
-        raise ReleaseError(f"iOS cloud build {run_id} ended with '{state['conclusion']}': https://github.com/{REPO}/actions/runs/{run_id}")
+        raise ReleaseError(f"iOS cloud build {run_id} ended with '{state['conclusion']}': {ios_run_url(run_id)}")
 
     download = BUILD / "iOS" / "ipa"
     shutil.rmtree(download, ignore_errors=True)
@@ -348,9 +427,7 @@ def build_ios(version: str, name: str, sha: str) -> Path:
     log(f"ios: {ipa.name} {ipa.stat().st_size / 2**20:.1f} MB, version {version}, minimum iOS {info.get('MinimumOSVersion')}, "
         f"{'signed' if signed else 'unsigned'}")
     check_size("ipa", ipa)
-
-    shutil.rmtree(export, ignore_errors=True)
-    bundle.unlink(missing_ok=True)
+    (OUT / IOS_RUN_RECORD).unlink(missing_ok=True)
     return ipa
 
 
@@ -447,18 +524,35 @@ def main() -> int:
             OUT.mkdir(parents=True)
             marker.write_text(sha + "\n", encoding="utf-8")
 
-        def stage(file_name: str, build) -> Path:
+        def reuse(file_name: str) -> Path | None:
             existing = OUT / file_name
             if resuming and existing.exists():
                 log(f"resume: reusing {file_name} built earlier from this commit")
                 return existing
-            return build()
+            return None
+
+        def stage(file_name: str, build) -> Path:
+            return reuse(file_name) or build()
 
         assets = [stage(f"{APP}-{version}-win-x64.zip", lambda: build_windows(version, name))]
-        if not args.skip_android:
-            assets.append(stage(f"{APP}-{version}-android-debug.apk", lambda: build_android(version)))
+
+        # The iOS export goes first so that the Mac compiles it while Unity builds Android here.
+        ipa = ios_run = None
         if not args.skip_ios:
-            assets.append(stage(f"{APP}-{version}-ios-unsigned.ipa", lambda: build_ios(version, name, sha)))
+            ipa = reuse(f"{APP}-{version}-ios-unsigned.ipa")
+            if ipa is None:
+                ios_run = start_ios(name, resuming)
+        if not args.skip_android:
+            try:
+                assets.append(stage(f"{APP}-{version}-android-debug.apk", lambda: build_android(version)))
+            except BaseException:
+                # The cloud build is left to finish: a run with --resume picks it up.
+                if ios_run:
+                    log(f"ios: cloud build {ios_run['run_id']} keeps running ({ios_run_url(ios_run['run_id'])}); "
+                        "run again with --resume to use it")
+                raise
+        if not args.skip_ios:
+            assets.append(ipa or finish_ios(version, ios_run))
 
         for asset in assets:
             assert_clean(asset, name)
