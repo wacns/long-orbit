@@ -49,6 +49,12 @@ namespace LongOrbit.Core
         public FacilityType Type;
         public int Level;          // 0 while the first construction is still running
         public long UpgradeEndMs;  // 0 when no build/upgrade is in progress
+        /// <summary>
+        /// Levels already paid for that follow the one being built (v0.29.0, Game.Buy.cs): each
+        /// starts the moment the one before it finishes. 0 in older saves. The level being built is
+        /// still Level + 1 and still ends at UpgradeEndMs.
+        /// </summary>
+        public int QueuedLevels;
     }
 
     [Serializable]
@@ -388,6 +394,15 @@ namespace LongOrbit.Core
         public List<int> StoryShown = new List<int>();
         /// <summary>Briefing notes already read or no longer needed: bit (1 &lt;&lt; note id).</summary>
         public int TipsSeen;
+
+        /// <summary>
+        /// True from the start of a game begun on the v0.29.0 rules until any hauler is given a
+        /// route: the starting hauler waits for the player to launch it (Game.Opening.cs). False
+        /// in older saves (SaveMigration sets it so), which never wait and never get an Autopilot.
+        /// </summary>
+        public bool LaunchPending;
+        /// <summary>When the Autopilot launches the waiting hauler (epoch ms); 0 when nothing is pending.</summary>
+        public long AutopilotAtMs;
     }
 
     /// <summary>What a settlement produced, for the return summary screen.</summary>

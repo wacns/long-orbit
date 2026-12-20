@@ -109,7 +109,7 @@ namespace LongOrbit.Core.Tests
             Assert.Equal(EffectKind.OrbitalPlatforms, def.Effect);
             Assert.Equal(300, def.CostData);
             Assert.Equal(120, def.CostAlloy);
-            Assert.Equal(1800, def.Seconds);
+            Assert.Equal(900, def.Seconds);   // 15 minutes since v0.29.0 (was 30): it ends in the first hour
             Assert.Equal(new[] { 5, 14 }, def.Prereqs);
             Assert.Null(c.ValidateResearch());
             Assert.Contains(def, c.ResearchInBranch(ResearchBranch.Development));
@@ -324,14 +324,14 @@ namespace LongOrbit.Core.Tests
             Assert.Equal(600 * 3 * Units.Credits, g.State.Stats.CreditsIncome - income);
             Assert.Equal(600 * 3 * Units.Credits, report.CreditsEarned);
 
-            // Level 2: +45%.
+            // Level 2: +22.5% since v0.29.0 (+45% before: the breakpoints at levels 5 and 10 carry the rest).
             Assert.Equal(Err.Ok, g.Upgrade(colony.Id, 0, now));
             FinishJobs(g, ref now);
-            Assert.Equal(4_350_000, g.Plan.FindColony(colony.Id).HarvestRate);
+            Assert.Equal(3_675_000, g.Plan.FindColony(colony.Id).HarvestRate);
 
             // The market bonus (Trade Exchange, +20%) applies: the gas is sold on the spot.
             Research(g, 18, ref now);
-            Assert.Equal(4_350_000L * 1200 / 1000, g.Plan.FindColony(colony.Id).HarvestRate);
+            Assert.Equal(3_675_000L * 1200 / 1000, g.Plan.FindColony(colony.Id).HarvestRate);
 
             // Short of power, the harvester slows with every other machine.
             g.State.Station.Alloy = 1000 * Units.Alloy;
@@ -341,7 +341,7 @@ namespace LongOrbit.Core.Tests
             FinishJobs(g, ref now);
             cp = g.Plan.FindColony(colony.Id);
             Assert.True(cp.PowerPermille < 1000);
-            Assert.Equal(4_350_000L * 1200 / 1000 * cp.PowerPermille / 1000, cp.HarvestRate);
+            Assert.Equal(3_675_000L * 1200 / 1000 * cp.PowerPermille / 1000, cp.HarvestRate);
         }
 
         [Fact]

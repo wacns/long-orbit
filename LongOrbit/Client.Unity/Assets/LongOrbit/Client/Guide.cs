@@ -201,6 +201,13 @@ namespace LongOrbit.Client
         private static GuideTarget SupplyLineStep(Game g, GuideUi ui)
         {
             if (HasRouteHome(g, Res.Ore)) return GuideTarget.Wait(Strings.T("guide.supply.wait"));
+            // A new game's hauler waits for its first launch (v0.29.0): the Fleet tab's launch control.
+            var waiting = g.LaunchableHauler();
+            if (waiting != null)
+            {
+                if (ui.Tab != GuideTab.Fleet) return GuideTarget.Tap("tab-fleet", Strings.T("guide.launch.open_fleet"));
+                return GuideTarget.Tap("hauler-launch-" + ShipNumber(g, waiting.Id, ShipRole.Hauler), Strings.T("guide.launch.hold"));
+            }
             var colony = ColonyWith(g, FacilityType.Extractor);
             if (colony == null) return GuideTarget.Nothing;
             return RouteStep(g, ui, Res.Ore, colony.Id);
