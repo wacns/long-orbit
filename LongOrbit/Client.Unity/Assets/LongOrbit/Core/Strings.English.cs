@@ -175,7 +175,10 @@ namespace LongOrbit.Core
              .Add("hud.common.upgrading", "Upgrading to level {0}. Ready in {1}")
              .Add("hud.common.close", "Close")
              .Add("hud.common.cancel", "Cancel")
-             .Add("hud.common.plus", "+{0}");
+             .Add("hud.common.plus", "+{0}")
+             // The disclosure for longer descriptions (the build menu), and the headings of chip rows
+             .Add("hud.common.details", "Details")
+             .Add("hud.common.hide_details", "Hide details");
 
             t.Add("hud.cost.credits", "{0} cr")
              .Add("hud.cost.alloy", "{0} alloy")
@@ -227,6 +230,9 @@ namespace LongOrbit.Core
              .Add("hud.star.jump_text", "A jump expedition opens this system so your scouts can survey its worlds. It also brings back research data.")
              .Add("hud.star.gate_button", "Jump through the gate  -  {0}  -  {1}")
              .Add("hud.star.jump_button", "Send jump expedition  -  {0}  -  {1}")
+             // Button titles: the price and time are shown as chips under them
+             .Add("hud.star.gate_title", "Jump through the gate")
+             .Add("hud.star.jump_title", "Send jump expedition")
              .Add("hud.star.cannot_pay", "Not enough credits or alloy yet.");
 
             // World drawer
@@ -247,7 +253,9 @@ namespace LongOrbit.Core
              .Add("hud.body.orbital_power", "Generator output")
              .Add("hud.body.orbital_text", "A colony here lives on up to {0} platforms circling the planet. Gas Harvesters sell its gases for credits, generators run {1} stronger, and refineries work on ore hauled in.")
              .Add("hud.body.orbital_needs", "Settling a gas giant needs the {0} research.")
-             .Add("hud.body.establish_orbital", "Establish orbital platform  -  {0}");
+             .Add("hud.body.establish_orbital", "Establish orbital platform  -  {0}")
+             .Add("hud.body.establish_title", "Establish outpost")
+             .Add("hud.body.establish_orbital_title", "Establish orbital platform");
 
             // Facility figures
             t.Add("hud.stat.power", "{0} power")
@@ -283,6 +291,7 @@ namespace LongOrbit.Core
              .Add("hud.colony.focus_first", "Pick a speciality: {0} The first choice is free.")
              .Add("hud.colony.focus_change", "{0} Changing costs {1} cr.")
              .Add("hud.colony.grow", "Grow to {0}  -  {1}")
+             .Add("hud.colony.grow_title", "Grow to {0}")
              .Add("hud.colony.grow_site", "Adds one more building site and more storage.")
              .Add("hud.colony.grow_storage", "Adds more storage.");
 
@@ -304,6 +313,7 @@ namespace LongOrbit.Core
              .Add("hud.slot.now", "Now")
              .Add("hud.slot.level", "Level {0}")
              .Add("hud.slot.upgrade", "Upgrade  -  {0}  -  {1}")
+             .Add("hud.slot.upgrade_title", "Upgrade to level {0}")
              .Add("hud.slot.max_level", "Maximum level reached.")
              .Add("hud.slot.demolish_confirm", "Confirm: demolish with no refund")
              .Add("hud.slot.demolish", "Demolish to free this site");
@@ -344,6 +354,10 @@ namespace LongOrbit.Core
              .Add("hud.fleet.upgrade", "Upgrade  -  {0}")
              .Add("hud.fleet.buy_scout", "Buy another scout  -  {0}")
              .Add("hud.fleet.buy_hauler", "Buy another hauler  -  {0}")
+             .Add("hud.fleet.upgrade_title", "Upgrade to level {0}")
+             .Add("hud.fleet.buy_scout_title", "Buy another scout")
+             .Add("hud.fleet.buy_hauler_title", "Buy another hauler")
+             .Add("hud.fleet.buy_vessel_title", "Buy a research vessel")
              .Add("hud.route.needs_colony", "Routes need a colony. Establish an outpost first.")
              .Add("hud.route.tap_line", "Tap a line to change it")
              .Add("hud.route.from", "Pick up at:  {0}")
@@ -391,6 +405,7 @@ namespace LongOrbit.Core
              .Add("hud.station.gives", "Level {0} gives:")
              .Add("hud.station.under_way", "Upgrade under way")
              .Add("hud.station.upgrade", "Upgrade to level {0}  -  {1}  -  {2}")
+             .Add("hud.station.upgrade_title", "Upgrade to level {0}")
              .Add("hud.station.summary", "stores {0} ore and {1} alloy, room for {2} haulers")
              .Add("hud.station.summary_upgraded", "stores {0} ore and {1} alloy, room for {2} haulers, station round trips {3} shorter, ore sells for +{4}")
              .Add("hud.station.gain_storage", "Storage: {0} ore (now {1}) and {2} alloy (now {3}).")
@@ -426,6 +441,17 @@ namespace LongOrbit.Core
              .Add("hud.away.more", "and {0} more")
              .Add("hud.away.cap", "Production paused after {0} away. That is the current away-time limit; research can extend it.")
              .Add("hud.away.continue", "Continue");
+
+            // Button and line titles of the Megaprojects, Terraforming, Build queue, This week and
+            // anomaly cards: their prices, rewards and times are shown as chips beside them.
+            t.Add("hud.mega.start_title", "Start stage {0}")
+             .Add("hud.mega.queue_title", "Queue next: stage {0}")
+             .Add("hud.terraform.start_title", "Start stage {0}")
+             .Add("hud.terraform.queue_title", "Queue next: stage {0}")
+             .Add("hud.queue.paid_title", "Paid:")
+             .Add("hud.event.reward_title", "Reward:")
+             .Add("hud.event.reward_title_commendation", "Reward, with a commendation:")
+             .Add("hud.anomaly.analyse_title", "Analyse");
 
             // Guidance line and app messages
             t.Add("hud.guide.next", "Next: {0}")

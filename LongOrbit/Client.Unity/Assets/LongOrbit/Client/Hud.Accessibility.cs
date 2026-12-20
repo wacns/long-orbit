@@ -14,7 +14,9 @@ namespace LongOrbit.Client
     ///   - High contrast puts the "hc" class on the root (rules at the end of LongOrbit.uss).
     ///   - Status markers put a mark before world labels whose status is otherwise only a colour,
     ///     and words after coloured values in the panels.
-    ///   - Greyed-out buttons get a reason line saying why.
+    ///   - Greyed-out buttons get a reason line saying why, and a lock icon.
+    ///   - Reduced motion puts "reduced-motion" on the root (USS transitions off); HudMotion
+    ///     checks the setting itself for the HUD's entrances, slides, flares and count-ups.
     /// Settings apply at once through Settings.Changed; nothing needs a restart.
     /// </summary>
     public sealed partial class Hud
@@ -54,7 +56,15 @@ namespace LongOrbit.Client
         {
             if (_root == null) return;
             bool contrast = Settings.HighContrast;
-            if (_root.ClassListContains("hc") != contrast) _root.EnableInClassList("hc", contrast);
+            if (_root.ClassListContains("hc") != contrast)
+            {
+                _root.EnableInClassList("hc", contrast);
+                // The icons draw white with a dark outline in high contrast: redraw them all.
+                HudIcons.RepaintAll(_root);
+            }
+            // USS transitions (button press, tab lift) stop with Reduced motion; HudMotion checks it itself.
+            bool reduced = Settings.ReducedMotion;
+            if (_root.ClassListContains("reduced-motion") != reduced) _root.EnableInClassList("reduced-motion", reduced);
 
             var size = Settings.TextSize;
             if (size == _appliedTextSize) return;
@@ -124,6 +134,16 @@ namespace LongOrbit.Client
             view.Sub.style.display = onSub ? DisplayStyle.Flex : DisplayStyle.None;
             SetTone(view.Title, onSub ? 0 : tone);
             SetTone(view.Sub, tone);
+            // The plate's pictogram: an exclamation for "action needed", a check for "good", none
+            // otherwise. The shapes differ, so the status is never told by colour alone.
+            if (view.Icon != null)
+            {
+                bool icon = tone == 1 || tone == 2;
+                if (icon) HudIcons.Set(view.Icon, tone == 1 ? IconId.Alert : IconId.Check, tone == 1 ? HudSkin.Gold : HudSkin.Teal, HudSkin.Surface0);
+                view.Icon.style.display = icon ? DisplayStyle.Flex : DisplayStyle.None;
+            }
+            // A label with no text at all keeps its place but draws no plate.
+            view.Root.EnableInClassList("wl-bare", title.Length == 0 && sub.Length == 0);
         }
 
         /// <summary>The mark for a tone: action needed and good get one; neutral and muted stay plain.</summary>

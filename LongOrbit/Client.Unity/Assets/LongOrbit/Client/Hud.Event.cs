@@ -76,7 +76,9 @@ namespace LongOrbit.Client
             {
                 var claim = Btn(head, buttonPrefix + tier, Strings.T("hud.event.claim"), "btn-gold btn-small btn-inline", () =>
                 {
-                    if (_app.Run(G.ClaimEventReward(week, tier, Now), Sfx.Reward)) _eventBackInView = true;
+                    if (!_app.Run(G.ClaimEventReward(week, tier, Now), Sfx.Reward)) return;
+                    _eventBackInView = true;
+                    if (!Still) HudMotion.Flare(_resbar, HudSkin.Gold);
                 });
                 // Shown once the tier is reached: the settlement can reach it between rebuilds.
                 _live.Add(() =>
@@ -91,8 +93,10 @@ namespace LongOrbit.Client
             Live(count, () => Strings.EventProgress(e.Kind, G.EventProgress(e), goal));
             Bar(item, "bar-gold", () => goal <= 0 ? 1f : (float)Math.Min(1.0, (double)G.EventProgress(e) / goal));
             var reward = Game.EventReward(e, tier);
-            string cost = Cost(reward[0], reward[1], reward[2]);
-            Text(item, tier == WeeklyEvents.Tiers ? Strings.F("hud.event.reward_commendation", cost) : Strings.F("hud.event.reward", cost), "sub gold");
+            // The reward as gold chips, and the commendation of the last tier in words.
+            var line = Add(item, "row-left");
+            Text(line, Strings.T(tier == WeeklyEvents.Tiers ? "hud.event.reward_title_commendation" : "hud.event.reward_title"), "sub gold");
+            RewardChips(line, reward[0], reward[1], reward[2]);
         }
     }
 }

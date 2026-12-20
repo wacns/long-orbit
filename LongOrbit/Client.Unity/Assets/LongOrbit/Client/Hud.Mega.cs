@@ -77,6 +77,8 @@ namespace LongOrbit.Client
             var left = Add(head, "row-left grow");
             Text(left, Strings.MegaprojectName(id), "body");
             Text(left, complete ? Strings.T("hud.mega.complete") : Strings.F("hud.mega.stages", done, stages), "chip");
+            // Stages done as a segmented bar: one part per stage.
+            Bar(item, "bar-steel", () => stages <= 0 ? 1f : (float)done / stages, stages);
             Text(item, Strings.MegaprojectBlurb(id), "sub");
             if (done > 0) Text(item, Strings.F("hud.mega.bonus_now", Strings.MegaEffects(def, done)), "sub good");
             if (complete) return;
@@ -104,8 +106,7 @@ namespace LongOrbit.Client
             {
                 Text(item, Strings.F("hud.mega.next", stage, Strings.MegaEffect(def.Effects[stage - 1], def.Values[stage - 1])), "body");
                 long credits = G.MegaStageCredits(stage), alloy = G.MegaStageAlloy(stage), data = G.MegaStageData(stage);
-                string label = Strings.F("hud.mega.start", stage, Cost(credits, alloy, data), Format.Duration(G.MegaStageMs(stage)));
-                var start = Btn(item, "mega-start-" + id, label, "btn-amber btn-small", () =>
+                var start = CostButton(item, "mega-start-" + id, Strings.F("hud.mega.start_title", stage), credits, alloy, data, G.MegaStageMs(stage), "btn-amber btn-small", () =>
                 {
                     if (_app.Run(G.StartMegaproject(id, Now))) _megaBackInView = true;
                 });
@@ -125,8 +126,7 @@ namespace LongOrbit.Client
             int nextStage = next.Stage;
             Text(item, Strings.F("hud.mega.next", nextStage, Strings.MegaEffect(def.Effects[nextStage - 1], def.Values[nextStage - 1])), "body");
             long qc = next.Credits, qa = next.Alloy, qd = next.Data;
-            string queueLabel = Strings.F("hud.mega.queue", nextStage, Cost(qc, qa, qd), Format.Duration(next.EndMs - next.StartMs));
-            var queue = Btn(item, "mega-queue-" + id, queueLabel, "btn-amber btn-small", () =>
+            var queue = CostButton(item, "mega-queue-" + id, Strings.F("hud.mega.queue_title", nextStage), qc, qa, qd, next.EndMs - next.StartMs, "btn-amber btn-small", () =>
             {
                 if (_app.Run(G.QueueMegaproject(id, Now))) _megaBackInView = true;
             });
