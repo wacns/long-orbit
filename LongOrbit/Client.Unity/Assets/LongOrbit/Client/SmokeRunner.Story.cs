@@ -392,15 +392,20 @@ namespace LongOrbit.Client
                     if (colonyBody < 0 && WorldGenerator.SystemOf(c.BodyId) == 0 && !Game.IsOrbital(G.FindBody(c.BodyId))) colonyBody = c.BodyId;
                 if (colonyBody >= 0)
                 {
+                    // FocusBody opens the Map tab; the Fleet tab goes over the close-up while its fit
+                    // still follows the band (2 s), as at 08/09 in the main run.
                     _app.FocusBody(colonyBody);
-                    yield return new WaitForSecondsRealtime(1.3f);
+                    yield return new WaitForSecondsRealtime(0.6f);
                     _app.SetTab(Tab.Fleet);
-                    yield return Frames(3);
+                    yield return new WaitForSecondsRealtime(0.6f);
+                    // Half an orbit or so: eased, the view used to swing across the star (v0.27's 09_fleet_running).
                     Advance(150_000);
                     yield return Frames(3);
+                    Vector3 colonyAt = _app.Cam.WorldToViewportPoint(world.SitePosition(colonyBody, 0));
                     float share = world.FeelStarScreenShare();
-                    Check(share < 0.2f, "after a skip of time in a close-up the view stays on the world: the star is not swept across it ("
-                          + Inv(share * 100f, "0") + "% of the screen height)");
+                    Check(colonyAt.z > 0f && colonyAt.x > 0f && colonyAt.x < 1f && colonyAt.y > 0f && colonyAt.y < 1f,
+                          "after a skip of time in a close-up the view is still on the colony, not swept off it (colony at "
+                          + Inv(colonyAt.x, "0.00") + ", " + Inv(colonyAt.y, "0.00") + " of the screen; the star spans " + Inv(share * 100f, "0") + "% of its height)");
                     yield return Shot("33b_closeup_after_skip");
                     _app.BackToSystem();
                 }
