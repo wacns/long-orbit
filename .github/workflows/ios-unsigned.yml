@@ -15,8 +15,9 @@
 #   - the IL2CPP C++ (the bulk of the work), which Unity's build backend compiles from a Run Script
 #     phase with the clang found in --tool-chain-path. The script is pointed at a copy of the
 #     Xcode toolchain (symlinks) whose clang and clang++ are ccache wrappers.
-# The cache directory is kept between runs with actions/cache. If the cached build fails for any
-# reason, the job rebuilds once without ccache from the unmodified export.
+# The cache directory is kept between runs with actions/cache. Every cache step may fail without
+# failing the job, and if the cached build fails for any reason, the job rebuilds once without
+# ccache from the unmodified export.
 name: iOS unsigned IPA
 
 on:
@@ -60,6 +61,8 @@ jobs:
       # Not fatal: without ccache the build simply runs uncached, as it always did.
       - name: Install ccache
         id: ccache_install
+        continue-on-error: true
+        timeout-minutes: 5
         run: |
           if ! command -v ccache >/dev/null 2>&1; then
             HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 HOMEBREW_NO_ENV_HINTS=1 brew install ccache || true
@@ -76,6 +79,7 @@ jobs:
       # with the same Xcode. GitHub keeps 10 GB of caches per repository and evicts the oldest.
       - name: Restore the compiler cache
         if: steps.ccache_install.outputs.ok == 'true'
+        continue-on-error: true
         uses: actions/cache/restore@v4
         with:
           path: |
@@ -84,9 +88,12 @@ jobs:
           restore-keys: |
             ccache-${{ runner.os }}-${{ runner.arch }}-xcode-${{ steps.toolchain.outputs.xcode }}-
 
+      # Writes ready=true as its very last act: if anything here fails, the build runs uncached.
       - name: Set up the compiler cache
         id: ccache_setup
         if: steps.ccache_install.outputs.ok == 'true'
+        continue-on-error: true
+        timeout-minutes: 5
         run: |
           CCACHE_EXE=$(command -v ccache)
           REAL_CLANG=$(xcrun -f clang)
@@ -100,6 +107,8 @@ jobs:
           #   base_dir: absolute paths under /Users/runner/work (checkout and RUNNER_TEMP, where
           #     DerivedData is) are hashed as relative paths, so a moved checkout still hits.
           #   compiler_check = content: hash the compiler binary itself, not its mtime.
+          #   depend_mode: ccache caches -fmodules compiles only in direct plus depend mode. It
+          #     drops back to the normal mode by itself for compiles without -MD/-MMD.
           #   sloppiness:
           #     include_file_mtime, include_file_ctime: the export is unzipped seconds before the
           #       build, and ccache otherwise refuses direct-mode hits on headers that new.
@@ -120,6 +129,7 @@ jobs:
           max_size = 2.5G
           base_dir = $(dirname "$RUNNER_TEMP")
           compiler_check = content
+          depend_mode = true
           inode_cache = true
           sloppiness = pch_defines,time_macros,include_file_mtime,include_file_ctime,modules,system_headers,ivfsoverlay,clang_index_store
           EOF
@@ -250,6 +260,7 @@ jobs:
 
       - name: Compiler cache statistics
         if: always() && steps.ccache_setup.outputs.ready == 'true'
+        continue-on-error: true
         run: |
           ccache --show-stats --verbose || ccache -s
           {
@@ -262,11 +273,22 @@ jobs:
       # Saved only when the cached build succeeded, so a cache that breaks the build is not kept.
       - name: Save the compiler cache
         if: steps.build.outputs.mode == 'ccache'
+        continue-on-error: true
         uses: actions/cache/save@v4
         with:
           path: |
             ~/.ccache
           key: ccache-${{ runner.os }}-${{ runner.arch }}-xcode-${{ steps.toolchain.outputs.xcode }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      # The build succeeded only on the second, uncached attempt: keep the log that says why.
+      - name: Upload the failed ccache build log
+        if: steps.build.outputs.mode == 'plain' && steps.ccache_setup.outputs.ready == 'true'
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcodebuild-ccache-log
+          path: ${{ runner.temp }}/xcodebuild-ccache.log
+          if-no-files-found: ignore
 
       # Ad-hoc signing (no certificate, no Apple account) gives the app a code signature, as most
       # sideloadable IPAs have. It does not make the app installable by itself: the installing
