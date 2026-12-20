@@ -30,8 +30,9 @@ namespace LongOrbit.Client
             PlanetLook.Apply(bv.Mat, type, bv.Layout.VisualSeed);
             bv.HaloMat.SetColor("_BaseColor", PlanetLook.Atmosphere(type, bv.Layout.VisualSeed));
             bv.HaloMat.SetFloat("_Intensity", PlanetLook.AtmosphereStrength(type));
-            // The baked look: the frame properties, the biome LUT and the surface cube (baked on the
-            // next frame; the procedural look shows until then, or for good without the bake shader).
+            // The baked look: the frame properties, the biome LUT and the surface cube (baked over the
+            // next frames, a few worlds a frame; the procedural look shows until then, or for good
+            // without the bake shader).
             PlanetLook.Bind(bv.Filter.GetComponent<Renderer>(), bv.Mat, type, bv.Layout.VisualSeed);
             bv.HaloMat.SetFloat(ScatterId, 1f);   // in-game halos scatter; the app icon's stays classic
         }

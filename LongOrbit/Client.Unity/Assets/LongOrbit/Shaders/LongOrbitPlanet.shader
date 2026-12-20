@@ -272,7 +272,8 @@ Shader "LongOrbit/Planet"
             //   Worst close up: Ocean / Frozen 4+1+2+7 = 14; Volcanic (no caps) 4+1+1+2+5 = 13.
             //   Low quality (no detail, no sun shadow tap): at most 7.
             //   System view (128 / 64 cubes, so no shadow taps; no detail): Volcanic 6,
-            //   Ocean / Frozen / Desert 5, Rocky 4.
+            //   Ocean / Frozen / Desert 5, Rocky 4. A world that keeps a hero cube back in the system
+            //   view (the LRU of 2) takes the detail fetches only while its disc is over ~60 px radius.
             //   gas giant: cube 2 (looping shear; 1 when _GasWind.y = 0) + LUT 1 ................... 3
             // ALU, measured as fxc ps_5_0 instruction slots of FragBaked per kind of pixel, the
             // uniforms of an Ocean colony fixed (no sites) and the branches a pixel of that kind

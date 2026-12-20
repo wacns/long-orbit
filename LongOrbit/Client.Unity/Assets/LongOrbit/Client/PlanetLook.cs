@@ -539,7 +539,7 @@ namespace LongOrbit.Client
             m.SetTexture(BlackbodyLutId, BlackbodyLut());
 
             // The LUT follows the terraformed look in 1/32 steps per channel (and the baked shore in
-            // its 1/128 steps), so a 3-second blend uploads it about 50 times at most.
+            // its 1/128 steps), so a 3-second blend uploads it up to about 80 times.
             int key = Quantise(t.Water) | Quantise(t.Heat) << 6 | Quantise(t.Life) << 12 | seaKey << 18;
             if (b.Lut == null || key != b.LutKey)
             {
