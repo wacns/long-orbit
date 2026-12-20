@@ -5,10 +5,11 @@
 // sea glint and a drifting cloud layer are all driven by material properties set per world type.
 // Every detail layer fades out by its on-screen size (fwidth of the surface direction), so small
 // and distant worlds stay calm instead of shimmering, and skip the finest noise.
-// PERFORMANCE NOTE: one noise evaluation is eight hashes. Close up the cost is 6-11 noise
+// PERFORMANCE NOTE: one noise evaluation is eight hashes. Close up the cost is 6-12 noise
 // evaluations per pixel depending on the world type (see the type notes in PlanetLook); small
-// worlds skip the fine octaves, craters and cracks. Uniform branches keep each world type paying
-// only for its own features. Still to be profiled on the target phones (spec AC-11).
+// worlds skip the finest octaves, the eddies and the craters (cracks only widen and dim). Uniform
+// branches keep each world type paying only for its own features; worlds without clouds skip the
+// cloud noise entirely. Still to be profiled on the target phones (spec AC-11).
 Shader "Frontier/Planet"
 {
     Properties
@@ -265,7 +266,9 @@ Shader "Frontier/Planet"
                 float lo = h < _Steps.x ? 0.0 : (h < _Steps.y ? _Steps.x : (h < _Steps.z ? _Steps.y : _Steps.z));
                 float hi = h < _Steps.x ? _Steps.x : (h < _Steps.y ? _Steps.y : (h < _Steps.z ? _Steps.z : 1.0));
                 half inStep = (half)saturate((h - lo) / max(hi - lo, 1e-3));
-                col *= 1.0 + _Variation * (inStep - 0.5) * 0.3;
+                // Faded to nothing at the step edges, where it would otherwise jump unsmoothed.
+                half edgeFade = (half)smoothstep(0.0, 2.0 * s, min(h - lo, hi - h));
+                col *= 1.0 + _Variation * (inStep - 0.5) * edgeFade * 0.3;
                 col *= 1.0 + _Variation * ((half)swirl - 0.5) * half3(0.5, 0.22, -0.25);
 
                 // Fine grain so large flat areas are not perfectly uniform.
