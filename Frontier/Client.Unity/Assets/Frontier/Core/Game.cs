@@ -67,6 +67,7 @@ namespace Frontier.Core
             }
             var game = new Game(config, state);
             game.EnsureCommissionBase();
+            game.LoadAnomalies();
             game.LoadMilestones();
             game.LoadMegaprojects();
             return game;
@@ -697,7 +698,10 @@ namespace Frontier.Core
                     };
 
                     long extract = 0, refine = 0, lab = 0, harvest = 0, depotLevels = 0;
-                    int generator = GeneratorPermille(body);
+                    // Anomaly results (v0.18.0) improve one world for good; with none these are the plain traits.
+                    int generator = GeneratorPermille(body) * (1000 + WorldBonusPermille(c.BodyId, AnomalyOutcome.PowerBonus)) / 1000;
+                    long oreRichness = (long)body.OreRichness * (1000 + WorldBonusPermille(c.BodyId, AnomalyOutcome.OreBonus)) / 1000;
+                    long labBonusHere = (long)body.LabBonus * (1000 + WorldBonusPermille(c.BodyId, AnomalyOutcome.LabBonus)) / 1000;
                     foreach (var f in c.Facilities)
                     {
                         if (f.Level <= 0) continue;
@@ -723,10 +727,10 @@ namespace Frontier.Core
                     int science = FocusFactor(c.Focus, Focus.Science);
 
                     // Stacking: planet, focus and research are separate multiplicative groups.
-                    cp.ExtractRate = extract * body.OreRichness / 1000 * mining / 1000 * extractBonus / 1000 * cp.PowerPermille / 1000;
+                    cp.ExtractRate = extract * oreRichness / 1000 * mining / 1000 * extractBonus / 1000 * cp.PowerPermille / 1000;
                     cp.RefineOreRate = refine * body.RefineBonus / 1000 * industry / 1000 * refineBonus / 1000 * cp.PowerPermille / 1000;
                     cp.RefineOutRate = cp.RefineOreRate * plan.RefineRatio;
-                    cp.LabRate = lab * body.LabBonus / 1000 * science / 1000 * labBonus / 1000 * cp.PowerPermille / 1000;
+                    cp.LabRate = lab * labBonusHere / 1000 * science / 1000 * labBonus / 1000 * cp.PowerPermille / 1000;
                     // Gas is sold where it is skimmed, so the market bonus (research and station) applies; focus does not.
                     cp.HarvestRate = harvest * (1000 + marketBonus) / 1000 * cp.PowerPermille / 1000;
 
@@ -915,6 +919,8 @@ namespace Frontier.Core
             if (State.StationUpgradeEndMs > 0 && State.StationUpgradeEndMs < next) next = State.StationUpgradeEndMs;
             long mega = NextMegaEndMs();
             if (mega < next) next = mega;
+            long anomaly = NextAnomalyEndMs();
+            if (anomaly < next) next = anomaly;
             return next;
         }
 
@@ -965,6 +971,7 @@ namespace Frontier.Core
                 report.Completed.Add(Strings.F("job.station_upgraded", State.StationLevel));
             }
             if (ApplyDueMegaprojects(timeMs, report)) changed = true;
+            ApplyDueAnomalies(timeMs, report);   // no rate changes: results are chosen by a command
             return changed;
         }
 
@@ -1093,6 +1100,7 @@ namespace Frontier.Core
                 State.ResearchData = checked(State.ResearchData + (system == 0 ? Config.SurveyDataHome : Config.SurveyDataFar) * Units.Data);
                 State.Stats.Surveys++;
                 if (system != 0) State.Stats.FarSurveys++;
+                NoteSurveyedForAnomalies(body.Id);
             }
             State.Missions.Remove(m);
             return Done();
@@ -1137,12 +1145,15 @@ namespace Frontier.Core
         /// <summary>Credits for the next jump: 1200 with only the home system open, doubling with each open system, less research.</summary>
         public long JumpCostCredits() { return Reduce(Config.JumpCostCredits(SystemsOpenOrOpening()), EffectKind.JumpCostPermille, 1); }
 
-        /// <summary>Credits for the next jump to this system: as JumpCostCredits(), times GateCostMultiplier through a sector gate.</summary>
+        /// <summary>
+        /// Credits for the next jump to this system: as JumpCostCredits(), times GateCostMultiplier
+        /// through a sector gate, less saved coordinates from an anomaly in that sector (v0.18.0).
+        /// </summary>
         public long JumpCostCredits(int systemIndex)
         {
             long credits = Config.JumpCostCredits(SystemsOpenOrOpening());
             if (IsGateJump(systemIndex)) credits = checked(credits * Config.GateCostMultiplier);
-            return Reduce(credits, EffectKind.JumpCostPermille, 1);
+            return ApplyCoordinates(Reduce(credits, EffectKind.JumpCostPermille, 1), systemIndex);
         }
 
         /// <summary>Station alloy for the next jump to this system: as JumpCostAlloy(), times GateCostMultiplier through a sector gate.</summary>
@@ -1229,6 +1240,9 @@ namespace Frontier.Core
             if (funds != Err.Ok) return funds;
 
             Spend(credits, alloy, 0);
+            // Saved coordinates the price used are spent with it.
+            var coordinates = CoordinatesFor(systemIndex);
+            if (coordinates != null) coordinates.CoordinatesUsed = true;
             var scout = IdleScout();
             State.Missions.Add(new Mission
             {

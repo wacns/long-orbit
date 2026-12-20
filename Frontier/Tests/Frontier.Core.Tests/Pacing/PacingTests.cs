@@ -4,8 +4,9 @@ using Xunit;
 namespace Frontier.Core.Tests.Pacing
 {
     /// <summary>
-    /// Locks in the pacing of the v0.14.0 balance pass and the v0.16.0 late game (megaprojects,
-    /// auto-sell above a reserve, a later Autonomous Operations; docs/BALANCE.md). The simulated player
+    /// Locks in the pacing of the v0.14.0 balance pass, the v0.16.0 late game (megaprojects,
+    /// auto-sell above a reserve, a later Autonomous Operations) and the v0.18.0 anomalies
+    /// (docs/BALANCE.md). The simulated player
     /// (PacingSim) plays 30 days of game time; these tests check broad bands, not exact numbers,
     /// so ordinary tuning passes but a change that makes a ladder race or stall again fails.
     /// Bands come from five seeds per profile, with margin; each run happens once and is shared.
@@ -155,7 +156,11 @@ namespace Frontier.Core.Tests.Pacing
             }
             // Casual players build most of them (4-6 projects); daily players one stage a visit.
             Assert.True(Casual.Value.DayStats[Days - 1].MegaComplete >= 3, Why(Casual.Value));
-            Assert.True(Casual.Value.DayStats[Days - 1].Credits <= 150L * 1_000_000 * Units.Credits, Why(Casual.Value));
+            // 250M since v0.18.0 (was 150M). Casual megaprojects wait on alloy, and where the alloy
+            // runs short is chaotic: across five seeds casual players banked 37-218M on day 29 in
+            // v0.16.0 and 59-247M in v0.18.0, and seed 7 alone moved from 58M to 159M with the
+            // anomaly actions switched off (only the extra research project). docs/BALANCE.md.
+            Assert.True(Casual.Value.DayStats[Days - 1].Credits <= 250L * 1_000_000 * Units.Credits, Why(Casual.Value));
             Assert.True(Daily.Value.DayStats[Days - 1].MegaComplete >= 1, Why(Daily.Value));
         }
 
@@ -177,6 +182,30 @@ namespace Frontier.Core.Tests.Pacing
             double capped = 0;
             foreach (var d in Daily.Value.DayStats) capped += d.CappedHours;
             Assert.True(capped >= 6 && capped <= 120, "daily player's capped hours: " + capped.ToString("0.0") + " (" + seen + ")");
+        }
+
+        // ------------------------------------------------------------------ anomalies (v0.18.0)
+
+        [Fact]
+        public void AnomaliesGiveExplorationSomethingToDoAndUseUpData()
+        {
+            foreach (var r in EngagedRuns())
+            {
+                // The first result is chosen by the end of the second day (hour 32-33 in practice:
+                // Anomaly Science comes last in the research order).
+                double first = r.FirstHours("anomaly");
+                Assert.True(first > 0 && first <= 48, Why(r) + ", first anomaly result at " + first.ToString("0.0") + " h");
+                // Something to check in for all month: 25 or more analyses (the Xenologist milestone).
+                Assert.True(r.DayStats[Days - 1].AnomaliesAnalysed >= 25, Why(r) + ", analysed " + r.DayStats[Days - 1].AnomaliesAnalysed);
+                // The data pile-up is gone: v0.16.0 banked 5.8M (seed 99) and 8.6M (seed 2026) on day 29.
+                Assert.True(r.DayStats[Days - 1].Data <= 2_000_000, Why(r) + ", data on day 29: " + r.DayStats[Days - 1].Data);
+                // ... without starving the research tree: the anomaly bands above (megaprojects,
+                // Autonomous Operations) still hold, and the whole tree is done on day 1-2.
+                Assert.True(r.FirstHours("research", "Anomaly Science") <= 2 * 24, Why(r));
+            }
+            // Players who look in less often still get there, later.
+            Assert.InRange(Casual.Value.FirstHours("anomaly"), 0, 7 * 24);
+            Assert.InRange(Daily.Value.FirstHours("anomaly"), 0, 12 * 24);
         }
 
         // ------------------------------------------------------------------ no dead air

@@ -26,6 +26,7 @@ namespace Frontier.Core.Tests
             EffectKind.FacilityCostPermille, EffectKind.MarketPermille, EffectKind.ColonySlots,
             EffectKind.SectorGates,   // probed in SectorTests
             EffectKind.OrbitalPlatforms,   // probed in OrbitalTests
+            EffectKind.ResearchVessels,    // probed in AnomalyTests
         };
 
         // ------------------------------------------------------------------ helpers

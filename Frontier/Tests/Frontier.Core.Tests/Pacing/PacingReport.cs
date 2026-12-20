@@ -44,6 +44,18 @@ namespace Frontier.Core.Tests.Pacing
             return c;
         }
 
+        /// <summary>
+        /// The rules of v0.16.0, before anomalies: no anomalies are placed and there is no Anomaly
+        /// Science project. Play it with PacingBot.V016, the same player without research vessels.
+        /// </summary>
+        public static GameConfig V016Config()
+        {
+            var c = GameConfig.CreateDefault();
+            c.AnomaliesPerSystem = 0;
+            c.Research.RemoveAll(r => r.Id == GameConfig.ResearchAnomalyScience);
+            return c;
+        }
+
         [Fact]
         public void WriteFullReport()
         {
@@ -56,14 +68,14 @@ namespace Frontier.Core.Tests.Pacing
             {
                 foreach (bool before in new[] { true, false })
                 {
-                    w.WriteLine(before ? "######## BEFORE (v0.15.0: no megaprojects, all-or-nothing auto-sell, early Autonomous Operations)" : "######## AFTER (v0.16.0)");
+                    w.WriteLine(before ? "######## BEFORE (v0.16.0: no anomalies, no research vessels)" : "######## AFTER (v0.18.0)");
                     var summaries = new System.Text.StringBuilder();
                     foreach (var profile in new[] { PlayerProfile.Engaged, PlayerProfile.Casual, PlayerProfile.Daily })
                         foreach (long seed in new long[] { 2026, 7, 12345, 99, 31337 })
                         {
                             var sw = Stopwatch.StartNew();
                             bool detail = seed == 2026 && profile != PlayerProfile.Daily;
-                            var r = before ? PacingSim.Run(seed, days, profile, V015Config(), detail, PacingBot.V015)
+                            var r = before ? PacingSim.Run(seed, days, profile, V016Config(), detail, PacingBot.V016)
                                            : PacingSim.Run(seed, days, profile, GameConfig.CreateDefault(), detail);
                             w.WriteLine(r.Describe(detail));
                             w.WriteLine("(" + sw.ElapsedMilliseconds + " ms)");
@@ -114,7 +126,7 @@ namespace Frontier.Core.Tests.Pacing
             var sb = new System.Text.StringBuilder();
             sb.Append("  ").Append(r.Seed).Append(' ').Append(r.Profile).Append(": ").AppendLine(r.Ladders());
             sb.Append("    income/h");
-            foreach (var w in new[] { new[] { 0.5, 1 }, new[] { 1.0, 2 }, new[] { 2.0, 6 }, new[] { 6.0, 14 } }) sb.Append(" h").Append(w[0]).Append('-').Append(w[1]).Append('=').Append(PacingResult.Short(r.IncomeBetween(w[0], w[1]) * Units.Credits));
+            foreach (var w in new[] { new[] { 0.5, 1 }, new[] { 1.0, 2 }, new[] { 2.0, 6 }, new[] { 6.0, 14 } }) sb.Append(" h").Append(w[0].ToString(System.Globalization.CultureInfo.InvariantCulture)).Append('-').Append(w[1].ToString(System.Globalization.CultureInfo.InvariantCulture)).Append('=').Append(PacingResult.Short(r.IncomeBetween(w[0], w[1]) * Units.Credits));
             foreach (int d in new[] { 1, 3, 7, 14, 29 }) sb.Append(" d").Append(d).Append('=').Append(PacingResult.Short(r.DayStats[d].Produced / 24));
             sb.Append(" | station");
             foreach (int d in new[] { 1, 3, 7, 14, 29 }) sb.Append(" d").Append(d).Append('=').Append(r.DayStats[d].StationLevel);
@@ -148,6 +160,13 @@ namespace Frontier.Core.Tests.Pacing
                 for (int i = r.CommissionHours.Count - 8 < 0 ? 0 : r.CommissionHours.Count - 8; i < r.CommissionHours.Count; i++) max = Math.Max(max, r.CommissionHours[i]);
                 sb.Append(" | last 8 commissions max ").Append(max.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)).Append("h");
             }
+            sb.AppendLine();
+            sb.Append("    data banked");
+            foreach (int d in new[] { 1, 3, 7, 14, 29 }) sb.Append(" d").Append(d).Append('=').Append(PacingResult.ShortUnits(r.DayStats[d].Data));
+            sb.Append(" | anomalies analysed/found");
+            foreach (int d in new[] { 1, 3, 7, 14, 29 }) sb.Append(" d").Append(d).Append('=').Append(r.DayStats[d].AnomaliesAnalysed).Append('/').Append(r.DayStats[d].AnomaliesFound);
+            double first = r.FirstHours("anomaly");
+            sb.Append(" | first result ").Append(first < 0 ? "never" : PacingResult.Stamp((long)(first * 3600_000)));
             return sb.ToString();
         }
     }

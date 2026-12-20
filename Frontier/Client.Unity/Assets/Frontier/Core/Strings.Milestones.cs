@@ -30,6 +30,8 @@ namespace Frontier.Core
                 case MilestoneKind.AllContracts: return "milestone.goal.contracts";
                 case MilestoneKind.Commissions: return "milestone.goal.commissions";
                 case MilestoneKind.ResearchBranch: return "milestone.goal.research_branch";
+                case MilestoneKind.AnomaliesFound: return "milestone.goal.anomalies_found";
+                case MilestoneKind.AnomaliesAnalysed: return "milestone.goal.anomalies_analysed";
                 default: return "milestone.goal.research";
             }
         }
@@ -62,7 +64,9 @@ namespace Frontier.Core
              .Add("milestone.goal.contracts", "Complete every contract")
              .Add("milestone.goal.commissions", "Complete {0} commissions")
              .Add("milestone.goal.research_branch", "Research every {0} project")
-             .Add("milestone.goal.research", "Complete {0} research projects");
+             .Add("milestone.goal.research", "Complete {0} research projects")
+             .Add("milestone.goal.anomalies_found", "Find {0} anomalies")
+             .Add("milestone.goal.anomalies_analysed", "Analyse {0} anomalies");
 
             t.Add("job.milestone_reached", "Milestone reached: {0}");
 

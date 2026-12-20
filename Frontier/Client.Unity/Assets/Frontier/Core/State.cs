@@ -118,6 +118,35 @@ namespace Frontier.Core
         public long EndMs;
     }
 
+    /// <summary>
+    /// An anomaly a research vessel has been sent to (v0.18.0). Anomalies themselves come from the
+    /// universe seed (AnomalyGenerator) and show once a scout has surveyed the world they are near;
+    /// an entry exists from the moment an analysis starts. What the generator said is copied here,
+    /// so a later generator can never change an anomaly the player has worked on.
+    /// </summary>
+    [Serializable]
+    public class AnomalyState
+    {
+        /// <summary>The generated id: star system * AnomalyGenerator.IdStride + 1 + its index there.</summary>
+        public int Id;
+        public int GenVersion;
+        public AnomalyKind Kind;
+        /// <summary>The world the anomaly is near.</summary>
+        public int BodyId;
+        /// <summary>Its lump rewards in permille of the sector's base (900 to 1100).</summary>
+        public int Roll;
+        public AnomalyStatus Status;
+        /// <summary>The research vessel that analysed it.</summary>
+        public int ShipId;
+        public long StartMs;
+        /// <summary>When the analysis finishes (or finished).</summary>
+        public long EndMs;
+        /// <summary>The result chosen; None until then.</summary>
+        public AnomalyOutcome Outcome;
+        /// <summary>For saved coordinates: true once a jump has used them.</summary>
+        public bool CoordinatesUsed;
+    }
+
     [Serializable]
     public class Stats
     {
@@ -147,6 +176,12 @@ namespace Frontier.Core
         public long CommissionsCompleted;
         /// <summary>Credits paid out by contract, commission and milestone rewards (internal units). Sales are CreditsIncome.</summary>
         public long CreditsRewarded;
+
+        // Added in v0.18.0. Older saves start at 0; loading counts the anomalies they already show.
+        /// <summary>Anomalies revealed by scout surveys.</summary>
+        public long AnomaliesFound;
+        /// <summary>Anomaly analyses that finished.</summary>
+        public long AnomaliesAnalysed;
     }
 
     [Serializable]
@@ -219,6 +254,12 @@ namespace Frontier.Core
         /// started. Empty in older saves. At most one entry has a stage under way.
         /// </summary>
         public List<MegaprojectState> Megaprojects = new List<MegaprojectState>();
+
+        /// <summary>
+        /// Anomalies analysed or being analysed (v0.18.0), sorted by id. Empty in older saves;
+        /// anomalies only found are not stored (they follow from the seed and the surveys).
+        /// </summary>
+        public List<AnomalyState> Anomalies = new List<AnomalyState>();
     }
 
     /// <summary>What a settlement produced, for the return summary screen.</summary>

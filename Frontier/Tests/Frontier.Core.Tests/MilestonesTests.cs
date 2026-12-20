@@ -113,6 +113,8 @@ namespace Frontier.Core.Tests
                 case MilestoneKind.ResearchProjects:
                     for (int i = 0; i < d.Target; i++) s.Research[i].Status = ResearchStatus.Done;
                     break;
+                case MilestoneKind.AnomaliesFound: s.Stats.AnomaliesFound = d.Target; break;
+                case MilestoneKind.AnomaliesAnalysed: s.Stats.AnomaliesAnalysed = d.Target; break;
                 default: throw new InvalidOperationException("no way to satisfy " + d.Kind);
             }
         }

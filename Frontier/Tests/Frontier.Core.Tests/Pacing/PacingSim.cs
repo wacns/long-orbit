@@ -19,13 +19,18 @@ namespace Frontier.Core.Tests.Pacing
     /// <summary>Which habits the simulated player has.</summary>
     public enum PacingBot
     {
-        /// <summary>v0.16.0: sells alloy above a reserve and saves for and builds megaprojects.</summary>
+        /// <summary>
+        /// v0.18.0: sells alloy above a reserve, saves for and builds megaprojects, and buys research
+        /// vessels to analyse anomalies.
+        /// </summary>
         Current = 0,
         /// <summary>
         /// The v0.15.0 player, for the "before" runs: all-or-nothing alloy auto-sell, no
         /// megaprojects, and the old research order (Autonomous Operations eleventh).
         /// </summary>
         V015 = 1,
+        /// <summary>The v0.16.0 player, for the v0.18.0 "before" runs: everything but anomalies.</summary>
+        V016 = 2,
     }
 
     /// <summary>Something the player would notice: a contract, a milestone, a new system, a research result...</summary>
@@ -33,7 +38,7 @@ namespace Frontier.Core.Tests.Pacing
     {
         /// <summary>Game time since the game was created.</summary>
         public long AtMs;
-        /// <summary>contract, commission, milestone, research, station, systems, sector, colonies, scouts, haulers, tier, facility, mega (a megaproject stage; Value = stages built in total), megaproject (a whole project; Value = projects complete).</summary>
+        /// <summary>contract, commission, milestone, research, station, systems, sector, colonies, scouts, haulers, tier, facility, mega (a megaproject stage; Value = stages built in total), megaproject (a whole project; Value = projects complete), vessels (research vessels owned), anomaly (a result chosen; Value = results chosen in total).</summary>
         public string Kind;
         public string Label;
         public long Value;
@@ -71,6 +76,10 @@ namespace Frontier.Core.Tests.Pacing
         public int Scouts;
         /// <summary>Megaproject stages built in total, and whole projects complete.</summary>
         public int MegaStages, MegaComplete;
+        /// <summary>Research data banked at the end of the day, whole units.</summary>
+        public long Data;
+        /// <summary>Anomalies found and analyses finished, in total.</summary>
+        public long AnomaliesFound, AnomaliesAnalysed;
         /// <summary>Hours of absence during the day in which nothing was produced because the accrual cap ran out.</summary>
         public double CappedHours;
         public int CheckIns;
@@ -170,13 +179,14 @@ namespace Frontier.Core.Tests.Pacing
                     sb.AppendLine(string.Format(ci, "  {0,8}  {1,-10} {2}", Stamp(e.AtMs), e.Kind, e.Label));
                 }
             }
-            sb.AppendLine(" day  credits   earned/h  prod/h   stn sys sec col res  con  com  ms  maxLv lvls tomax hl sc mega  capped  empty  waiting for");
+            sb.AppendLine(" day  credits   earned/h  prod/h   stn sys sec col res  con  com  ms  maxLv lvls tomax hl sc mega    data  anom  capped  empty  waiting for");
             foreach (var d in DayStats)
             {
-                sb.AppendLine(string.Format(ci, " {0,3} {1,9} {2,9} {3,8} {4,4} {5,3} {6,3} {7,3} {8,3} {9,4} {10,4} {11,3} {12,5} {13,5} {14,5} {15,2} {16,2} {21,2}/{22} {17,6:0.0}h {18,3}/{19,-2} {20}",
+                sb.AppendLine(string.Format(ci, " {0,3} {1,9} {2,9} {3,8} {4,4} {5,3} {6,3} {7,3} {8,3} {9,4} {10,4} {11,3} {12,5} {13,5} {14,5} {15,2} {16,2} {21,2}/{22} {23,7} {24,3}/{25,-3} {17,6:0.0}h {18,3}/{19,-2} {20}",
                     d.Day, Short(d.Credits), Short(d.Earned / 24), Short(d.Produced / 24), d.StationLevel, d.Systems, d.Sector, d.Colonies,
                     d.ResearchDone, d.ContractIndex, d.Commissions, d.MilestonesClaimed, d.HighestFacilityLevel, d.FacilityLevels, d.LevelsToMax,
-                    d.Haulers, d.Scouts, d.CappedHours, d.EmptyCheckIns, d.CheckIns, d.Waiting, d.MegaStages, d.MegaComplete));
+                    d.Haulers, d.Scouts, d.CappedHours, d.EmptyCheckIns, d.CheckIns, d.Waiting, d.MegaStages, d.MegaComplete,
+                    ShortUnits(d.Data), d.AnomaliesAnalysed, d.AnomaliesFound));
             }
             if (CommissionHours.Count > 0)
             {
@@ -218,7 +228,9 @@ namespace Frontier.Core.Tests.Pacing
                 + ", accrual 24h " + When("research", "Autonomous Operations")
                 + ", mega stage 1 " + When("mega", 1, false)
                 + ", mega 1 done " + When("megaproject", 1, false)
-                + ", mega 2 done " + When("megaproject", 2, false);
+                + ", mega 2 done " + When("megaproject", 2, false)
+                + ", anomaly 1 " + When("anomaly", 1, false)
+                + ", anomaly 25 " + When("anomaly", 25, false);
         }
 
         /// <summary>Time of the first event of a kind with this label; "never" otherwise.</summary>
@@ -249,9 +261,11 @@ namespace Frontier.Core.Tests.Pacing
             return (days > 0 ? "d" + days + " " : "") + (minutes / 60).ToString("00") + ":" + (minutes % 60).ToString("00");
         }
 
-        public static string Short(long credits)
+        public static string Short(long credits) { return ShortUnits(credits / Units.Credits); }
+
+        /// <summary>Whole units, shortened like Short.</summary>
+        public static string ShortUnits(long c)
         {
-            long c = credits / Units.Credits;
             if (Math.Abs(c) >= 10_000_000) return (c / 1_000_000) + "M";
             if (Math.Abs(c) >= 10_000) return (c / 1_000) + "K";
             return c.ToString(CultureInfo.InvariantCulture);
@@ -282,6 +296,8 @@ namespace Frontier.Core.Tests.Pacing
     /// hauler capacity). Credits for a jump, station level or megaproject stage that is within
     /// three hours of income are saved rather than spent on upgrades. Once the station is
     /// finished it also tops off any facility level costing at most eight hours of income.
+    /// Since v0.18.0 it also buys research vessels, analyses the furthest anomaly its spare data
+    /// allows and picks a result at once (Anomalies, ChooseResult).
     /// </summary>
     public sealed class PacingSim
     {
@@ -295,7 +311,11 @@ namespace Frontier.Core.Tests.Pacing
         // Research order: the onboarding projects, then the cheap bonuses, then the long ones.
         // Autonomous Operations (7) needs the Colonial Charter (20) since v0.16.0, so it comes last
         // with Long Watch (19); the v0.15.0 player researched it eleventh.
-        private static readonly int[] ResearchOrderCurrent = { 1, 2, 3, 6, 5, 4, 8, 9, 10, 14, 18, 15, 16, 11, 22, 12, 13, 17, 20, 21, 7, 19 };
+        // Anomaly Science (23, v0.18.0) comes last. Research runs one project at a time and most
+        // finish between check-ins, so a project earlier in the order moves every later one back a
+        // check-in (Autonomous Operations by a night): see docs/BALANCE.md.
+        private static readonly int[] ResearchOrderCurrent = { 1, 2, 3, 6, 5, 4, 8, 9, 10, 14, 18, 15, 16, 11, 22, 12, 13, 17, 20, 21, 7, 19, 23 };
+        private static readonly int[] ResearchOrderV016 = { 1, 2, 3, 6, 5, 4, 8, 9, 10, 14, 18, 15, 16, 11, 22, 12, 13, 17, 20, 21, 7, 19 };
         private static readonly int[] ResearchOrderV015 = { 1, 2, 3, 6, 5, 4, 8, 9, 10, 14, 7, 18, 15, 16, 11, 22, 12, 13, 17, 19, 20, 21 };
 
         // Megaprojects in the order the player builds them: income first, then production, storage, data, jumps and power.
@@ -306,7 +326,7 @@ namespace Frontier.Core.Tests.Pacing
         };
 
         private readonly PacingBot _bot;
-        private int[] ResearchOrder { get { return _bot == PacingBot.V015 ? ResearchOrderV015 : ResearchOrderCurrent; } }
+        private int[] ResearchOrder { get { return _bot == PacingBot.V015 ? ResearchOrderV015 : _bot == PacingBot.V016 ? ResearchOrderV016 : ResearchOrderCurrent; } }
 
         private static readonly FacilityType[] IndustryTemplate = { FacilityType.Generator, FacilityType.Extractor, FacilityType.Refinery, FacilityType.Refinery, FacilityType.Generator };
         private static readonly FacilityType[] ScienceTemplate = { FacilityType.Generator, FacilityType.Laboratory, FacilityType.Laboratory, FacilityType.Laboratory, FacilityType.Generator };
@@ -470,6 +490,9 @@ namespace Frontier.Core.Tests.Pacing
             d.Scouts = _g.CountScouts();
             d.MegaStages = _g.MegaStagesTotal();
             d.MegaComplete = _g.MegaprojectsCompleted();
+            d.Data = st.ResearchData / Units.Data;
+            d.AnomaliesFound = st.Stats.AnomaliesFound;
+            d.AnomaliesAnalysed = st.Stats.AnomaliesAnalysed;
             d.Waiting = _waiting;
             _r.DayStats.Add(d);
         }
@@ -490,8 +513,110 @@ namespace Frontier.Core.Tests.Pacing
             any |= Exploration(now);
             any |= Station(now);
             any |= Megaprojects(now);
+            any |= Anomalies(now);
             any |= Upgrades(now);
             return any;
+        }
+
+        // ------------------------------------------------------------------ anomalies (v0.18.0)
+
+        /// <summary>
+        /// The v0.18.0 player buys research vessels (the first at once, the second once it costs
+        /// at most a quarter of the credits), sends each idle one to the furthest anomaly found
+        /// that the data allows, keeping back the data the next research project and megaproject
+        /// stage need, and picks a result as soon as an analysis is done (see ChooseResult).
+        /// </summary>
+        private bool Anomalies(long now)
+        {
+            if (_bot != PacingBot.Current || !_g.HasResearchVessels()) return false;
+            bool any = false;
+            int owned = _g.CountResearchVessels();
+            if (owned < _g.MaxResearchVessels())
+            {
+                long credits = _g.ResearchVesselBuyCredits(), alloy = _g.ResearchVesselBuyAlloy();
+                bool want = owned == 0 || credits * Units.Credits <= _g.State.Credits / 4;
+                if (want && Affordable(credits, alloy, false) && Did(_g.BuyResearchVessel(now)))
+                {
+                    any = true;
+                    Add("vessels", (owned + 1) + " research vessels", owned + 1);
+                }
+            }
+            if (_g.IdleResearchVessel() == null) return any;
+
+            // Data kept back: the next project in the research order not started yet (even if its
+            // prerequisites are still running), and the next megaproject stage.
+            long reserve = 0;
+            foreach (int id in ResearchOrder)
+            {
+                var def = _g.Config.FindResearch(id);
+                if (def == null || _g.FindResearch(id).Status != ResearchStatus.NotStarted) continue;
+                reserve += def.CostData;
+                break;
+            }
+            int mega = NextMegaproject();
+            if (mega != 0 && _g.MegaprojectsUnlocked() && _g.StationLevel() >= 8) reserve += _g.MegaStageData(_g.MegaNextStage(mega));
+            // The most valuable one the data allows: the furthest sector first (bigger rewards),
+            // falling back to cheaper ones nearer home when data is short.
+            foreach (var a in AnomalyCandidates())
+            {
+                if (_g.IdleResearchVessel() == null) break;
+                if (_g.AnomalyStatusOf(a.Id) != AnomalyStatus.Found) continue;
+                if (_g.State.ResearchData < (_g.AnomalyDataCost(a) + reserve) * Units.Data) continue;
+                if (Did(_g.StartAnalysis(a.Id, now))) any = true;
+            }
+            return any;
+        }
+
+        /// <summary>Found anomalies not yet analysed, dearest first (then by id). Cached until a survey or an analysis changes them.</summary>
+        private List<AnomalySpec> AnomalyCandidates()
+        {
+            long key = _g.State.Stats.AnomaliesFound * 100_000 + _g.State.Anomalies.Count;
+            if (key == _candidatesKey && _candidates != null) return _candidates;
+            _candidatesKey = key;
+            _candidates = new List<AnomalySpec>();
+            foreach (var a in _g.RevealedAnomalies()) if (_g.AnomalyStatusOf(a.Id) == AnomalyStatus.Found) _candidates.Add(a);
+            _candidates.Sort((x, y) =>
+            {
+                int c = _g.AnomalyDataCost(y).CompareTo(_g.AnomalyDataCost(x));
+                return c != 0 ? c : x.Id.CompareTo(y.Id);
+            });
+            return _candidates;
+        }
+
+        private List<AnomalySpec> _candidates;
+        private long _candidatesKey = -1;
+
+        /// <summary>
+        /// Which result the player picks (from 1): a world bonus where it has a colony; alloy while
+        /// the megaproject stage it saves for is short of alloy; otherwise credits, then alloy, then
+        /// a world bonus for later, then saved coordinates, and data only when nothing else is on
+        /// offer. (A player who takes coordinates jumps more, and jumps take the alloy megaprojects
+        /// need: see docs/BALANCE.md.)
+        /// </summary>
+        private int ChooseResult(AnomalySpec a)
+        {
+            var outcomes = _g.AnomalyOutcomes(a);
+            // Short of alloy for the megaproject stage being saved for: alloy comes first.
+            long megaAlloy = MegaAlloyWanted();
+            bool alloyShort = megaAlloy > 0 && _g.State.Station.Alloy < megaAlloy * Units.Alloy;
+            int pick = 0, rank = int.MaxValue;
+            for (int i = 0; i < outcomes.Length; i++)
+            {
+                int r;
+                switch (outcomes[i])
+                {
+                    case AnomalyOutcome.OreBonus:
+                    case AnomalyOutcome.PowerBonus:
+                    case AnomalyOutcome.LabBonus: r = _g.FindColonyOnBody(a.BodyId) != null ? 0 : 5; break;
+                    case AnomalyOutcome.Credits: r = 2; break;
+                    case AnomalyOutcome.Alloy: r = alloyShort ? 1 : 3; break;
+                    case AnomalyOutcome.Coordinates: r = 6; break;
+                    case AnomalyOutcome.Data: r = 7; break;
+                    default: r = 8; break;
+                }
+                if (r < rank) { rank = r; pick = i + 1; }
+            }
+            return pick;
         }
 
         // ------------------------------------------------------------------ megaprojects
@@ -556,7 +681,7 @@ namespace Frontier.Core.Tests.Pacing
         }
 
         private readonly Dictionary<int, long> _megaEnds = new Dictionary<int, long>();
-        private int _megaStages, _megaComplete;
+        private int _megaStages, _megaComplete, _anomalies;
 
         private bool Did(Err e)
         {
@@ -598,6 +723,19 @@ namespace Frontier.Core.Tests.Pacing
                 any = true;
                 Add("milestone", def.Name, def.Id);
             }
+
+            // Analyses with results waiting: pick one (v0.18.0).
+            if (_g.CountAnomaliesReady() > 0)
+                foreach (var st in new List<AnomalyState>(_g.State.Anomalies))
+                {
+                    if (st.Status != AnomalyStatus.Ready) continue;
+                    var a = _g.FindAnomaly(st.Id);
+                    int choice = ChooseResult(a);
+                    if (_g.ChooseAnomalyOutcome(st.Id, choice, now) != Err.Ok) continue;
+                    any = true;
+                    _anomalies++;
+                    Add("anomaly", _g.Config.Anomalies.Find(d => d.Kind == a.Kind).Name + ": " + _g.AnomalyOutcomes(a)[choice - 1] + " (sector " + (a.Sector + 1) + ")", _anomalies);
+                }
             return any;
         }
 

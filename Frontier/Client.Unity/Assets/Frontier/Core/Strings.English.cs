@@ -20,6 +20,7 @@ namespace Frontier.Core
             AddMilestones(t);
             AddAccessibility(t);
             AddMegaprojects(t, config);
+            AddAnomalies(t, config);
             return t;
         }
 
