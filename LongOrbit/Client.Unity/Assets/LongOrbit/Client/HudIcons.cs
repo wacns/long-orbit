@@ -6,16 +6,17 @@ using UnityEngine.UIElements;
 namespace LongOrbit.Client
 {
     /// <summary>Every HUD icon. Order is part of the contract.</summary>
-    public enum IconId { Credits, Ore, Alloy, Data, Map, Colonies, Fleet, Research, Command, Survey, Outpost, Colony, Alert, Locked, Check, Ready, Chevron, Info, Timer, Power, Ship, Station, Star, Planet, Anomaly, Megaproject, Event, Queue, Terraform, Settings, Reward, Close }
+    public enum IconId { Credits, Ore, Alloy, Data, Map, Colonies, Fleet, Research, Command, Survey, Outpost, Colony, Alert, Locked, Check, Ready, Chevron, Info, Timer, Power, Ship, Station, Star, Planet, Anomaly, Megaproject, Event, Queue, Terraform, Settings, Reward, Close, Plus }
 
     /// <summary>
     /// Two-tone vector icons drawn in code with Painter2D (no files), so they are sharp at every
     /// panel scale and can be re-tinted live. Colour a is the main body, colour b the accent.
     /// Each icon is drawn on a 24 x 24 grid scaled to the element's content box.
     ///
-    /// The seven status icons (Survey, Outpost, Colony, Alert, Locked, Check, Ready) differ by
-    /// silhouette (magnifier, flag, house, triangle, padlock, ticked disc, four-point spark), so a
-    /// status never depends on colour alone.
+    /// The eight status icons (Survey, Outpost, Colony, Alert, Locked, Check, Ready, Plus) differ by
+    /// silhouette (magnifier, flag, house, triangle, padlock, ticked disc, four-point spark, bold
+    /// cross), so a status never depends on colour alone. Plus (v0.29.1) marks an opportunity
+    /// ("Build here", "Survey ready"); the triangle is kept for something that is stuck.
     ///
     /// High contrast (Settings.HighContrast at draw time): every part is white with a dark outline
     /// of up to 3 units, and inner details (a keyhole, a tick, an exclamation mark) become dark
@@ -442,6 +443,11 @@ namespace LongOrbit.Client
                     break;
                 case IconId.Close:
                     Begin(); M(6f, 6f); L(18f, 18f); M(18f, 6f); L(6f, 18f); LineA(3f);
+                    break;
+                case IconId.Plus:
+                    // Status: an opportunity, a bold rounded cross with a small spark at its corner.
+                    Begin(); Round(9.4f, 2.5f, 14.6f, 21.5f, 1.8f); Round(2.5f, 9.4f, 21.5f, 14.6f, 1.8f); FillA();
+                    Begin(); Circle(19.2f, 4.8f, 1.7f); FillB();
                     break;
             }
         }
