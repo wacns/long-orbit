@@ -706,6 +706,39 @@ namespace LongOrbit.Core.Tests
             Assert.Equal("Catches pay x1.5", Strings.F("milestone.perk.43", "1.5"));
         }
 
+        /// <summary>
+        /// Live and offline play agree: a game looked at every second while open (Settle with present)
+        /// and a copy closed for the same 40 minutes (one Settle away) unlock, charge, bank and pay the
+        /// same, with a catch in flight and a burn running when they part.
+        /// </summary>
+        [Fact]
+        public void LiveAndOfflinePlayAgree()
+        {
+            long now; Colony colony;
+            var g = V030.Catchable(out now, out colony);
+            now = V030.ToSlot(g, 0);
+            Assert.Equal(Err.Ok, g.CatchTransient(now));
+            g.State.OverdriveCharge = 1200;
+            Assert.Equal(Err.Ok, g.FireOverdrive(now, 2));
+            var offline = V030.Clone(g);
+            long end = now + 40 * Minute;
+            int reports = 0;
+            for (long t = now + 1000; t <= end; t += 1000)
+            {
+                g.Settle(t, true);
+                reports += g.TakeCatchReports().Count;
+            }
+            offline.Settle(end, false);
+            Assert.Equal(1, reports);
+            Assert.Single(offline.TakeCatchReports());
+            // The budget is the one thing that differs (refilled while open): look in once more on both.
+            g.Settle(end, true);
+            offline.Settle(end, true);
+            Assert.Equal(V030.Dump(g.State), V030.Dump(offline.State));
+            Assert.Equal(3, g.DriftCacheCount);
+            Assert.True(g.State.Stats.CreditsBoostExtra > 0);
+        }
+
         /// <summary>Audit 10 routing: every line of a settlement report has its kind, over a long settle.</summary>
         [Fact]
         public void EveryReportLineHasItsKind()
