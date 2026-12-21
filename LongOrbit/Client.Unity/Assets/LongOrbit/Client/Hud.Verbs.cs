@@ -321,6 +321,17 @@ namespace LongOrbit.Client
                 SetShown(_peekCatch, _peekCatchWanted);
                 if (_peekCatchWanted) HudIcons.Set(_peekCatchIcon, IconId.Comet, KindTint(_tNow.Kind), KindShade(_tNow.Kind));
             }
+            // The soft two-note shimmer, once per appearance, when the chip or the pill first offers
+            // it; Calm mode keeps Transients silent.
+            if (CatchChipShown || _peekCatchWanted)
+            {
+                long key = _tNow.FromCache ? -1 - _tNow.Slot : _tNow.Slot;
+                if (key != _chimedKey)
+                {
+                    _chimedKey = key;
+                    if (!Settings.CalmMode) AudioDirector.Fx(Sfx.Transient);
+                }
+            }
             UpdateVignette(g, shown, now);
             UpdateCoach(g, shown, overlay, now);
             UpdateAutoFire(g, shown, now);
@@ -415,14 +426,8 @@ namespace LongOrbit.Client
                 CatchReward max;
                 var min = g.PreviewRange(_tNow.Kind, tier, _tNow.Welcome, out max);
                 SetLabel(_chipRange, RangeText(_tNow.Kind, min, max));
-                if (appeared)
-                {
-                    // Slide in from the right (not under Reduced motion, in Calm mode or in a scripted run).
-                    _chipSlideStart = !Still && !Settings.ReducedMotion && !calm ? now : -1f;
-                    // The soft shimmer, once per appearance; Calm mode keeps the chip silent.
-                    if (_chimedKey != key && !calm) AudioDirector.Fx(Sfx.Transient);
-                    _chimedKey = key;
-                }
+                // Slide in from the right (not under Reduced motion, in Calm mode or in a scripted run).
+                if (appeared) _chipSlideStart = !Still && !Settings.ReducedMotion && !calm ? now : -1f;
             }
 
             // The note under the range: the first catch, a cache, the welcome or the golden countdown.
@@ -548,7 +553,7 @@ namespace LongOrbit.Client
             int count = g.DriftCacheCount;
             bool on = _dockAllowed && count > 0;
             SetShown(_cacheButton, on);
-            _cacheButton.SetEnabled(on);
+            SetEnabledLive(_cacheButton, on);
             if (on && count != _cacheCountShown)
             {
                 _cacheCountShown = count;
@@ -633,7 +638,7 @@ namespace LongOrbit.Client
             // Fire: shown while a charge can be fired; "Fire x2" when more go at once.
             bool fire = ringOn && canOne > 0;
             SetShown(_odTap, fire);
-            _odTap.SetEnabled(fire);
+            SetEnabledLive(_odTap, fire);
             int label = canAll > 1 ? canAll : 1;
             if (fire && label != _fireCountShown)
             {
