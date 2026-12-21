@@ -590,6 +590,86 @@ namespace LongOrbit.Client
             if (focused) _qualityWatchSkipFrame = true;
         }
 
+        // ------------------------------------------------------------------ save code and smooth frame rate (v0.32.0)
+
+        /// <summary>The last code <see cref="ExportSaveCode"/> made, or null before the first.</summary>
+        public string LastExportedSaveCode { get; private set; }
+
+        /// <summary>
+        /// Fingerprint (StateFingerprint.Of) of the state a save code loaded, taken right after
+        /// Game.FromState and before the time away is settled; null until a code is loaded.
+        /// </summary>
+        public string ImportedFingerprint { get; private set; }
+
+        /// <summary>
+        /// The current game as a save code (SaveCode.Encode of the save JSON), also kept in
+        /// <see cref="LastExportedSaveCode"/>. Never throws: an empty string when it cannot be made.
+        /// </summary>
+        public string ExportSaveCode()
+        {
+            string code = "";
+            try
+            {
+                if (Game != null) code = SaveCode.Encode(JsonUtility.ToJson(Game.State)) ?? "";
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("[LongOrbit] could not make a save code: " + e.Message);
+                code = "";
+            }
+            LastExportedSaveCode = code;
+            return code;
+        }
+
+        /// <summary>
+        /// Reads a save code without loading it, for the confirm: the summary of the game now and of
+        /// the game in the code. False with the string table key of the reason when it cannot be
+        /// loaded. Built by v0.32.0 Part B; until then every code is refused (Corrupt).
+        /// </summary>
+        public bool PreviewSaveCode(string code, out SaveSummary now, out SaveSummary fromCode, out string errorKey)
+        {
+            now = SaveCode.Summarize(Game);
+            fromCode = new SaveSummary();
+            errorKey = SaveCode.ErrorKey(SaveCodeError.Corrupt);
+            return false;
+        }
+
+        /// <summary>
+        /// Replaces the game with the one in a save code, the way a launch from a save does (the
+        /// current game is saved first, so it becomes the backup). False with the string table key
+        /// of the reason when it cannot. Built by v0.32.0 Part B; until then every code is refused (Corrupt).
+        /// </summary>
+        public bool LoadSaveCode(string code, out string errorKey)
+        {
+            errorKey = SaveCode.ErrorKey(SaveCodeError.Corrupt);
+            return false;
+        }
+
+        /// <summary>Unscaled time of the last touch, click or scroll (or NoteInteraction).</summary>
+        private float _lastInputTime = float.NegativeInfinity;
+
+        /// <summary>Counts as a touch for Smooth: the frame rate stays up for 2 s from now.</summary>
+        public void NoteInteraction() { _lastInputTime = Time.unscaledTime; }
+
+        /// <summary>Seconds since the last touch, click or scroll (infinity before the first).</summary>
+        public float SecondsSinceInput { get { return Time.unscaledTime - _lastInputTime; } }
+
+        /// <summary>Seconds after a touch that Smooth keeps a phone at 60 fps.</summary>
+        public const float SmoothHoldSeconds = 2f;
+
+        /// <summary>
+        /// The frame rate for a moment (pure): a desktop runs at 60 (30 on Low graphics); a phone at
+        /// 30, except with Smooth on: 60 while touched and for 2 s after, and 20 when idle in Calm
+        /// mode. Smooth off is the frame rate every version before v0.32.0 used.
+        /// </summary>
+        public static int TargetFrameRate(bool mobile, bool lowQuality, bool smooth, bool calm, float secondsSinceInput)
+        {
+            if (!mobile) return lowQuality ? 30 : 60;
+            if (smooth && secondsSinceInput < SmoothHoldSeconds) return 60;
+            if (smooth && calm) return 20;
+            return 30;
+        }
+
         // ------------------------------------------------------------------ loop
 
         private void Update()

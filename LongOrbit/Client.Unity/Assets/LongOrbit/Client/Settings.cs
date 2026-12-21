@@ -33,6 +33,8 @@ namespace LongOrbit.Client
         private const string KeyAutoFire = "longorbit.overdriveAutoFire";
         private const string KeyHaptics = "longorbit.haptics";
         private const string KeyIntroPrefix = "longorbit.intro.";
+        private const string KeyDeveloper = "longorbit.developer";
+        private const string KeySmooth = "longorbit.smooth";
 
         public const bool DefaultSound = true;
         public const int DefaultEffectsVolume = 80;
@@ -51,6 +53,7 @@ namespace LongOrbit.Client
         public const int DefaultMusicVolume = 50;
         public const bool DefaultOverdriveAutoFire = false;
         public const bool DefaultHaptics = true;
+        public const bool DefaultDeveloper = false;
         /// <summary>Every coach mark id (v0.30.0), for <see cref="ResetIntros"/>.</summary>
         public static readonly string[] IntroIds = { "transients", "overdrive" };
         /// <summary>Step of the +/- volume buttons, in percent.</summary>
@@ -68,6 +71,9 @@ namespace LongOrbit.Client
         private static int _music = DefaultMusicVolume;
         private static bool _autoFire = DefaultOverdriveAutoFire;
         private static bool _haptics = DefaultHaptics;
+        private static bool _developer = DefaultDeveloper;
+        // Smooth (v0.32.0): the stored choice, or none (_smoothStored false) while the player has never set it.
+        private static bool _smooth, _smoothStored;
         private static readonly HashSet<string> _introsInMemory = new HashSet<string>(StringComparer.Ordinal);
         // The coach-mark flags read from PlayerPrefs, each once (v0.30.0 review: IntroSeen runs every
         // frame while a coach could open, so it must not build a key or read PlayerPrefs each time).
@@ -126,6 +132,38 @@ namespace LongOrbit.Client
 
         /// <summary>Short vibrations on a docking, a catch and a breakpoint (v0.30.0, Android only; off in Calm mode).</summary>
         public static bool Haptics { get { return _haptics; } set { if (_haptics == value) return; _haptics = value; Store(KeyHaptics, value ? 1 : 0); } }
+
+        /// <summary>
+        /// Developer details (v0.32.0): About shows the last start's timings. Flipped by 7 taps on the
+        /// version line; off by default. Not written to PlayerPrefs while <see cref="MemoryOnly"/>
+        /// (a scripted run turns it on for itself only).
+        /// </summary>
+        public static bool Developer
+        {
+            get { return _developer; }
+            set { if (_developer == value) return; _developer = value; StoreUnlessMemoryOnly(KeyDeveloper, value ? 1 : 0); }
+        }
+
+        /// <summary>
+        /// Smooth (60 fps) (v0.32.0): on a phone, 60 frames a second while the screen is touched and
+        /// for 2 s after, 30 when idle, 20 in Calm mode (GameApp.TargetFrameRate). Until the player
+        /// sets it, it follows the graphics quality: on while Quality is High, so it reads the choice
+        /// v0.29.1's first-launch tiering made after <see cref="Load"/>. Not written to PlayerPrefs
+        /// while <see cref="MemoryOnly"/>.
+        /// </summary>
+        public static bool Smooth
+        {
+            get { return _smoothStored ? _smooth : _quality == GraphicsQuality.High; }
+            set
+            {
+                if (_smoothStored && _smooth == value) return;
+                bool before = Smooth;
+                _smooth = value;
+                _smoothStored = true;
+                if (MemoryOnly) { if (before != value && Changed != null) Changed(); return; }
+                Store(KeySmooth, value ? 1 : 0);
+            }
+        }
 
         /// <summary>
         /// True: the coach-mark flags live in memory only and never touch PlayerPrefs, so every
@@ -285,6 +323,10 @@ namespace LongOrbit.Client
             _music = Mathf.Clamp(Read(KeyMusic, DefaultMusicVolume), 0, 100);
             _autoFire = Read(KeyAutoFire, DefaultOverdriveAutoFire ? 1 : 0) != 0;
             _haptics = Read(KeyHaptics, DefaultHaptics ? 1 : 0) != 0;
+            // v0.32.0: neither key existed under the old prefix, so PlayerPrefs is read directly.
+            _developer = PlayerPrefs.GetInt(KeyDeveloper, DefaultDeveloper ? 1 : 0) != 0;
+            _smoothStored = PlayerPrefs.HasKey(KeySmooth);
+            _smooth = _smoothStored && PlayerPrefs.GetInt(KeySmooth, 0) != 0;
             Loaded = true;
         }
 
@@ -302,6 +344,13 @@ namespace LongOrbit.Client
         private static string LegacyKey(string key) { return LegacyPrefix + key.Substring(key.IndexOf('.') + 1); }
 
         private const string LegacyPrefix = "frontier.";
+
+        /// <summary>Like <see cref="Store"/>, but only raises <see cref="Changed"/> while <see cref="MemoryOnly"/>.</summary>
+        private static void StoreUnlessMemoryOnly(string key, int value)
+        {
+            if (MemoryOnly) { if (Changed != null) Changed(); return; }
+            Store(key, value);
+        }
 
         private static void Store(string key, int value)
         {

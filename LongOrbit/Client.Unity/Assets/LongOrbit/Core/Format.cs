@@ -36,6 +36,30 @@ namespace LongOrbit.Core
             return Compact(perTickInternal * (60000 / Units.TickMs), Units.Scale(r));
         }
 
+        /// <summary>Per-second rate from an internal per-tick rate ("12.5/s", "1.2K/s"; v0.32.0).</summary>
+        public static string PerSecond(long perTickInternal, Res r)
+        {
+            return Strings.F("fmt.per_second", PerSecondNumber(perTickInternal, r));
+        }
+
+        /// <summary>The figure of <see cref="PerSecond"/> without its unit ("12.5", "1.2K").</summary>
+        public static string PerSecondNumber(long perTickInternal, Res r)
+        {
+            return Compact(perTickInternal * 1000 / Units.TickMs, Units.Scale(r));
+        }
+
+        /// <summary>
+        /// A stock on hand (v0.32.0): whole units (rounded toward zero, invariant digits) below 1000
+        /// of the unit ("12", "999"), otherwise <see cref="Compact"/> ("1500", "12.5K", "3.2M").
+        /// </summary>
+        public static string Stock(long internalAmount, Res r)
+        {
+            long scale = Units.Scale(r);
+            long whole = internalAmount / scale;
+            if (whole < 1000 && whole > -1000) return whole.ToString(Inv);
+            return Compact(internalAmount, scale);
+        }
+
         public static string Compact(long value, long scale)
         {
             bool negative = value < 0;
