@@ -6,9 +6,10 @@ and what is still open. All numbers are prototype tuning (spec section 2).
 - **v0.30.0 (rules version 15): Transients and Overdrive, shipped switched off.** The rules of
   both verbs (Transients, Drift Caches, Overdrive, the Trade Window, catch milestones 41-44) and
   save version 3 are complete and tested, but `GameConfig.CreateDefault` sets `OverdriveEnabled`
-  and `TransientsEnabled` to false: two of the design's pacing bands fail at every value of every
-  listed retune lever, and the design's rule for that case is to ship the verbs off. See the next
-  section.
+  and `TransientsEnabled` to false: the design's month band fails at every value tried of every
+  listed retune lever (it sits under the simulated player's noise floor), and the first-hour
+  Active/Idle band fails with it; the design's rule for that case is to ship the verbs off. See the
+  next section.
 - **v0.29.0 (rules version 14): the opening that grabs.** A 5-second first survey, the first
   hauler's launch with an Autopilot fallback, breakpoints (facility levels 5 and 10, hauler levels
   4 and 8), x1 / Next / Max buying, a written target curve that the simulator asserts, and save
@@ -40,10 +41,12 @@ what live play gives (TransientTests, OverdriveTests: split, mid-load and live-v
 
 **Shipped switched off.** The rules are complete, but `GameConfig.CreateDefault` sets
 `OverdriveEnabled = false` and `TransientsEnabled = false`. Measured with both on, two of the nine
-bands of design 5.2 fail at every value of every listed retune lever: the per-seed Active/Idle
-edge of the first hour (band 2), and "the month moves little" (band 8), whose per-seed band sits
-under the simulated player's own noise floor. The design's rule for a band no lever can pass is to
-ship the verb off, and never to widen a band (the 1.50 ceiling is the owner's). Turning both
+bands of design 5.2 fail. "The month moves little" (band 8) fails at every value tried of every
+listed retune lever, and cannot pass: its per-seed band sits under the simulated player's own noise
+floor. The per-seed Active/Idle edge of the first hour (band 2) fails at every value tried that keeps
+the other bands (with the design's own Edge formula one setting passes it, but that setting fails
+bands 8 and 9; see the walk). The design's rule for a band no lever can pass is to ship the verb
+off, and never to widen a band (the 1.50 ceiling is the owner's). Turning both
 switches to true in `CreateDefault` is the whole change to switch them on; every v0.30.0 test
 already plays them on (`V030.Config`), and the two failing bands are skipped with the reason.
 With the switches off a game plays exactly as v0.29.0 (VerbBandTests 1, ConfigSwitchesLockEverything),
@@ -99,7 +102,7 @@ live Transients, a seeded choice per slot).
 | 4. Distracted mean gap between moments, minutes 2-62, at most 4.0 | 0.64-0.74 min | pass |
 | 5. First catch is the tutorial comet | every seed: tier 2, welcome, 6-21 s after it appeared | pass |
 | 6. Idle first fire in minutes 9-20 | 11.0, 12.0, 14.1, 12.1, 11.6 | pass |
-| 7. DataAt(60) Active/Idle at most 1.8 | 1.33, 1.42, 1.59, 1.27, 1.14 | pass |
+| 7. DataAt(60) Active/Idle at most 1.8 | 1.33, 1.42, 1.59, 1.27, 1.14 (with claim rewards counted; 1.19-1.87 with only the verbs' data) | pass |
 | 8. Month: production on days 1, 7, 29 vs None in [0.97, 1.12] per seed | 0.94 to 1.18 | **fail** (noise floor) |
 | 9. Active month keeps the 30-day bands, reaches 41 and 42 | station day 1: 9; station 10 at 123-192 h; day-2 levels to max 28-32; 229-232 catches; day-7 mean catch 1.1-7.2 min of base income | pass |
 
@@ -123,8 +126,10 @@ is not a listed lever, so it was not tuned.
 (sales - the boost's extra), as designed, except that the base also leaves out the market value of the
 alloy the verbs paid (Derelicts and their caches), up to what the player sold by hand in the window. The
 opening player sells its spare station alloy by hand, so without this a Derelict's alloy counted as base
-economy on both sides of the ratio. `EdgeWithHandSales` is the uncorrected measure: Active/Idle 1.27,
-1.28, 0.99, 0.95, 1.15 with the design numbers, so band 2 fails either way.
+economy on both sides of the ratio. `EdgeWithHandSales` is the uncorrected measure (the design's
+formula as written): Active/Idle 1.27, 1.28, 0.99, 0.95, 1.15 with the design numbers, so band 2 fails
+either way. Alloy a reward cannot fit in the station is paid as credits (`RewardAlloy`, counted in
+CreditsRewarded, not CreditsCaught), so the corrected Edge still leaves that part of a Derelict out.
 
 **DataAt** is data produced plus data rewards: what the verbs paid and what the claims paid (missions,
 contracts, milestones, events, anomaly results).
@@ -132,22 +137,27 @@ contracts, milestones, events, anomaly results).
 ## The retune walk (design 5.2 order, one lever at a time from the design numbers)
 
 Pass counts out of 5 seeds (band 8: out of 30 seed-day pairs); "comet=90" means CometIncomeSeconds 90.
-Measured with `VerbBandTests.SweepVerbs` (LONGORBIT_VERB_SWEEP).
+Band 2 is given with the corrected Edge and, after "raw", with the design's formula as written.
+Measured with `VerbBandTests.SweepVerbs` (LONGORBIT_VERB_SWEEP; LONGORBIT_VERB_MONTH=1 for band 8).
 
 | Variant | Band 2 (Active/Idle) | Band 3 (Idle) | Band 7 | Band 8 (range) |
 |---|---|---|---|---|
-| design numbers | 4/5 (1.27-1.80) | 5/5 | 5/5 | 23/30 (0.94-1.18) |
-| 1. additive stack (x6) | 4/5 (1.24-1.80) | 5/5 | 5/5 | 22/30 (0.94-1.18) |
-| 2. comet 30 / 90 / 120 | 3/5 / 4/5 / 4/5 | 5/5 / 5/5 / 2/5 | 5/5 | 22 / 20 / 17 of 30 |
-| 3. golden 300 / 900 | 4/5 (1.17-1.75) / 2/5 | 5/5 | 5/5 | 22/30 |
-| 3. tutorial tier 1 / 3 | 4/5 / 3/5 | 5/5 | 5/5 | 22/30 |
-| 4. Trade Window 30-60-120 / 90-180-360 | 4/5 / 4/5 | 5/5 | 5/5 | 22/30 |
-| 5. caches 15% / 40% / 50% | 2/5 / 4/5 / 4/5 | 5/5 / 5/5 / 4/5 | 5/5 | 23 / 19 / 17 of 30 |
-| 6. Overdrive x3 / x4, notch 75 s | 4/5 each | 5/5 | 5/5 | 24 / 26 / 26 of 30 |
-| comet 90 + caches 40% | 5/5 (1.18-1.46) | 2/5 (Idle up to 1.59) | 5/5 | 17/30 |
+| design numbers | 4/5 (1.27-1.80); raw 2/5 (0.95-1.28) | 5/5 | 5/5 | 23/30 (0.94-1.18) |
+| 1. additive stack (x6) | 4/5 (1.24-1.80); raw 2/5 | 5/5 | 5/5 | 22/30 (0.94-1.18) |
+| 2. comet 30 / 90 / 120 | 3/5 / 4/5 / 4/5; raw 2/5 each | 5/5 / 5/5 / 2/5 | 5/5 | 22 / 20 / 17 of 30 |
+| 3. golden 300 / 900 | 4/5 (1.17-1.75) / 2/5; raw 2/5 / 3/5 | 5/5 | 5/5 | 22/30 |
+| 3. tutorial tier 1 / 3 | 4/5 / 3/5; raw 2/5 each | 5/5 | 5/5 | 22/30 |
+| 4. Trade Window 30-60-120 / 90-180-360 | 4/5 / 4/5; raw 2/5 each | 5/5 | 5/5 | 22/30 |
+| 5. caches 15% / 40% / 50% | 2/5 / 4/5 / 4/5; raw 3/5 / 2/5 / 2/5 | 5/5 / 5/5 / 4/5 | 5/5 | 23 / 19 / 17 of 30 |
+| 6. Overdrive x3 / x4, notch 75 s | 4/5 each; raw 2/5 each | 5/5 | 5/5 | 24 / 26 / 26 of 30 |
+| comet 90 + caches 40% | 5/5 (1.18-1.46); raw 2/5 | 2/5 (Idle up to 1.59) | 5/5 | 17/30 |
+| comet 30 + golden 1200 + caches 20% | 1/5 (1.38-2.32); raw 5/5 (1.19-1.50) | 5/5 (1.05-1.15) | 5/5 | 23/30 (0.85-1.16) |
 
-The only setting that passes band 2 on every seed breaks band 3, and nothing passes band 8. The spread
-between seeds is the problem, not the level: with about 15 catches in the hour, the variable sizes (5%
+With the design's formula as written, comet 30 s, golden 1200 s and caches at 20% pass bands 2, 3 and 7
+(at their edges: 1.498 against the 1.50 ceiling, 1.052 against the 1.05 floor), but fail band 8 and band
+9 (seed 31337's mean day-7 catch is 0.57 minutes of income, under 1). With the corrected Edge the only
+setting that passes band 2 on every seed breaks band 3, and nothing passes band 8. The spread between
+seeds is the problem, not the level: with about 15 catches in the hour, the variable sizes (5%
 Motherlodes at x10, a golden at catch 8) and the kind rolls move one seed's edge by more than the band
 is wide.
 

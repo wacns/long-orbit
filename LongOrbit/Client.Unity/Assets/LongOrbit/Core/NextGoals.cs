@@ -347,6 +347,17 @@ namespace LongOrbit.Core
         }
 
         /// <summary>Every action on offer now, in a fixed order (the order breaks ties).</summary>
+        /// <summary>
+        /// Every action on offer now with the gain the ranking gives it (internal credits per second),
+        /// by goal key, for the tests: the gains are otherwise only seen through the order of the picks.
+        /// </summary>
+        internal static List<KeyValuePair<string, long>> CandidateGains(Game g, IncomeRates rates)
+        {
+            var gains = new List<KeyValuePair<string, long>>();
+            foreach (var c in Actions(g, rates, null)) gains.Add(new KeyValuePair<string, long>(c.Goal.Key, c.Gain));
+            return gains;
+        }
+
         private static List<Candidate> Actions(Game g, IncomeRates rates, Predicate<string> tabShown)
         {
             var list = new List<Candidate>();

@@ -451,11 +451,14 @@ namespace LongOrbit.Core.Tests
             // A Harvester's gain is measured too (it reads the base harvest).
             var before = NextGoals.All(g, IncomeView.Measure(g), null);
             var pick = NextGoals.Pick(g);
+            var gainsBefore = NextGoals.CandidateGains(g, IncomeView.Measure(g));
+            Assert.Contains(gainsBefore, kv => kv.Key.Contains("Harvester") && kv.Value > 0);   // a gas gain is ranked
             g.State.OverdriveCharge = 1800;
             Assert.Equal(Err.Ok, g.FireOverdrive(now, 3));
             Assert.Equal(5000, g.SaleBoostPermille());
             var after = NextGoals.All(g, IncomeView.Measure(g), null);
             var during = NextGoals.Pick(g);
+            Assert.Equal(gainsBefore, NextGoals.CandidateGains(g, IncomeView.Measure(g)));
             Assert.Equal(before.Count, after.Count);
             for (int i = 0; i < before.Count; i++)
             {

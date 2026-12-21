@@ -235,6 +235,31 @@ namespace LongOrbit.Core.Tests
             Assert.Null(on.ValidateVerbs());
         }
 
+        /// <summary>
+        /// Switching the verbs on for a game already running (the scripted checks do it on the live
+        /// game's config): both unlock at the next settlement if earned, and play on from there.
+        /// </summary>
+        [Fact]
+        public void SwitchingTheVerbsOnUnlocksThemAtTheNextSettlement()
+        {
+            long now; Colony colony;
+            var g = V030.Catchable(out now, out colony, 12345, GameConfig.CreateDefault());
+            Assert.False(g.OverdriveUnlocked || g.TransientsUnlocked);
+            g.Config.OverdriveEnabled = true;
+            g.Config.TransientsEnabled = true;
+            now += 1000;
+            g.Settle(now, true);
+            Assert.True(g.OverdriveUnlocked);
+            Assert.True(g.TransientsUnlocked);
+            // Unlocked on the settlement's first tick (half charged), then one productive tick charged.
+            Assert.Equal(now - 1000, g.State.OverdriveFromMs);
+            Assert.Equal(now - 1000, g.State.TransientsFromMs);
+            Assert.Equal(301, g.State.OverdriveCharge);
+            Assert.Equal(8, g.CatchesToGolden);
+            V030.CatchNext(g, ref now);
+            Assert.Equal(1, g.State.Stats.TransientsCaught);
+        }
+
         /// <summary>The config checks of design 2.1 hold for the defaults and catch each broken number.</summary>
         [Fact]
         public void TheVerbNumbersAreValid()

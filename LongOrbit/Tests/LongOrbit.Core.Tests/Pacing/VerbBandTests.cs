@@ -18,10 +18,10 @@ namespace LongOrbit.Core.Tests.Pacing
     /// bands (a faster first hour must not finish the station on day 1).
     ///
     /// v0.30.0 ships both verbs switched off (GameConfig.CreateDefault, docs/BALANCE.md): every run
-    /// here switches them on (V030.Config) to measure them. Two bands fail at every value of every
-    /// listed retune lever and are skipped with the reason, their numbers in BALANCE.md: the per-seed
-    /// Active/Idle edge (2) and the month (8), whose band sits under the simulated player's own noise
-    /// floor (NoiseFloor). SweepVerbs and NoiseFloor rewrite those numbers when asked:
+    /// here switches them on (V030.Config) to measure them. Two bands fail at every value tried of the
+    /// listed retune levers and are skipped with the reason, their numbers in BALANCE.md: the month
+    /// (8), whose per-seed band sits under the simulated player's own noise floor (NoiseFloor), and
+    /// the per-seed Active/Idle edge (2), at every value tried that keeps the other bands. SweepVerbs and NoiseFloor rewrite those numbers when asked:
     ///   $env:LONGORBIT_VERB_SWEEP = "$PWD\sweep.txt"; $env:LONGORBIT_VERB_VARIANTS = "base;comet=90;stack=1"
     ///   dotnet test Tests\LongOrbit.Core.Tests --filter SweepVerbs
     ///   $env:LONGORBIT_VERB_NOISE = "$PWD\noise.txt"; dotnet test Tests\LongOrbit.Core.Tests --filter NoiseFloor
@@ -96,7 +96,7 @@ namespace LongOrbit.Core.Tests.Pacing
             }
         }
 
-        [Fact(Skip = "v0.30.0 ships the verbs off: this band fails at every listed retune lever (seed 99 at 1.80 with the design numbers); docs/BALANCE.md, Transients and Overdrive")]
+        [Fact(Skip = "v0.30.0 ships the verbs off: with the design numbers seed 99 is at 1.80 (Edge with the Derelict correction; 0.95 without it), and no value tried passes this band with the others; docs/BALANCE.md, Transients and Overdrive")]
         public void ActivePlayEarnsAFifteenToFiftyPercentEdgeInTheFirstHour()
         {
             string ratio = Line("Active/Idle edge 0-60", i => Active[i].Edge(0, 60) / Idle[i].Edge(0, 60));
@@ -189,7 +189,7 @@ namespace LongOrbit.Core.Tests.Pacing
                 Assert.True(Active[i].DataAt(60) <= 1.8 * Idle[i].DataAt(60), data);
         }
 
-        [Fact(Skip = "v0.30.0 ships the verbs off: the band sits under the simulated player's noise floor (a 1% change in StartCredits alone leaves it; NoiseFloor); docs/BALANCE.md, Transients and Overdrive")]
+        [Fact(Skip = "v0.30.0 ships the verbs off: the per-seed band sits under the simulated player's noise floor (a 1% change in StartCredits alone leaves it; NoiseFloor) and fails at every value tried; docs/BALANCE.md, Transients and Overdrive")]
         public void TheMonthMovesLittle()
         {
             var m = Months.Value;
@@ -292,6 +292,14 @@ namespace LongOrbit.Core.Tests.Pacing
                         sb.AppendLine("  Idle/None d" + d.ToString(Ci).PadRight(3) + "  " + all(i => mi[i].DayStats[dd].Produced / (double)none[i].DayStats[dd].Produced));
                         sb.AppendLine("  Active/None d" + d.ToString(Ci).PadRight(3) + all(i => ma[i].DayStats[dd].Produced / (double)none[i].DayStats[dd].Produced));
                     }
+                if (month)
+                {
+                    sb.AppendLine("  band 9 station day 1  " + all(i => ma[i].DayStats[1].StationLevel));
+                    sb.AppendLine("  band 9 station 10 (h) " + all(i => ma[i].FirstHours("station", 10)));
+                    sb.AppendLine("  band 9 day-2 to max   " + all(i => ma[i].DayStats[2].LevelsToMax));
+                    sb.AppendLine("  band 9 has 41 and 42  " + all(i => ma[i].Game.IsMilestoneUnlocked(41) && ma[i].Game.IsMilestoneUnlocked(42) ? 1 : 0));
+                    sb.AppendLine("  band 9 day-7 worth    " + all(i => MeanWorth(ma[i], 7)));
+                }
                 File.WriteAllText(path, sb.ToString());
             }
         }

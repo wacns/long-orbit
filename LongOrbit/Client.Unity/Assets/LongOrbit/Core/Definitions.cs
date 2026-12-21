@@ -576,11 +576,12 @@ namespace LongOrbit.Core
             var c = new GameConfig();
 
             // v0.30.0 (rules version 15, docs/BALANCE.md "Transients and Overdrive"): the rules of both
-            // verbs are complete, but they ship switched off. Two of the design's pacing bands fail at
-            // every value of every listed retune lever: the per-seed Active/Idle edge of the first hour,
-            // and "the month moves little", which sits under the simulated player's own noise floor (a
-            // 1% change in the starting credits alone leaves its band). The design's rule for that case
-            // is to ship the verbs off. Turning both to true is the whole switch.
+            // verbs are complete, but they ship switched off. "The month moves little" fails at every
+            // value tried of every listed retune lever: its per-seed band sits under the simulated
+            // player's own noise floor (a 1% change in the starting credits alone leaves it). The
+            // per-seed Active/Idle edge of the first hour fails too, at every value tried that keeps the
+            // other bands. The design's rule for that case is to ship the verbs off. Turning both to
+            // true is the whole switch.
             c.OverdriveEnabled = false;
             c.TransientsEnabled = false;
 
