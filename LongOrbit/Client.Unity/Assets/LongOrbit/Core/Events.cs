@@ -92,6 +92,9 @@ namespace LongOrbit.Core
     {
         /// <summary>Tiers reached since the last Settle report (for its lines); not saved.</summary>
         private readonly List<string> _eventNotices = new List<string>();
+        // The sound kind of each notice (display only, v0.30.0): a tier reached is a TierUp moment,
+        // rewards added for an event that ended are not.
+        private readonly List<CompletionKind> _eventNoticeKinds = new List<CompletionKind>();
 
         // ------------------------------------------------------------------ lookups
 
@@ -299,7 +302,11 @@ namespace LongOrbit.Core
                     GrantEventTier(last, tier);
                     granted = true;
                 }
-                if (granted) _eventNotices.Add(Strings.F("job.event_granted", Strings.EventName(last.Kind)));
+                if (granted)
+                {
+                    _eventNotices.Add(Strings.F("job.event_granted", Strings.EventName(last.Kind)));
+                    _eventNoticeKinds.Add(CompletionKind.Other);
+                }
             }
             State.EventLast = new WeeklyEventState();
 
@@ -324,6 +331,7 @@ namespace LongOrbit.Core
                 State.Stats.EventTiers++;
                 if (tier == 1) State.Stats.EventsEntered++;
                 _eventNotices.Add(Strings.F("job.event_tier", Strings.EventName(e.Kind), tier));
+                _eventNoticeKinds.Add(CompletionKind.Tier);
                 any = true;
             }
             return any;
@@ -341,8 +349,10 @@ namespace LongOrbit.Core
         {
             UpdateEventTiers();
             if (_quietSettle) return;
-            report.Completed.AddRange(_eventNotices);
+            for (int i = 0; i < _eventNotices.Count; i++)
+                report.Add(_eventNotices[i], i < _eventNoticeKinds.Count ? _eventNoticeKinds[i] : CompletionKind.Tier);
             _eventNotices.Clear();
+            _eventNoticeKinds.Clear();
         }
 
         /// <summary>
@@ -350,7 +360,8 @@ namespace LongOrbit.Core
         /// running the economy for EventMeasureHours on a copy, with every delivery to the station
         /// sold, so a full station or a reserve being filled does not hide what the colonies can do
         /// (and the accrual budget does not apply): credits from sales and gas, alloy delivered to
-        /// the station, and laboratory data. Changes nothing.
+        /// the station, and laboratory data. Changes nothing. Always at the base prices (v0.30.0): an
+        /// Overdrive or a Trade Window running now never leaks into rewards, catches or weekly goals.
         /// </summary>
         private void MeasureRates(out long income, out long alloy, out long lab)
         {
@@ -371,7 +382,11 @@ namespace LongOrbit.Core
                 RefineRatio = Plan.RefineRatio, ReliefRate = Plan.ReliefRate, ReliefFloor = Plan.ReliefFloor,
                 VectorSize = Plan.VectorSize,
             };
-            for (int i = 0; i < plan.Colonies.Length; i++) plan.Colonies[i] = Plan.Colonies[i].Copy();
+            for (int i = 0; i < plan.Colonies.Length; i++)
+            {
+                plan.Colonies[i] = Plan.Colonies[i].Copy();
+                plan.Colonies[i].HarvestRate = plan.Colonies[i].HarvestBase;
+            }
             for (int i = 0; i < plan.Routes.Length; i++)
             {
                 var r = Plan.Routes[i].Copy();
@@ -380,6 +395,7 @@ namespace LongOrbit.Core
                     r.Sold = true;
                     r.Reserve = 0;
                     r.Price = MarketPrice(r.Resource);
+                    r.BasePrice = r.Price;
                 }
                 plan.Routes[i] = r;
             }

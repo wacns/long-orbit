@@ -112,6 +112,30 @@ namespace LongOrbit.Core
         public static long DataPerSecond(Game g) { return g == null || g.Plan == null ? 0 : LabPerSecond(g); }
 
         /// <summary>
+        /// A measured rate as the income readout shows it while sales are boosted (v0.30.0):
+        /// perSecond x Game.SaleBoostPermille / 1000, rounded toward zero and saturating at the long
+        /// range. Display only: every measurement and ETA stays at the base economy. Exactly
+        /// perSecond when nothing boosts sales or there is no game.
+        /// </summary>
+        public static long Boosted(long perSecond, Game g)
+        {
+            int permille = g == null ? 1000 : g.SaleBoostPermille();
+            if (permille == 1000 || perSecond == 0) return perSecond;
+            if (permille <= 0) return 0;
+            bool negative = perSecond < 0;
+            long a = negative ? (perSecond == long.MinValue ? long.MaxValue : -perSecond) : perSecond;
+            // a x p / 1000 split so no intermediate product overflows: whole x p + rest x p / 1000.
+            long whole = a / 1000, rest = a % 1000, result;
+            if (whole > long.MaxValue / permille) result = long.MaxValue;
+            else
+            {
+                long high = whole * permille, low = rest * permille / 1000;
+                result = high > long.MaxValue - low ? long.MaxValue : high + low;
+            }
+            return negative ? -result : result;
+        }
+
+        /// <summary>
         /// Seconds until the current balances reach a price at the current rates. The price is in
         /// display units, as Definitions and the Game's cost queries give it (150 credits, 20 alloy,
         /// 145 data). 0 when it is affordable now; -1 when a resource that is short has no income.
@@ -203,11 +227,15 @@ namespace LongOrbit.Core
         private static long LastTickCredits(Game g)
         {
             long perTick = 0;
+            // At the base price and harvest (v0.30.0), like the measurement it stands in for.
             foreach (var r in g.Plan.Routes)
-                if (r.Sold && r.DeliveredStatIdx >= 0) perTick = Add(perTick, Mul(r.LastMoved, r.Price));
-            foreach (var c in g.Plan.Colonies) perTick = Add(perTick, Math.Max(0, c.HarvestRate));
+                if (r.Sold && r.DeliveredStatIdx >= 0) perTick = Add(perTick, Mul(r.LastMoved, BaseOf(r)));
+            foreach (var c in g.Plan.Colonies) perTick = Add(perTick, Math.Max(0, c.HarvestBase));
             return PerSecond(perTick);
         }
+
+        /// <summary>A route's unboosted price; a plan built by hand leaves BasePrice at 0, which reads as Price.</summary>
+        private static long BaseOf(RoutePlan r) { return r.BasePrice != 0 ? r.BasePrice : r.Price; }
 
         /// <summary>The economy on a copy of the plan and of the balances: warm up, then average.</summary>
         private static void Simulated(Game g, IncomeRates rates)
@@ -225,8 +253,18 @@ namespace LongOrbit.Core
                 ReliefFloor = 0,
                 VectorSize = src.VectorSize,
             };
-            for (int i = 0; i < plan.Colonies.Length; i++) plan.Colonies[i] = src.Colonies[i].Copy();
-            for (int i = 0; i < plan.Routes.Length; i++) plan.Routes[i] = src.Routes[i].Copy();
+            // Every measurement is at the base economy (v0.30.0): an Overdrive or a Trade Window
+            // running now shows only in the readout (Boosted), never in a rate or an ETA.
+            for (int i = 0; i < plan.Colonies.Length; i++)
+            {
+                plan.Colonies[i] = src.Colonies[i].Copy();
+                plan.Colonies[i].HarvestRate = plan.Colonies[i].HarvestBase;
+            }
+            for (int i = 0; i < plan.Routes.Length; i++)
+            {
+                plan.Routes[i] = src.Routes[i].Copy();
+                plan.Routes[i].Price = BaseOf(plan.Routes[i]);
+            }
 
             var s = g.State;
             var v = new long[Math.Max(plan.VectorSize, EconomyPlan.VColonyBase)];

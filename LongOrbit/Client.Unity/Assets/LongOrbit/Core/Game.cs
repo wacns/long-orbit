@@ -82,6 +82,7 @@ namespace LongOrbit.Core
             game.LoadBuildQueue();
             game.LoadEvents();
             game.LoadStory();
+            game.LoadVerbs();
             return game;
         }
 
@@ -707,6 +708,9 @@ namespace LongOrbit.Core
             int ceiling = Config.BonusCeilingPermille;
             int powerBonus = 1000 + Bonus(EffectKind.PowerPermille);
             int marketBonus = MarketBonusPermille(StationLevel());
+            // Overdrive and the Trade Window (v0.30.0) multiply what every sale pays; the base price
+            // and harvest stay beside the boosted ones for every measurement (Game.Verbs.cs).
+            int boost = SaleBoostPermille();
 
             checked
             {
@@ -762,7 +766,8 @@ namespace LongOrbit.Core
                     cp.RefineOutRate = cp.RefineOreRate * plan.RefineRatio;
                     cp.LabRate = lab * labBonusHere / 1000 * science / 1000 * labBonus / 1000 * cp.PowerPermille / 1000;
                     // Gas is sold where it is skimmed, so the market bonus (research and station) applies; focus does not.
-                    cp.HarvestRate = harvest * (1000 + marketBonus) / 1000 * cp.PowerPermille / 1000;
+                    cp.HarvestBase = harvest * (1000 + marketBonus) / 1000 * cp.PowerPermille / 1000;
+                    cp.HarvestRate = cp.HarvestBase * boost / 1000;
 
                     cp.OreCap = (Config.ColonyOreCapPerTier * c.Tier + Config.DepotOrePerLevel * depotLevels) * storage / 1000 * Units.Ore;
                     cp.AlloyCap = (Config.ColonyAlloyCapPerTier * c.Tier + Config.DepotAlloyPerLevel * depotLevels) * storage / 1000 * Units.Alloy;
@@ -799,7 +804,8 @@ namespace LongOrbit.Core
                     {
                         rp.DeliveredStatIdx = ore ? EconomyPlan.VStatOreDelivered : EconomyPlan.VStatAlloyDelivered;
                         rp.Sold = ore ? State.AutoSellOre : State.AutoSellAlloy;
-                        rp.Price = MarketPrice(r.Resource);
+                        rp.BasePrice = MarketPrice(r.Resource);
+                        rp.Price = rp.BasePrice * boost / 1000;
                         rp.DstIdx = ore ? EconomyPlan.VStationOre : EconomyPlan.VStationAlloy;
                         rp.DstCap = ore ? plan.StationOreCap : plan.StationAlloyCap;
                         // Sold above a reserve: kept up to the reserve, never above the station's storage.
@@ -841,6 +847,7 @@ namespace LongOrbit.Core
             v[EconomyPlan.VStatAlloyDelivered] = State.Stats.AlloyDelivered;
             v[EconomyPlan.VStatCreditsIncome] = State.Stats.CreditsIncome;
             v[EconomyPlan.VStatDataProduced] = State.Stats.DataProduced;
+            v[EconomyPlan.VStatCreditsBoost] = State.Stats.CreditsBoostExtra;
             foreach (var cp in Plan.Colonies)
             {
                 var c = FindColony(cp.ColonyId);
@@ -862,6 +869,7 @@ namespace LongOrbit.Core
             State.Stats.AlloyDelivered = v[EconomyPlan.VStatAlloyDelivered];
             State.Stats.CreditsIncome = v[EconomyPlan.VStatCreditsIncome];
             State.Stats.DataProduced = v[EconomyPlan.VStatDataProduced];
+            State.Stats.CreditsBoostExtra = v[EconomyPlan.VStatCreditsBoost];
             foreach (var cp in Plan.Colonies)
             {
                 var c = FindColony(cp.ColonyId);
@@ -892,7 +900,16 @@ namespace LongOrbit.Core
 
                 while (ticks > 0)
                 {
+                    // Also ends an Overdrive or a Trade Window, and unlocks the verbs a finished job earned (v0.30.0).
                     if (ApplyDueJobs(State.LastSettledMs, report)) RebuildPlan();
+                    if (CatchDue(State.LastSettledMs))
+                    {
+                        // v0.30.0: a catch's hauler docks. Its payout changes balances, so the state
+                        // must be current first, and the balances are read back after.
+                        FromVector(v);
+                        if (ApplyDueCatch(State.LastSettledMs)) RebuildPlan();   // a Trade Window started
+                        v = ToVector();
+                    }
                     if (EventDue(State.LastSettledMs))
                     {
                         // A week ended: its event reads the counters and may grant rewards, so the
@@ -917,6 +934,7 @@ namespace LongOrbit.Core
                         Economy.Simulate(v, Plan, productive);
                         State.AccrualBudgetTicks -= productive;
                         report.ProductionTicks += productive;
+                        AccrueOverdrive(productive);   // v0.30.0: the gauge charges over productive ticks only
                     }
                     if (productive < step)
                     {
@@ -938,7 +956,9 @@ namespace LongOrbit.Core
             }
 
             if (ApplyDueJobs(State.LastSettledMs, report)) RebuildPlan();
+            if (CatchDue(State.LastSettledMs) && ApplyDueCatch(State.LastSettledMs)) RebuildPlan();   // v0.30.0
             EndEvents(State.LastSettledMs);
+            SettleTransients(State.LastSettledMs);   // v0.30.0: bank the Transients missed as Drift Caches
             if (present) State.AccrualBudgetTicks = AccrualCapTicks();
             EnsureCommissionBase();
             ReportEvents(report);
@@ -968,6 +988,11 @@ namespace LongOrbit.Core
             if (week < next) next = week;
             // The Autopilot launch of the first hauler (v0.29.0) is a job too.
             if (State.AutopilotAtMs > 0 && State.AutopilotAtMs < next) next = State.AutopilotAtMs;
+            // v0.30.0: the end of an Overdrive or a Trade Window, and a catch's hauler docking. The
+            // Transient schedule is not a job: missed slots are banked at the end of the settlement.
+            if (State.OverdriveEndMs > 0 && State.OverdriveEndMs < next) next = State.OverdriveEndMs;
+            if (State.TradeEndMs > 0 && State.TradeEndMs < next) next = State.TradeEndMs;
+            if (State.Catch != null && State.Catch.ReturnMs > 0 && State.Catch.ReturnMs < next) next = State.Catch.ReturnMs;
             return next;
         }
 
@@ -992,6 +1017,10 @@ namespace LongOrbit.Core
             foreach (var a in State.Anomalies) h = Mix(h, (long)a.Status);
             h = Mix(h, State.EventNow != null ? State.EventNow.WeekPlus1 : 0);
             h = Mix(Mix(h, State.LaunchPending ? 1 : 0), State.AutopilotAtMs);
+            // v0.30.0: Overdrive, the Trade Window, a catch in flight, the caches and the golden countdown.
+            h = Mix(Mix(Mix(h, State.OverdriveEndMs), State.TradeEndMs), State.Catch != null ? State.Catch.ReturnMs : 0);
+            h = Mix(Mix(Mix(h, State.DriftCaches != null ? State.DriftCaches.Count : 0), State.TransientCaughtPlus1), State.OverdriveFromMs);
+            h = Mix(h, State.CatchesToGolden);
             return Mix(h, State.MilestonesUnlocked.Count);
         }
 
@@ -1016,7 +1045,7 @@ namespace LongOrbit.Core
                         changed = true;
                         // A breakpoint level gets its own line instead (NoteOpeningFacility).
                         if (!IsFacilityBreakpoint(f.Type, f.Level))
-                            report.Completed.Add(Strings.F("job.facility_ready", Strings.FacilityName(f.Type), f.Level, BodyName(c.BodyId)));
+                            report.Add(Strings.F("job.facility_ready", Strings.FacilityName(f.Type), f.Level, BodyName(c.BodyId)), CompletionKind.Facility);
                         NoteOpeningFacility(c, f, endMs, report);
                         StartQueuedLevel(f, endMs);
                     }
@@ -1032,7 +1061,7 @@ namespace LongOrbit.Core
                     var def = Config.FindResearch(r.Id);
                     if (def != null) State.Stats.BreakthroughData = checked(State.Stats.BreakthroughData + def.CostData * Units.Data);
                     changed = true;
-                    report.Completed.Add(Strings.F("job.research_complete", Strings.ResearchName(r.Id)));
+                    report.Add(Strings.F("job.research_complete", Strings.ResearchName(r.Id)), CompletionKind.Research);
                 }
             }
             foreach (var m in State.Missions)
@@ -1040,8 +1069,8 @@ namespace LongOrbit.Core
                 if (m.State == MissionState.Traveling && m.EndMs <= timeMs)
                 {
                     m.State = MissionState.Arrived;
-                    if (m.Kind == MissionKind.Jump) report.Completed.Add(Strings.F("job.scout_arrived", SystemName(m.TargetSystem)));
-                    else report.Completed.Add(Strings.F("job.scout_reached", BodyName(m.TargetBodyId)));
+                    if (m.Kind == MissionKind.Jump) report.Add(Strings.F("job.scout_arrived", SystemName(m.TargetSystem)), CompletionKind.Jump);
+                    else report.Add(Strings.F("job.scout_reached", BodyName(m.TargetBodyId)), CompletionKind.Other);
                 }
             }
             if (State.StationUpgradeEndMs > 0 && State.StationUpgradeEndMs <= timeMs)
@@ -1050,13 +1079,18 @@ namespace LongOrbit.Core
                 State.StationLevel = StationLevel() + 1;
                 State.StationUpgradeEndMs = 0;
                 changed = true;
-                report.Completed.Add(Strings.F("job.station_upgraded", State.StationLevel));
+                report.Add(Strings.F("job.station_upgraded", State.StationLevel), CompletionKind.Station);
             }
             // Megaproject and terraforming stages, and the queued stages that follow them (BuildQueue.cs).
             if (ApplyDueLongBuilds(timeMs, report)) changed = true;
             ApplyDueAnomalies(timeMs, report);   // no rate changes: results are chosen by a command
             // The Autopilot launch of the first hauler (v0.29.0, Game.Opening.cs).
             if (ApplyDueAutopilot(timeMs, report)) changed = true;
+            // v0.30.0: an Overdrive burn or a Trade Window ends like a job, so the plan is rebuilt at base.
+            if (State.OverdriveEndMs > 0 && State.OverdriveEndMs <= timeMs) { State.OverdriveEndMs = 0; changed = true; }
+            if (State.TradeEndMs > 0 && State.TradeEndMs <= timeMs) { State.TradeEndMs = 0; changed = true; }
+            // A finished facility level can be the first breakpoint, which unlocks Overdrive.
+            NoteVerbUnlocks(timeMs);
             return changed;
         }
 
@@ -1084,6 +1118,7 @@ namespace LongOrbit.Core
         private Err Done()
         {
             UpdateEventTiers();
+            NoteVerbUnlocks(State.LastSettledMs);   // v0.30.0: a second hauler or a hauler breakpoint
             UnlockMilestones(true);
             State.Revision++;
             RebuildPlan();

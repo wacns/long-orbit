@@ -110,6 +110,7 @@ namespace LongOrbit.Client
 
             var spacer = Add(_root, "spacer");
             spacer.pickingMode = PickingMode.Ignore;
+            _spacer = spacer;
 
             _sheetHost = Add(_root, "sheet-host");
             _sheetHost.pickingMode = PickingMode.Ignore;
@@ -129,6 +130,10 @@ namespace LongOrbit.Client
             _always.Add(UpdateBanner);
             // v0.29.1: the Upgrades view's row set and the guide's colony target (Hud.Upgrades).
             _always.Add(UpdateUpgradesView);
+            // v0.30.0: the verb dock (Hud.Verbs) at the bottom right of the free space, built once.
+            _verbDock = Add(spacer, "verb-dock");
+            BuildVerbDock();
+            _always.Add(UpdateVerbs);
         }
 
         /// <summary>
@@ -1471,7 +1476,7 @@ namespace LongOrbit.Client
                     Text(sheet, Strings.F("hud.body.max_colonies", G.MaxColonies()), "sub warn");
                 else
                 {
-                    var b = CostButton(sheet, "act-outpost", Strings.T("hud.body.establish_title"), credits, alloy, 0, 0, "btn-amber", () => _app.Run(G.EstablishOutpost(bodyId, Now)));
+                    var b = CostButton(sheet, "act-outpost", Strings.T("hud.body.establish_title"), credits, alloy, 0, 0, "btn-amber", () => _app.Run(G.EstablishOutpost(bodyId, Now), Sfx.Confirm));
                     EnableWhen(b, () => CanPay(credits, alloy, 0));
                     PayReason(sheet, credits, alloy, 0);
                 }
@@ -1594,7 +1599,7 @@ namespace LongOrbit.Client
                 string gain = Strings.T(nextSlots > G.UnlockedSlots(colony) ? "hud.colony.grow_site" : "hud.colony.grow_storage");
                 var up = Option(sheet, "act-tier", IconId.Colony, Strings.F("hud.colony.grow_title", WorldView.TierName(colony.Tier + 1)), credits, alloy, 0, 0, gain, null, "btn-amber", () =>
                 {
-                    if (_app.Run(G.UpgradeTier(colonyId, Now)) && !Still) HudMotion.Flare(_resbar, HudSkin.Teal);
+                    if (_app.Run(G.UpgradeTier(colonyId, Now), Sfx.TierUp) && !Still) HudMotion.Flare(_resbar, HudSkin.Teal);
                 });
                 EnableWhen(up, () => CanPay(credits, alloy, 0));
                 PayReason(sheet, credits, alloy, 0);
@@ -1672,7 +1677,7 @@ namespace LongOrbit.Client
                         continue;
                     }
                     var b = Option(sheet, "build-" + type, FacilityIcon(type), name, credits, alloy, 0, ms, detail, blurb,
-                        type == suggested ? "btn-primary" : "", () => _app.Run(G.Build(colonyId, slot, kind, Now)));
+                        type == suggested ? "btn-primary" : "", () => _app.Run(G.Build(colonyId, slot, kind, Now), Sfx.Buy));
                     EnableWhen(b, () => CanPay(credits, alloy, 0));
                     prices.Add(credits);
                     prices.Add(alloy);
@@ -2102,7 +2107,7 @@ namespace LongOrbit.Client
             if (scouts < G.MaxScouts())
             {
                 long credits = G.ScoutBuyCredits(), alloy = G.ScoutBuyAlloy();
-                var buyScout = CostButton(sheet, "scout-buy", Strings.T("hud.fleet.buy_scout_title"), credits, alloy, 0, 0, "btn-amber", () => _app.Run(G.BuyScout(Now)));
+                var buyScout = CostButton(sheet, "scout-buy", Strings.T("hud.fleet.buy_scout_title"), credits, alloy, 0, 0, "btn-amber", () => _app.Run(G.BuyScout(Now), Sfx.Buy));
                 EnableWhen(buyScout, () => HasColony() && CanPay(credits, alloy, 0));
                 PayReason(sheet, credits, alloy, 0);
             }
@@ -2111,7 +2116,7 @@ namespace LongOrbit.Client
             if (owned < G.MaxHaulers())
             {
                 long credits = G.Config.HaulerBuyCredits(owned), alloy = G.Config.HaulerBuyAlloy(owned);
-                var buy = CostButton(sheet, "hauler-buy", Strings.T("hud.fleet.buy_hauler_title"), credits, alloy, 0, 0, "btn-amber", () => _app.Run(G.BuyHauler(Now)));
+                var buy = CostButton(sheet, "hauler-buy", Strings.T("hud.fleet.buy_hauler_title"), credits, alloy, 0, 0, "btn-amber", () => _app.Run(G.BuyHauler(Now), Sfx.Buy));
                 EnableWhen(buy, () => HasColony() && CanPay(credits, alloy, 0));
                 PayReason(sheet, credits, alloy, 0);
             }
@@ -2220,7 +2225,7 @@ namespace LongOrbit.Client
                 }
                 else
                 {
-                    var b = Btn(card, "research-" + id, Strings.T("hud.research.start"), "btn-primary btn-small", () => _app.Run(G.StartResearch(id, Now)));
+                    var b = Btn(card, "research-" + id, Strings.T("hud.research.start"), "btn-primary btn-small", () => _app.Run(G.StartResearch(id, Now), Sfx.Research));
                     EnableWhen(b, () => G.ActiveResearch() == null && CanPay(0, def.CostAlloy, def.CostData));
                     // While a project runs, one line at the top of the tab says why every Start is greyed out.
                     ReasonLine(card, () => G.ActiveResearch() != null ? "" : NeedText(0, def.CostAlloy, def.CostData));
@@ -2283,7 +2288,7 @@ namespace LongOrbit.Client
                 Text(about, Strings.F("hud.about.startup", _app.StartupSummary(), (_app.StartupWallMs / 1000f).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)), "sub");
             if (_confirmReset)
             {
-                Btn(about, "reset-confirm", Strings.T("hud.about.reset_confirm"), "btn-ghost warn", () => { _confirmReset = false; _app.StartNewGame(); });
+                Btn(about, "reset-confirm", Strings.T("hud.about.reset_confirm"), "btn-ghost warn", () => { _confirmReset = false; Settings.ResetIntros(); _app.StartNewGame(); });
                 Btn(about, "reset-cancel", Strings.T("hud.about.keep"), "btn-small btn-primary", () => { _confirmReset = false; _app.StructureVersion++; });
             }
             else Btn(about, "reset", Strings.T("hud.about.reset"), "btn-ghost btn-small", () => { _confirmReset = true; _app.StructureVersion++; });
@@ -2335,7 +2340,7 @@ namespace LongOrbit.Client
             var up = G.StationUpgrading()
                 ? Btn(card, "act-station-upgrade", Strings.T("hud.station.under_way"), "btn-amber", () => _app.Run(G.UpgradeStation(Now)))
                 : CostButton(card, "act-station-upgrade", Strings.F("hud.station.upgrade_title", target), credits, alloy, 0, G.StationUpgradeMs(target), "btn-amber",
-                    () => _app.Run(G.UpgradeStation(Now)));
+                    () => _app.Run(G.UpgradeStation(Now), Sfx.Confirm));
             EnableWhen(up, () => !G.StationUpgrading() && CanPay(credits, alloy, 0));
             ReasonLine(card, () => G.StationUpgrading() ? "" : NeedText(credits, alloy, 0));
         }
@@ -2393,6 +2398,43 @@ namespace LongOrbit.Client
             VolumeRow(card, "set-amb", out ambText, out ambDown, out ambUp,
                 () => { Settings.AmbienceVolume -= Settings.VolumeStep; refresh(); },
                 () => { Settings.AmbienceVolume += Settings.VolumeStep; refresh(); });
+            // v0.30.0: music (the generative bed and the Overdrive phrase), always shown.
+            Label musicText;
+            Button musicDown, musicUp;
+            VolumeRow(card, "set-music", out musicText, out musicDown, out musicUp,
+                () => { Settings.MusicVolume -= Settings.VolumeStep; refresh(); },
+                () => { Settings.MusicVolume += Settings.VolumeStep; refresh(); });
+            // Overdrive auto-fire, once Overdrive exists for this player (never in a scripted run's pinned shots).
+            Button autoFire = null;
+            if (VerbsShown && G.OverdriveUnlocked)
+            {
+                autoFire = Btn(card, "set-autofire", "", "btn-small", () => { Settings.OverdriveAutoFire = !Settings.OverdriveAutoFire; refresh(); });
+                Text(card, Strings.T("hud.settings.autofire_note"), "sub");
+            }
+            // Haptics only where the game can vibrate (Android), so no screenshot of the card changes.
+            // Calm mode turns haptics off, so the row then reads Off and cannot be pressed (Calm mode is
+            // switched on the Accessibility card, so the row looks again four times a second).
+            Button haptics = null;
+            Action hapticsRefresh = null;
+            if (Application.platform == RuntimePlatform.Android)
+            {
+                haptics = Btn(card, "set-haptics", "", "btn-small", () => { Settings.Haptics = !Settings.Haptics; refresh(); });
+                // The note names catches only while the player can have them (v0.30.0 ships Transients off).
+                bool catches = VerbsShown && G != null && G.Config.TransientsEnabled;
+                Text(card, Strings.T(catches ? "hud.settings.haptics_note" : "hud.settings.haptics_note_plain"), "sub");
+                var hapticsButton = haptics;
+                int shown = -1;
+                hapticsRefresh = () =>
+                {
+                    bool calm = Settings.CalmMode, on = Settings.Haptics && !calm;
+                    int state = (calm ? 2 : 0) + (on ? 1 : 0);
+                    if (state == shown) return;
+                    shown = state;
+                    SetToggle(hapticsButton, Strings.F("hud.settings.haptics", OnOff(on)), on);
+                    hapticsButton.SetEnabled(!calm);
+                };
+                hapticsButton.schedule.Execute(() => hapticsRefresh()).Every(250);
+            }
             var motion = Btn(card, "set-motion", "", "btn-small", () => { Settings.ReducedMotion = !Settings.ReducedMotion; refresh(); });
             var quality = Btn(card, "set-quality", "", "btn-small", () =>
             {
@@ -2413,6 +2455,11 @@ namespace LongOrbit.Client
                 fxUp.SetEnabled(Settings.EffectsVolume < 100);
                 ambDown.SetEnabled(Settings.AmbienceVolume > 0);
                 ambUp.SetEnabled(Settings.AmbienceVolume < 100);
+                musicText.text = Strings.F("hud.settings.music", Settings.MusicVolume);
+                musicDown.SetEnabled(Settings.MusicVolume > 0);
+                musicUp.SetEnabled(Settings.MusicVolume < 100);
+                if (autoFire != null) SetToggle(autoFire, Strings.F("hud.settings.autofire", OnOff(Settings.OverdriveAutoFire)), Settings.OverdriveAutoFire);
+                if (hapticsRefresh != null) hapticsRefresh();
                 SetToggle(motion, Strings.F("hud.settings.motion", OnOff(Settings.ReducedMotion)), Settings.ReducedMotion);
                 bool high = Settings.Quality == GraphicsQuality.High;
                 SetToggle(quality, Strings.F("hud.settings.quality", Strings.T(high ? "hud.settings.high" : "hud.settings.low")), high);
@@ -2506,6 +2553,7 @@ namespace LongOrbit.Client
                     Text(done, line, "sub good");
                 }
             }
+            AwayVerbRows(modal);   // Hud.Verbs (v0.30.0): drift caches waiting and Overdrive charges banked
             if (report.CapReached)
                 Text(modal, Strings.F("hud.away.cap", Format.Duration(report.ProductionTicks * Units.TickMs)), "sub warn");
             // Once, on the first return where production did not pause (story beat 10).

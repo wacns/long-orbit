@@ -143,7 +143,7 @@ namespace LongOrbit.Client
             }
             if (G.CountResearchVessels() >= G.MaxResearchVessels()) return;
             long credits = G.ResearchVesselBuyCredits(), alloy = G.ResearchVesselBuyAlloy();
-            var buy = CostButton(sheet, "vessel-buy", Strings.T("hud.fleet.buy_vessel_title"), credits, alloy, 0, 0, "btn-amber", () => _app.Run(G.BuyResearchVessel(Now)));
+            var buy = CostButton(sheet, "vessel-buy", Strings.T("hud.fleet.buy_vessel_title"), credits, alloy, 0, 0, "btn-amber", () => _app.Run(G.BuyResearchVessel(Now), Sfx.Buy));
             EnableWhen(buy, () => CanPay(credits, alloy, 0));
             PayReason(sheet, credits, alloy, 0);
         }

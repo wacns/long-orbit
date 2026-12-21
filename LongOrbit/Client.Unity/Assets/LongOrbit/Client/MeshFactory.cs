@@ -263,6 +263,25 @@ namespace LongOrbit.Client
             return new Vector3(Mathf.Cos(azimuth) * Mathf.Cos(elevation), Mathf.Sin(elevation), Mathf.Sin(azimuth) * Mathf.Cos(elevation));
         }
 
+        /// <summary>
+        /// Part of an annulus in the XZ plane from angle <paramref name="a0"/> to <paramref name="a1"/>
+        /// (radians), wound like <see cref="Annulus"/> (v0.30.0: the dashes of the Overdrive ring).
+        /// </summary>
+        public void Arc(float inner, float outer, float a0, float a1, int segments, Color innerCol, Color outerCol)
+        {
+            for (int i = 0; i < segments; i++)
+            {
+                float b0 = Mathf.Lerp(a0, a1, (float)i / segments), b1 = Mathf.Lerp(a0, a1, (float)(i + 1) / segments);
+                Vector3 d0 = new Vector3(Mathf.Cos(b0), 0, Mathf.Sin(b0)), d1 = new Vector3(Mathf.Cos(b1), 0, Mathf.Sin(b1));
+                int k = _v.Count;
+                _v.Add(d0 * inner); _v.Add(d1 * inner); _v.Add(d1 * outer); _v.Add(d0 * outer);
+                _c.Add(innerCol); _c.Add(innerCol); _c.Add(outerCol); _c.Add(outerCol);
+                for (int j = 0; j < 4; j++) { _n.Add(Vector3.up); _uv.Add(Vector4.zero); _vPart.Add(0); }
+                _t.Add(k); _t.Add(k + 2); _t.Add(k + 1);
+                _t.Add(k); _t.Add(k + 3); _t.Add(k + 2);
+            }
+        }
+
         public void Annulus(float inner, float outer, int segments, Color innerCol, Color outerCol)
         {
             for (int i = 0; i < segments; i++)
@@ -1059,6 +1078,22 @@ namespace LongOrbit.Client
         public static Mesh Ring(float inner, float outer, Color innerCol, Color outerCol)
         {
             return Cached("ring:" + inner + ":" + outer + ":" + innerCol + outerCol, mb => { mb.Annulus(inner, outer, 48, innerCol, outerCol); return mb; });
+        }
+
+        /// <summary>
+        /// A ring of <paramref name="dashes"/> dashes in the XZ plane, each three quarters of its
+        /// step with a gap after it, so the ring is seen to turn (v0.30.0: the station's Overdrive
+        /// ring). White, for an additive material to tint. 4 segments a dash.
+        /// </summary>
+        public static Mesh DashedRing(float inner, float outer, int dashes)
+        {
+            dashes = Mathf.Max(1, dashes);
+            return Cached("dashedring:" + inner + ":" + outer + ":" + dashes, mb =>
+            {
+                float step = Mathf.PI * 2f / dashes;
+                for (int d = 0; d < dashes; d++) mb.Arc(inner, outer, d * step, d * step + step * 0.75f, 4, Color.white, Color.white);
+                return mb;
+            });
         }
 
         /// <summary>

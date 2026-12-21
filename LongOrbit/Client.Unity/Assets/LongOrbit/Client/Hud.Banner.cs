@@ -6,8 +6,9 @@ using UnityEngine.UIElements;
 namespace LongOrbit.Client
 {
     /// <summary>
-    /// The banners under the resource bar: one slot, one banner at a time, fed by one queue (first
-    /// in, first out).
+    /// The banners under the resource bar: one slot, one banner at a time, fed by one queue. The
+    /// queue keeps its order by kind (build plan): catches first (v0.30.0), then breakpoints, then
+    /// milestones; within a kind, first in, first out. A banner already up is never interrupted.
     ///
     /// The milestone banner (v0.28.0, element "milestone-banner"): a reached milestone is a
     /// full-width gold banner with the reward icon, the milestone's name and its reward chips,
@@ -35,6 +36,10 @@ namespace LongOrbit.Client
     /// has faded out of the slot, so the top area never holds two. With Reduced motion, Calm mode
     /// (breakpoints) or in the scripted run a banner appears and goes without moving; otherwise it
     /// rises in (HudMotion.Enter) and fades out.
+    ///
+    /// v0.30.0: other banners (a Golden Derelict) queue through <see cref="QueueBanner(string, string, string)"/>
+    /// ("verb-banner", with the milestone banner's look and an extra class such as "banner--golden").
+    /// They show for the milestone banner's time, a tap closes them, and milestones never join one.
     /// </summary>
     public sealed partial class Hud
     {
@@ -65,6 +70,12 @@ namespace LongOrbit.Client
             public bool Sound;
             /// <summary>A breakpoint: the income readout when it was reached, where the roll starts.</summary>
             public long IncomeBefore;
+            /// <summary>A queued banner (v0.30.0, QueueBanner): neither a milestone nor a breakpoint.</summary>
+            public bool Queued;
+            /// <summary>A queued banner's extra class ("banner--golden"), or null.</summary>
+            public string Css;
+            /// <summary>Where it stands in the queue: <see cref="BannerOrder"/>, or <see cref="BannerMilestones"/> for a milestone group.</summary>
+            public int Order;
 
             /// <summary>The second line: the place, and the breakpoints joined to it ("On Kepra, 2 more breakpoints"); never in the title, which stays one line.</summary>
             public string ShownSub
@@ -87,6 +98,41 @@ namespace LongOrbit.Client
         private float _bannerUntil, _bannerLength, _bannerLeftAt;
         private string _breakpointText;
         private int _breakpointFlashes;
+        /// <summary>The extra class of the queued banner on screen ("" for none), or null while a milestone banner (or none) is up.</summary>
+        private string _bannerCss;
+
+        /// <summary>Where a banner stands in the queue (build plan): catches first, then breakpoints, then milestones (BannerMilestones).</summary>
+        public enum BannerOrder { Catch = 0, Breakpoint = 1 }
+        private const int BannerMilestones = 2;
+
+        /// <summary>
+        /// Queues a banner that is not a milestone or a breakpoint (v0.30.0): a title, a line under it
+        /// and an extra class on "milestone-banner" ("banner--golden"), at a catch's place in the
+        /// queue. Shown after any banner already up, for the milestone banner's time (static under
+        /// Reduced motion); a tap closes it.
+        /// </summary>
+        public void QueueBanner(string title, string sub, string cssClass)
+        {
+            QueueBanner(title, sub, cssClass, BannerOrder.Catch);
+        }
+
+        /// <summary>As <see cref="QueueBanner(string, string, string)"/>, at a place in the queue.</summary>
+        public void QueueBanner(string title, string sub, string cssClass, BannerOrder order)
+        {
+            if (string.IsNullOrEmpty(title)) return;
+            Enqueue(new BannerEntry { Queued = true, Title = title, Sub = sub, Css = cssClass, Order = (int)order });
+        }
+
+        /// <summary>Adds a waiting banner behind every one of its own kind or an earlier one (catches, breakpoints, milestones).</summary>
+        private void Enqueue(BannerEntry entry)
+        {
+            int at = _bannerQueue.Count;
+            while (at > 0 && _bannerQueue[at - 1].Order > entry.Order) at--;
+            _bannerQueue.Insert(at, entry);
+        }
+
+        /// <summary>True while a milestone banner (not a queued one) is up: only then do milestones join it.</summary>
+        private bool MilestoneBannerUp { get { return BannerShown && _bannerCss == null; } }
 
         /// <summary>True while the milestone banner is in the HUD. Used by the scripted smoke run.</summary>
         public bool BannerShown { get { return _banner != null && _banner.parent == _bannerHost; } }
@@ -110,7 +156,7 @@ namespace LongOrbit.Client
             foreach (int id in milestoneIds)
             {
                 if (MilestoneWaiting(id)) continue;
-                if (BannerShown)
+                if (MilestoneBannerUp)
                 {
                     _bannerPending.Add(id);
                     continue;
@@ -119,8 +165,8 @@ namespace LongOrbit.Client
                 var last = _bannerQueue.Count > 0 ? _bannerQueue[_bannerQueue.Count - 1] : null;
                 if (last == null || !last.Milestone)
                 {
-                    last = new BannerEntry { Milestone = true };
-                    _bannerQueue.Add(last);
+                    last = new BannerEntry { Milestone = true, Order = BannerMilestones };
+                    Enqueue(last);
                 }
                 last.Ids.Add(id);
             }
@@ -152,7 +198,7 @@ namespace LongOrbit.Client
             }
             if (_bannerPending.Count > 0)
             {
-                if (BannerShown)
+                if (MilestoneBannerUp)
                 {
                     _bannerIds.AddRange(_bannerPending);
                     _bannerPending.Clear();
@@ -162,10 +208,12 @@ namespace LongOrbit.Client
                 else
                 {
                     // The banner they were joining went (a tap) before they could: they show next.
-                    var group = new BannerEntry { Milestone = true };
+                    var group = new BannerEntry { Milestone = true, Order = BannerMilestones };
                     group.Ids.AddRange(_bannerPending);
                     _bannerPending.Clear();
-                    _bannerQueue.Insert(0, group);
+                    int at = 0;   // first among the milestones, still after any catch or breakpoint waiting
+                    while (at < _bannerQueue.Count && _bannerQueue[at].Order < BannerMilestones) at++;
+                    _bannerQueue.Insert(at, group);
                 }
             }
             if (shown && now >= _bannerUntil)
@@ -182,6 +230,11 @@ namespace LongOrbit.Client
                 _bannerIds.Clear();
                 _bannerIds.AddRange(next.Ids);
                 BuildBanner(true);
+                _bannerLength = BannerSeconds;
+            }
+            else if (next.Queued)
+            {
+                BuildQueuedBanner(next);
                 _bannerLength = BannerSeconds;
             }
             else
@@ -241,14 +294,44 @@ namespace LongOrbit.Client
             RewardChips(banner, credits, 0, data).AddToClassList("banner-chips");
             _bannerHost.Add(banner);
             _banner = banner;
+            _bannerCss = null;
             // Static with Reduced motion (HudMotion.Enter fades only then, so it is skipped altogether).
             if (enter && !Still && !Settings.ReducedMotion) HudMotion.Enter(banner);
         }
 
-        /// <summary>Ends the banner that is up (milestone or breakpoint): it fades out of the slot, or goes at once when still.</summary>
+        /// <summary>A queued banner (v0.30.0): the reward icon (a cache for a golden one), the title and its line; a tap closes it.</summary>
+        private void BuildQueuedBanner(BannerEntry q)
+        {
+            var banner = new VisualElement { name = "verb-banner" };
+            banner.AddToClassList("milestone-banner");
+            AddClasses(banner, q.Css);
+            bool golden = q.Css != null && q.Css.Contains("golden");
+            HudSkin.Decorate(banner, SkinPart.Frame, new Color(1f, 0.84f, 0.42f, 0.85f));
+            HudSkin.Decorate(banner, SkinPart.GradientSurface, PanelSheen);
+            banner.AddManipulator(new Clickable(() =>
+            {
+                if (_banner != banner) return;
+                AudioDirector.Fx(Sfx.Tap);
+                CloseBanner();
+            }));
+            var icon = HudIcons.Make(golden ? IconId.Cache : IconId.Reward, 56f, HudSkin.Gold, new Color(0.55f, 0.38f, 0.08f, 1f));
+            icon.AddToClassList("banner-icon");
+            banner.Add(icon);
+            var words = Add(banner, "banner-words");
+            words.pickingMode = PickingMode.Ignore;
+            Text(words, q.Title, "h2 banner-title");
+            if (!string.IsNullOrEmpty(q.Sub)) Text(words, q.Sub, "sub banner-sub");
+            _bannerHost.Add(banner);
+            _banner = banner;
+            _bannerCss = q.Css ?? "";
+            if (!Still && !Settings.ReducedMotion) HudMotion.Enter(banner);
+        }
+
+        /// <summary>Ends the banner that is up (milestone, queued or breakpoint): it fades out of the slot, or goes at once when still.</summary>
         private void CloseBanner()
         {
             _bannerIds.Clear();
+            _bannerCss = null;
             var banner = _banner ?? _breakpointBanner;
             _banner = null;
             _breakpointBanner = null;
@@ -276,12 +359,14 @@ namespace LongOrbit.Client
         /// Facilities reached breakpoints in this settlement (GameApp.Announce, before the
         /// milestones): one banner per breakpoint, in report order; the first carries the
         /// settlement's sound, and each shows with a flash and the income roll. A line no built
-        /// facility matches (BreakpointSites) shows as it is, with no place.
+        /// facility matches (BreakpointSites) shows as it is, with no place. With
+        /// <paramref name="withSound"/> false (a golden catch landed with it and its sound is the
+        /// settlement's one, v0.30.0) the banners come without the breakpoint sound.
         /// </summary>
-        public void BreakpointBanner(SettleReport report)
+        public void BreakpointBanner(SettleReport report, bool withSound = true)
         {
             if (report == null || report.Breakpoints == null || report.Breakpoints.Count == 0 || G == null) return;
-            bool sound = true;
+            bool sound = withSound;
             foreach (var site in BreakpointSites.Resolve(G, report))
             {
                 if (site.Found) QueueBreakpoint(BreakpointTitle(site), Strings.F("hud.banner.breakpoint_where", G.BodyName(site.BodyId)), sound);
@@ -331,7 +416,7 @@ namespace LongOrbit.Client
             BannerEntry last = null;
             foreach (var e in _bannerQueue)
             {
-                if (e.Milestone) continue;
+                if (e.Milestone || e.Queued) continue;
                 waiting++;
                 last = e;
             }
@@ -345,7 +430,7 @@ namespace LongOrbit.Client
             }
             // The readout now: the roll starts from it when the banner shows (by then it may have moved on).
             long before = _incomeRollUntil > 0f ? _incomeRollOld : _incomeShownLastFrame;
-            _bannerQueue.Add(new BannerEntry { Title = title, Sub = sub, Sound = sound, IncomeBefore = before });
+            Enqueue(new BannerEntry { Title = title, Sub = sub, Sound = sound, IncomeBefore = before, Order = (int)BannerOrder.Breakpoint });
         }
 
         private void BuildBreakpointBanner(BannerEntry entry)
@@ -379,12 +464,18 @@ namespace LongOrbit.Client
         }
 
         /// <summary>
-        /// What a breakpoint banner brings as it shows: its sound (once per settlement or buy), one
-        /// flash and the income roll from the rate shown when the breakpoint was reached.
+        /// What a breakpoint banner brings as it shows: its sound and a firm vibration (once per
+        /// settlement or buy; v0.30.0 review: felt when it is seen and heard, not when it was reached),
+        /// one flash and the income roll from the rate shown when the breakpoint was reached. Under a
+        /// golden catch the banner comes silent, and the catch's own vibration is the one.
         /// </summary>
         private void BreakpointMoment(BannerEntry entry)
         {
-            if (entry.Sound) PlayBreakpointSound();
+            if (entry.Sound)
+            {
+                PlayBreakpointSound();
+                Haptics.Strong();
+            }
             BreakpointFlash();
             StartIncomeRoll(entry.IncomeBefore);   // Hud.Next
         }

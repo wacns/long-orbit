@@ -3,6 +3,25 @@
 Every release is listed here, newest first. The text under a version heading becomes that
 release's notes on GitHub.
 
+## v0.30.0 - 2026-12-21
+
+Sound and touch: music, a fuller soundscape, Android vibrations and a launch on the ship itself.
+
+### What's Changed
+
+- The space ambience is now three loops of different lengths layered together, so it no longer repeats every few seconds.
+- Music: a quiet generative score under the ambience, never quite the same twice, with its own volume in Settings (half as loud in Calm mode).
+- Buying, a finished level, research, a jump and a station or colony tier-up each have a sound of their own, and starting a big project (a megaproject or terraforming stage, a station upgrade, a new outpost or a research project) has a fuller one than a quick buy. When several things finish together you hear one sound, the one that matters most. Quick repeats of the same tap, buy or docking sound vary a little in pitch.
+- In Calm mode the bigger celebration sounds play as the softer reward sound at half volume.
+- Haptics on Android: a light tick when a hauler docks (at most one every two seconds, and only on phones that can make it light), and a firmer one when a breakpoint's banner shows and when a hold completes. It has its own setting, on by default, and stays off in Calm mode.
+- Your first hauler can now be launched from the system view: press and hold the ring on the ship itself, as long as Hold to launch on the Fleet tab. If you are still looking at your colony when the hauler is ready, the guide takes you back to the system view first, and names the Fleet tab as the other way. Hold to launch and Launch now on the Fleet tab work as before, and a press too short on the ring says to keep holding or to tap Launch now in Fleet.
+- Groundwork for a future update is included but not switched on.
+- Saves from earlier versions load as before.
+
+### Checks
+
+The automated checks added or changed for this release are listed in `LongOrbit/docs/CHECKS.md` in the repository.
+
 ## v0.29.1 - 2026-12-21
 
 Hands on: breakpoints you feel, buying in one tap, and a steadier HUD. No change to the economy or to saves.

@@ -106,7 +106,9 @@ namespace LongOrbit.Client
             markers = Btn(card, "set-markers", "", "btn-small", () => { Settings.StatusMarkers = !Settings.StatusMarkers; refresh(); });
             Text(card, Strings.T("hud.settings.markers_note"), "sub");
             calm = Btn(card, "set-calm", "", "btn-small", () => { Settings.CalmMode = !Settings.CalmMode; refresh(); });
-            Text(card, Strings.T("hud.settings.calm_note"), "sub");
+            // The note names what Calm mode does to Transients and Overdrive only while the player can have them.
+            bool verbs = VerbsShown && G != null && (G.Config.TransientsEnabled || G.Config.OverdriveEnabled);
+            Text(card, Strings.T(verbs ? "hud.settings.calm_note" : "hud.settings.calm_note_plain"), "sub");
             refresh();
             CreditsButton(card);   // Hud.Credits
         }

@@ -38,6 +38,8 @@ namespace LongOrbit.Core
         TerraformStages = 20,
         /// <summary>Worlds whose terraforming is complete (v0.21.0).</summary>
         WorldsTerraformed = 21,
+        /// <summary>Transients caught, Drift Caches caught from the chip included (v0.30.0).</summary>
+        TransientsCaught = 22,
     }
 
     /// <summary>A permanent achievement: reached once, its reward claimed once.</summary>
@@ -132,6 +134,13 @@ namespace LongOrbit.Core
             // Terraforming (v0.21.0)
             Add(list, 39, 2, MilestoneKind.TerraformStages, 1, "First Breath", 10000, 200);
             Add(list, 40, 3, MilestoneKind.WorldsTerraformed, 2, "Worldshaper", 40000, 500);
+            // Catches (v0.30.0). Perks, read by the rules once reached: 42 Transients stay longer
+            // (StayBonusSeconds), 43 catches and caches pay more (CatchMasteryPermille), 44 Overdrive
+            // burns longer (OverdriveBonusSeconds).
+            Add(list, 41, 1, MilestoneKind.TransientsCaught, 3, "Spotter", 400, 15);
+            Add(list, 42, 1, MilestoneKind.TransientsCaught, 15, "Comet Chaser", 2000, 60);
+            Add(list, 43, 2, MilestoneKind.TransientsCaught, 60, "Salvager", 8000, 150);
+            Add(list, 44, 3, MilestoneKind.TransientsCaught, 250, "Long Watch", 40000, 400);
             return list;
         }
 
@@ -267,6 +276,7 @@ namespace LongOrbit.Core
                 case MilestoneKind.Commendations: value = st.Commendations; break;
                 case MilestoneKind.TerraformStages: value = Math.Max(st.TerraformStages, TerraformStagesTotal()); break;
                 case MilestoneKind.WorldsTerraformed: value = Math.Max(st.WorldsTerraformed, WorldsTerraformed()); break;
+                case MilestoneKind.TransientsCaught: value = st.TransientsCaught; break;
                 default: value = 0; break;
             }
             return new[] { value, target };
@@ -332,7 +342,7 @@ namespace LongOrbit.Core
             if (_quietSettle) return;
             foreach (int id in _milestoneNotices)
             {
-                report.Completed.Add(Strings.F("job.milestone_reached", Strings.MilestoneName(id)));
+                report.Add(Strings.F("job.milestone_reached", Strings.MilestoneName(id)), CompletionKind.Other);
                 report.Milestones.Add(id);
             }
             _milestoneNotices.Clear();

@@ -210,7 +210,9 @@ namespace LongOrbit.Core
         // 14: the opening that grabs (v0.29.0): a quick first survey, the first hauler's launch with an
         //     Autopilot fallback, breakpoints at facility levels 5 and 10 and hauler levels 4 and 8,
         //     and several levels bought at once (docs/BALANCE.md).
-        public int RulesVersion = 14;
+        // 15: Transients and Overdrive (v0.30.0): things drifting through the home system to catch,
+        //     Drift Caches, Overdrive and the Trade Window, and the catch milestones (docs/BALANCE.md).
+        public int RulesVersion = 15;
         public int GenVersion = 1;
 
         public long StartCredits = 400;
@@ -509,6 +511,52 @@ namespace LongOrbit.Core
         /// <summary>Most stages waiting behind each of the two lines (megaprojects, terraforming). 0 turns the queue off (the v0.23.0 rules, for the pacing report).</summary>
         public int BuildQueueLimit = 3;
 
+        // Transients and Overdrive (v0.30.0, Game.Transients.cs, Game.Verbs.cs). See docs/BALANCE.md.
+        // Overdrive
+        public bool OverdriveEnabled = true;          // false: never unlocks (the v0.29 rules, for PacingReport)
+        public int OverdriveNotches = 12;
+        public int OverdriveNotchSeconds = 50;        // 12 x 50 = 600 productive ticks per charge
+        public int OverdriveMaxCharges = 3;           // the gauge stops at 3 x 600 = 1800
+        public int OverdriveFirstFillNotches = 6;     // the gauge appears half full at unlock (300)
+        public int OverdriveSeconds = 30;             // per charge; a running burn can hold at most MaxCharges x this
+        public int OverdriveSalePermille = 5000;      // x5
+        // Trade Window (from a Trade convoy catch or a convoy cache)
+        public int TradeWindowMaxSeconds = 360;       // remaining time never exceeds this
+        public int TradeWindowSalePermille = 2000;    // x2; multiplies with Overdrive: x10
+        /// <summary>The first retune lever of the design (5.2): true adds the two boosts (x5 + x2 = x6) instead of multiplying them (x10).</summary>
+        public bool TradeWindowStacksAdditive = false;
+        // Transients
+        public bool TransientsEnabled = true;         // false: never unlocks
+        public int TransientHaulersToUnlock = 2;
+        public int TransientFirstDelaySeconds = 30;   // slot 0 appears exactly this long after the unlock
+        public int TransientSlotSeconds = 240;        // one Transient per slot
+        public int TransientJitterSeconds = 40;       // slot k >= 1 appears 0..40 s into its slot
+        public int TransientStaySeconds = 20;         // 25 with milestone 42
+        public int CatchFlightSeconds = 6;            // from the catch to the payout
+        /// <summary>Random kinds in TransientKind order (comet, pulsar, convoy, derelict), permille. Sums to 1000.</summary>
+        public int[] TransientTablePermille = { 420, 250, 200, 130 };
+        /// <summary>Size tiers 1-3 (ordinary, Rich find, Motherlode), permille. Sums to 1000.</summary>
+        public int[] TransientTierPermille = { 700, 250, 50 };
+        /// <summary>Reward multiplier per tier for credits, data and alloy.</summary>
+        public int[] TransientTierMultiplier = { 1, 3, 10 };
+        /// <summary>Trade Window seconds per tier.</summary>
+        public int[] TradeWindowTierSeconds = { 60, 120, 240 };
+        public int TutorialCometTier = 2;             // the first catch ever: a Rich find
+        public int CometIncomeSeconds = 60;    public long CometFloorCredits = 30;    // per tier-1 comet
+        public int PulsarLabSeconds = 150;     public long PulsarFloorData = 15;
+        public int DerelictAlloySeconds = 90;  public long DerelictFloorAlloy = 10;
+        public int GoldenFirstCatch = 8;              // the 8th catch is a Golden Derelict
+        public int GoldenEveryCatches = 40;           // then every 40th catch
+        public int GoldenIncomeSeconds = 600;  public long GoldenFloorCredits = 500;
+        public int WelcomeCatchPermille = 2000;       // x2 on the first catch after a gap
+        public int WelcomeGapSeconds = 1800;          // 30 min since the last catch (or never caught)
+        public int CatchMasteryPermille = 1500;       // x1.5 on catches and caches with milestone 43
+        public int StayBonusSeconds = 5;              // milestone 42
+        public int OverdriveBonusSeconds = 10;        // milestone 44
+        // Drift Caches
+        public int DriftCacheMax = 3;
+        public int DriftCachePermille = 300;          // a cache holds 30% of its slot's reward
+
         public readonly Dictionary<FacilityType, FacilityDef> Facilities = new Dictionary<FacilityType, FacilityDef>();
         public readonly List<ResearchDef> Research = new List<ResearchDef>();
         public readonly List<ContractDef> Contracts = new List<ContractDef>();
@@ -526,6 +574,18 @@ namespace LongOrbit.Core
         public static GameConfig CreateDefault()
         {
             var c = new GameConfig();
+
+            // v0.30.0 (rules version 15, docs/BALANCE.md "Transients and Overdrive"): the rules of both
+            // verbs are complete, but they ship switched off, because three bands fail with them on.
+            // The per-seed Active/Idle edge of the first hour (band 2) fails at every value tried of the
+            // listed retune levers that keeps the other bands; DerelictAlloySeconds 36 passes it, but it
+            // is not a listed lever (owner decision). The opening's longest gap without catches (band 4)
+            // goes above 6 minutes for players who have the verbs (Idle 11.5 on one seed). "The month
+            // moves little" (band 8) fails on seeds where a 1% or 5% change in the starting credits moves
+            // nothing, so those are verb effects, not noise. The design's rule for that case is to ship
+            // the verbs off. Turning both to true is the whole switch.
+            c.OverdriveEnabled = false;
+            c.TransientsEnabled = false;
 
             // v0.29.0 (rules version 14, docs/BALANCE.md): the breakpoints at levels 5 and 10 carry
             // most of the growth (output growth per level halved, 350-500 -> 160-250 permille, and
@@ -719,6 +779,48 @@ namespace LongOrbit.Core
                 if (cycle != null) return cycle;
             }
             return null;
+        }
+
+        /// <summary>
+        /// Checks the Transient and Overdrive numbers (v0.30.0) the rules rely on: both odds tables
+        /// sum to 1000 with the right number of entries, a Transient never overlaps the next slot, the
+        /// Trade Window cap holds every tier's window, the boosts are whole multiples (so a boosted
+        /// price stays a whole multiple of the base), and the tutorial comet comes before the first
+        /// Golden Derelict. Returns null when valid, otherwise the first problem.
+        /// </summary>
+        public string ValidateVerbs()
+        {
+            if (TransientTablePermille == null || TransientTablePermille.Length != 4) return "the Transient kind table needs 4 entries";
+            if (Sum(TransientTablePermille) != 1000) return "the Transient kind table does not sum to 1000";
+            if (TransientTierPermille == null || TransientTierPermille.Length != 3) return "the Transient tier table needs 3 entries";
+            if (Sum(TransientTierPermille) != 1000) return "the Transient tier table does not sum to 1000";
+            if (TransientTierMultiplier == null || TransientTierMultiplier.Length != 3) return "the tier multipliers need 3 entries";
+            if (TradeWindowTierSeconds == null || TradeWindowTierSeconds.Length != 3) return "the Trade Window tier seconds need 3 entries";
+            foreach (int v in TransientTablePermille) if (v < 0) return "a Transient kind has negative odds";
+            foreach (int v in TransientTierPermille) if (v < 0) return "a Transient tier has negative odds";
+            foreach (int v in TransientTierMultiplier) if (v < 1) return "a tier multiplier is below 1";
+            if (TransientSlotSeconds < 1 || TransientStaySeconds < 1 || TransientJitterSeconds < 0 || StayBonusSeconds < 0) return "a Transient time is out of range";
+            if (TransientJitterSeconds + TransientStaySeconds + StayBonusSeconds >= TransientSlotSeconds) return "a Transient can overlap the next slot";
+            int longest = 0;
+            foreach (int s in TradeWindowTierSeconds) { if (s < 0) return "a Trade Window is negative"; longest = Math.Max(longest, s); }
+            if (TradeWindowMaxSeconds < longest) return "the Trade Window cap is below a tier's window";
+            if (OverdriveSalePermille < 1000 || OverdriveSalePermille % 1000 != 0) return "the Overdrive boost is not a whole multiple";
+            if (TradeWindowSalePermille < 1000 || TradeWindowSalePermille % 1000 != 0) return "the Trade Window boost is not a whole multiple";
+            if (GoldenFirstCatch < 2) return "the first Golden Derelict would come before the tutorial comet";
+            if (GoldenEveryCatches < 2) return "Golden Derelicts would come every catch";
+            if (OverdriveNotches < 1 || OverdriveNotchSeconds < 1 || OverdriveMaxCharges < 1 || OverdriveSeconds < 1) return "an Overdrive number is below 1";
+            if (OverdriveFirstFillNotches < 0 || OverdriveFirstFillNotches > OverdriveNotches) return "the first fill is outside the gauge";
+            if (TutorialCometTier < 1 || TutorialCometTier > 3) return "the tutorial comet tier is not 1 to 3";
+            if (DriftCacheMax < 0 || DriftCachePermille < 0 || DriftCachePermille > 1000) return "the Drift Cache numbers are out of range";
+            if (CatchFlightSeconds < 1) return "a catch flight takes no time";
+            return null;
+        }
+
+        private static int Sum(int[] values)
+        {
+            int sum = 0;
+            foreach (int v in values) sum += v;
+            return sum;
         }
 
         private string VisitResearch(ResearchDef def, Dictionary<int, int> state)

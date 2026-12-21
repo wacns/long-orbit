@@ -105,7 +105,7 @@ namespace LongOrbit.Client
                 long credits = G.TerraformStageCredits(stage), alloy = G.TerraformStageAlloy(stage), data = G.TerraformStageData(stage);
                 var button = CostButton(card, "terraform-start", Strings.F("hud.terraform.start_title", stage), credits, alloy, data, G.TerraformStageMs(stage), "btn-amber btn-small", () =>
                 {
-                    if (_app.Run(G.StartTerraform(colonyId, Now))) _terraformBackInView = true;
+                    if (_app.Run(G.StartTerraform(colonyId, Now), Sfx.Confirm)) _terraformBackInView = true;
                 });
                 EnableWhen(button, () => G.ActiveTerraform() == null && CanPay(credits, alloy, data));
                 ReasonLine(card, () => G.ActiveTerraform() != null ? "" : NeedText(credits, alloy, data));
@@ -126,7 +126,7 @@ namespace LongOrbit.Client
             long qc = next.Credits, qa = next.Alloy, qd = next.Data;
             var queue = CostButton(card, "terraform-queue", Strings.F("hud.terraform.queue_title", nextStage), qc, qa, qd, next.EndMs - next.StartMs, "btn-amber btn-small", () =>
             {
-                if (_app.Run(G.QueueTerraform(colonyId, Now))) _terraformBackInView = true;
+                if (_app.Run(G.QueueTerraform(colonyId, Now), Sfx.Confirm)) _terraformBackInView = true;
             });
             string fullText = Strings.F("hud.queue.full", G.BuildQueueLimit());
             EnableWhen(queue, () => !G.QueueFull(BuildKind.Terraform) && CanPay(qc, qa, qd));

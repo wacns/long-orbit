@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using LongOrbit.Core;
 using UnityEngine;
@@ -192,6 +193,10 @@ namespace LongOrbit.Client
 
             if (SmokeMode)
             {
+                // v0.30.0: every scripted run starts with no coach mark seen (the flags live in memory
+                // there, never in PlayerPrefs) and never vibrates.
+                Settings.MemoryOnly = true;
+                Haptics.Muted = true;
                 // Scripted checks with no display draw the UI off-screen; set that up before any UI
                 // exists. The loading screen is the first UI now, so this comes before it.
                 SmokeRunner.EnableHeadlessHudIfNoDisplay(Document.panelSettings);
@@ -510,6 +515,24 @@ namespace LongOrbit.Client
             StructureVersion++;
         }
 
+        /// <summary>
+        /// Test hook (v0.30.0, the scripted run's migrated-save step): takes over a game read from a
+        /// save the way a launch from that save does: sets Game, goes back to the home system's
+        /// overview on the Map tab, rebuilds the world, settles the time away (the welcome-back
+        /// summary when it was a minute or more) and bumps StructureVersion. Touches no file.
+        /// </summary>
+        public void AdoptForCheck(Game loaded)
+        {
+            if (loaded == null) return;
+            Game = loaded;
+            ViewSystem = 0; SelectedBody = -1; FocusedBody = -1; SelectedSlot = -1; StationSelected = false; SelectedAnomaly = -1; Tab = Tab.Map;
+            GalaxyOpen = false; SelectedStar = -1;
+            OfflineReport = null;
+            if (World != null) World.Rebuild();
+            SettleAfterAbsence();
+            StructureVersion++;
+        }
+
         public void Save()
         {
             // The full scripted run plays in memory and must never touch a save file.
@@ -590,8 +613,17 @@ namespace LongOrbit.Client
                     _eventWeek = week;
                     StructureVersion++;
                 }
-                Announce(report);
+                // v0.30.0 review: the catches this settlement paid are told with its jobs, in one
+                // Announce, so everything that landed together gets one sound and one vibration.
+                var catches = OfflineReport == null && Game.HasCatchReports ? Game.TakeCatchReports() : null;
+                Announce(report, catches);
             }
+
+            // v0.30.0: catch payouts are also pulled every frame, outside the settle timer, so one paid
+            // inside a command's own settle, a scripted Advance or a short resume still reaches the
+            // HUD. They wait while the welcome-back summary is up and land once it is dismissed.
+            if (Game.HasCatchReports && OfflineReport == null) Announce(null, Game.TakeCatchReports());
+            UpdateMusic();
 
             _saveTimer += Time.unscaledDeltaTime;
             if (_saveTimer >= 10f)
@@ -605,41 +637,13 @@ namespace LongOrbit.Client
         public int AnnounceCount { get; private set; }
 
         /// <summary>
-        /// What a settlement finished, told to the player. Facilities that reached a breakpoint get
-        /// the breakpoint banner (Hud.BreakpointBanner: banner, flash and income roll) and a ring
-        /// pulse at their site in the 3D view; reached milestones get one full-width milestone banner,
-        /// queued after the breakpoint's (v0.29.1, build plan: breakpoints before milestones). Every
-        /// other finished job is a toast; the breakpoint and milestone lines are not toasted too.
-        /// One sound however many finished together, by priority: a breakpoint (its own sound; in
-        /// Calm mode the reward sound at half volume), else a milestone (the reward sound), else the
-        /// completion chime. The breakpoint's sound plays when its banner shows (Hud.Banner), with
-        /// its flash and income roll, so a banner that waits is not heard before it is seen.
+        /// What a settlement finished, told to the player (see the overload with catches, which does
+        /// the work).
         /// Also used by the scripted smoke run to check the routing.
         /// </summary>
         public void Announce(SettleReport report)
         {
-            if (report == null || report.Completed.Count == 0) return;
-            StructureVersion++;
-            AnnounceCount++;
-            // The report announces each milestone and each breakpoint as a line too ("Milestone
-            // reached: ...", "Twin Drills! ..."): those lines go to the banners.
-            var bannerLines = new System.Collections.Generic.List<string>(report.Milestones.Count + report.Breakpoints.Count);
-            foreach (int id in report.Milestones) bannerLines.Add(Strings.F("job.milestone_reached", Strings.MilestoneName(id)));
-            bannerLines.AddRange(report.Breakpoints);
-            foreach (string line in report.Completed)
-                if (!bannerLines.Contains(line)) Hud.Toast(line);
-            bool breakpoint = report.Breakpoints.Count > 0, milestone = report.Milestones.Count > 0;
-            if (breakpoint)
-            {
-                Hud.BreakpointBanner(report);
-                if (World != null)
-                    foreach (var site in BreakpointSites.Resolve(Game, report))
-                        if (site.Found) World.PulseBreakpoint(site.ColonyId, site.Slot);
-            }
-            if (milestone) Hud.MilestoneBanner(report.Milestones);
-            // The Next strip may show the same breakpoint as a goal reached: the banner's sound is its sound.
-            if (breakpoint) Hud.NoteActionSound();
-            else AudioDirector.Fx(milestone ? Sfx.Reward : Sfx.Complete);
+            Announce(report, null);
         }
 
         // ------------------------------------------------------------------ device tiering: the note for a game in progress (v0.29.1)
@@ -740,6 +744,114 @@ namespace LongOrbit.Client
             }
             return true;
         }
+
+        /// <summary>
+        /// A settlement's report and the catches that paid out with it (v0.30.0; either may be null or
+        /// empty), told to the player. Facilities that reached a breakpoint get the breakpoint banner
+        /// (Hud.BreakpointBanner: banner, flash and income roll) and a ring pulse at their site in the
+        /// 3D view; reached milestones get one full-width milestone banner; catches pop at the station
+        /// (Hud.ShowCatches; a golden one also gets a banner). The banners queue catches first, then
+        /// breakpoints, then milestones (build plan). Every other finished job is a toast; the
+        /// breakpoint and milestone lines are not toasted too.
+        ///
+        /// Exactly ONE sound for everything that landed together, by priority (build plan): Golden,
+        /// then a breakpoint, then Reward (a milestone or a catch), TierUp (a station level or a colony
+        /// tier), Research, Jump, LevelDone (a facility or hauler level), and Complete for the rest.
+        /// The breakpoint's sound (Sfx.Breakpoint; in Calm mode the reward sound at half volume) plays
+        /// when its banner shows (Hud.Banner), with its flash and income roll, so a banner that waits
+        /// is not heard before it is seen; under a golden catch the banner comes without it. A catch
+        /// payout is also a firm vibration (Haptics) now; a breakpoint's comes with its banner.
+        /// Also used by the scripted smoke run to check the routing.
+        /// </summary>
+        public void Announce(SettleReport report, List<CatchReport> catches)
+        {
+            bool jobs = report != null && report.Completed.Count > 0;
+            bool caught = catches != null && catches.Count > 0;
+            if (!jobs && !caught) return;
+            StructureVersion++;
+            bool golden = false;
+            if (caught)
+                foreach (var c in catches) if (c != null && c.Kind == TransientKind.GoldenDerelict) golden = true;
+            bool milestone = false, breakpoint = false;
+            if (jobs)
+            {
+                AnnounceCount++;
+                // The report announces each milestone and each breakpoint as a line too ("Milestone
+                // reached: ...", "Twin Drills! ..."): those lines go to the banners.
+                var bannerLines = new List<string>(report.Milestones.Count + report.Breakpoints.Count);
+                foreach (int id in report.Milestones) bannerLines.Add(Strings.F("job.milestone_reached", Strings.MilestoneName(id)));
+                bannerLines.AddRange(report.Breakpoints);
+                foreach (string line in report.Completed)
+                    if (!bannerLines.Contains(line)) Hud.Toast(line);
+                breakpoint = report.Breakpoints.Count > 0;
+                milestone = report.Milestones.Count > 0;
+                if (breakpoint)
+                {
+                    Hud.BreakpointBanner(report, !golden);
+                    if (World != null)
+                        foreach (var site in BreakpointSites.Resolve(Game, report))
+                            if (site.Found) World.PulseBreakpoint(site.ColonyId, site.Slot);
+                }
+                if (milestone) Hud.MilestoneBanner(report.Milestones);
+            }
+            if (caught) Hud.ShowCatches(catches);
+            var sound = AnnounceSound(report, jobs, golden, breakpoint, milestone || caught);
+            // The breakpoint banner brings its own sound; the Next strip may show the same breakpoint as a goal reached.
+            if (sound == Sfx.Breakpoint) Hud.NoteActionSound();
+            else AudioDirector.Fx(sound);
+            // One firm vibration for what landed together: a breakpoint banner with its sound brings its
+            // own when it shows (Hud.Banner), so a catch with it adds none.
+            if (caught && !(breakpoint && !golden)) Haptics.Strong();
+        }
+
+        /// <summary>The one sound of an announcement, by the priority given at Announce (Sfx.Breakpoint: the banner plays it).</summary>
+        private static Sfx AnnounceSound(SettleReport report, bool jobs, bool golden, bool breakpoint, bool reward)
+        {
+            if (golden) return Sfx.Golden;
+            if (breakpoint) return Sfx.Breakpoint;
+            if (reward) return Sfx.Reward;
+            bool tier = false, research = false, jump = false, level = false;
+            if (jobs)
+            {
+                for (int i = 0; i < report.Completed.Count; i++)
+                {
+                    switch (report.KindAt(i))
+                    {
+                        case CompletionKind.Station:
+                        case CompletionKind.Tier: tier = true; break;
+                        case CompletionKind.Research: research = true; break;
+                        case CompletionKind.Jump: jump = true; break;
+                        case CompletionKind.Facility:
+                        case CompletionKind.Hauler: level = true; break;
+                    }
+                }
+            }
+            if (tier) return Sfx.TierUp;
+            if (research) return Sfx.Research;
+            if (jump) return Sfx.Jump;
+            if (level) return Sfx.LevelDone;
+            return Sfx.Complete;
+        }
+
+        /// <summary>
+        /// The music (v0.30.0): the generative bed plays under the ambience for every player, at the
+        /// Music volume of Settings (its notes are built the first time it is wanted, a slice per
+        /// frame). In a scripted run only while the verbs are shown there (RunVerbs), so every other
+        /// check hears what it always did. The Overdrive phrase (2.6 MB) is built only once Overdrive
+        /// is unlocked where the verbs show, ahead of the first burn (Hud.Verbs plays it). Per frame.
+        /// </summary>
+        private void UpdateMusic()
+        {
+            bool bed = Hud != null && Hud.VerbsShown && Game != null;
+            if (bed && !_musicPrepared && Game.OverdriveUnlocked)
+            {
+                _musicPrepared = true;
+                AudioDirector.PrepareMusic();
+            }
+            AudioDirector.SetBed(bed);
+        }
+
+        private bool _musicPrepared;
 
         // ------------------------------------------------------------------ commands and selection
 

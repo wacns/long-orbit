@@ -73,7 +73,7 @@ namespace LongOrbit.Core
             if (IsFacilityBreakpoint(f.Type, f.Level))
             {
                 string line = Strings.BreakpointReached(f.Type, f.Level, BodyName(c.BodyId));
-                report.Completed.Add(line);
+                report.Add(line, CompletionKind.Other);
                 report.Breakpoints.Add(line);
             }
         }
@@ -106,7 +106,7 @@ namespace LongOrbit.Core
             if (ship != null && colony != null)
             {
                 SetRoute(ship.Id, colony.Id, 0, Res.Ore, at);
-                report.Completed.Add(Strings.F("job.autopilot_launched", BodyName(colony.BodyId)));
+                report.Add(Strings.F("job.autopilot_launched", BodyName(colony.BodyId)), CompletionKind.Hauler);
                 launched = true;
             }
             State.LaunchPending = false;
@@ -208,6 +208,8 @@ namespace LongOrbit.Core
         /// counting it as nothing would make the rate drop to zero whenever the player keeps alloy
         /// for a purchase. Read it right after a Settle: a command rebuilds the plan, and a route
         /// assigned since has moved nothing yet. Used by the pacing simulator (PacingSim).
+        /// Since v0.30.0 at the base price and harvest: the target curve measures the economy, not
+        /// an Overdrive or a Trade Window the player fired.
         /// </summary>
         public long SalesPerTick()
         {
@@ -216,8 +218,8 @@ namespace LongOrbit.Core
             checked
             {
                 foreach (var rp in Plan.Routes)
-                    if (rp.Sold && rp.LastMoved > 0) total += rp.LastMoved * rp.Price;
-                foreach (var cp in Plan.Colonies) total += cp.HarvestRate;
+                    if (rp.Sold && rp.LastMoved > 0) total += rp.LastMoved * rp.BasePrice;
+                foreach (var cp in Plan.Colonies) total += cp.HarvestBase;
             }
             return total;
         }

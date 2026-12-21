@@ -53,7 +53,7 @@ namespace LongOrbit.Client
                 Text(sheet, Strings.F("hud.body.max_colonies", G.MaxColonies()), "sub warn");
                 return;
             }
-            var b = CostButton(sheet, "act-outpost", Strings.T("hud.body.establish_orbital_title"), credits, alloy, 0, 0, "btn-amber", () => _app.Run(G.EstablishOutpost(bodyId, Now)));
+            var b = CostButton(sheet, "act-outpost", Strings.T("hud.body.establish_orbital_title"), credits, alloy, 0, 0, "btn-amber", () => _app.Run(G.EstablishOutpost(bodyId, Now), Sfx.Confirm));
             EnableWhen(b, () => CanPay(credits, alloy, 0));
             PayReason(sheet, credits, alloy, 0);
         }

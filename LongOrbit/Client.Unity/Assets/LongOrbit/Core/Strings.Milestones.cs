@@ -36,6 +36,7 @@ namespace LongOrbit.Core
                 case MilestoneKind.Commendations: return "milestone.goal.commendations";
                 case MilestoneKind.TerraformStages: return "milestone.goal.terraform_stages";
                 case MilestoneKind.WorldsTerraformed: return "milestone.goal.worlds_terraformed";
+                case MilestoneKind.TransientsCaught: return "milestone.goal.catches";
                 default: return "milestone.goal.research";
             }
         }
@@ -44,6 +45,7 @@ namespace LongOrbit.Core
         public static string MilestoneGoal(MilestoneDef def)
         {
             string key = MilestoneGoalKey(def.Kind);
+            if (def.Kind == MilestoneKind.TransientsCaught) key = Plural(key, def.Target);
             if (def.Kind == MilestoneKind.ResearchBranch)
                 return F(key, T("branch." + def.Branch.ToString().ToLowerInvariant() + ".name"));
             return F(key, Format.Compact(def.Target, 1));
@@ -74,7 +76,9 @@ namespace LongOrbit.Core
              .Add("milestone.goal.events_entered", "Reach the first tier of {0} weekly events")
              .Add("milestone.goal.commendations", "Earn {0} commendations")
              .Add("milestone.goal.terraform_stages", "Finish {0} terraforming stage")
-             .Add("milestone.goal.worlds_terraformed", "Terraform {0} worlds completely");
+             .Add("milestone.goal.worlds_terraformed", "Terraform {0} worlds completely")
+             .Add("milestone.goal.catches", "Catch {0} Transients")
+             .Add("milestone.goal.catches_one", "Catch a Transient");
 
             t.Add("job.milestone_reached", "Milestone reached: {0}");
 

@@ -441,5 +441,36 @@ namespace LongOrbit.Core.Tests
                 AllFilled(NextGoals.Pick(s, NoResearchTab));
             }
         }
+
+        /// <summary>v0.30.0: firing Overdrive changes no goal, ETA or gain (every measurement is at base).</summary>
+        [Fact]
+        public void EtasAndGainsAreEqualInsideAndOutsideOverdrive()
+        {
+            long now; Colony colony;
+            var g = V030.Boostable(out now, out colony);
+            // A Harvester's gain is measured too (it reads the base harvest).
+            var before = NextGoals.All(g, IncomeView.Measure(g), null);
+            var pick = NextGoals.Pick(g);
+            var gainsBefore = NextGoals.CandidateGains(g, IncomeView.Measure(g));
+            Assert.Contains(gainsBefore, kv => kv.Key.Contains("Harvester") && kv.Value > 0);   // a gas gain is ranked
+            g.State.OverdriveCharge = 1800;
+            Assert.Equal(Err.Ok, g.FireOverdrive(now, 3));
+            Assert.Equal(5000, g.SaleBoostPermille());
+            var after = NextGoals.All(g, IncomeView.Measure(g), null);
+            var during = NextGoals.Pick(g);
+            Assert.Equal(gainsBefore, NextGoals.CandidateGains(g, IncomeView.Measure(g)));
+            Assert.Equal(before.Count, after.Count);
+            for (int i = 0; i < before.Count; i++)
+            {
+                Assert.Equal(before[i].Key, after[i].Key);
+                Assert.Equal(before[i].EtaSeconds, after[i].EtaSeconds);
+                Assert.Equal(before[i].Ready, after[i].Ready);
+            }
+            foreach (var pair in new[] { Tuple.Create(pick.Now, during.Now), Tuple.Create(pick.Soon, during.Soon), Tuple.Create(pick.Horizon, during.Horizon) })
+            {
+                Assert.Equal(pair.Item1.Key, pair.Item2.Key);
+                Assert.Equal(pair.Item1.EtaSeconds, pair.Item2.EtaSeconds);
+            }
+        }
     }
 }

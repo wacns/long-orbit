@@ -26,6 +26,11 @@ namespace LongOrbit.Core
         public long LabRate;
         /// <summary>Credits per tick from Gas Harvesters, sold on the spot (v0.12.0). A constant, like LabRate, so the fast-forward stays exact.</summary>
         public long HarvestRate;
+        /// <summary>
+        /// The unboosted harvest income per tick (v0.30.0): HarvestRate is what the tick pays, with any
+        /// Overdrive or Trade Window boost; measurements read this. 0 in plans built by hand.
+        /// </summary>
+        public long HarvestBase;
         public long OreCap;
         public long AlloyCap;
 
@@ -57,6 +62,11 @@ namespace LongOrbit.Core
         /// </summary>
         public long Reserve;
         public long Price;
+        /// <summary>
+        /// The unboosted market price (v0.30.0): Price is what the tick multiplies, with any Overdrive
+        /// or Trade Window boost; measurements read this. 0 in plans built by hand.
+        /// </summary>
+        public long BasePrice;
         public long Rate;
         public long DstCap;
         public int DeliveredStatIdx = -1;
@@ -86,7 +96,12 @@ namespace LongOrbit.Core
         public const int VStatAlloyDelivered = 7;
         public const int VStatCreditsIncome = 8;
         public const int VStatDataProduced = 9;
-        public const int VColonyBase = 10;
+        /// <summary>
+        /// The extra sales from an Overdrive or a Trade Window (v0.30.0): what the boosted prices paid
+        /// above the base, also counted in VStatCreditsIncome (Stats.CreditsBoostExtra).
+        /// </summary>
+        public const int VStatCreditsBoost = 10;
+        public const int VColonyBase = 11;
 
         public ColonyPlan[] Colonies = new ColonyPlan[0];
         public RoutePlan[] Routes = new RoutePlan[0];
@@ -245,6 +260,10 @@ namespace LongOrbit.Core
                         long income = sold * r.Price;
                         v[EconomyPlan.VCredits] += income;
                         v[EconomyPlan.VStatCreditsIncome] += income;
+                        // The boost's share (v0.30.0). A plan built by hand (tests) leaves BasePrice at
+                        // 0, which reads as unboosted: the term is then 0. Affine in the recorded
+                        // clamp, so the fast-forward stays exact.
+                        v[EconomyPlan.VStatCreditsBoost] += sold * (r.Price - (r.BasePrice == 0 ? r.Price : r.BasePrice));
                     }
                     else
                     {
@@ -293,6 +312,8 @@ namespace LongOrbit.Core
                     // Harvested gas is sold at once: a fixed income every tick, with no clamp.
                     v[EconomyPlan.VCredits] += c.HarvestRate;
                     v[EconomyPlan.VStatCreditsIncome] += c.HarvestRate;
+                    // The boost's share (v0.30.0); HarvestBase 0 (a plan built by hand) reads as unboosted.
+                    v[EconomyPlan.VStatCreditsBoost] += c.HarvestRate - (c.HarvestBase == 0 ? c.HarvestRate : c.HarvestBase);
                 }
             }
         }

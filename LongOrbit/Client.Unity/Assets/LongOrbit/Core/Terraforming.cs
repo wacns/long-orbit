@@ -323,9 +323,9 @@ namespace LongOrbit.Core
                 if (ts.Stages >= TerraformCatalog.StageCount)
                 {
                     State.Stats.WorldsTerraformed++;
-                    report.Completed.Add(Strings.F("job.terraform_complete", BodyName(ts.BodyId)));
+                    report.Add(Strings.F("job.terraform_complete", BodyName(ts.BodyId)), CompletionKind.Tier);
                 }
-                else report.Completed.Add(Strings.F("job.terraform_stage", BodyName(ts.BodyId), ts.Stages, TerraformCatalog.StageCount));
+                else report.Add(Strings.F("job.terraform_stage", BodyName(ts.BodyId), ts.Stages, TerraformCatalog.StageCount), CompletionKind.Tier);
             }
             return changed;
         }

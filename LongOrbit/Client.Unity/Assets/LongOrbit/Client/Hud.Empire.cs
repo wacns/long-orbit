@@ -42,7 +42,14 @@ namespace LongOrbit.Client
 
             var head = Add(card, "row");
             Text(head, Strings.T("hud.empire.milestones"), "eyebrow");
-            Text(head, Strings.F("hud.empire.count", G.State.MilestonesUnlocked.Count, Milestones.All.Count), "sub");
+            int listed = 0, reached = 0;
+            foreach (var def in Milestones.All)
+            {
+                if (MilestoneHidden(def)) continue;
+                listed++;
+                if (G.IsMilestoneUnlocked(def.Id)) reached++;
+            }
+            Text(head, Strings.F("hud.empire.count", reached, listed), "sub");
 
             // Reached and waiting first, in catalogue order.
             // Show a few claimable milestones at a time so a long-running save doesn't push the rest
@@ -51,7 +58,7 @@ namespace LongOrbit.Client
             int shown = 0, waiting = 0;
             foreach (var def in Milestones.All)
             {
-                if (!G.MilestoneClaimable(def.Id)) continue;
+                if (MilestoneHidden(def) || !G.MilestoneClaimable(def.Id)) continue;
                 if (shown < maxShown) { BuildMilestoneClaim(card, def); shown++; }
                 else waiting++;
             }
@@ -59,7 +66,7 @@ namespace LongOrbit.Client
 
             // Then the few still ahead that are closest to done.
             var ahead = new List<MilestoneDef>();
-            foreach (var def in Milestones.All) if (!G.IsMilestoneUnlocked(def.Id)) ahead.Add(def);
+            foreach (var def in Milestones.All) if (!MilestoneHidden(def) && !G.IsMilestoneUnlocked(def.Id)) ahead.Add(def);
             if (ahead.Count == 0)
             {
                 if (G.CountClaimableMilestones() == 0) Text(card, Strings.T("hud.empire.all_done"), "sub good");
@@ -90,7 +97,35 @@ namespace LongOrbit.Client
                 if (!Still) HudMotion.Flare(_resbar, HudSkin.Gold);
             });
             Text(item, Strings.MilestoneGoal(def), "sub");
+            PerkLine(item, def);
             RewardChips(item, def.RewardCredits, 0, def.RewardData);
+        }
+
+        /// <summary>
+        /// The catch milestones (v0.30.0, kind TransientsCaught) are left out of the list and its count
+        /// in a scripted run that does not show the verbs, so the pinned Empire shot is unchanged, and
+        /// while Transients are switched off in the rules (GameConfig.TransientsEnabled), when nothing
+        /// can be caught and they could never be reached.
+        /// </summary>
+        private bool MilestoneHidden(MilestoneDef def)
+        {
+            return def.Kind == MilestoneKind.TransientsCaught && (!VerbsShown || !G.Config.TransientsEnabled);
+        }
+
+        /// <summary>What a catch milestone's perk does, under its goal (milestones 42 to 44); nothing for the others.</summary>
+        private void PerkLine(VisualElement item, MilestoneDef def)
+        {
+            if (def.Kind != MilestoneKind.TransientsCaught) return;
+            var c = G.Config;
+            string line;
+            switch (def.Id)
+            {
+                case 42: line = Strings.F("milestone.perk.42", c.TransientStaySeconds + c.StayBonusSeconds); break;
+                case 43: line = Strings.F("milestone.perk.43", Multiple(c.CatchMasteryPermille)); break;
+                case 44: line = Strings.F("milestone.perk.44", c.OverdriveSeconds + c.OverdriveBonusSeconds); break;
+                default: return;
+            }
+            Text(item, line, "sub good milestone-perk");
         }
 
         /// <summary>A milestone still ahead: name, goal, "12 / 25" and a bar, kept current every frame.</summary>
@@ -104,6 +139,7 @@ namespace LongOrbit.Client
             Text(left, Strings.T("hud.empire.tier." + def.Tier), "chip");
             var row = Add(item, "row");
             Text(row, Strings.MilestoneGoal(def), "sub grow");
+            PerkLine(item, def);
             var count = Text(row, "", "sub");
             count.style.marginLeft = 14;
             Live(count, () =>

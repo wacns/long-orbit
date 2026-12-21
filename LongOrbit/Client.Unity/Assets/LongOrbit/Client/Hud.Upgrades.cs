@@ -550,7 +550,7 @@ namespace LongOrbit.Client
             {
                 int colonyId = r.ColonyId, slot = r.Slot;
                 buy = QuoteButton(row, "upgrade-buy-" + index, "btn-amber btn-small upgrade-buy", false,
-                                  () => _app.Run(G.UpgradeFacilityTo(colonyId, slot, shown.TargetLevel, Now)));
+                                  () => _app.Run(G.UpgradeFacilityTo(colonyId, slot, shown.TargetLevel, Now), Sfx.Buy));
             }
             ShowQuote(buy, UpgradeBuyTitle(r, q), q);
             bool ok = UpgradeGate(r) && q.Affordable;

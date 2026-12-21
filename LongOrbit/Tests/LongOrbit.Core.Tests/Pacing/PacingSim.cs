@@ -35,6 +35,40 @@ namespace LongOrbit.Core.Tests.Pacing
         V016 = 2,
     }
 
+    /// <summary>
+    /// How the simulated player uses Transients and Overdrive (v0.30.0). None leaves both alone (the
+    /// v0.29 player; every existing band and the baseline report use it).
+    /// </summary>
+    public enum VerbPlay
+    {
+        /// <summary>Never catches, opens or fires.</summary>
+        None = 0,
+        /// <summary>Opens Drift Caches whenever there are any and fires every charge it can (auto-fire); never catches.</summary>
+        Idle = 1,
+        /// <summary>
+        /// Catches whatever is up (a live Transient, or the oldest cache once one can be caught), then
+        /// opens the rest; fires everything inside a Trade Window, otherwise all charges but one once
+        /// it has two (keeping one for a window), or a full gauge.
+        /// </summary>
+        Active = 2,
+        /// <summary>Active, but looks away for 30% of the live Transients (a seeded choice per slot).</summary>
+        Distracted = 3,
+    }
+
+    /// <summary>A catch that paid out in a verb run (PacingResult.Catches).</summary>
+    public sealed class PacingCatch
+    {
+        /// <summary>Game time of the check-in that saw the payout.</summary>
+        public long AtMs;
+        public TransientKind Kind;
+        public int Tier;
+        public bool FromCache, Welcome;
+        public long Credits, Data, Alloy;
+        public int TradeSeconds;
+        /// <summary>The base income per second (IncomeView) when the check-in saw it, internal credits.</summary>
+        public long BasePerSecond;
+    }
+
     /// <summary>Something the player would notice: a contract, a milestone, a new system, a research result...</summary>
     public sealed class PacingEvent
     {
@@ -123,6 +157,81 @@ namespace LongOrbit.Core.Tests.Pacing
         public Game Game;
         /// <summary>Stages the player queued behind one under way (v0.24.0), megaprojects and terraforming.</summary>
         public int MegaQueued, TerraformQueued;
+
+        // ------------------------------------------------------------------ verb play (v0.30.0)
+
+        /// <summary>How the player used Transients and Overdrive.</summary>
+        public VerbPlay Verbs;
+        /// <summary>Every catch that paid out, in order.</summary>
+        public readonly List<PacingCatch> Catches = new List<PacingCatch>();
+        /// <summary>{game time in ms, charges fired} for every Overdrive fire.</summary>
+        public readonly List<long[]> OverdriveFires = new List<long[]>();
+        /// <summary>When Transients and Overdrive unlocked (game time in ms), -1 if never.</summary>
+        public long TransientsFromMs = -1, OverdriveFromMs = -1;
+        /// <summary>
+        /// Read right after the settlement of every check-in: {game time in ms, Stats.CreditsIncome,
+        /// Stats.CreditsBoostExtra, Stats.CreditsCaught, CreditsEarnedTotal, data gained, hand sales}. Data
+        /// gained is data produced plus data rewards: what the claims paid and what the verbs paid (catches
+        /// and caches). Hand sales are the credits from Game.Sell (station stock sold by hand), part of CreditsIncome.
+        /// </summary>
+        public readonly List<long[]> VerbSamples = new List<long[]>();
+
+        private long[] SampleAtOrAfter(double minutes)
+        {
+            foreach (var s in VerbSamples) if (s[0] >= minutes * 60_000) return s;
+            return null;
+        }
+
+        private long[] SampleAtOrBefore(double minutes)
+        {
+            long[] best = null;
+            foreach (var s in VerbSamples) if (s[0] <= minutes * 60_000) best = s;
+            return best;
+        }
+
+        /// <summary>
+        /// The edge the verbs give, without compounding, between two minutes: (sales + catch credits) /
+        /// (sales - the boost's extra), each the difference between the check-ins bounding the window.
+        /// 1 for a player who never fires or catches. A Derelict's alloy (v0.30.0 measurement note): the
+        /// opening player sells its spare station alloy by hand, so alloy a catch brought in turns into
+        /// sales, which would count it as base economy. The base therefore leaves out the market value of
+        /// the alloy the verbs paid, up to what was sold by hand in the window (EdgeWithHandSales keeps
+        /// it in, the uncorrected measure, for the report).
+        /// </summary>
+        public double Edge(double fromMinutes, double toMinutes) { return Edge(fromMinutes, toMinutes, false); }
+
+        /// <summary>As Edge, with the verbs' alloy sold by hand counted as base sales (the uncorrected measure, reported only).</summary>
+        public double EdgeWithHandSales(double fromMinutes, double toMinutes) { return Edge(fromMinutes, toMinutes, true); }
+
+        private double Edge(double fromMinutes, double toMinutes, bool handSales)
+        {
+            var a = SampleAtOrAfter(fromMinutes);
+            var b = SampleAtOrBefore(toMinutes);
+            if (a == null || b == null || b[0] <= a[0]) return 0;
+            double sales = b[1] - a[1], boost = b[2] - a[2], caught = b[3] - a[3];
+            double verbAlloy = handSales ? 0 : Math.Min(b[6] - a[6], b[7] - a[7]);
+            double baseSales = sales - boost - verbAlloy;
+            return baseSales <= 0 ? 0 : (sales + caught) / baseSales;
+        }
+
+        /// <summary>Credits earned in total (sales and rewards, compounded) by a minute; reported, not asserted.</summary>
+        public long EarnedAt(double minutes) { var s = SampleAtOrBefore(minutes); return s == null ? 0 : s[4]; }
+
+        /// <summary>Research data gained by a minute: produced, plus what catches and caches paid.</summary>
+        public long DataAt(double minutes) { var s = SampleAtOrBefore(minutes); return s == null ? 0 : s[5]; }
+
+        /// <summary>Mean minutes between big moments from <paramref name="fromMinutes"/> to <paramref name="toMinutes"/>, both ends counted as moments.</summary>
+        public double MeanMomentGap(double fromMinutes, double toMinutes, bool withCatches = true)
+        {
+            int n = 0;
+            foreach (var e in Moments)
+            {
+                double m = e.AtMs / 60_000.0;
+                if (m <= fromMinutes || m >= toMinutes || (!withCatches && e.Kind == "catch")) continue;
+                n++;
+            }
+            return (toMinutes - fromMinutes) / (n + 1);
+        }
 
         /// <summary>True once every megaproject and every world the player could terraform is done: nothing is left to spend on.</summary>
         public bool EverythingBuilt()
@@ -213,12 +322,18 @@ namespace LongOrbit.Core.Tests.Pacing
         /// <summary>Longest stretch (minutes) between big moments from <paramref name="fromMinutes"/> to <paramref name="toMinutes"/>, counting both ends.</summary>
         public double LongestMomentGap(double fromMinutes, double toMinutes, out double startsAt)
         {
+            return LongestMomentGap(fromMinutes, toMinutes, out startsAt, true);
+        }
+
+        /// <summary>As LongestMomentGap, counting catches (verb runs, v0.30.0) as moments or not.</summary>
+        public double LongestMomentGap(double fromMinutes, double toMinutes, out double startsAt, bool withCatches)
+        {
             double last = fromMinutes, longest = 0;
             startsAt = fromMinutes;
             foreach (var e in Moments)
             {
                 double m = e.AtMs / 60_000.0;
-                if (m < fromMinutes) continue;
+                if (m < fromMinutes || (!withCatches && e.Kind == "catch")) continue;
                 if (m > toMinutes) break;
                 if (m - last > longest) { longest = m - last; startsAt = last; }
                 last = m;
@@ -346,7 +461,8 @@ namespace LongOrbit.Core.Tests.Pacing
         {
             var g = Game;
             int milestones = 0;
-            foreach (var m in Milestones.All) milestones++;
+            // The catch milestones (v0.30.0) need catches: a player who never catches is not counted short of them.
+            foreach (var m in Milestones.All) if (Verbs != VerbPlay.None || m.Kind != MilestoneKind.TransientsCaught) milestones++;
             string maxed = "never";
             foreach (var d in DayStats) if (d.LevelsToMax == 0 && d.Colonies >= g.MaxColonies()) { maxed = "day " + d.Day; break; }
             return "research " + When("research", g.Config.Research.Count, true)
@@ -528,9 +644,12 @@ namespace LongOrbit.Core.Tests.Pacing
         /// the second hour it looks in like <paramref name="profile"/>. Records the sales rate after
         /// every settlement, the check-ins with a purchase and the big moments (PacingResult).
         /// </summary>
-        public static PacingResult RunOpening(long seed, int days, PlayerProfile profile = PlayerProfile.Engaged, GameConfig config = null, bool legacyBuying = false)
+        public static PacingResult RunOpening(long seed, int days, PlayerProfile profile = PlayerProfile.Engaged, GameConfig config = null, bool legacyBuying = false,
+                                              VerbPlay verbs = VerbPlay.None)
         {
             var sim = new PacingSim(seed, profile, days, config, PacingBot.Current);
+            sim._verbs = verbs;
+            sim._r.Verbs = verbs;
             sim._opening = true;
             sim._multiBuy = !legacyBuying;
             sim._openRng = new Rng(Rng.Hash(seed, 0x4F50454E, (long)profile, 2));   // "OPEN"
@@ -540,9 +659,12 @@ namespace LongOrbit.Core.Tests.Pacing
             return sim._r;
         }
 
-        public static PacingResult Run(long seed, int days, PlayerProfile profile = PlayerProfile.Engaged, GameConfig config = null, bool diagnose = false, PacingBot bot = PacingBot.Current)
+        public static PacingResult Run(long seed, int days, PlayerProfile profile = PlayerProfile.Engaged, GameConfig config = null, bool diagnose = false, PacingBot bot = PacingBot.Current,
+                                       VerbPlay verbs = VerbPlay.None)
         {
             var sim = new PacingSim(seed, profile, days, config, bot);
+            sim._verbs = verbs;
+            sim._r.Verbs = verbs;
             if (diagnose) sim._r.Diagnostics = new StringBuilder();
             sim.Play(days, profile);
             sim._r.SortEvents();
@@ -619,6 +741,9 @@ namespace LongOrbit.Core.Tests.Pacing
                 _r.Sales.Add(new[] { t, sales, _g.State.Credits, _g.State.Station.Alloy, _g.SellReserve(Res.Alloy), _g.State.Stats.CreditsIncome });
                 if (_r.R0 == 0 && sales > 0) { _r.R0 = sales; _r.FirstSaleMs = t; }
             }
+            _r.VerbSamples.Add(new[] { t, _g.State.Stats.CreditsIncome, _g.State.Stats.CreditsBoostExtra, _g.State.Stats.CreditsCaught,
+                                       _g.CreditsEarnedTotal(), _g.State.Stats.DataProduced + _verbData + _dataRewards, _handSales, _verbAlloyValue });
+            Verbs(abs, t);
 
             _didSomething = false;
             _away = away;
@@ -735,7 +860,11 @@ namespace LongOrbit.Core.Tests.Pacing
         private bool Step(long now)
         {
             bool any = false;
+            // Claims only ever add data (missions, contracts, milestones, events, anomaly results): what
+            // they add is the data rewards of DataAt (v0.30.0). Reading it changes nothing.
+            long data = _g.State.ResearchData;
             any |= Claims(now);
+            _dataRewards += Math.Max(0, _g.State.ResearchData - data);
             // The opening player holds Launch the moment the hauler is ready (v0.29.0).
             if (_opening && _g.LaunchableHauler() != null) any |= Did(_g.LaunchFirstHauler(now));
             any |= Research(now);
@@ -1338,7 +1467,13 @@ namespace LongOrbit.Core.Tests.Pacing
             }
             // The opening player also sells what it does not need in its first hour (v0.29.0), before the
             // Jump Drive: the reserve rounds up to a step on the button, and a new player short of credits sells.
-            if (have > want && (_g.HasJumpDrive() || _opening && _now < Hour)) _g.Sell(Res.Alloy, have - want, now);
+            if (have > want && (_g.HasJumpDrive() || _opening && _now < Hour))
+            {
+                // What the player sells by hand is counted apart (v0.30.0, PacingResult.Edge): reading it changes nothing.
+                long income = _g.State.Stats.CreditsIncome;
+                _g.Sell(Res.Alloy, have - want, now);
+                _handSales += _g.State.Stats.CreditsIncome - income;
+            }
         }
 
         private long _alloyWant;
@@ -1930,6 +2065,73 @@ namespace LongOrbit.Core.Tests.Pacing
         }
 
         private void Moment(long t, string kind, string label) { _r.Moments.Add(new PacingEvent { AtMs = t, Kind = kind, Label = label }); }
+
+        // ------------------------------------------------------------------ Transients and Overdrive (v0.30.0)
+
+        private VerbPlay _verbs;
+        /// <summary>Data the verbs paid so far (catches and caches), internal units.</summary>
+        private long _verbData;
+        /// <summary>Data the other rewards paid so far (the claims of Step), internal units.</summary>
+        private long _dataRewards;
+        /// <summary>Credits from selling station stock by hand (Game.Sell), internal units, also in Stats.CreditsIncome.</summary>
+        private long _handSales;
+        /// <summary>The alloy the verbs paid (Derelicts and their caches), at the market price when it came in, internal credits.</summary>
+        private long _verbAlloyValue;
+        /// <summary>The "MISS" stream: which live Transients the distracted player looks away from.</summary>
+        private const long StreamMiss = 0x4D495353;
+
+        /// <summary>
+        /// The verb habits (VerbPlay), right after the settlement of a check-in and before the other
+        /// decisions: catches paid since the last look are recorded, then the player catches, opens
+        /// caches and fires as its habit says. The None player does nothing here at all.
+        /// </summary>
+        private void Verbs(long now, long t)
+        {
+            if (_verbs == VerbPlay.None) return;
+            if (_r.TransientsFromMs < 0 && _g.TransientsUnlocked) _r.TransientsFromMs = _g.State.TransientsFromMs - StartMs;
+            if (_r.OverdriveFromMs < 0 && _g.OverdriveUnlocked) _r.OverdriveFromMs = _g.State.OverdriveFromMs - StartMs;
+            NoteCatches(t);
+
+            if (_verbs != VerbPlay.Idle)
+            {
+                var up = _g.CurrentTransient();
+                bool skip = _verbs == VerbPlay.Distracted && !up.FromCache && Rng.Hash(_r.Seed, StreamMiss, up.Slot, 0) % 10 < 3;
+                if (up.Live && !skip) _g.CatchTransient(now);
+            }
+            if (_g.DriftCacheCount > 0)
+            {
+                long data = _g.State.ResearchData, alloy = _g.State.Station.Alloy;
+                if (_g.OpenDriftCaches(now) == Err.Ok)
+                {
+                    _verbData += Math.Max(0, _g.State.ResearchData - data);
+                    _verbAlloyValue += Math.Max(0, _g.State.Station.Alloy - alloy) * _g.MarketPrice(Res.Alloy);
+                }
+            }
+            int charges = _g.OverdriveCharges();
+            int fire = charges;
+            if (_verbs != VerbPlay.Idle && !_g.TradeWindowActive)
+                fire = charges >= 2 ? charges - 1 : _g.OverdriveFull() ? charges : 0;
+            int n = _g.OverdriveCanFire(fire);
+            if (n > 0 && _g.FireOverdrive(now, n) == Err.Ok) _r.OverdriveFires.Add(new[] { t, (long)n });
+        }
+
+        /// <summary>Records the catches paid since the last look (a catch is a big moment of the opening).</summary>
+        private void NoteCatches(long t)
+        {
+            if (!_g.HasCatchReports) return;
+            long basePerSecond = IncomeView.CreditsPerSecond(_g);
+            foreach (var c in _g.TakeCatchReports())
+            {
+                _verbData += c.Data;
+                _verbAlloyValue += c.Alloy * _g.MarketPrice(Res.Alloy);
+                _r.Catches.Add(new PacingCatch
+                {
+                    AtMs = t, Kind = c.Kind, Tier = c.Tier, FromCache = c.FromCache, Welcome = c.Welcome,
+                    Credits = c.Credits, Data = c.Data, Alloy = c.Alloy, TradeSeconds = c.TradeSeconds, BasePerSecond = basePerSecond,
+                });
+                if (_opening && t <= 2 * Hour) Moment(t, "catch", c.Kind + " tier " + c.Tier + (c.FromCache ? " (cache)" : ""));
+            }
+        }
 
         private bool DataWanted()
         {

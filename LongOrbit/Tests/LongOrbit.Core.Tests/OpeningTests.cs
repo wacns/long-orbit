@@ -78,7 +78,7 @@ namespace LongOrbit.Core.Tests
         {
             var g = Game.NewGame(GameConfig.CreateDefault(), 1, T0);
             Func<GameState, bool> migrate = SaveMigration.Migrate;
-            Assert.Equal(2, SaveMigration.CurrentVersion);
+            Assert.Equal(3, SaveMigration.CurrentVersion);   // 3 since v0.30.0 (Transients and Overdrive)
             Assert.Equal(0, Game.BuyMax);
             Func<int, int, int, Game.BuyQuote> quoteFacility = g.QuoteFacilityUpgrade;
             Func<int, int, int, long, Err> upgradeLevels = g.UpgradeLevels;
@@ -110,7 +110,7 @@ namespace LongOrbit.Core.Tests
             Assert.Equal(30, delay);
             Assert.Equal(2000, permille);
             Assert.Equal(170, c.GrowthAfterFirstBreakpointPermille);   // the v0.29.0 tuning (BALANCE.md)
-            Assert.Equal(14, c.RulesVersion);
+            Assert.True(c.RulesVersion >= 14, "rules version " + c.RulesVersion);   // 14 in v0.29.0; later releases raise it
             Assert.True(pending);
             Assert.Equal(0, at + autopilotAt + queued);
             Assert.NotNull(migrate); Assert.NotNull(quoteFacility); Assert.NotNull(upgradeLevels); Assert.NotNull(quoteHauler);
@@ -192,7 +192,7 @@ namespace LongOrbit.Core.Tests
         {
             long now, extractorEnd; Colony colony;
             var g = V029.ToPowerUp(null, out now, out colony, out extractorEnd);
-            Assert.Equal(2, g.State.SaveVersion);
+            Assert.Equal(SaveMigration.CurrentVersion, g.State.SaveVersion);
             Assert.True(g.State.LaunchPending);
             Assert.Null(g.LaunchableHauler());   // no finished Extractor yet
             Assert.Equal(0, g.AutopilotAtMs);
