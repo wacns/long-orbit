@@ -82,6 +82,8 @@ namespace LongOrbit.Client
         public SettleReport OfflineReport;
 
         private const string SaveFile = "longorbit_save_v1.json";
+        /// <summary>The game a loaded save code replaced (v0.32.0), beside the save; never rotated.</summary>
+        private const string BeforeCodeFile = "longorbit_save_v1.before-code.json";
         /// <summary>The save file's name before v0.23.0, when the game was still called by its working title.</summary>
         private const string LegacySaveFile = "frontier_save_v1.json";
         private float _settleTimer, _saveTimer;
@@ -197,6 +199,9 @@ namespace LongOrbit.Client
                 // there, never in PlayerPrefs) and never vibrates.
                 Settings.MemoryOnly = true;
                 Haptics.Muted = true;
+                // v0.32.0: About shows the developer details (the startup timings) in every scripted
+                // run, in memory only (MemoryOnly), so a player's own choice on this machine is untouched.
+                Settings.Developer = true;
                 // Scripted checks with no display draw the UI off-screen; set that up before any UI
                 // exists. The loading screen is the first UI now, so this comes before it.
                 SmokeRunner.EnableHeadlessHudIfNoDisplay(Document.panelSettings);
@@ -517,20 +522,32 @@ namespace LongOrbit.Client
 
         /// <summary>
         /// Test hook (v0.30.0, the scripted run's migrated-save step): takes over a game read from a
-        /// save the way a launch from that save does: sets Game, goes back to the home system's
-        /// overview on the Map tab, rebuilds the world, settles the time away (the welcome-back
-        /// summary when it was a minute or more) and bumps StructureVersion. Touches no file.
+        /// save the way a launch from that save does (<see cref="Adopt"/>, which a loaded save code
+        /// uses too). Its Save writes nothing in the full scripted run, the only run that calls this.
         /// </summary>
         public void AdoptForCheck(Game loaded)
+        {
+            Adopt(loaded);
+        }
+
+        /// <summary>
+        /// Takes over a game read from a save the way a launch from that save does: sets Game, goes
+        /// back to the home system's overview on the Map tab with nothing selected (as StartNewGame),
+        /// rebuilds the world, settles the time away (the welcome-back summary when it was a minute
+        /// or more), bumps StructureVersion and saves (nothing is written in the full scripted run).
+        /// </summary>
+        private void Adopt(Game loaded)
         {
             if (loaded == null) return;
             Game = loaded;
             ViewSystem = 0; SelectedBody = -1; FocusedBody = -1; SelectedSlot = -1; StationSelected = false; SelectedAnomaly = -1; Tab = Tab.Map;
             GalaxyOpen = false; SelectedStar = -1;
             OfflineReport = null;
+            _savedRevision = -1;
             if (World != null) World.Rebuild();
             SettleAfterAbsence();
             StructureVersion++;
+            Save();
         }
 
         public void Save()
@@ -623,26 +640,95 @@ namespace LongOrbit.Client
 
         /// <summary>
         /// Reads a save code without loading it, for the confirm: the summary of the game now and of
-        /// the game in the code. False with the string table key of the reason when it cannot be
-        /// loaded. Built by v0.32.0 Part B; until then every code is refused (Corrupt).
+        /// the game in the code (before its time away is settled). False with the string table key of
+        /// the reason when it cannot be loaded (<paramref name="fromCode"/> is then all zero). Changes nothing.
         /// </summary>
         public bool PreviewSaveCode(string code, out SaveSummary now, out SaveSummary fromCode, out string errorKey)
         {
             now = SaveCode.Summarize(Game);
             fromCode = new SaveSummary();
-            errorKey = SaveCode.ErrorKey(SaveCodeError.Corrupt);
-            return false;
+            var loaded = ReadSaveCode(code, out errorKey);
+            if (loaded == null) return false;
+            fromCode = SaveCode.Summarize(loaded);
+            return true;
         }
 
         /// <summary>
-        /// Replaces the game with the one in a save code, the way a launch from a save does (the
-        /// current game is saved first, so it becomes the backup). False with the string table key
-        /// of the reason when it cannot. Built by v0.32.0 Part B; until then every code is refused (Corrupt).
+        /// Replaces the game with the one in a save code, the way a launch from a save does. The code
+        /// is read again here (the same path as <see cref="PreviewSaveCode"/>) and nothing changes
+        /// unless it reads. Then: <see cref="ImportedFingerprint"/> of the state as read (before its
+        /// time away is settled); the current game is saved (so the next save turns it into the
+        /// backup, .bak) and kept apart as well (<see cref="KeepGameBeforeCode"/>), since .bak turns
+        /// over with every later save; then the loaded game is adopted (<see cref="Adopt"/>: view
+        /// reset, world rebuilt, time away settled with its welcome-back summary, saved). The full
+        /// scripted run writes no file at any step. False with the string table key of the reason
+        /// when the code cannot be loaded.
         /// </summary>
         public bool LoadSaveCode(string code, out string errorKey)
         {
-            errorKey = SaveCode.ErrorKey(SaveCodeError.Corrupt);
-            return false;
+            var loaded = ReadSaveCode(code, out errorKey);
+            if (loaded == null) return false;
+            ImportedFingerprint = StateFingerprint.Of(loaded.State);
+            Save();
+            KeepGameBeforeCode();
+            Adopt(loaded);
+            Debug.Log("[LongOrbit] save code loaded (save version " + loaded.State.SaveVersion + ")");
+            return true;
+        }
+
+        /// <summary>
+        /// The one path from a save code to a game, shared by the preview and the load, and the same
+        /// route as a save file (TryLoad): SaveCode.TryDecode, JsonUtility, SaveCode.CheckState (a
+        /// newer version is named as such), then Game.FromState with the default config (which
+        /// migrates an older save). Null with the string table key of the reason when any step fails.
+        /// Never throws and changes nothing.
+        /// </summary>
+        private static Game ReadSaveCode(string code, out string errorKey)
+        {
+            string json;
+            SaveCodeError error;
+            if (!SaveCode.TryDecode(code, out json, out error))
+            {
+                errorKey = SaveCode.ErrorKey(error);
+                return null;
+            }
+            GameState state;
+            try { state = JsonUtility.FromJson<GameState>(json); }
+            catch (Exception e)
+            {
+                Debug.LogWarning("[LongOrbit] save code: the game in it could not be read: " + e.Message);
+                errorKey = SaveCode.ErrorKey(SaveCodeError.Corrupt);
+                return null;
+            }
+            error = SaveCode.CheckState(state);
+            if (error != SaveCodeError.None)
+            {
+                errorKey = SaveCode.ErrorKey(error);
+                return null;
+            }
+            Game loaded = null;
+            try { loaded = Game.FromState(GameConfig.CreateDefault(), state); }
+            catch (Exception e) { Debug.LogWarning("[LongOrbit] save code: the game in it could not be loaded: " + e.Message); }
+            if (loaded == null)
+            {
+                errorKey = SaveCode.ErrorKey(SaveCodeError.Unreadable);
+                return null;
+            }
+            errorKey = null;
+            return loaded;
+        }
+
+        /// <summary>
+        /// The game a save code replaces, kept beside the save as <see cref="BeforeCodeFile"/> (one
+        /// file, the latest replaced game) and never turned over by later saves, so the confirm's
+        /// "kept as a backup on this phone" stays true after the next save rotates .bak. Not in the
+        /// full scripted run (which writes no file); a failure is logged and the load goes on.
+        /// </summary>
+        private void KeepGameBeforeCode()
+        {
+            if (Smoke == SmokePhase.Full || Game == null) return;
+            try { File.WriteAllText(Path.Combine(_saveDir ?? Application.persistentDataPath, BeforeCodeFile), JsonUtility.ToJson(Game.State)); }
+            catch (Exception e) { Debug.LogWarning("[LongOrbit] could not keep the game a save code replaces: " + e.Message); }
         }
 
         /// <summary>Unscaled time of the last touch, click or scroll (or NoteInteraction).</summary>
@@ -650,6 +736,41 @@ namespace LongOrbit.Client
 
         /// <summary>Counts as a touch for Smooth: the frame rate stays up for 2 s from now.</summary>
         public void NoteInteraction() { _lastInputTime = Time.unscaledTime; }
+
+        /// <summary>
+        /// Smooth (v0.32.0), each frame once the game runs: a press of any pointer, a touch in
+        /// progress or a mouse scroll counts as input (read from the Input System, so the HUD is not
+        /// involved), then the frame rate is <see cref="TargetFrameRate"/> for this moment, assigned
+        /// only when it changes. ApplyQuality still sets the base rate when the settings change, and
+        /// with Smooth off (and on every desktop) this asks for exactly that rate, so it never
+        /// changes anything there. Both quality levels have vSyncCount 0 (ProjectSettings
+        /// QualitySettings.asset), so targetFrameRate is what paces the desktop too.
+        /// </summary>
+        private void UpdateFrameRate()
+        {
+            if (InputThisFrame()) _lastInputTime = Time.unscaledTime;
+            int want = TargetFrameRate(Application.isMobilePlatform, Settings.Quality == GraphicsQuality.Low, Settings.Smooth, Settings.CalmMode, SecondsSinceInput);
+            if (Application.targetFrameRate == want) return;
+            Application.targetFrameRate = want;
+            // The frame that straddles the change is not a fair frame time for the auto-Low check.
+            _qualityWatchSkipFrame = true;
+        }
+
+        /// <summary>True while a pointer is pressed, a touch is in progress or the mouse wheel turns. No allocation.</summary>
+        private static bool InputThisFrame()
+        {
+            var pointer = UnityEngine.InputSystem.Pointer.current;
+            if (pointer != null && pointer.press.isPressed) return true;
+            var touchscreen = UnityEngine.InputSystem.Touchscreen.current;
+            if (touchscreen != null)
+            {
+                var touches = touchscreen.touches;
+                for (int i = 0; i < touches.Count; i++)
+                    if (touches[i].isInProgress) return true;
+            }
+            var mouse = UnityEngine.InputSystem.Mouse.current;
+            return mouse != null && mouse.scroll.ReadValue() != Vector2.zero;
+        }
 
         /// <summary>Seconds since the last touch, click or scroll (infinity before the first).</summary>
         public float SecondsSinceInput { get { return Time.unscaledTime - _lastInputTime; } }
@@ -678,6 +799,7 @@ namespace LongOrbit.Client
             if (Loading != null && !Loading.Removed) Loading.Tick(Time.unscaledDeltaTime);
             if (!_started) return;
             UpdatePostExposure();
+            UpdateFrameRate();
             UpdateQualityWatch();
             UpdateQualityTierNote();
             _settleTimer += Time.unscaledDeltaTime;
@@ -749,6 +871,8 @@ namespace LongOrbit.Client
         public const float QualityWatchDelaySeconds = 2f;
         /// <summary>Frames timed for the fallback's median.</summary>
         public const int QualityWatchFrames = 120;
+        /// <summary>Frames are timed only while the frame rate target is at least this (v0.32.0: not during Smooth's 20 fps Calm idle).</summary>
+        public const int QualityWatchMinFps = 30;
         private readonly float[] _qualityWatchSamples = new float[QualityWatchFrames];
         private int _qualityWatchCount;
         private float _qualityWatchWait;
@@ -782,6 +906,13 @@ namespace LongOrbit.Client
                 return;
             }
             if (_unfocused) { _qualityWatchSkipFrame = true; return; }
+            // v0.32.0 Smooth: the frame rate now drops on purpose when the screen is idle (20 fps in
+            // Calm mode, whose 50 ms frames would pass the 40 ms line). Frames are timed only while
+            // the target is at least QualityWatchMinFps (30, whose 33 ms frames stay under the line,
+            // as every version before measured), and the frame after a change of target is skipped
+            // (UpdateFrameRate). The line itself (Settings.AutoLowMedianSeconds) is unchanged.
+            int target = Application.targetFrameRate;
+            if (target > 0 && target < QualityWatchMinFps) { _qualityWatchSkipFrame = true; return; }
             if (_qualityWatchSkipFrame) { _qualityWatchSkipFrame = false; return; }
             float dt = Time.unscaledDeltaTime;
             if (_qualityWatchWait < QualityWatchDelaySeconds)
