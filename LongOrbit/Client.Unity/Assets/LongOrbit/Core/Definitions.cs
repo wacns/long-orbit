@@ -212,7 +212,9 @@ namespace LongOrbit.Core
         //     and several levels bought at once (docs/BALANCE.md).
         // 15: Transients and Overdrive (v0.30.0): things drifting through the home system to catch,
         //     Drift Caches, Overdrive and the Trade Window, and the catch milestones (docs/BALANCE.md).
-        public int RulesVersion = 15;
+        // 16: the verbs switched on (v0.30.1): Transients and Overdrive on by default, Derelicts pay 36 s
+        //     of alloy deliveries (was 90), Orbital Platforms takes 340 s (was 900) (docs/BALANCE.md).
+        public int RulesVersion = 16;
         public int GenVersion = 1;
 
         public long StartCredits = 400;
@@ -544,7 +546,11 @@ namespace LongOrbit.Core
         public int TutorialCometTier = 2;             // the first catch ever: a Rich find
         public int CometIncomeSeconds = 60;    public long CometFloorCredits = 30;    // per tier-1 comet
         public int PulsarLabSeconds = 150;     public long PulsarFloorData = 15;
-        public int DerelictAlloySeconds = 90;  public long DerelictFloorAlloy = 10;
+        // v0.30.1: Derelict 90 -> 36 s. The design (2.9) budgeted Derelict alloy at about 40% of income,
+        // but MeasureRates values every alloy delivery to the station, which in the opening is about all
+        // of the income: 90 s of it paid like 90 s of income (a Motherlode about 15 minutes, more than a
+        // Golden Derelict). 90 x 0.4 = 36 is the value the budget assumed (docs/BALANCE.md, v0.30.1).
+        public int DerelictAlloySeconds = 36;  public long DerelictFloorAlloy = 10;
         public int GoldenFirstCatch = 8;              // the 8th catch is a Golden Derelict
         public int GoldenEveryCatches = 40;           // then every 40th catch
         public int GoldenIncomeSeconds = 600;  public long GoldenFloorCredits = 500;
@@ -575,17 +581,15 @@ namespace LongOrbit.Core
         {
             var c = new GameConfig();
 
-            // v0.30.0 (rules version 15, docs/BALANCE.md "Transients and Overdrive"): the rules of both
-            // verbs are complete, but they ship switched off, because three bands fail with them on.
-            // The per-seed Active/Idle edge of the first hour (band 2) fails at every value tried of the
-            // listed retune levers that keeps the other bands; DerelictAlloySeconds 36 passes it, but it
-            // is not a listed lever (owner decision). The opening's longest gap without catches (band 4)
-            // goes above 6 minutes for players who have the verbs (Idle 11.5 on one seed). "The month
-            // moves little" (band 8) fails on seeds where a 1% or 5% change in the starting credits moves
-            // nothing, so those are verb effects, not noise. The design's rule for that case is to ship
-            // the verbs off. Turning both to true is the whole switch.
-            c.OverdriveEnabled = false;
-            c.TransientsEnabled = false;
+            // v0.30.1 (rules version 16, docs/BALANCE.md "The verbs switched on, v0.30.1"): both verbs are
+            // on. v0.30.0 shipped them off because three bands failed; the causes and fixes were: the
+            // Derelict paid about 2.5 times its budget (DerelictAlloySeconds 90 -> 36, below), the
+            // opening had a research silence in minutes 48-63 that a faster player reached inside the
+            // first hour (Orbital Platforms 900 -> 340 s, below), and the month band asked single days
+            // of single seeds for what only the mean over many seeds can show (VerbBandTests,
+            // TheMonthMovesLittle). False turns a verb off for good (the v0.29 rules, PacingReport).
+            c.OverdriveEnabled = true;
+            c.TransientsEnabled = true;
 
             // v0.29.0 (rules version 14, docs/BALANCE.md): the breakpoints at levels 5 and 10 carry
             // most of the growth (output growth per level halved, 350-500 -> 160-250 permille, and
@@ -678,8 +682,14 @@ namespace LongOrbit.Core
             c.Research.Add(new ResearchDef { Id = 18, Branch = D, Name = "Trade Exchange", Blurb = "Ore and alloy sell for 20% more at the station.", CostData = 120, CostAlloy = 30, Seconds = 300, Prereqs = new[] { 5 }, Effect = EffectKind.MarketPermille, Value = 200 });
             c.Research.Add(new ResearchDef { Id = 19, Branch = D, Name = "Long Watch", Blurb = "Colonies keep producing for 36 hours while you are away.", CostData = 1500, CostAlloy = 600, Seconds = 5400, Prereqs = new[] { 7 }, Effect = EffectKind.AccrualHours, Value = 36 });
             c.Research.Add(new ResearchDef { Id = 20, Branch = D, Name = "Colonial Charter", Blurb = "Lets you run a seventh colony.", CostData = 500, CostAlloy = 180, Seconds = 3600, Prereqs = new[] { 8, 18 }, Effect = EffectKind.ColonySlots, Value = 1 });
-            // Added in v0.12.0: gas giants become settleable.
-            c.Research.Add(new ResearchDef { Id = ResearchOrbitalPlatforms, Branch = D, Name = "Orbital Platforms", Blurb = "Lets you settle gas giants with platforms in orbit. Gas Harvesters there sell atmospheric gases for credits, and generators run 50% stronger.", CostData = 300, CostAlloy = 120, Seconds = 900, Prereqs = new[] { 5, 14 }, Effect = EffectKind.OrbitalPlatforms, Value = 0 });
+            // Added in v0.12.0: gas giants become settleable. v0.30.1: 900 -> 340 s. It is the opening's
+            // research after Lane Plotting (done near minute 48), and its 15 minutes were the opening's
+            // longest stretch with no research and nothing else that does not wait for credits: the
+            // pacing player that leaves the verbs alone had a longest gap over 6 minutes in the first hour
+            // on 27 of 100 seeds, and a player with the verbs, a little faster, reached it inside the hour
+            // (docs/BALANCE.md, v0.30.1). 340 is the longest that closes it on the band seeds and the
+            // shortest that keeps the income multiple at minute 60 inside its band (TargetCurveTests).
+            c.Research.Add(new ResearchDef { Id = ResearchOrbitalPlatforms, Branch = D, Name = "Orbital Platforms", Blurb = "Lets you settle gas giants with platforms in orbit. Gas Harvesters there sell atmospheric gases for credits, and generators run 50% stronger.", CostData = 300, CostAlloy = 120, Seconds = 340, Prereqs = new[] { 5, 14 }, Effect = EffectKind.OrbitalPlatforms, Value = 0 });
             // Added in v0.19.0: research vessels study the anomalies scouts find beyond the home system.
             c.Research.Add(new ResearchDef { Id = ResearchAnomalyScience, Branch = D, Name = "Anomaly Science", Blurb = "Lets you commission research vessels to analyse the anomalies your scouts find in other star systems.", CostData = 150, CostAlloy = 40, Seconds = 900, Prereqs = new[] { ResearchJumpDrive, 8 }, Effect = EffectKind.ResearchVessels, Value = 0 });
 

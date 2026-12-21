@@ -109,7 +109,7 @@ namespace LongOrbit.Core.Tests
             Assert.Equal(EffectKind.OrbitalPlatforms, def.Effect);
             Assert.Equal(300, def.CostData);
             Assert.Equal(120, def.CostAlloy);
-            Assert.Equal(900, def.Seconds);   // 15 minutes since v0.29.0 (was 30): it ends in the first hour
+            Assert.Equal(340, def.Seconds);   // 30 minutes until v0.29.0, then 15; under 6 since v0.30.1 (docs/BALANCE.md)
             Assert.Equal(new[] { 5, 14 }, def.Prereqs);
             Assert.Null(c.ValidateResearch());
             Assert.Contains(def, c.ResearchInBranch(ResearchBranch.Development));

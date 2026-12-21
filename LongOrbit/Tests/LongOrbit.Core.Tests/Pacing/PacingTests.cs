@@ -20,11 +20,13 @@ namespace LongOrbit.Core.Tests.Pacing
         public sealed class Runs
         {
             public PacingResult Engaged, EngagedOther, Casual, Daily;
+            /// <summary>The rules the runs played (null: the default rules), for a band that plays more runs.</summary>
+            public Func<GameConfig> Config;
 
             /// <summary>Plays the four runs (in parallel; each is deterministic) with a config, or the default rules.</summary>
             public static Runs For(Func<GameConfig> config)
             {
-                var r = new Runs();
+                var r = new Runs { Config = config };
                 System.Threading.Tasks.Parallel.Invoke(
                     () => r.Engaged = PacingSim.Run(2026, Days, PlayerProfile.Engaged, config != null ? config() : null),
                     () => r.EngagedOther = PacingSim.Run(99, Days, PlayerProfile.Engaged, config != null ? config() : null),
@@ -195,6 +197,27 @@ namespace LongOrbit.Core.Tests.Pacing
             return most;
         }
 
+        /// <summary>
+        /// The worst day from <paramref name="fromDay"/> on of credits banked over what is allowed: 50M,
+        /// or 1.2 times the price of the megaproject stage the player starts or queues next
+        /// (PacingDay.NextMegaCredits) when that is more, so at most a visit's income on top of the
+        /// stage it is saving for. Above 0 when some day banked more; that day in <paramref name="worst"/>.
+        /// </summary>
+        private static long BankedOverTheLimit(PacingResult r, int fromDay, out string worst)
+        {
+            long most = long.MinValue;
+            worst = "";
+            for (int d = fromDay; d < r.DayStats.Count; d++)
+            {
+                long limit = Math.Max(50L * 1_000_000, r.DayStats[d].NextMegaCredits * 6 / 5) * Units.Credits;
+                long over = r.DayStats[d].Credits - limit;
+                if (over <= most) continue;
+                most = over;
+                worst = "day " + d + ": " + PacingResult.Short(r.DayStats[d].Credits) + " banked, next stage " + PacingResult.Short(r.DayStats[d].NextMegaCredits * Units.Credits);
+            }
+            return most;
+        }
+
         [Fact]
         public void MegaprojectsAreTheLateGameCreditSink() { Megaprojects(Default.Value); }
 
@@ -208,10 +231,30 @@ namespace LongOrbit.Core.Tests.Pacing
                 // (docs/BALANCE.md).
                 Assert.InRange(r.FirstHours("mega", 1), 12, 12 * 24);
                 // At least one whole project and ten stages in the month (two to three and 13-19).
+                // v0.30.1: the ten stages are the median of this run and four redraws of its session
+                // times (PacingNoise.SessionSalt 1-4), the same rules. With the v0.30.0 rules seed 2026
+                // builds 14 stages, but 9 when the player is given one minute of income at hour 30 or
+                // hour 100, and 10 on two of eight redraws: a single run's count moves by more than the
+                // band's margin with no rule changed, so one run cannot tell a rules change from the
+                // simulated player's path (docs/BALANCE.md, v0.30.1).
                 Assert.True(r.DayStats[Days - 1].MegaComplete >= 1, Why(r));
-                Assert.True(r.DayStats[Days - 1].MegaStages >= 10, Why(r) + ", stages by day 30: " + r.DayStats[Days - 1].MegaStages);
+                var stages = new int[5];
+                stages[0] = r.DayStats[Days - 1].MegaStages;
+                System.Threading.Tasks.Parallel.For(1, 5, k =>
+                    stages[k] = PacingSim.Run(r.Seed, Days, r.Profile, x.Config != null ? x.Config() : null, false, PacingBot.Current, VerbPlay.None,
+                                              new PacingNoise { SessionSalt = k }).DayStats[Days - 1].MegaStages);
+                var sorted = (int[])stages.Clone();
+                Array.Sort(sorted);
+                Assert.True(sorted[2] >= 10, Why(r) + ", stages by day 30 (this run, then four session redraws): " + string.Join(" ", stages));
                 // Credits no longer pile up: an engaged player banked 50-110M from week two in v0.15.0.
-                Assert.True(MostBanked(r, 10) <= 50L * 1_000_000 * Units.Credits, Why(r) + ", most banked after day 10: " + PacingResult.Short(MostBanked(r, 10)));
+                // v0.30.1: at most 50M, or the next stage's price and a visit's income (1.2 times) when
+                // that is more. The fixed 50M was set when stages cost half as much (v0.16.0); since
+                // v0.29.0 a stage costs 8M to 52M, plus 25% for every project already complete, so the
+                // fifth stage of a later project costs 65-91M and saving for it banks more than 50M.
+                // With the v0.30.0 rules seed 99 banked 34-60M across eight redraws of its session times,
+                // every peak at or just above the stage being saved for (docs/BALANCE.md, v0.30.1).
+                string worst;
+                Assert.True(BankedOverTheLimit(r, 10, out worst) <= 0, Why(r) + ", most banked after day 10: " + PacingResult.Short(MostBanked(r, 10)) + "; the worst day against the limit: " + worst);
             }
             // Casual players build most of them (4-6 projects); daily players queue a day's worth (v0.24.0).
             Assert.True(x.Casual.DayStats[Days - 1].MegaComplete >= 3, Why(x.Casual));
