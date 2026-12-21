@@ -18,10 +18,17 @@ as before (it never relied on the default).
 Checks changed on purpose:
 - RunVerbs' closing check also requires both verbs switched off again in the live game's rules
   ("the verbs are switched off again ...").
-- Expected unchanged: every pinned shot. The Empire card, the Calm mode note and the haptics note read
-  the rules' switches, so in a scripted run they still show the v0.29 versions; a player now sees the
-  catch milestones 41-44 and the notes that name Transients and Overdrive.
-- Orbital Platforms takes 340 s (was 900). RunOrbital grants the research, so no scripted check waits on it.
+- The Empire card, the Calm mode note and the haptics note read the rules' switches, so in a scripted
+  run they still show the v0.29 versions; a player now sees the catch milestones 41-44 and the notes
+  that name Transients and Overdrive. Their shots are expected unchanged.
+- Expected to change: a shot of the Research tab that shows the Orbital Platforms card before it is
+  done (16_research, and the Research tab in the UI and larger-text shots, if the card is in frame) shows
+  its time chip at 5m 40s instead of 15m. RunOrbital grants the research, so no check waits on it.
+- May change inside RunVerbs: a Derelict, or a Derelict's Drift Cache, pays 36 s of alloy deliveries
+  (was 90), so the alloy amounts on the chip, the payout pop and the welcome-back line are smaller where
+  one appears (shots 36_transient_live, 36a_catch_flight, 36b_catch_pop, 37b_drift_caches). The payout
+  checks read the amount fixed at the catch, so they are unchanged.
+- Not yet run in Unity for v0.30.1: these expectations come from the code, not from a scripted run.
 
 Rules tests (LongOrbit.Core.Tests):
 - OverdriveTests: TheVerbsShipSwitchedOff became TheVerbsShipSwitchedOn (the default unlocks both; the

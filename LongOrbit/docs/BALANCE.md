@@ -82,9 +82,10 @@ measured again here. Every number below is the final rules (rules version 16) un
 
 - `GameConfig.CreateDefault`: `OverdriveEnabled = true`, `TransientsEnabled = true`.
 - `DerelictAlloySeconds` 36 (was 90).
-- Orbital Platforms (research 22) 340 s (was 900). 340 is a narrow choice: it is the longest value that
-  keeps the band seeds' longest gap at 6 minutes or less (350 s: Active 6.05 on seed 2026) and the
-  shortest that keeps the income multiple at minute 60 inside 70-140 (330 s: seed 99 at 140.2). Any
+- Orbital Platforms (research 22) 340 s (was 900). 340 is a narrow choice: of the values tried (300,
+  330, 340, 350, 360 s) it is the longest that keeps the band seeds' longest gap at 6 minutes or less
+  (350 s: Active 6.05 on seed 2026) and the shortest that keeps the income multiple at minute 60 inside
+  70-140 (330 s: seed 99 at 140.2). Any
   later change to the opening may move either; the 100-seed numbers below say how much room there is.
 - Saves: no new field and no migration. A v0.30.0 save (save version 3, rules 15, the verbs off) gets
   both verbs on load if it has earned them, anchored at its last settlement, and the time away banks

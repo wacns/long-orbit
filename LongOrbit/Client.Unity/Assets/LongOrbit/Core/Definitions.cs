@@ -687,8 +687,9 @@ namespace LongOrbit.Core
             // longest stretch with no research and nothing else that does not wait for credits: the
             // pacing player that leaves the verbs alone had a longest gap over 6 minutes in the first hour
             // on 27 of 100 seeds, and a player with the verbs, a little faster, reached it inside the hour
-            // (docs/BALANCE.md, v0.30.1). 340 is the longest that closes it on the band seeds and the
-            // shortest that keeps the income multiple at minute 60 inside its band (TargetCurveTests).
+            // (docs/BALANCE.md, v0.30.1). Of the values tried (300, 330, 340, 350, 360), 340 is the
+            // longest that closes it on the band seeds and the shortest that keeps the income multiple
+            // at minute 60 inside its band (TargetCurveTests).
             c.Research.Add(new ResearchDef { Id = ResearchOrbitalPlatforms, Branch = D, Name = "Orbital Platforms", Blurb = "Lets you settle gas giants with platforms in orbit. Gas Harvesters there sell atmospheric gases for credits, and generators run 50% stronger.", CostData = 300, CostAlloy = 120, Seconds = 340, Prereqs = new[] { 5, 14 }, Effect = EffectKind.OrbitalPlatforms, Value = 0 });
             // Added in v0.19.0: research vessels study the anomalies scouts find beyond the home system.
             c.Research.Add(new ResearchDef { Id = ResearchAnomalyScience, Branch = D, Name = "Anomaly Science", Blurb = "Lets you commission research vessels to analyse the anomalies your scouts find in other star systems.", CostData = 150, CostAlloy = 40, Seconds = 900, Prereqs = new[] { ResearchJumpDrive, 8 }, Effect = EffectKind.ResearchVessels, Value = 0 });
