@@ -139,7 +139,8 @@ namespace LongOrbit.Client
             _revealBaseline = true;
             _revealGame = _app.Game;
             // The note on the v0.29.0 levels for an older save: on load as well, never in the scripted checks unless asked.
-            if (_app.Game.RulesNoteDue && (!_app.SmokeMode || RevealsInSmoke)) QueueReveal(RevealRules);
+            // v0.31.0: not while a Refit waits for its card, which carries the note (Hud.Refit).
+            if (_app.Game.RulesNoteDue && _app.PendingRefit == null && (!_app.SmokeMode || RevealsInSmoke)) QueueReveal(RevealRules);
 
             // The Command tab gains or loses its Megaprojects card.
             if (mega != _megaShownBuilt && _app.Tab == Tab.Command) _app.StructureVersion++;
@@ -186,7 +187,7 @@ namespace LongOrbit.Client
             int kind = _revealQueue[0];
             _revealQueue.RemoveAt(0);
             // A rule that turned false again meanwhile (Start over) has nothing to show.
-            if (!(kind == RevealResearch ? ResearchTabShown() : kind == RevealMega ? MegaCardShown() : _app.Game.RulesNoteDue)) return;
+            if (!(kind == RevealResearch ? ResearchTabShown() : kind == RevealMega ? MegaCardShown() : _app.Game.RulesNoteDue && _app.PendingRefit == null)) return;
             _revealShowing = kind;
             _app.StructureVersion++;
         }
