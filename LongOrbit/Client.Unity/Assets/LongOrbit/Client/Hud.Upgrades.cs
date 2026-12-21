@@ -117,7 +117,7 @@ namespace LongOrbit.Client
             return count > _upgradeBadgeSeen ? count : 0;
         }
 
-        /// <summary>The ladder line of a facility card ("2 levels to TWIN DRILLS x2", "Top of the ladder"); null without a ladder.</summary>
+        /// <summary>The ladder line of a facility card ("2 levels to TWIN DRILLS: x2 ore, x2 ore cargo", "Building TWIN DRILLS", "Top of the ladder"); null without a ladder.</summary>
         public string FacilityLadderText(int colonyId, int slot)
         {
             Ladder l;

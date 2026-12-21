@@ -1101,6 +1101,9 @@
 .ladder-pip-on { background-color: rgb(255, 214, 107); }
 .ladder-count { font-size: 22px; color: rgb(255, 214, 107); margin: 0 12px 0 0; padding: 0; }
 .ladder-text { font-size: 22px; color: rgb(255, 226, 150); white-space: normal; margin: 0; padding: 0; flex-shrink: 1; }
+/* What every level to the breakpoint costs, after the ladder line on the cards ("for 380 cr"). */
+.ladder-cost { margin: 0 0 0 10px; color: rgb(255, 214, 107); }
+.upgrades-order { margin: 2px 0 6px 0; }
 
 /* High contrast: solid borders, brighter gold, white text; the dimmed rows stay readable. */
 .root.hc .res-val-flow { color: rgb(255, 255, 255); }

@@ -336,8 +336,9 @@ namespace LongOrbit.Client
         /// thump of 150 ms whose pitch drops by a quarter: a faint 60 Hz sub and its 120 and 180 Hz
         /// partials, which a phone speaker (that plays little below 200-300 Hz) can carry, so the
         /// weight is heard there too. Normalised like every sound; about 0.95 s. Distinct from the
-        /// Reward arpeggio: two notes and weight, a power-up rather than a prize, and as long and
-        /// as loud as it (AudioDirector gain 0.8), so it never reads as the lesser event.
+        /// Reward arpeggio (1.2 s): two notes and weight, a power-up rather than a prize, played at
+        /// a higher gain (AudioDirector 0.95 against 0.7) so that through a phone speaker it carries
+        /// at least the reward's energy and never reads as the lesser event.
         /// </summary>
         public static float[] Breakpoint()
         {

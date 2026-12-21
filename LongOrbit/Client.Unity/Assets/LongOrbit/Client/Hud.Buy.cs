@@ -309,11 +309,9 @@ namespace LongOrbit.Client
                 return;
             }
             _app.StructureVersion++;
-            if (!HaulerBreakpointBanner(bp, haulerNumber))
-            {
-                AudioDirector.Fx(Sfx.Confirm);
-                NoteActionSound();
-            }
+            // The Next strip must not add its own sound for a goal this reached: the banner's (or the confirm) is it.
+            NoteActionSound();
+            if (!HaulerBreakpointBanner(bp, haulerNumber)) AudioDirector.Fx(Sfx.Confirm);
         }
 
         /// <summary>The cargo bonus a hauler's route gets from the breakpoints at its pick-up, at any hauler level; nothing without a bonus.</summary>

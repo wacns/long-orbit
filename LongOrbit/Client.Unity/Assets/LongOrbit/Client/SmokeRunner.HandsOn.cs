@@ -292,6 +292,22 @@ namespace LongOrbit.Client
         private IEnumerator HandsOnUpgradesView(bool[] switched)
         {
             var hud = _app.Hud;
+            // Before the tab opens: the badge shows exactly the HUD's count, or is absent at 0. It is
+            // counted twice a second while income runs, so the two are compared over a short while.
+            if (_app.Tab != Tab.Colonies)
+            {
+                int badge = -1;
+                string badgeText = null;
+                bool same = false;
+                for (float until = Time.realtimeSinceStartup + 2f; !same && Time.realtimeSinceStartup < until; )
+                {
+                    yield return null;
+                    badge = hud.UpgradeBadgeCount;
+                    badgeText = hud.TextIn("tab-badge-colonies", null);
+                    same = badge > 0 ? badgeText == Math.Min(99, badge).ToString(CultureInfo.InvariantCulture) : !hud.Has("tab-badge-colonies");
+                }
+                Check(same, "the Colonies badge shows the upgrades that add income now (" + badge + ", badge \"" + badgeText + "\")");
+            }
             Check(hud.Click("tab-colonies"), "the Colonies tab opens for the Upgrades view");
             yield return Frames(2);
             Check(hud.Has("colonies-seg-list") && hud.Has("colonies-seg-upgrades"), "the Colonies tab has its Colonies and Upgrades segments");
