@@ -149,6 +149,25 @@ namespace LongOrbit.Client
             return false;
         }
 
+        /// <summary>How many toasts on screen start with this text. Used by the scripted smoke run.</summary>
+        public int ToastsShowing(string start)
+        {
+            if (string.IsNullOrEmpty(start)) return 0;
+            int n = 0;
+            foreach (var t in _toasts)
+            {
+                var label = t.Root.Q<Label>();
+                if (label != null && label.text != null && label.text.StartsWith(start, System.StringComparison.Ordinal)) n++;
+            }
+            return n;
+        }
+
+        /// <summary>Banners waiting for the slot (queued, or milestones about to join the one up). Used by the scripted smoke run.</summary>
+        public int BannersWaiting { get { return _bannerQueue.Count + _bannerPending.Count; } }
+
+        /// <summary>Banner elements in the banner slot now (one at most: the next shows only once the slot is empty). Used by the scripted smoke run.</summary>
+        public int BannersInSlot { get { return _bannerHost != null ? _bannerHost.childCount : 0; } }
+
         /// <summary>Milestones just reached, from the settlement report: one banner for all of them.</summary>
         public void MilestoneBanner(IList<int> milestoneIds)
         {

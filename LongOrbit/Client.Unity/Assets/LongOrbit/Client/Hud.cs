@@ -34,6 +34,13 @@ namespace LongOrbit.Client
         {
             public VisualElement Root;
             public float Until;
+            /// <summary>A keyed toast (Toast(message, key)) is updated in place by the next one with its key; null for a plain one.</summary>
+            public string Key;
+        }
+
+        private struct PendingToast
+        {
+            public string Message, Key;
         }
 
         private GameApp _app;
@@ -41,7 +48,7 @@ namespace LongOrbit.Client
         private readonly List<Action> _live = new List<Action>();
         private readonly Dictionary<string, LabelView> _labels = new Dictionary<string, LabelView>();
         private readonly List<ToastView> _toasts = new List<ToastView>();
-        private readonly List<string> _pendingToasts = new List<string>();
+        private readonly List<PendingToast> _pendingToasts = new List<PendingToast>();
         private readonly Dictionary<int, Vector2> _pointers = new Dictionary<int, Vector2>();
         private int _builtVersion = -1;
 
@@ -858,7 +865,19 @@ namespace LongOrbit.Client
 
         public void Toast(string message)
         {
-            _pendingToasts.Add(message);
+            Toast(message, null);
+        }
+
+        /// <summary>
+        /// A toast that says the latest state of one thing (<paramref name="key"/>, such as the
+        /// Overdrive burn): the toast with this key still on screen is rewritten in place and its time
+        /// starts again, and one still waiting is replaced, so the column never holds two of them.
+        /// A null key is a plain toast.
+        /// </summary>
+        public void Toast(string message, string key)
+        {
+            if (key != null) _pendingToasts.RemoveAll(p => p.Key == key);
+            _pendingToasts.Add(new PendingToast { Message = message, Key = key });
         }
 
         private void UpdateToasts()
@@ -866,9 +885,11 @@ namespace LongOrbit.Client
             // Messages wait while an overlay covers the HUD (the introduction hides the top area),
             // so a save-recovery message or a finished job is still seen once it closes.
             if (OverlayOpen) { ExpireToasts(); return; }
-            foreach (string message in _pendingToasts)
+            foreach (var pending in _pendingToasts)
             {
-                var t = new ToastView { Root = Add(_toastHost, "toast"), Until = Time.unscaledTime + 3.2f };
+                string message = pending.Message;
+                if (pending.Key != null && ReplaceToast(pending.Key, message)) continue;
+                var t = new ToastView { Root = Add(_toastHost, "toast"), Until = Time.unscaledTime + 3.2f, Key = pending.Key };
                 t.Root.pickingMode = PickingMode.Ignore;
                 HudSkin.Decorate(t.Root, SkinPart.Frame, new Color(0.37f, 0.94f, 0.90f, 0.55f));
                 Text(t.Root, message, null);
@@ -883,6 +904,28 @@ namespace LongOrbit.Client
             }
             _pendingToasts.Clear();
             ExpireToasts();
+        }
+
+        /// <summary>
+        /// Rewrites the keyed toast on screen with <paramref name="message"/> and starts its time
+        /// again (it keeps its place in the column; it is the last to go past the limit). False when
+        /// no toast with this key is showing.
+        /// </summary>
+        private bool ReplaceToast(string key, string message)
+        {
+            for (int i = 0; i < _toasts.Count; i++)
+            {
+                var t = _toasts[i];
+                if (t.Key != key) continue;
+                var label = t.Root.Q<Label>();
+                if (label == null) return false;
+                if (label.text != message) label.text = message;
+                t.Until = Time.unscaledTime + 3.2f;
+                _toasts.RemoveAt(i);
+                _toasts.Add(t);
+                return true;
+            }
+            return false;
         }
 
         private void ExpireToasts()

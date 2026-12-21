@@ -128,6 +128,12 @@ namespace LongOrbit.Client
         /// <summary>Coach marks shown since the app started.</summary>
         public int CoachesShownTotal { get { return _coachesTotal; } }
 
+        /// <summary>The coach mark on screen is drawn: open, placed and not waiting hidden off the guide's target.</summary>
+        public bool CoachDrawn { get { return CoachShown != null && _coach.style.visibility == Visibility.Visible; } }
+
+        /// <summary>The open coach mark waits hidden because its card would lie over what the guide points at.</summary>
+        public bool CoachHeldByGuide { get { return CoachShown != null && _coachHeldByGuide; } }
+
         // ------------------------------------------------------------------ sizes (panel units, 1080 reference)
 
         private const float ChipMinHeight = 112f, ChipMinWidth = 336f, ChipIconSize = 56f;
@@ -141,6 +147,8 @@ namespace LongOrbit.Client
         private const float CoachQuietSeconds = 3f;
         private const float SparkSeconds = 0.3f;
         private const float AutoFireRetrySeconds = 5f;
+        /// <summary>The key of the one Overdrive toast (Toast(message, key)).</summary>
+        private const string OverdriveToastKey = "overdrive";
 
         private static readonly Color OverdriveAmber = new Color32(255, 182, 64, 255);
         private static readonly Color RingEmpty = new Color(1f, 1f, 1f, 0.18f);
@@ -184,6 +192,7 @@ namespace LongOrbit.Client
         private int _coachesTotal;
         private long _coachBaseCatches, _coachBaseFires, _coachSlot;
         private Rect _coachPlaced = new Rect(float.NaN, float.NaN, 0f, 0f);
+        private bool _coachHeldByGuide;
 
         // ------------------------------------------------------------------ build (once, from Init)
 
@@ -779,8 +788,10 @@ namespace LongOrbit.Client
                 NoteActionSound();
             }
             else if (!_app.Run(G.FireOverdrive(Now, n), Sfx.Overdrive)) return false;
+            // One Overdrive toast at most: a fire during a burn rewrites it with the whole burn left
+            // (three fires in a row used to stack three toasts, 30s / 1m 30s / 30s).
             long left = Math.Max(0L, G.OverdriveEndsMs - G.State.LastSettledMs);
-            Toast(Strings.F("verb.overdrive.fired", Multiple(G.SaleBoostPermille()), Format.Duration(left)));
+            Toast(Strings.F("verb.overdrive.fired", Multiple(G.SaleBoostPermille()), Format.Duration(left)), OverdriveToastKey);
             return true;
         }
 
@@ -901,6 +912,8 @@ namespace LongOrbit.Client
         /// unlocked and it was not seen: "transients" on the chip (or the pill) of a live Transient,
         /// "overdrive" on the ring once the screen is quiet and the ring has been up 3 s. Transients
         /// go first. A coach stays open while its anchor is briefly hidden (an overlay, a Full sheet).
+        /// Its card never lies over the guide's target (the first session's guided button, world or
+        /// site): there it stays open but hidden until the guide or the view moves on (PlaceCoach).
         /// </summary>
         private void UpdateCoach(Game g, bool shown, bool overlay, float now)
         {
@@ -962,6 +975,7 @@ namespace LongOrbit.Client
             SetLabel(_coachText, text);
             _coachOk.text = Strings.T("verb.coach.ok");
             _coachPlaced = new Rect(float.NaN, float.NaN, 0f, 0f);
+            _coachHeldByGuide = false;
             _coach.style.visibility = Visibility.Hidden;   // until it has a size to be placed by
             if (!Still && !Settings.ReducedMotion) HudMotion.Enter(_coach);
         }
@@ -972,6 +986,7 @@ namespace LongOrbit.Client
             if (_coachId == null) return;
             if (seen) Settings.MarkIntroSeen(_coachId);
             _coachId = null;
+            _coachHeldByGuide = false;
             if (_coach != null) SetShown(_coach, false);
             SetLabel(_coachText, "");
             if (_coachOk != null) _coachOk.text = "";
@@ -1005,7 +1020,48 @@ namespace LongOrbit.Client
                 _coachArrow.style.rotate = new Rotate(below ? 180f : 0f);
                 _coachArrow.MarkDirtyRepaint();
             }
-            if (_coach.style.visibility != Visibility.Visible) _coach.style.visibility = Visibility.Visible;
+            // The card never lies over what the guide points at (a button, or the ring on a world or
+            // a site): there it waits hidden, still open, until the guide moves on or the view does.
+            // A hidden card takes no taps.
+            Vector2 at = _coachLayer.LocalToWorld(new Vector2(left, top));
+            _coachHeldByGuide = CoachOverGuide(new Rect(at.x, at.y, size.width, size.height));
+            var visibility = _coachHeldByGuide ? Visibility.Hidden : Visibility.Visible;
+            if (_coach.style.visibility != visibility) _coach.style.visibility = visibility;
+        }
+
+        /// <summary>Half the house touch target (88 units): the least area kept clear around a guided world.</summary>
+        private const float GuideTouchRadius = 44f;
+
+        /// <summary>
+        /// True when a coach card at <paramref name="card"/> (panel coordinates) would lie over the
+        /// guide's target: its highlighted button (the part of it inside a scrolling sheet's view), or
+        /// the guidance ring on a world, site or star.
+        /// </summary>
+        private bool CoachOverGuide(Rect card)
+        {
+            if (_guide == null || _guide.Kind == GuideKind.None) return false;
+            if (_guide.Kind == GuideKind.Button)
+            {
+                var b = _guideButton;
+                if (b == null || b.panel == null || !Displayed(b)) return false;
+                Rect r = b.worldBound;
+                if (float.IsNaN(r.width) || r.width < 1f || r.height < 1f) return false;
+                var scroll = b.GetFirstAncestorOfType<ScrollView>();
+                if (scroll != null && scroll.contentViewport != null)
+                {
+                    Rect view = scroll.contentViewport.worldBound;
+                    float x0 = Mathf.Max(r.xMin, view.xMin), y0 = Mathf.Max(r.yMin, view.yMin);
+                    float x1 = Mathf.Min(r.xMax, view.xMax), y1 = Mathf.Min(r.yMax, view.yMax);
+                    if (x1 <= x0 || y1 <= y0) return false;
+                    r = Rect.MinMaxRect(x0, y0, x1, y1);
+                }
+                return card.Overlaps(r);
+            }
+            Vector2 c;
+            float radius;
+            if (_app.World == null || !_app.World.GuideRingPanel(out c, out radius)) return false;
+            radius = Mathf.Max(radius, GuideTouchRadius);
+            return card.Overlaps(new Rect(c.x - radius, c.y - radius, radius * 2f, radius * 2f));
         }
 
         private static void DrawCoachArrow(MeshGenerationContext ctx)

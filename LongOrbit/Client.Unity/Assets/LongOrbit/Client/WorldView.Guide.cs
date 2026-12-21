@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.UIElements;
 
 namespace LongOrbit.Client
 {
@@ -20,6 +21,28 @@ namespace LongOrbit.Client
 
         /// <summary>True while the guidance ring is drawn.</summary>
         public bool GuideShown { get { return _guideRing != null && _guideRing.gameObject.activeSelf; } }
+
+        /// <summary>
+        /// Where the guidance ring is drawn, in panel coordinates (as VisualElement.worldBound), and
+        /// its radius there; false while it is not drawn or is behind the camera. The coach marks
+        /// (Hud.Verbs) keep their card off it, and the scripted checks pick there.
+        /// </summary>
+        public bool GuideRingPanel(out Vector2 centre, out float radius)
+        {
+            centre = Vector2.zero;
+            radius = 0f;
+            var root = _app.Document != null ? _app.Document.rootVisualElement : null;
+            var cam = _app.Cam;
+            if (!GuideShown || cam == null || root == null || root.panel == null) return false;
+            Vector3 pos = _guideRing.position;
+            if (cam.WorldToScreenPoint(pos).z <= 0f) return false;
+            centre = RuntimePanelUtils.CameraTransformWorldToPanel(root.panel, pos, cam);
+            // The ring's outer edge, beside its centre as the camera sees it.
+            float worldRadius = _guideRing.localScale.x * 1.08f;
+            Vector2 edge = RuntimePanelUtils.CameraTransformWorldToPanel(root.panel, pos + cam.transform.right * worldRadius, cam);
+            radius = (edge - centre).magnitude;
+            return !float.IsNaN(radius);
+        }
 
         /// <summary>Places the ring for this frame. Called at the end of the system and galaxy updates.</summary>
         private void UpdateGuideRing(Camera cam)
