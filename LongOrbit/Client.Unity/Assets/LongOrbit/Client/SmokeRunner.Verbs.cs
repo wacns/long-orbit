@@ -375,6 +375,9 @@ namespace LongOrbit.Client
 
             // Make the entry exact: at least two caches banked (one to catch, the rest to open), no slot live, never caught.
             for (int step = 0; step < 6 && G.DriftCacheCount < 2; step++) Advance(240_000);
+            // Unlocked only now, the gauge starts half full (OverdriveFirstFillNotches) and fills while
+            // routes deliver: a few more minutes if it has not reached its first charge yet.
+            for (int step = 0; step < 4 && G.OverdriveCharges() < 1; step++) Advance(120_000);
             var live = G.CurrentTransient();
             if (live.Live && !live.FromCache) AdvanceTo(live.LeaveMs + 1000);
             bool caughtBefore = G.State.LastCatchMs > 0;
@@ -385,7 +388,7 @@ namespace LongOrbit.Client
                   "at entry Drift Caches are banked (" + G.DriftCacheCount + "), no Transient is live and the oldest cache can be caught"
                   + (caughtBefore ? " (a catch before RunVerbs was forgotten)" : ""));
             Check(G.State.Stats.TransientsCaught == 0 && !caughtBefore, "nothing was caught before the verbs were shown");
-            Check(G.OverdriveCharges() >= 1, "the Overdrive gauge charged during the run (" + G.OverdriveCharges() + " charges) and nothing fired it");
+            Check(G.OverdriveCharges() >= 1, "the Overdrive gauge charged while haulers delivered (" + G.OverdriveCharges() + " charges) and nothing fired it");
 
             // The dock sits in the band above the sheet and never covers the station, at Normal text.
             Vector2 station = world.StationScreenPoint;
