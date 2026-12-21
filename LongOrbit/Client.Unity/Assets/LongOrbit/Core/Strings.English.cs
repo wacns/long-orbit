@@ -29,6 +29,7 @@ namespace LongOrbit.Core
             AddStory(t);
             AddCredits(t);
             AddFeel(t);
+            AddHandsOn(t);
             return t;
         }
 
@@ -471,7 +472,7 @@ namespace LongOrbit.Core
              .Add("world.site.locked", "Locked")
              .Add("world.site.build", "Build here")
              .Add("world.site.building", "Building {0}")
-             .Add("world.site.facility", "{0} {1}")
+             .Add("world.site.facility", "{0} Lv {1}")
              .Add("world.site.upgrading", "Upgrading {0}")
              .Add("world.sector", "Sector {0}")
              .Add("world.star.home", "Home")
