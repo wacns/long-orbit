@@ -44,8 +44,8 @@ namespace LongOrbit.Client
     ///
     /// v0.31.0: one typed queue (build plan), kinds in this order: Catch (the queued banners above),
     /// Breakpoint (Lv 5 and 10, as in v0.29.1), Ladder ("ladder-banner", class banner-ladder: Lv 15,
-    /// 20 and 25 and the hauler's Lv 12, 3.2 s, Hud.Ladder), Milestones (4.2 s), Era ("era-banner",
-    /// class banner-era, 4.2 s, Hud.Era) and Sector ("sector-banner", class banner-sector: deep-space
+    /// 20 and 25 and the hauler's Lv 12, 4.2 s or 5 s at Larger text, Hud.Ladder), Milestones (4.2 s), Era ("era-banner",
+    /// class banner-era, 6 s, Hud.Era) and Sector ("sector-banner", class banner-sector: deep-space
     /// trade, audit 7). An arrival of the same kind joins the banner of its kind, waiting or up:
     /// ladder notices add up ("World Engine and 3 more breakpoints"), a later era or sector replaces
     /// the earlier one. Ladder, era and sector banners use the banner slot's element (BannerShown).
@@ -70,8 +70,13 @@ namespace LongOrbit.Client
         /// <summary>What a banner is, in queue order (build plan): catches, breakpoints (Lv 5 and 10), ladder breakpoints, milestones, eras, sectors.</summary>
         public enum BannerKind { Catch = 0, Breakpoint = 1, Ladder = 2, Milestones = 3, Era = 4, Sector = 5 }
 
-        /// <summary>A ladder banner's time on screen (v0.31.0).</summary>
-        private const float LadderBannerSeconds = 3.2f;
+        /// <summary>
+        /// A ladder banner's time on screen (v0.31.0): a milestone's 4.2 s (its line can run to two
+        /// lines), 5 s at the Larger text size. The era banner, once per save, stays 6 s.
+        /// </summary>
+        private const float LadderBannerSeconds = 4.2f, LadderBannerSecondsLarger = 5f, EraBannerSeconds = 6f;
+
+        private static float LadderSeconds { get { return Settings.TextSize == TextSize.Larger ? LadderBannerSecondsLarger : LadderBannerSeconds; } }
 
         /// <summary>One waiting banner: a milestone group, one breakpoint (with the ones joined to it), a queued banner, ladder notices, an era or a sector.</summary>
         private sealed class BannerEntry
@@ -101,6 +106,8 @@ namespace LongOrbit.Client
             public readonly List<BreakpointNotice> Notices = new List<BreakpointNotice>();
             /// <summary>An era banner's era (v0.31.0).</summary>
             public int Era;
+            /// <summary>A ladder banner whose line warns (power short after the breakpoints): its line in amber.</summary>
+            public bool Warn;
             /// <summary>Called when it shows, when it is tapped (then it closes) and when it ends by itself; any may be null.</summary>
             public Action OnShown, OnTapped, OnExpired;
 
@@ -338,7 +345,7 @@ namespace LongOrbit.Client
             else
             {
                 BuildKindBanner(next, true);
-                _bannerLength = next.Kind == BannerKind.Ladder ? LadderBannerSeconds : BannerSeconds;
+                _bannerLength = next.Kind == BannerKind.Ladder ? LadderSeconds : next.Kind == BannerKind.Era ? EraBannerSeconds : BannerSeconds;
                 if (next.Kind == BannerKind.Ladder) LadderMoment(next);   // Hud.Ladder: its sound, vibration and income roll
                 if (next.OnShown != null) next.OnShown();
             }
@@ -410,7 +417,7 @@ namespace LongOrbit.Client
             words.pickingMode = PickingMode.Ignore;
             if (!string.IsNullOrEmpty(eyebrow)) Text(words, eyebrow, "eyebrow banner-eyebrow");
             Text(words, entry.Title ?? "", "h2 banner-title");
-            if (!string.IsNullOrEmpty(entry.Sub)) Text(words, entry.Sub, "sub banner-sub");
+            if (!string.IsNullOrEmpty(entry.Sub)) Text(words, entry.Sub, entry.Warn ? "sub warn banner-sub" : "sub banner-sub");
             _bannerHost.Add(banner);
             _banner = banner;
             _bannerCss = css;

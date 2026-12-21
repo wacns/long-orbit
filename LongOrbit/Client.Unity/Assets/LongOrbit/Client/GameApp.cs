@@ -804,7 +804,7 @@ namespace LongOrbit.Client
         /// </summary>
         public void Announce(SettleReport report, List<CatchReport> catches)
         {
-            bool jobs = report != null && report.Completed.Count > 0;
+            bool jobs = report != null && (report.Completed.Count > 0 || report.QuickLevels > 0);
             bool caught = catches != null && catches.Count > 0;
             if (!jobs && !caught) return;
             StructureVersion++;
@@ -822,6 +822,10 @@ namespace LongOrbit.Client
                 bannerLines.AddRange(report.Breakpoints);
                 foreach (string line in report.Completed)
                     if (!bannerLines.Contains(line)) Hud.Toast(line);
+                // v0.31.0 review: quick ladder levels (2 s apart) are one toast for the report, none when
+                // every one of them landed on the sheet that is open (its bar clicks in instead).
+                if (report.QuickLevels > 0 && !Hud.QuickLevelsAllOnOpenSheet(report.QuickLevelSites))
+                    Hud.Toast(report.QuickLevels == 1 ? Strings.T("hud.toast.level_ready") : Strings.F("hud.toast.levels_ready", report.QuickLevels));
                 // v0.31.0: the ladder breakpoints (Lv 15 and up) are the ladder path's; the rest (Lv 5 and 10) keep v0.29.1's banner.
                 ladder = report.LadderBreakpoints != null && report.LadderBreakpoints.Count > 0;
                 var early = ladder ? WithoutLadderLines(report) : report;
@@ -881,7 +885,7 @@ namespace LongOrbit.Client
             if (ladder) return Sfx.Ladder;
             if (breakpoint) return Sfx.Breakpoint;
             if (reward) return Sfx.Reward;
-            bool tier = false, research = false, jump = false, level = false;
+            bool tier = false, research = false, jump = false, level = jobs && report.QuickLevels > 0;
             if (jobs)
             {
                 for (int i = 0; i < report.Completed.Count; i++)

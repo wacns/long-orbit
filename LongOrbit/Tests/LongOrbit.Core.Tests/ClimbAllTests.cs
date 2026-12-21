@@ -91,6 +91,60 @@ namespace LongOrbit.Core.Tests
             Assert.Equal(15, s.FacilityLevelPaid(colony.Id, 0));
         }
 
+        /// <summary>
+        /// A colony with power to spare before the climb that its producers' breakpoints would leave
+        /// short (their draw doubles at Lv 20): Climb all adds the colony's cheapest Generator tier in
+        /// the same press, and the quote counts it (review of v0.31.0).
+        /// </summary>
+        [Fact]
+        public void ClimbAllKeepsColoniesPowered()
+        {
+            long now; Colony colony;
+            (FacilityType, int)[] world = { (FacilityType.Generator, 15), (FacilityType.Generator, 15), (FacilityType.Extractor, 19),
+                                            (FacilityType.Refinery, 19), (FacilityType.Refinery, 19), (FacilityType.Refinery, 19) };
+            // Setup: not short now, short once every producer is paid to Lv 20.
+            var probe = V031.WithColony(out now, out colony, world);
+            V029.Hauler(probe).Level = 12;
+            Assert.False(probe.PowerShortAfterPaid(colony.Id));
+            for (int slot = 2; slot <= 5; slot++) Assert.Equal(Err.Ok, probe.UpgradeFacilityTo(colony.Id, slot, 20, now));
+            Assert.True(probe.PowerShortAfterPaid(colony.Id), "setup: the producers' Lv 20 must leave the colony short");
+
+            var g = V031.WithColony(out now, out colony, world);
+            V029.Hauler(g).Level = 12;
+            g.State.Station.Alloy = 10_000_000L * Units.Alloy;
+            var quote = g.QuoteClimbAll();
+            long credits = g.State.Credits;
+            int bought;
+            Assert.Equal(Err.Ok, g.ClimbAll(now, out bought));
+            Assert.Equal(5, quote.Tiers);   // four producers and one Generator
+            Assert.Equal(quote.Tiers, bought);
+            Assert.Equal(credits - quote.Credits * Units.Credits, g.State.Credits);
+            for (int slot = 2; slot <= 5; slot++) Assert.Equal(20, g.FacilityLevelPaid(colony.Id, slot));
+            Assert.Equal(20, g.FacilityLevelPaid(colony.Id, 0));   // the cheaper of two equal Generators: the lower slot
+            Assert.Equal(15, g.FacilityLevelPaid(colony.Id, 1));
+        }
+
+        /// <summary>The starting hauler waiting for its first launch shows no upgrade (v0.29 rule), so Climb all leaves it alone too.</summary>
+        [Fact]
+        public void ClimbAllLeavesTheHaulerWaitingToLaunch()
+        {
+            long now; Colony colony;
+            var g = Empire(1_000_000_000, out now, out colony);
+            var hauler = V029.Hauler(g);
+            Assert.Equal(Err.Ok, g.ClearRoute(hauler.Id, now));
+            g.State.LaunchPending = true;
+            g = V031.Clone(g);
+            hauler = V029.Hauler(g);
+            Assert.NotNull(g.LaunchableHauler());
+            Assert.Equal(hauler.Id, g.LaunchableHauler().Id);
+            var quote = g.QuoteClimbAll();
+            Assert.Equal(2, quote.Tiers);   // the Extractor and the Refinery, not the hauler
+            Assert.Equal(Err.Ok, g.ClimbAll(now));
+            Assert.Equal(8, V029.Hauler(g).Level);
+            Assert.Equal(15, g.FacilityLevelPaid(colony.Id, 2));
+            Assert.Equal(15, g.FacilityLevelPaid(colony.Id, 3));
+        }
+
         [Fact]
         public void QuoteMatchesWhatClimbAllBuys()
         {

@@ -378,7 +378,7 @@ namespace LongOrbit.Core.Tests
                 "hud.mega.expansion", "hud.mega.expansion_running", "hud.mega.expansion_done", "hud.mega.expansion_locked",
                 "hud.climb.button", "hud.climb.done", "hud.station.sector_depth", "hud.banner.sector_depth",
             };
-            var warm = new HashSet<string> { "hud.era.text.3", "hud.era.text.4", "hud.refit.continue", "hud.climb.done" };
+            var warm = new HashSet<string> { "hud.era.text.3", "hud.era.text.4", "hud.refit.continue", "hud.climb.done", "hud.climb.done_one" };
             foreach (string key in ladder)
             {
                 Assert.True(Strings.English.Has(key), key);

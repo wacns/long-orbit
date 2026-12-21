@@ -20,7 +20,7 @@ namespace LongOrbit.Core.Tests
             return t;
         }
 
-        private static readonly HashSet<string> Warm = new HashSet<string> { "hud.era.text.3", "hud.era.text.4", "hud.refit.continue", "hud.climb.done" };
+        private static readonly HashSet<string> Warm = new HashSet<string> { "hud.era.text.3", "hud.era.text.4", "hud.refit.continue", "hud.climb.done", "hud.climb.done_one" };
 
         [Fact]
         public void LadderTextIsAsciiAndWarmOnlyOnRewards()
@@ -132,9 +132,33 @@ namespace LongOrbit.Core.Tests
             Assert.True(toast.Length <= 40, toast);
             for (int era = 2; era <= 4; era++)
             {
-                string banner = Strings.F("hud.era.banner", Strings.EraName(era), Strings.T("hud.era.text." + era));
+                string banner = Strings.F("hud.era.banner", Strings.T("hud.era.text." + era), Strings.T("hud.era.tap"));
                 Assert.True(banner.Length <= 2 * 48, banner);
             }
+        }
+
+        /// <summary>
+        /// The ladder bar's segment line says the output change once, with the facility's own noun,
+        /// and adds only what else the breakpoint changes (review of v0.31.0); a hauler's is cargo.
+        /// </summary>
+        [Fact]
+        public void TheSegmentLineSaysTheOutputOnce()
+        {
+            Assert.Equal("To Lv 15: +120% ore, x2 ore cargo, x2 power draw", Strings.LadderSegment(FacilityType.Extractor, 15, 120));
+            Assert.Equal("To Lv 5: +46% ore, x2 ore cargo", Strings.LadderSegment(FacilityType.Extractor, 5, 46));
+            Assert.Equal("To Lv 20: +61% alloy, x2 alloy cargo, x2 power draw", Strings.LadderSegment(FacilityType.Refinery, 20, 61));
+            Assert.Equal("To Lv 10: +80% gas income", Strings.LadderSegment(FacilityType.Harvester, 10, 80));
+            Assert.Equal("To Lv 25: +61% gas income, x2 power draw", Strings.LadderSegment(FacilityType.Harvester, 25, 61));
+            Assert.Equal("To Lv 15: +61% power", Strings.LadderSegment(FacilityType.Generator, 15, 61));
+            Assert.Equal("To Lv 12: +117% cargo", Strings.HaulerLadderSegment(12, 117));
+            foreach (var type in new[] { FacilityType.Generator, FacilityType.Extractor, FacilityType.Refinery, FacilityType.Harvester })
+                foreach (int level in new[] { 5, 10, 15, 20, 25 })
+                {
+                    string line = Strings.LadderSegment(type, level, 999);
+                    Assert.DoesNotContain("output", line);
+                    Assert.Equal(1, line.Split('%').Length - 1);   // one percentage
+                    Assert.True(line.Length <= 52, line);
+                }
         }
     }
 }

@@ -467,5 +467,32 @@ namespace LongOrbit.Core.Tests
             Assert.Equal(FacilityType.Refinery, later.LadderBreakpoints[0].Type);
             Assert.Equal(20, later.LadderBreakpoints[0].Level);
         }
+
+        /// <summary>
+        /// Quick ladder levels (past 10, not a breakpoint, 2 s apart) are counted in the report, not
+        /// given a job line each, so a queue of them is one toast (review of v0.31.0); a level up to 10
+        /// keeps its line, and the breakpoint at the end keeps its own.
+        /// </summary>
+        [Fact]
+        public void QuickLevelsAreCountedNotListed()
+        {
+            long now; Colony colony;
+            var g = V031.WithColony(out now, out colony, (FacilityType.Generator, 15), (FacilityType.Generator, 15), (FacilityType.Extractor, 10), (FacilityType.Refinery, 8));
+            Assert.Equal(Err.Ok, g.UpgradeFacilityTo(colony.Id, 2, 15, now));
+            Assert.Equal(Err.Ok, g.UpgradeFacilityTo(colony.Id, 3, 9, now));
+            var quick = g.Settle(now + 9_000, true);   // Lv 11-14 land 2 s apart
+            Assert.Equal(4, quick.QuickLevels);
+            string world = g.BodyName(colony.BodyId);
+            for (int level = 11; level <= 14; level++)
+                Assert.DoesNotContain(Strings.F("job.facility_ready", Strings.FacilityName(FacilityType.Extractor), level, world), quick.Completed);
+            Assert.Equal(14, g.FindFacility(colony, 2).Level);
+            var rest = g.Settle(now + 2 * V031.Hour, true);
+            Assert.Equal(0, rest.QuickLevels);
+            Assert.Equal(15, g.FindFacility(colony, 2).Level);
+            Assert.Contains(Strings.BreakpointReached(FacilityType.Extractor, 15, world), rest.Completed);
+            var lines = new List<string>(quick.Completed);
+            lines.AddRange(rest.Completed);
+            Assert.Contains(Strings.F("job.facility_ready", Strings.FacilityName(FacilityType.Refinery), 9, world), lines);   // up to 10: its own line
+        }
     }
 }

@@ -568,14 +568,18 @@ namespace LongOrbit.Core.Tests
             Assert.DoesNotContain(NextGoals.All(g, IncomeView.Measure(g), null), x => x.Kind == NextGoalKind.Expansion);
         }
 
-        [Fact]
-        public void ClimbAllInNowWithThreeTiers()
+        /// <summary>
+        /// Past the guided contracts with plenty to spend, every hauler bay filled and every hauler on a
+        /// route (no idle hauler and no hauler to buy lead Now), the Extractor at <paramref name="extractorLevel"/>.
+        /// </summary>
+        private static Game ClimbEmpire(int extractorLevel, out long now, out Colony colony)
         {
-            long now; Colony colony;
-            var g = IntoCommissions(IncomeViewTests.WithFirstRoute(out now, out colony));
+            var g = IncomeViewTests.WithFirstRoute(out now, out colony);
+            foreach (var f in colony.Facilities) if (f.Type == FacilityType.Extractor) f.Level = extractorLevel;
+            g = IntoCommissions(g);
+            colony = g.FindColony(colony.Id);
             g.State.Credits = 1_000_000_000L * Units.Credits;
             g.State.Station.Alloy = 100_000L * Units.Alloy;
-            // Every hauler bay filled and every hauler on a route: no idle hauler and no hauler to buy lead Now.
             while (g.CountHaulers() < g.MaxHaulers())
             {
                 Assert.Equal(Err.Ok, g.BuyHauler(now));
@@ -583,6 +587,31 @@ namespace LongOrbit.Core.Tests
                 foreach (var s in g.State.Ships) if (s.Role == ShipRole.Hauler && g.FindRouteByShip(s.Id) == null) newest = s.Id;
                 Assert.Equal(Err.Ok, g.AssignRoute(newest, colony.Id, 0, Res.Ore, now));
             }
+            return g;
+        }
+
+        /// <summary>
+        /// Before any producer reaches Lv 10 the opening is untouched (review of v0.31.0): Climb all
+        /// is closed, so Now keeps its gain-ranked goal however many tiers could be bought.
+        /// </summary>
+        [Fact]
+        public void ClimbAllStaysOutOfTheOpening()
+        {
+            long now; Colony colony;
+            var g = ClimbEmpire(1, out now, out colony);
+            Assert.False(g.ClimbAllOpen());
+            Assert.Equal(0, g.QuoteClimbAll().Tiers);
+            Assert.Equal(Err.NothingToDo, g.ClimbAll(now));
+            Assert.NotEqual(NextGoalKind.ClimbAll, NextGoals.Pick(g).Now.Kind);
+            Assert.DoesNotContain(NextGoals.All(g, IncomeView.Measure(g), null), x => x.Kind == NextGoalKind.ClimbAll);
+        }
+
+        [Fact]
+        public void ClimbAllInNowWithThreeTiers()
+        {
+            long now; Colony colony;
+            var g = ClimbEmpire(10, out now, out colony);
+            Assert.True(g.ClimbAllOpen());
             var q = g.QuoteClimbAll();
             Assert.True(q.Tiers >= NextGoals.ClimbNowTiers, "setup: Climb all buys the Extractor's and every hauler's next tier (v0.31.0), " + q.Tiers + " tiers");
 

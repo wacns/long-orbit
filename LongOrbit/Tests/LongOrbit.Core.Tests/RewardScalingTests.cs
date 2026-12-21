@@ -219,9 +219,47 @@ namespace LongOrbit.Core.Tests
                 Assert.Equal(Err.Ok, g.ClaimContract(g.State.LastSettledMs));   // the claim of 20 opens 24, the next Alloy commission
             }
             long floor = alloyRate * 750 / 1000;
-            Assert.Equal(floor, g.State.CommissionKindRate[0]);
+            Assert.Equal(alloyRate, g.State.CommissionKindRate[0]);   // the highest rate is kept, not the floor
             var terms24 = g.State.CommissionBoard.Find(t => t.Index == 24);
             Assert.Equal(WeeklyEvents.RoundUpNice(floor * 180 / 60), terms24.Target);
+        }
+
+        /// <summary>
+        /// The exploit the floor exists for (review of v0.31.0): clearing every alloy route around each
+        /// Alloy claim, round after round. The floor is a share of the highest rate measured, so the
+        /// Alloy target falls one floor step once and then holds; it never compounds toward the table.
+        /// </summary>
+        [Fact]
+        public void ClearingRoutesAroundEveryClaimNeverCompoundsTheFloor()
+        {
+            Colony colony;
+            var g = AtCommission(Producing(7, out colony), 17);
+            long alloyRate = g.State.CommissionKindRate[0];
+            Assert.True(alloyRate > 0);
+            var cleared = new System.Collections.Generic.List<int>();
+            foreach (var s in g.State.Ships)
+            {
+                var r = g.FindRouteByShip(s.Id);
+                if (r != null) { Assert.Equal(Err.Ok, g.ClearRoute(s.Id, g.State.LastSettledMs)); cleared.Add(s.Id); }
+            }
+            long income, alloy, ore, lab;
+            g.MeasureRewardBasis(out income, out alloy, out ore, out lab);
+            Assert.Equal(0, alloy);
+            long oneStep = WeeklyEvents.RoundUpNice(alloyRate * 750 / 1000 * 180 / 60);
+            // Five rounds of four commissions, every route off at every claim: Alloy commissions 24 to 36.
+            var targets = new System.Collections.Generic.Dictionary<int, long>();
+            for (int i = 17; i < 37; i++)
+            {
+                Progress(g, 1);
+                Assert.Equal(Err.Ok, g.ClaimContract(g.State.LastSettledMs));
+                foreach (var t in g.State.CommissionBoard) targets[t.Index] = t.Target;
+            }
+            for (int index = 24; index <= 36; index += 4)
+            {
+                Assert.True(targets.ContainsKey(index), "Alloy commission " + index + " never opened");
+                Assert.True(targets[index] >= oneStep, "Alloy commission " + index + ": target " + targets[index] + " under one floor step " + oneStep);
+            }
+            Assert.Equal(alloyRate, g.State.CommissionKindRate[0]);
         }
 
         [Fact]
@@ -336,6 +374,31 @@ namespace LongOrbit.Core.Tests
             Assert.Equal(rewarded + expected * Units.Credits, g.State.Stats.CreditsRewarded);
             Assert.Null(g.State.MilestoneTerms.Find(t => t.Id == 16));
             Assert.Equal(Err.AlreadyDone, g.ClaimMilestone(16, g.State.LastSettledMs));
+        }
+
+        /// <summary>
+        /// The "N min of income" chip says what the fixed reward really is (review of v0.31.0): its
+        /// minutes times the ramp it was fixed at, and nothing when the table value pays.
+        /// </summary>
+        [Fact]
+        public void TheMinutesShownFollowTheRampTheRewardWasFixedAt()
+        {
+            Colony colony;
+            var g = Unlocked(16, out colony);   // Pinnacle: 90 minutes
+            g.State.MilestoneTerms.Clear();
+            Assert.Equal(Err.NothingToDo, g.ClearRoute(987654, g.State.LastSettledMs));   // fixed at hour 7: full ramp
+            var term = g.State.MilestoneTerms.Find(t => t.Id == 16);
+            Assert.Equal(1000, term.RampPermille);
+            Assert.Equal(90, g.MilestoneRewardMinutesNow(16));
+            // The same reward fixed at hour 3 (ramp 250): 22 minutes, whatever the ramp is later.
+            term.RampPermille = 250;
+            Assert.Equal(22, g.MilestoneRewardMinutesNow(16));
+            // The table value paying (a scaled value under it): no minutes at all.
+            term.Credits = Milestones.Find(16).RewardCredits;
+            Assert.Equal(0, g.MilestoneRewardMinutesNow(16));
+            // Not yet fixed: the ramp a command now would use.
+            g.State.MilestoneTerms.Clear();
+            Assert.Equal(90, g.MilestoneRewardMinutesNow(16));
         }
 
         [Fact]

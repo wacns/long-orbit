@@ -279,7 +279,8 @@ namespace LongOrbit.Client
             Check(hud.ShowsText(Strings.F("hud.ladder.level_of", 14, 25)), "the bar reads Lv 14/25");
             var l = G.FacilityLadder(_ladderColony, _ladderSlot);
             int gain = l.SegmentGainPercent > 0 ? l.SegmentGainPercent : G.FacilityGainPercent(FacilityType.Extractor, l.Paid, 15);
-            string segment = Strings.F("hud.ladder.segment", gain, Strings.BreakpointEffect(FacilityType.Extractor, 15));
+            // Changed on purpose after the v0.31.0 review: "To Lv 15: +N% ore, x2 ore cargo, x2 power draw".
+            string segment = Strings.LadderSegment(FacilityType.Extractor, 15, gain);
             Check(gain > 0 && hud.ShowsText(segment), "the bar says what the next tier gives (\"" + segment + "\")");
             Check(hud.ButtonReady("act-upgrade"), "the upgrade to Lv 15 can be bought");
             yield return CheckSceneBudget("colony close-up with the ladder bar");
@@ -364,7 +365,8 @@ namespace LongOrbit.Client
             int toasts0 = hud.LadderToasts, banners0 = hud.LadderBannersQueued, ladder0 = AudioDirector.RequestCount(Sfx.Ladder), level0 = AudioDirector.RequestCount(Sfx.LevelDone);
             _app.DebugOffsetMs += fx.UpgradeEndMs - _app.NowMs + 1000;
             yield return PollSeconds(() => hud.LadderToasts > toasts0, 3f);
-            string toast = Strings.F("hud.ladder.toast", Strings.BreakpointName(FacilityType.Extractor, 15), G.BodyName(_ladderBody));
+            // Changed on purpose after the v0.31.0 review: a facility's repeat toast is its warm job line, which says what it did.
+            string toast = Strings.BreakpointReached(FacilityType.Extractor, 15, G.BodyName(_ladderBody));
             yield return Frames(2);
             Check(_polled && hud.ToastShows(toast), "a name reached before is one toast line (\"" + toast + "\")");
             Check(hud.LadderBannersQueued == banners0 && !hud.LadderBannerShown, "and no ladder banner");
@@ -542,8 +544,9 @@ namespace LongOrbit.Client
             yield return Frames(3);
             hud.ScrollTo("empire-card");
             yield return Frames(2);
-            string chip = hud.TextIn("milestone-minutes-" + id, null), chipWanted = Strings.F("hud.reward.minutes", G.MilestoneRewardMinutes(id));
-            Check(G.MilestoneRewardMinutes(id) == 30 && chip == chipWanted, "the Empire row's chip reads \"" + chipWanted + "\" (\"" + chip + "\")");
+            // Changed on purpose after the v0.31.0 review: the chip says the minutes the fixed reward really is (its ramp; full here).
+            string chip = hud.TextIn("milestone-minutes-" + id, null), chipWanted = Strings.F("hud.reward.minutes", G.MilestoneRewardMinutesNow(id));
+            Check(G.MilestoneRewardMinutes(id) == 30 && G.MilestoneRewardMinutesNow(id) == 30 && chip == chipWanted, "the Empire row's chip reads \"" + chipWanted + "\" (\"" + chip + "\")");
             // The claim settles at the same instant: the clock is held, so the credits rise by exactly the fixed reward.
             HoldClockAtGrid();
             long credits0 = G.State.Credits;
@@ -643,7 +646,8 @@ namespace LongOrbit.Client
             yield return Frames(3);
             KeepClockHeld();
             var quote = G.QuoteClimbAll();
-            string title = Strings.F("hud.climb.button", 2, Format.Compact(two, 1));
+            // Changed on purpose after the v0.31.0 review: the price names the alloy too (Hud.Cost).
+            string title = Strings.F("hud.climb.button", 2, hud.CostText(two, quote.Alloy));
             Check(quote.Tiers == 2 && quote.Credits == two, "Climb all quotes the two cheapest tiers (" + quote.Tiers + " tiers, " + Format.Compact(quote.Credits, 1) + ")" + (third ? "" : " (a third tier costs the same)"));
             Check(hud.ShowsText(title), "the climb-all button reads \"" + title + "\"");
             yield return Frames(1);

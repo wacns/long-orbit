@@ -109,13 +109,13 @@ namespace LongOrbit.Client
         }
 
         /// <summary>
-        /// The minutes of income a milestone's reward is worth (v0.31.0, "30 min of income"): shown when
-        /// it has any and the game is old enough for rewards to grow (the reward ramp above 0); else 0.
+        /// The minutes of income a milestone's reward really is (v0.31.0, "30 min of income";
+        /// Game.MilestoneRewardMinutesNow): its minutes times the ramp it was fixed at, so "7 min" at hour
+        /// 3, and none when the table value is what pays; else 0.
         /// </summary>
         private int RewardMinutesShown(int id)
         {
-            int minutes = G.MilestoneRewardMinutes(id);
-            return minutes > 0 && G.RewardRampPermille(Now) > 0 ? minutes : 0;
+            return G.MilestoneRewardMinutesNow(id);
         }
 
         /// <summary>

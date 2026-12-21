@@ -197,6 +197,40 @@ namespace LongOrbit.Core.Tests
             }
         }
 
+        /// <summary>
+        /// The board loaded with the old save is priced at the old sale (x1) and sink prices; the
+        /// Refit prices the commissions after the one in flight again, so they are what a load of the
+        /// refitted state would give, and their rewards follow the doubled income.
+        /// </summary>
+        [Fact]
+        public void TheRefitPricesTheBoardAfterTheSwitch()
+        {
+            foreach (var fixture in new[] { V029Late, V030Late })
+            {
+                var g = Load(fixture);
+                g.Settle(g.State.LastSettledMs + 9 * V031.Hour, false);
+                int current = g.State.ContractIndex;
+                var before = new System.Collections.Generic.Dictionary<int, long>();
+                foreach (var t in g.State.CommissionBoard) before[t.Index] = t.Reward;
+                Assert.Equal(3, before.Count);
+                g.CompleteRefit();
+                Assert.Equal(3, g.State.CommissionBoard.Count);
+                var fresh = JsonSerializer.Deserialize<GameState>(V029.Dump(g.State), Json);
+                fresh.CommissionBoard.RemoveAll(t => t.Index > current);
+                var reloaded = Game.FromState(GameConfig.CreateDefault(), fresh);
+                Assert.False(reloaded.RefitDue);
+                foreach (var t in g.State.CommissionBoard)
+                {
+                    Assert.True(t.Index > current, fixture);
+                    var r = reloaded.State.CommissionBoard.Find(x => x.Index == t.Index);
+                    Assert.NotNull(r);
+                    Assert.Equal(r.Target, t.Target);
+                    Assert.Equal(r.Reward, t.Reward);
+                    Assert.True(t.Reward >= before[t.Index], fixture + " commission " + t.Index + ": " + before[t.Index] + " -> " + t.Reward);
+                }
+            }
+        }
+
         [Fact]
         public void FromStateTwiceIsIdempotent()
         {

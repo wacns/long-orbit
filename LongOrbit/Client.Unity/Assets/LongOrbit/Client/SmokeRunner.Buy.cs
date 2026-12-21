@@ -112,15 +112,19 @@ namespace LongOrbit.Client
             // v0.31.0 (changed on purpose): the ladder bar replaced v0.29.1's ladder line at the top of the
             // card. Its text row names the next breakpoint above the level paid for ("next at Lv 5: Twin
             // Drills"), the bar's segment line says what that tier does, and a breakpoint paid for shows as
-            // queued pips instead of "Building ...". FacilityBreakpointText returns the same text row.
+            // queued pips. FacilityBreakpointText returns the same text row. Changed on purpose after the
+            // v0.31.0 review: while a breakpoint is paid for and still building, the row names it again
+            // ("Building Twin Drills"), as v0.29.1 did, instead of the breakpoint after it.
             string ladder = hud.FacilityLadderText(colonyId, slot);
             int bpBuilt = G.NextFacilityBreakpoint(f.Type, f.Level);
-            string ladderWanted = bp <= 0 ? Strings.T("hud.ladder.top") : Strings.F("hud.ladder.next", bp, Strings.BreakpointName(f.Type, bp));
+            string ladderWanted = bpBuilt > 0 && bpBuilt <= from ? Strings.F("hud.ladder.building", Strings.BreakpointName(f.Type, bpBuilt))
+                                : bp <= 0 ? Strings.T("hud.ladder.top") : Strings.F("hud.ladder.next", bp, Strings.BreakpointName(f.Type, bp));
             Check(ladder == ladderWanted && hud.ShowsText(ladder) && hud.FacilityBreakpointText(colonyId, slot) == ladder,
                   "the card's ladder bar names the next breakpoint (\"" + (ladder ?? "none") + "\", wanted \"" + ladderWanted + "\")");
             if (bp > 0)
             {
-                string segment = Strings.F("hud.ladder.segment", G.FacilityGainPercent(f.Type, from, bp), Strings.BreakpointEffect(f.Type, bp));
+                // Changed on purpose after the v0.31.0 review: "To Lv 5: +46% ore, x2 ore cargo" (the output said once).
+                string segment = Strings.LadderSegment(f.Type, bp, G.FacilityGainPercent(f.Type, from, bp));
                 Check(hud.ShowsText(segment), "the ladder bar says what the next tier gives (\"" + segment + "\")");
             }
             Check(hud.CountIn("ladder-bar", "ladder-pip") == def.MaxLevel && hud.CountIn("ladder-bar", "ladder-pip--done") == f.Level,

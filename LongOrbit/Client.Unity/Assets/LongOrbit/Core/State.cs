@@ -460,7 +460,7 @@ namespace LongOrbit.Core
         /// command that opened it (never inside a settlement). Empty in older saves until loaded.
         /// </summary>
         public List<CommissionTerms> CommissionBoard = new List<CommissionTerms>();
-        /// <summary>The rate per hour last used for each commission kind (Alloy, Ore, Credits, Data), display units: the target floor.</summary>
+        /// <summary>The highest rate per hour measured for each commission kind (Alloy, Ore, Credits, Data), display units: the target floor is a share of it.</summary>
         public long[] CommissionKindRate = new long[4];
         /// <summary>Milestone credit rewards fixed at the first command after their unlock, until claimed.</summary>
         public List<MilestoneTerm> MilestoneTerms = new List<MilestoneTerm>();
@@ -503,6 +503,11 @@ namespace LongOrbit.Core
         public int Id;
         /// <summary>Whole credits.</summary>
         public long Credits;
+        /// <summary>
+        /// The reward ramp (permille) it was fixed at, so the HUD can say how many minutes of income it
+        /// really is; 0 when unknown (the HUD then shows no minutes).
+        /// </summary>
+        public int RampPermille;
     }
 
     /// <summary>
@@ -585,6 +590,15 @@ namespace LongOrbit.Core
         /// order: the HUD's ladder banner owns their lines in Completed and Breakpoints.
         /// </summary>
         public List<BreakpointNotice> LadderBreakpoints = new List<BreakpointNotice>();
+        /// <summary>
+        /// Quick ladder levels finished (v0.31.0: past level 10 and not a breakpoint, so 2 s each):
+        /// counted, not given a line in Completed each. The HUD toasts the count once per report and
+        /// plays the level sound for it. One entry per level (ColonyId, Slot, Type and the Level reached).
+        /// </summary>
+        public List<BreakpointNotice> QuickLevelSites = new List<BreakpointNotice>();
+
+        /// <summary>How many quick ladder levels finished (QuickLevelSites).</summary>
+        public int QuickLevels { get { return QuickLevelSites.Count; } }
 
         /// <summary>The kind of line i of Completed; Other when out of range (or never recorded).</summary>
         public CompletionKind KindAt(int i)

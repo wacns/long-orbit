@@ -2346,6 +2346,9 @@ namespace LongOrbit.Client
 
             Text(card, Strings.F(G.StationUpgrading() ? "hud.station.will_give" : "hud.station.gives", target), "body");
             foreach (string line in StationGains(level, target)) Text(card, line, "sub good");
+            // v0.31.0 review: the sink price step is a cost, so it is said on its own line in amber, never among the gains.
+            if (G.Config.SinkScaleFromStation > 0 && target == G.Config.SinkScaleFromStation && level < target && G.Config.SinkPricePermille > 1000)
+                Text(card, Strings.T("hud.station.gain_sinks"), "sub warn").name = "station-sinks-note";
             // v0.31.0: the next sale step, while one is ahead past the level this upgrade reaches.
             int nextSale = G.NextStationSaleLevel();
             if (nextSale > target)
@@ -2423,12 +2426,10 @@ namespace LongOrbit.Client
         private List<string> StationGains(int level, int target)
         {
             var lines = new List<string>();
-            // v0.31.0: the sale step at the target level ("Ore and alloy sell for x2.2"), and at the
-            // sinks' level the price step that comes with it, said before the player buys it.
+            // v0.31.0: the sale step at the target level ("Ore and alloy sell for x2.2"). The sink price
+            // step that comes with it at level 10 is a cost: BuildStationCard says it apart, in amber.
             int saleNow = G.StationSalePermille(level), saleNext = G.StationSalePermille(target);
             if (saleNext != saleNow) lines.Add(Strings.F("hud.station.gain_sale", Multiple(saleNext)));
-            if (G.Config.SinkScaleFromStation > 0 && target == G.Config.SinkScaleFromStation && level < target && G.Config.SinkPricePermille > 1000)
-                lines.Add(Strings.T("hud.station.gain_sinks"));
             lines.Add(Strings.F("hud.station.gain_storage", Format.Amount(G.StationCap(Res.Ore, target), Res.Ore), Format.Amount(G.StationCap(Res.Ore, level), Res.Ore),
                                 Format.Amount(G.StationCap(Res.Alloy, target), Res.Alloy), Format.Amount(G.StationCap(Res.Alloy, level), Res.Alloy)));
             lines.Add(Strings.F("hud.station.gain_docking", Format.Percent(G.StationRouteCutPermille(target)), Format.Percent(G.StationRouteCutPermille(level))));
@@ -2617,7 +2618,7 @@ namespace LongOrbit.Client
             AwayRow(stats, Res.Alloy, Strings.T("hud.away.alloy"), report.AlloyProduced, null, countUp);
             AwayRow(stats, Res.Data, Strings.T("hud.away.data"), report.DataProduced, null, countUp);
 
-            if (report.Completed.Count > 0)
+            if (report.Completed.Count > 0 || report.QuickLevels > 0)
             {
                 var done = Add(modal, "inner");
                 Text(done, Strings.T("hud.away.finished"), "h2");
@@ -2626,6 +2627,12 @@ namespace LongOrbit.Client
                 {
                     if (shown++ == 5) { Text(done, Strings.F("hud.away.more", report.Completed.Count - 5), "sub"); break; }
                     Text(done, line, "sub good");
+                }
+                // v0.31.0 review: the quick ladder levels are one line, so they never push the rest out.
+                if (report.QuickLevels > 0)
+                {
+                    var levels = Text(done, report.QuickLevels == 1 ? Strings.T("hud.away.level") : Strings.F("hud.away.levels", report.QuickLevels), "sub good");
+                    levels.name = "away-levels";
                 }
             }
             AwayVerbRows(modal);   // Hud.Verbs (v0.30.0): drift caches waiting and Overdrive charges banked

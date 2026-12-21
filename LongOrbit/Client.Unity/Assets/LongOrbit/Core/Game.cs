@@ -1093,8 +1093,12 @@ namespace LongOrbit.Core
                         f.UpgradeEndMs = 0;
                         NoteFacilityReady(f);
                         changed = true;
-                        // A breakpoint level gets its own line instead (NoteOpeningFacility).
-                        if (!IsFacilityBreakpoint(f.Type, f.Level))
+                        // A breakpoint level gets its own line instead (NoteOpeningFacility). A quick ladder
+                        // level (past 10, not a breakpoint; 2 s apart when queued) is only counted: the HUD
+                        // says how many in one toast, and the open sheet's bar clicks in (v0.31.0 review).
+                        if (Config.LadderQuickBuildSeconds > 0 && f.Level > Config.LadderFromLevel && !Config.IsLadderBreakpoint(f.Level))
+                            report.QuickLevelSites.Add(new BreakpointNotice { ColonyId = c.Id, Slot = f.Slot, Type = f.Type, Level = f.Level });
+                        else if (!IsFacilityBreakpoint(f.Type, f.Level))
                             report.Add(Strings.F("job.facility_ready", Strings.FacilityName(f.Type), f.Level, BodyName(c.BodyId)), CompletionKind.Facility);
                         NoteOpeningFacility(c, f, endMs, report);
                         StartQueuedLevel(f, endMs);

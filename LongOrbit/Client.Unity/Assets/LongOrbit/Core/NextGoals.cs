@@ -309,10 +309,13 @@ namespace LongOrbit.Core
             return PickNow(actions, used);
         }
 
-        /// <summary>Climb all as a goal (v0.31.0), when it buys at least ClimbNowTiers tiers; null otherwise.</summary>
+        /// <summary>
+        /// Climb all as a goal (v0.31.0), when it buys at least ClimbNowTiers tiers and the climb past
+        /// 10 has begun (Game.ClimbAllOpen: the opening keeps its gain-ranked named goals); null otherwise.
+        /// </summary>
         private static NextGoal ClimbGoal(Game g, Predicate<string> tabShown)
         {
-            if (!Shown(tabShown, TabColonies)) return null;
+            if (!Shown(tabShown, TabColonies) || !g.ClimbAllOpen()) return null;
             var q = g.QuoteClimbAll();
             if (q.Tiers < ClimbNowTiers) return null;
             return new NextGoal

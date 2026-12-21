@@ -29,7 +29,7 @@ namespace LongOrbit.Client
     /// upgrade a Generator first" (hud.ladder.power_short, amber, following the quote in place).
     ///
     /// Ladder breakpoints (Lv 15, 20, 25 and the hauler's Lv 12): a name reached for the first time
-    /// in this save gets the teal ladder banner (Hud.Banner, 3.2 s): "Core Tap", "Extractor on Ares
+    /// in this save gets the teal ladder banner (Hud.Banner, 4.2 s, 5 s at Larger text): "Core Tap", "Extractor on Ares
     /// II: +12% income" (the measured change in empire income, or the effect under 1%), joined into
     /// one banner when several land together ("Core Tap and 2 more breakpoints"). It brings
     /// Sfx.Ladder, a firm vibration and the income roll as it shows; a tap opens the facility (or the
@@ -102,24 +102,29 @@ namespace LongOrbit.Client
         }
 
         /// <summary>
-        /// The bar's text row, also read by the scripted smoke run (FacilityBreakpointText): "next at
-        /// Lv 20: Mantle Drill", "Top of the ladder" once every level is paid for, or "" for a kind
-        /// with no breakpoints below its ceiling (a Depot).
+        /// The bar's text row, also read by the scripted smoke run (FacilityBreakpointText): "Building
+        /// Core Tap" while a breakpoint is paid for and not yet finished (it keeps its name for the hour
+        /// it builds), else "next at Lv 20: Mantle Drill", "Top of the ladder" once every level is paid
+        /// for, or "" for a kind with no breakpoints below its ceiling (a Depot).
         /// </summary>
         private static string LadderTextRow(Game.Ladder l)
         {
+            if (l.BuildingBreakpoint > 0) return Strings.F("hud.ladder.building", l.BuildingName ?? "");
             if (l.NextBreakpoint > 0) return Strings.F("hud.ladder.next", l.NextBreakpoint, l.NextName ?? "");
             if (l.MaxLevel > 0 && l.Paid >= l.MaxLevel) return Strings.T("hud.ladder.top");
             return "";
         }
 
-        /// <summary>"Next tier: +46% output, x2 ore cargo, x2 power draw": the gain from the level paid for to the next breakpoint, and what it does.</summary>
+        /// <summary>
+        /// "To Lv 15: +120% ore, x2 ore cargo, x2 power draw" (a hauler: "To Lv 12: +117% cargo"): the
+        /// gain from the level paid for to the next breakpoint in the facility's own output, said once,
+        /// and what else the breakpoint changes (Strings.LadderSegment).
+        /// </summary>
         private string LadderSegmentText(Game.Ladder l, FacilityType type, bool hauler)
         {
             int gain = l.SegmentGainPercent;
             if (gain <= 0) gain = hauler ? G.HaulerGainPercent(l.Paid, l.NextBreakpoint) : G.FacilityGainPercent(type, l.Paid, l.NextBreakpoint);
-            string effect = hauler ? Strings.HaulerBreakpointEffect() : Strings.BreakpointEffect(type, l.NextBreakpoint);
-            return Strings.F("hud.ladder.segment", gain, effect);
+            return hauler ? Strings.HaulerLadderSegment(l.NextBreakpoint, gain) : Strings.LadderSegment(type, l.NextBreakpoint, gain);
         }
 
         /// <summary>
@@ -191,23 +196,41 @@ namespace LongOrbit.Client
             });
         }
 
+        /// <summary>
+        /// True when every quick ladder level of a report landed on the facility whose sheet is open
+        /// (its bar was drawn by the latest rebuild): its level clicks in there, so no toast is needed
+        /// (GameApp.Announce). False for an empty list.
+        /// </summary>
+        public bool QuickLevelsAllOnOpenSheet(IList<BreakpointNotice> sites)
+        {
+            if (sites == null || sites.Count == 0 || _clickInBar == null || _clickInBuild != _rebuilds) return false;
+            foreach (var n in sites)
+                if (n == null || _clickInBar != "f:" + n.ColonyId + ":" + n.Slot) return false;
+            return true;
+        }
+
         // ------------------------------------------------------------------ the power warning
 
         /// <summary>
         /// Under the facility's buy button: "Power would fall to 83% here: upgrade a Generator first"
-        /// while the quote shown would bring the colony's power under 100% (Game.PowerAfterPermille),
-        /// in amber, following the quote in place. The button stays enabled: the player decides.
+        /// while the quote shown would bring the colony's power under 100% (Game.PowerAfterPermille)
+        /// and lower than it is with the levels already paid for, so the line appears only when this
+        /// buy is what slows the colony (never on a Generator, which only adds power), in amber,
+        /// following the quote in place. The button stays enabled: the player decides.
         /// </summary>
         private void PowerShortLine(VisualElement sheet, int colonyId, int slot, Func<int> targetLevel)
         {
             var line = Text(sheet, "", "sub warn power-short");
             line.name = "power-short";
             line.style.display = DisplayStyle.None;
+            var c = G.FindColony(colonyId);
+            var f = c != null ? G.FindFacility(c, slot) : null;
+            if (f == null || f.Type == FacilityType.Generator) return;
             int shownPermille = int.MinValue;
             Action update = () =>
             {
                 int target = targetLevel();
-                int permille = target > 0 ? G.PowerAfterPermille(colonyId, slot, target) : 1000;
+                int permille = target > 0 ? PowerDropPermille(colonyId, slot, target) : 1000;
                 if (permille >= 1000) permille = 1000;
                 if (permille == shownPermille) return;
                 shownPermille = permille;
@@ -218,6 +241,19 @@ namespace LongOrbit.Client
             };
             update();
             _live.Add(update);
+        }
+
+        /// <summary>
+        /// The colony's power with this facility at <paramref name="target"/>, when that is under 100%
+        /// and lower than with the levels already paid for (this buy is what slows the colony); 1000
+        /// otherwise. Also the Upgrades view's chip (hud.upgrades.power_short).
+        /// </summary>
+        private int PowerDropPermille(int colonyId, int slot, int target)
+        {
+            int after = G.PowerAfterPermille(colonyId, slot, target);
+            if (after >= 1000) return 1000;
+            int now = G.PowerAfterPermille(colonyId, slot, G.FacilityLevelPaid(colonyId, slot));
+            return after < Math.Min(1000, now) ? after : 1000;
         }
 
         // ------------------------------------------------------------------ ladder breakpoints announced
@@ -265,16 +301,30 @@ namespace LongOrbit.Client
             }
             if (seen.Count > 0)
             {
-                Toast(seen.Count == 1 ? Strings.F("hud.ladder.toast", NoticeName(seen[0]), NoticeWhere(seen[0], false)) : Strings.F("hud.ladder.toast_many", seen.Count));
+                Toast(SeenToast(seen));
                 LadderToasts++;
-                // No banner to bring it: the stinger now (as the softer reward in Calm mode, AudioDirector).
+                // No banner to bring it: the stinger now. Calm mode is toasts only, with no stinger: the
+                // report's sound is then the level's own chime.
                 if (fresh.Count == 0 && withSound)
                 {
-                    AudioDirector.Fx(Sfx.Ladder);
+                    AudioDirector.Fx(Settings.CalmMode ? Sfx.LevelDone : Sfx.Ladder);
                     NoteActionSound();
                 }
             }
             return fresh.Count > 0;
+        }
+
+        /// <summary>
+        /// The toast for breakpoint names already celebrated (and every one in Calm mode): one facility's
+        /// is its warm job line, which says what it did ("Core Tap! More ore on Kepra, and its haulers
+        /// carry x2"); a hauler's is "Titan Hull on Kepra"; several are "3 breakpoints reached".
+        /// </summary>
+        private string SeenToast(List<BreakpointNotice> seen)
+        {
+            if (seen.Count > 1) return Strings.F("hud.ladder.toast_many", seen.Count);
+            var n = seen[0];
+            if (n.Type == FacilityType.None) return Strings.F("hud.ladder.toast", NoticeName(n), NoticeWhere(n, false));
+            return Strings.BreakpointReached(n.Type, n.Level, NoticeWhere(n, false));
         }
 
         /// <summary>What a ladder banner brings as it shows: Sfx.Ladder and a firm vibration (once per settlement or buy) and the income roll.</summary>
@@ -282,8 +332,9 @@ namespace LongOrbit.Client
         {
             if (entry.Sound)
             {
-                AudioDirector.Fx(Sfx.Ladder);
-                Haptics.Strong();
+                // A banner that warns of a power shortfall (LadderBannerWords) is no celebration: the level's own chime.
+                AudioDirector.Fx(entry.Warn ? Sfx.LevelDone : Sfx.Ladder);
+                if (!entry.Warn) Haptics.Strong();
                 NoteActionSound();
             }
             StartIncomeRoll(entry.IncomeBefore);   // Hud.Next
@@ -303,8 +354,45 @@ namespace LongOrbit.Client
             entry.Title = entry.Notices.Count > 1 ? Strings.F("hud.banner.ladder_more", name, entry.Notices.Count - 1) : name;
             long gain = entry.IncomeBefore > 0 && entry.IncomeAfter > entry.IncomeBefore ? (entry.IncomeAfter - entry.IncomeBefore) * 100 / entry.IncomeBefore : 0;
             string who = NoticeWho(n), where = NoticeWhere(n, true);
+            // Income fell with it (the doubled draw left the world short of power): say so in amber, and
+            // a tap goes to that world's Generator instead of celebrating.
+            var shortColony = n.Type != FacilityType.None && entry.IncomeBefore > 0 && entry.IncomeAfter < entry.IncomeBefore ? ShortColonyOf(entry) : null;
+            entry.Warn = shortColony != null;
+            if (shortColony != null)
+            {
+                var c = shortColony;
+                entry.Sub = Strings.F("hud.banner.ladder_power", Strings.FacilityName(FindNotice(entry, c.Id).Type), Strings.ShortName(G.BodyName(c.BodyId)));
+                int generator = GeneratorSlot(c);
+                if (generator >= 0) entry.OnTapped = () => OpenNotice(new BreakpointNotice { ColonyId = c.Id, Slot = generator, Type = FacilityType.Generator, Level = 0 });
+                return;
+            }
             entry.Sub = gain >= 1 ? Strings.F("hud.banner.ladder_gain", who, where, gain)
                                   : Strings.F("hud.banner.ladder_effect", who, where, n.Type == FacilityType.None ? Strings.HaulerBreakpointEffect() : Strings.BreakpointEffect(n.Type, n.Level));
+        }
+
+        /// <summary>The first colony among a ladder banner's notices that is short of power now; null when none is.</summary>
+        private Colony ShortColonyOf(BannerEntry entry)
+        {
+            foreach (var n in entry.Notices)
+            {
+                if (n == null || n.Type == FacilityType.None) continue;
+                var cp = G.Plan != null ? G.Plan.FindColony(n.ColonyId) : null;
+                if (cp != null && cp.PowerPermille < 1000) return G.FindColony(n.ColonyId);
+            }
+            return null;
+        }
+
+        private static BreakpointNotice FindNotice(BannerEntry entry, int colonyId)
+        {
+            foreach (var n in entry.Notices) if (n != null && n.ColonyId == colonyId) return n;
+            return entry.Notices[0];
+        }
+
+        /// <summary>The slot of a colony's first finished Generator; -1 when it has none.</summary>
+        private static int GeneratorSlot(Colony c)
+        {
+            foreach (var f in c.Facilities) if (f.Type == FacilityType.Generator && f.Level > 0) return f.Slot;
+            return -1;
         }
 
         /// <summary>The breakpoint's name ("Core Tap", "Titan Hull").</summary>
@@ -325,8 +413,9 @@ namespace LongOrbit.Client
             string where;
             if (n.Type == FacilityType.None)
             {
+                // Without a route the hauler is at the station (never "Hauler 2 on Hauler 2").
                 var route = G.FindRouteByShip(n.Slot);
-                where = route != null ? G.LocName(route.FromLoc) : Strings.F("hud.fleet.hauler", HaulerNumberOf(n.Slot));
+                where = G.LocName(route != null ? route.FromLoc : 0);
             }
             else
             {
@@ -397,21 +486,23 @@ namespace LongOrbit.Client
         public int LastClimbTiers { get; private set; }
 
         /// <summary>
-        /// "Climb all: 7 tiers, 48M" (Game.QuoteClimbAll), enabled while it has a tier to buy, the
-        /// title and price kept current in place. A press buys them (one command) with the reward
-        /// sound and says "7 tiers bought!". It is built when it has a tier to buy or once the climb
-        /// past 10 has begun (a facility at GameConfig.LadderFromLevel or more), then greyed out with
-        /// nothing to buy; otherwise it waits for the next rebuild, so it never pushes a sheet down
-        /// under the player's thumb. The quote is taken again at most twice a second (every frame in
-        /// the scripted run).
+        /// "Climb all: 7 tiers, 48M cr + 3.2K alloy" (Game.QuoteClimbAll: the alloy it spends is named
+        /// too), enabled while it has a tier to buy, the title and price kept current in place. A press
+        /// buys them (one command) with the reward sound and says "7 tiers bought!". It is built only
+        /// once the climb past 10 has begun (Game.ClimbAllOpen: a producer paid to Lv 10), so the
+        /// opening never shows it. With nothing affordable it reads "Climb all: next tier at 380 cr",
+        /// greyed out with the reason under it. The quote is taken again at most twice a second
+        /// (every frame in the scripted run).
         /// </summary>
         private void ClimbAllButton(VisualElement parent)
         {
+            if (!G.ClimbAllOpen()) return;
             var q = G.QuoteClimbAll();
-            if (q.Tiers <= 0 && !InLadderPhase()) return;
+            if (q.Tiers <= 0 && q.CheapestCredits <= 0 && q.CheapestAlloy <= 0) return;   // every ladder climbed
             var button = Btn(parent, "climb-all", ClimbTitle(q), "btn-amber climb-all", ClimbAll);
             button.SetEnabled(q.Tiers > 0);
             var shown = q;
+            ReasonLine(parent, () => shown.Tiers > 0 ? "" : NeedText(shown.CheapestCredits, shown.CheapestAlloy, 0)).name = "climb-all-reason";
             bool first = true;
             float next = 0f;
             _live.Add(() =>
@@ -420,7 +511,7 @@ namespace LongOrbit.Client
                 if (!first && !Still && t < next) return;
                 next = t + ClimbQuoteSeconds;
                 var now = first ? q : G.QuoteClimbAll();
-                if (first || now.Tiers != shown.Tiers || now.Credits != shown.Credits)
+                if (first || now.Tiers != shown.Tiers || now.Credits != shown.Credits || now.Alloy != shown.Alloy || now.CheapestCredits != shown.CheapestCredits)
                 {
                     shown = now;
                     string title = ClimbTitle(now);
@@ -434,29 +525,42 @@ namespace LongOrbit.Client
         /// <summary>How often Climb all's quote is taken again (it walks every facility and hauler).</summary>
         private const float ClimbQuoteSeconds = 0.5f;
 
-        /// <summary>True once any facility has reached the ladder past 10 (GameConfig.LadderFromLevel).</summary>
-        private bool InLadderPhase()
+        private string ClimbTitle(Game.ClimbQuote q)
         {
-            int from = G.Config.LadderFromLevel;
-            foreach (var c in G.State.Colonies)
-                foreach (var f in c.Facilities)
-                    if (f.Level >= from) return true;
-            return false;
+            if (q.Tiers <= 0) return Strings.F("hud.climb.waiting", Cost(q.CheapestCredits, q.CheapestAlloy, 0));
+            string cost = Cost(q.Credits, q.Alloy, 0);
+            return q.Tiers == 1 ? Strings.F("hud.climb.button_one", cost) : Strings.F("hud.climb.button", q.Tiers, cost);
         }
 
-        private static string ClimbTitle(Game.ClimbQuote q)
-        {
-            return Strings.F("hud.climb.button", q.Tiers, Format.Compact(q.Credits, 1));
-        }
-
-        /// <summary>Climb all's press (also the Next strip's Climb all goal): buys every affordable next tier, then says how many.</summary>
+        /// <summary>
+        /// Climb all's press (also the Next strip's Climb all goal): buys every affordable next tier,
+        /// then says how many the command bought (counted after its own settlement). A hauler that
+        /// reached a breakpoint gets what a buy from its card gets: Titan Hull (Lv 12) the ladder
+        /// announcement (banner the first time, marked seen), Lv 4 and 8 the breakpoint banner.
+        /// </summary>
         private void ClimbAll()
         {
-            int tiers = G.QuoteClimbAll().Tiers;
-            if (!_app.Run(G.ClimbAll(Now), Sfx.Reward)) return;
+            var before = new Dictionary<int, int>();
+            foreach (var s in G.State.Ships) if (s.Role == ShipRole.Hauler) before[s.Id] = s.Level;
+            int tiers;
+            var err = G.ClimbAll(Now, out tiers);
+            if (!_app.Run(err, Sfx.Reward)) return;
             LastClimbTiers = tiers;
-            Toast(Strings.F("hud.climb.done", tiers));
+            Toast(tiers == 1 ? Strings.T("hud.climb.done_one") : Strings.F("hud.climb.done", tiers));
             if (!Still && !Settings.CalmMode) HudMotion.Flare(_resbar, HudSkin.Gold);
+            var titan = new List<BreakpointNotice>();
+            foreach (var s in G.State.Ships)
+            {
+                int was;
+                if (s.Role != ShipRole.Hauler || !before.TryGetValue(s.Id, out was) || s.Level <= was) continue;
+                if (was < HaulerLadderLevel && s.Level >= HaulerLadderLevel)
+                    titan.Add(new BreakpointNotice { ColonyId = -1, Slot = s.Id, Type = FacilityType.None, Level = HaulerLadderLevel });
+                else
+                    for (int level = was + 1; level <= s.Level; level++)
+                        if (G.IsHaulerBreakpoint(level) && level < HaulerLadderLevel) { HaulerBreakpointBanner(level, HaulerNumberOf(s.Id)); break; }
+            }
+            // The press's reward sound is the sound: the ladder banner brings none of its own.
+            if (titan.Count > 0) LadderAnnounce(titan, false);
         }
 
         // ------------------------------------------------------------------ hooks (also read by the scripted smoke run)

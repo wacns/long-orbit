@@ -7,8 +7,8 @@ namespace LongOrbit.Core
     /// the hauler's level 12, the ladder bar, the ladder banner, the station's eras and sale steps,
     /// the era card, the Refit card, scaled rewards, Expansions, Climb all and deep-space trade.
     /// ASCII only (the fonts carry no arrows or middle dots) and no apostrophes. Warm wording and "!"
-    /// only on reward moments: job.ladder.*, hud.era.text.3, hud.era.text.4, hud.refit.continue and
-    /// hud.climb.done. "Top of the ladder" is v0.29.1's hud.ladder.top (Strings.HandsOn.cs), and the
+    /// only on reward moments: job.ladder.*, hud.era.text.3, hud.era.text.4, hud.refit.continue,
+    /// hud.climb.done and hud.climb.done_one. "Top of the ladder" is v0.29.1's hud.ladder.top (Strings.HandsOn.cs), and the
     /// bar's "Lv 17/25" is hud.ladder.level_of, because v0.29.1's hud.ladder.level is "Lv {0}".
     /// </summary>
     public static partial class Strings
@@ -28,6 +28,26 @@ namespace LongOrbit.Core
                 if (Current.Has(key)) return T(key);
             }
             return BreakpointEffect(type);
+        }
+
+        /// <summary>
+        /// The ladder bar's segment line: "To Lv 15: +120% ore, x2 ore cargo, x2 power draw". The gain is
+        /// the facility's own output noun (ore, alloy, power, gas income, data), followed by what else the
+        /// breakpoint at <paramref name="toLevel"/> changes when anything does (more cargo, more draw),
+        /// so the output change is said once.
+        /// </summary>
+        public static string LadderSegment(FacilityType type, int toLevel, int gainPercent)
+        {
+            string noun = T("hud.ladder.noun." + TypeKey(type));
+            string line = F("hud.ladder.segment", toLevel, gainPercent, noun);
+            string side = (toLevel >= LadderWordingFromLevel ? "breakpoint.side_ladder." : "breakpoint.side.") + TypeKey(type);
+            return Current.Has(side) ? F("hud.ladder.segment_side", line, T(side)) : line;
+        }
+
+        /// <summary>A hauler bar's segment line: "To Lv 12: +117% cargo" (a hauler breakpoint doubles its cargo, which the gain already counts).</summary>
+        public static string HaulerLadderSegment(int toLevel, int gainPercent)
+        {
+            return F("hud.ladder.segment_hauler", toLevel, gainPercent);
         }
 
         /// <summary>A name cut to <paramref name="max"/> characters plus "..." when it is longer, so a banner line fits a portrait screen.</summary>
@@ -75,16 +95,47 @@ namespace LongOrbit.Core
              .Add("job.ladder.harvester", "{0}! More gas income on {1}");
 
             // The ladder bar on a facility or hauler card: "Lv 17/25", "next at Lv 20: Mantle Drill",
-            // the segment's gain ({0} percent, {1} Strings.BreakpointEffect), the tiers reached with
-            // Status markers on, and the power warning ({0} the colony's power in percent after the buy).
-            // Toasts for a breakpoint name already celebrated: one ({0} name, {1} world) or several.
+            // the segment's gain (Strings.LadderSegment: {0} the breakpoint's level, {1} percent, {2} the
+            // output noun; segment_side: {0} that line, {1} what else the breakpoint changes), the tiers
+            // reached with Status markers on, and the power warning ({0} the colony's power in percent
+            // after the buy). Toasts for a breakpoint name already celebrated: one ({0} name, {1} world)
+            // or several.
             t.Add("hud.ladder.level_of", "Lv {0}/{1}")
              .Add("hud.ladder.next", "next at Lv {0}: {1}")
              .Add("hud.ladder.tiers", "{0}/{1} tiers")
-             .Add("hud.ladder.segment", "Next tier: +{0}% output, {1}")
+             .Add("hud.ladder.segment", "To Lv {0}: +{1}% {2}")
+             .Add("hud.ladder.segment_side", "{0}, {1}")
+             .Add("hud.ladder.segment_hauler", "To Lv {0}: +{1}% cargo")
+             .Add("hud.ladder.noun.generator", "power")
+             .Add("hud.ladder.noun.extractor", "ore")
+             .Add("hud.ladder.noun.refinery", "alloy")
+             .Add("hud.ladder.noun.harvester", "gas income")
+             .Add("hud.ladder.noun.laboratory", "data")
+             .Add("hud.ladder.noun.depot", "storage")
              .Add("hud.ladder.power_short", "Power would fall to {0}% here: upgrade a Generator first")
              .Add("hud.ladder.toast", "{0} on {1}")
              .Add("hud.ladder.toast_many", "{0} breakpoints reached");
+
+            // What else a breakpoint changes besides its own output, for the bar (Strings.LadderSegment):
+            // Lv 5 and 10 (side), Lv 15 and up (side_ladder). A kind with nothing else has no key.
+            t.Add("breakpoint.side.extractor", "x2 ore cargo")
+             .Add("breakpoint.side.refinery", "x2 alloy cargo")
+             .Add("breakpoint.side_ladder.extractor", "x2 ore cargo, x2 power draw")
+             .Add("breakpoint.side_ladder.refinery", "x2 alloy cargo, x2 power draw")
+             .Add("breakpoint.side_ladder.harvester", "x2 power draw");
+
+            // The Upgrades view's chip on a row whose next tier would slow its colony ({0} the world,
+            // {1} the colony's power in percent after it), and the ladder banner when the breakpoints
+            // that landed left the empire's income lower ({0} the facility, {1} the world).
+            t.Add("hud.upgrades.power_short", "Slows {0}: power {1}%")
+             .Add("hud.banner.ladder_power", "{0} on {1}: power short, upgrade a Generator");
+
+            // Quick ladder levels (past 10, not a breakpoint) that finished together: one toast per
+            // settlement, and one line in the welcome-back summary ({0} how many).
+            t.Add("hud.toast.levels_ready", "{0} levels climbed")
+             .Add("hud.toast.level_ready", "1 level climbed")
+             .Add("hud.away.levels", "{0} levels climbed while you were away")
+             .Add("hud.away.level", "1 level climbed while you were away");
 
             // The ladder banner: {0} the breakpoint's name (or hud.banner.ladder_more), {1} the world
             // (Strings.ShortName), {2} the measured income gain in percent or the short effect.
@@ -98,7 +149,7 @@ namespace LongOrbit.Core
             // level ({0} one decimal, "2.2"), the sink price step at level 10 and the next sale step.
             t.Add("hud.station.era", "{0}, next era at Lv {1}")
              .Add("hud.station.gain_sale", "Ore and alloy sell for x{0}")
-             .Add("hud.station.gain_sinks", "Megaproject and terraform stages cost x3 from here")
+             .Add("hud.station.gain_sinks", "Note: megaproject and terraform stages cost x3 from here")
              .Add("hud.station.next_sale", "Sales rise again at Lv {0}");
 
             // Next strip goals.
@@ -118,7 +169,8 @@ namespace LongOrbit.Core
              .Add("hud.era.widens", "The view widens")
              .Add("hud.era.see", "See it")
              .Add("hud.era.later", "Later")
-             .Add("hud.era.banner", "{0}: {1}");
+             .Add("hud.era.tap", "Tap to see it")
+             .Add("hud.era.banner", "{0} {1}");
 
             // The Refit card for an older save. income_value: {0} before and {1} after (Format.Compact).
             // era: {0} the era's name, {1} the station level, {2} the sale ("2"). cheaper_one: {0} the
@@ -130,12 +182,12 @@ namespace LongOrbit.Core
              .Add("hud.refit.income_value", "{0}/s to {1}/s")
              .Add("hud.refit.income_now", "Income per second now: {0}/s")
              .Add("hud.refit.era", "{0}: your level {1} station sells ore and alloy for x{2}.")
-             .Add("hud.refit.era_harbour", "Harbour Era: a second hauler bay, and megaprojects open.")
+             .Add("hud.refit.era_harbour", "Harbour Era: your station has reached its second era, and the view widens.")
              .Add("hud.refit.no_jump", "Your income is unchanged.")
              .Add("hud.refit.cheaper", "Levels 8 to 10 now cost up to 66% less.")
              .Add("hud.refit.cheaper_one", "Levels 8 to 10 now cost up to 66% less: your {0} on {1} can reach Lv {2} now.")
              .Add("hud.refit.rules", "Every level past 10 adds 10% output. Levels 15, 20 and 25 are new breakpoints.")
-             .Add("hud.refit.sinks", "Megaprojects and terraforming now cost x3 credits, matching the x2 sale price.")
+             .Add("hud.refit.sinks", "Megaproject and terraform stages now cost x3 credits, while ore and alloy sell for x2.")
              .Add("hud.refit.sale_ahead", "At station Lv 10 ore and alloy sell for x2, and megaproject and terraform stages cost x3.")
              .Add("hud.refit.ceilings", "New ceilings")
              .Add("hud.refit.facility", "Facilities: up to Lv {0} (was {1})")
@@ -157,9 +209,13 @@ namespace LongOrbit.Core
              // The job line when one finishes ({0} its number, {1} the sale gain in percent).
              .Add("job.expansion_done", "Expansion {0} complete: every sale +{1}%");
 
-            // Climb all: {0} tiers, {1} the price (Format.Compact).
+            // Climb all: {0} tiers, {1} the price (Hud.Cost: credits and alloy); button_one {0} the price;
+            // waiting {0} the price of the cheapest tier while none can be paid.
             t.Add("hud.climb.button", "Climb all: {0} tiers, {1}")
-             .Add("hud.climb.done", "{0} tiers bought!");
+             .Add("hud.climb.button_one", "Climb all: 1 tier, {0}")
+             .Add("hud.climb.waiting", "Climb all: next tier at {0}")
+             .Add("hud.climb.done", "{0} tiers bought!")
+             .Add("hud.climb.done_one", "1 tier bought!");
 
             // Deep-space trade (audit 7): {0} the sector (counted from 1), {1} or {0} the sale gain in percent.
             t.Add("hud.station.sector_depth", "Deep-space trade: sector {0}, sales +{1}%")

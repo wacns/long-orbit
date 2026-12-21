@@ -451,6 +451,7 @@ namespace LongOrbit.Client
                                   () => _app.Run(G.UpgradeFacilityTo(colonyId, slot, shown.TargetLevel, Now), Sfx.Buy));
             }
             ShowQuote(buy, UpgradeBuyTitle(r, q), q);
+            if (!r.Hauler && facility.Type != FacilityType.Generator) UpgradePowerChip(words, r, () => shown.TargetLevel, index);
             bool ok = UpgradeGate(r) && q.Affordable;
             buy.Button.SetEnabled(ok);
             // Lit only when it can be paid and is worth something now; the button follows the price alone.
@@ -479,6 +480,34 @@ namespace LongOrbit.Client
                 row.EnableInClassList("row-affordable", can && worth);
                 row.EnableInClassList("row-dim", !(can && worth));
             });
+        }
+
+        /// <summary>
+        /// v0.31.0 review: a short amber chip on a facility row whose quote would slow its colony
+        /// ("Slows Ares II: power 63%"), the same rule as the sheet's power line (PowerDropPermille),
+        /// following the quote in place; hidden otherwise.
+        /// </summary>
+        private void UpgradePowerChip(VisualElement words, UpgradeRow r, Func<int> target, int index)
+        {
+            var chip = Text(words, "", "sub warn upgrade-power");
+            chip.name = "upgrade-power-" + index;
+            chip.pickingMode = PickingMode.Ignore;
+            chip.style.display = DisplayStyle.None;
+            var c = G.FindColony(r.ColonyId);
+            string world = c != null ? Strings.ShortName(G.BodyName(c.BodyId)) : "";
+            int shownPermille = int.MinValue;
+            Action update = () =>
+            {
+                int permille = PowerDropPermille(r.ColonyId, r.Slot, target());
+                if (permille == shownPermille) return;
+                shownPermille = permille;
+                bool show = permille < 1000;
+                if (show) chip.text = Strings.F("hud.upgrades.power_short", world, Math.Max(0, permille) / 10);
+                var display = show ? DisplayStyle.Flex : DisplayStyle.None;
+                if (chip.style.display != display) chip.style.display = display;
+            };
+            update();
+            _live.Add(update);
         }
 
         /// <summary>

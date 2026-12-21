@@ -67,6 +67,10 @@ namespace LongOrbit.Core
                 State.RulesVersion = Config.RulesVersion;
                 State.Revision++;
                 RebuildPlan();
+                // The commissions after the one in flight were priced on load at the old sale and sink
+                // prices: price them again from the basis after the switch (the one in flight keeps its terms).
+                if (State.CommissionBoard != null && State.CommissionBoard.RemoveAll(t => t != null && t.Index > State.ContractIndex) > 0)
+                    SetBoardTerms(false);
             }
             report.IncomeAfterPerSecond = due ? IncomeView.CreditsPerSecond(this) : before;
             report.SalePermilleAfter = StationSalePermille(level);

@@ -185,6 +185,10 @@ namespace LongOrbit.Core
             public int SegmentGainPercent;
             /// <summary>The next breakpoint's name; null when none is left.</summary>
             public string NextName;
+            /// <summary>The first breakpoint above Level that is already paid for (being built or queued); 0 when none is.</summary>
+            public int BuildingBreakpoint;
+            /// <summary>Its name; null when none is under way.</summary>
+            public string BuildingName;
         }
 
         /// <summary>A facility's ladder; a default Ladder when there is no facility there.</summary>
@@ -206,6 +210,12 @@ namespace LongOrbit.Core
             {
                 ladder.NextName = Strings.BreakpointName(f.Type, next);
                 ladder.SegmentGainPercent = FacilityGainPercent(f.Type, paid, next);
+            }
+            int building = NextFacilityBreakpoint(f.Type, f.Level);
+            if (building > 0 && building <= paid)
+            {
+                ladder.BuildingBreakpoint = building;
+                ladder.BuildingName = Strings.BreakpointName(f.Type, building);
             }
             return ladder;
         }
@@ -273,9 +283,10 @@ namespace LongOrbit.Core
         /// A colony's power supply and demand (internal units), as the plan builds them: every
         /// Generator's output on this world and every facility's draw times the world's upkeep. With
         /// <paramref name="paid"/> each facility counts at its paid level, else at its finished one;
-        /// the facility in <paramref name="slot"/> (-1: none) counts at <paramref name="slotLevel"/>.
+        /// the facility in <paramref name="slot"/> (-1: none) counts at <paramref name="slotLevel"/>,
+        /// and one in <paramref name="planned"/> (slot to level; Climb all's plan) at its level there.
         /// </summary>
-        private void ColonyPower(Colony c, int slot, int slotLevel, bool paid, out long supply, out long demand)
+        private void ColonyPower(Colony c, int slot, int slotLevel, bool paid, out long supply, out long demand, Dictionary<int, int> planned = null)
         {
             supply = 0;
             demand = 0;
@@ -289,7 +300,10 @@ namespace LongOrbit.Core
                 {
                     FacilityDef def;
                     if (!Config.Facilities.TryGetValue(f.Type, out def)) continue;
-                    int level = f.Slot == slot ? Math.Min(slotLevel, def.MaxLevel) : paid ? Math.Min(FacilityLevelPaid(f), def.MaxLevel) : f.Level;
+                    int plannedLevel;
+                    int level = f.Slot == slot ? Math.Min(slotLevel, def.MaxLevel)
+                              : planned != null && planned.TryGetValue(f.Slot, out plannedLevel) ? Math.Min(plannedLevel, def.MaxLevel)
+                              : paid ? Math.Min(FacilityLevelPaid(f), def.MaxLevel) : f.Level;
                     if (level <= 0) continue;
                     if (f.Type == FacilityType.Generator) supply += Config.Output(def, level) * generator / 1000 * powerBonus / 1000;
                     demand += Config.Power(def, level) * body.PowerUpkeep / 1000;
@@ -311,6 +325,8 @@ namespace LongOrbit.Core
             public int Tiers;
             public long Credits;
             public long Alloy;
+            /// <summary>The cheapest segment Climb all considers (credits and alloy, whole units), bought or not; 0 when there is none.</summary>
+            public long CheapestCredits, CheapestAlloy;
         }
 
         /// <summary>One Next segment Climb all can buy: a facility's (ShipId -1) or a hauler's.</summary>
@@ -321,14 +337,32 @@ namespace LongOrbit.Core
         }
 
         /// <summary>
-        /// Every Next segment Climb all considers, cheapest first (ties: colony id, slot, ship id):
-        /// each finished Extractor, Refinery and Gas Harvester, each Generator in a colony short of
-        /// power now or once its paid levels are built (PowerShortAfterPaid, read before anything is
-        /// bought), and each hauler. Laboratories and Depots are not income and are left out.
+        /// True once the climb past 10 has begun: some Extractor, Refinery or Gas Harvester is paid to
+        /// GameConfig.LadderFromLevel (10) or more. Before that the opening is untouched: no Climb all
+        /// button, no Climb all goal, and the command has nothing to climb.
+        /// </summary>
+        public bool ClimbAllOpen()
+        {
+            int from = Config.LadderFromLevel;
+            foreach (var c in State.Colonies)
+                foreach (var f in c.Facilities)
+                    if ((f.Type == FacilityType.Extractor || f.Type == FacilityType.Refinery || f.Type == FacilityType.Harvester) && FacilityLevelPaid(f) >= from)
+                        return true;
+            return false;
+        }
+
+        /// <summary>
+        /// Every Next segment Climb all considers in its first pass, cheapest first (ties: colony id,
+        /// slot, ship id): each finished Extractor, Refinery and Gas Harvester, each Generator in a
+        /// colony short of power now or once its paid levels are built (PowerShortAfterPaid, read
+        /// before anything is bought), and each hauler except the one waiting for its first launch
+        /// (its card shows no upgrade until it flies). Laboratories and Depots are not income and are
+        /// left out. Empty until ClimbAllOpen.
         /// </summary>
         private List<ClimbSegment> ClimbSegments()
         {
             var list = new List<ClimbSegment>();
+            if (!ClimbAllOpen()) return list;
             var colonies = new List<Colony>(State.Colonies);
             colonies.Sort((a, b) => a.Id.CompareTo(b.Id));
             foreach (var c in colonies)
@@ -343,63 +377,134 @@ namespace LongOrbit.Core
                     if (q.Levels > 0) list.Add(new ClimbSegment { ColonyId = c.Id, Slot = f.Slot, ShipId = -1, Quote = q });
                 }
             }
+            var waiting = LaunchableHauler();
             foreach (var s in State.Ships)
             {
-                if (s.Role != ShipRole.Hauler) continue;
+                if (s.Role != ShipRole.Hauler || (waiting != null && s.Id == waiting.Id)) continue;
                 var q = QuoteHaulerBuy(s.Id, BuyAmount.Next);
                 if (q.Levels > 0) list.Add(new ClimbSegment { ColonyId = int.MaxValue, Slot = int.MaxValue, ShipId = s.Id, Quote = q });
             }
-            list.Sort((a, b) =>
-            {
-                int k = a.Quote.Credits.CompareTo(b.Quote.Credits);
-                if (k != 0) return k;
-                k = a.ColonyId.CompareTo(b.ColonyId);
-                if (k != 0) return k;
-                k = a.Slot.CompareTo(b.Slot);
-                return k != 0 ? k : a.ShipId.CompareTo(b.ShipId);
-            });
+            list.Sort(CompareSegments);
             return list;
         }
 
-        /// <summary>Prices Climb all: every Next segment it would buy now, cheapest first, skipping one it could not pay by then. Changes nothing.</summary>
-        public ClimbQuote QuoteClimbAll()
+        private static int CompareSegments(ClimbSegment a, ClimbSegment b)
         {
-            var quote = new ClimbQuote();
-            long credits = State.Credits, alloy = State.Station.Alloy;
-            foreach (var seg in ClimbSegments())
-            {
-                long c = checked(seg.Quote.Credits * Units.Credits), a = checked(seg.Quote.Alloy * Units.Alloy);
-                if (c > credits || a > alloy) continue;
-                credits -= c;
-                alloy -= a;
-                quote.Tiers++;
-                quote.Credits = checked(quote.Credits + seg.Quote.Credits);
-                quote.Alloy = checked(quote.Alloy + seg.Quote.Alloy);
-            }
-            return quote;
+            int k = a.Quote.Credits.CompareTo(b.Quote.Credits);
+            if (k != 0) return k;
+            k = a.ColonyId.CompareTo(b.ColonyId);
+            if (k != 0) return k;
+            k = a.Slot.CompareTo(b.Slot);
+            return k != 0 ? k : a.ShipId.CompareTo(b.ShipId);
         }
 
         /// <summary>
-        /// Buys every affordable Next segment, cheapest first (one command): facility levels start
-        /// or queue as a Next buy does, hauler levels apply at once. A segment it cannot pay by then
-        /// is skipped. Ok when at least one was bought; NothingToDo with nothing left to climb; else
-        /// the funds error of the cheapest segment.
+        /// What Climb all buys now, in order; changes nothing. Both QuoteClimbAll and ClimbAll use it,
+        /// so the quote is exactly what the command buys. First pass: every segment of ClimbSegments,
+        /// cheapest first, skipping one it could not pay by then. Second pass: a colony that those
+        /// buys would leave short of power (their draw doubles at a ladder breakpoint) gets its
+        /// cheapest Generator Next segment not already bought, when it can still be paid, so one press
+        /// never slows a world without a Generator tier to match. <paramref name="considered"/> is how
+        /// many segments the first pass looked at, and the cheapest of them is returned in the quote.
         /// </summary>
+        private List<ClimbSegment> PlanClimb(out ClimbQuote quote, out int considered)
+        {
+            quote = new ClimbQuote();
+            var plan = new List<ClimbSegment>();
+            var segments = ClimbSegments();
+            considered = segments.Count;
+            if (segments.Count == 0) return plan;
+            quote.CheapestCredits = segments[0].Quote.Credits;
+            quote.CheapestAlloy = segments[0].Quote.Alloy;
+            long credits = State.Credits, alloy = State.Station.Alloy;
+            // colony id -> (slot -> planned paid level), for the power pass.
+            var planned = new Dictionary<int, Dictionary<int, int>>();
+            foreach (var seg in segments)
+                TakeSegment(seg, plan, planned, ref credits, ref alloy, ref quote);
+
+            var colonies = new List<Colony>(State.Colonies);
+            colonies.Sort((a, b) => a.Id.CompareTo(b.Id));
+            foreach (var c in colonies)
+            {
+                Dictionary<int, int> levels;
+                if (!planned.TryGetValue(c.Id, out levels)) continue;   // nothing bought here: the first pass already judged it
+                long supply, demand;
+                ColonyPower(c, -1, 0, true, out supply, out demand, levels);
+                if (ThrottlePermille(supply, demand) >= 1000) continue;
+                ClimbSegment best = default(ClimbSegment);
+                bool found = false;
+                foreach (var f in c.Facilities)
+                {
+                    if (f.Level < 1 || f.Type != FacilityType.Generator || levels.ContainsKey(f.Slot)) continue;
+                    var q = QuoteFacilityBuy(c.Id, f.Slot, BuyAmount.Next);
+                    if (q.Levels <= 0) continue;
+                    var seg = new ClimbSegment { ColonyId = c.Id, Slot = f.Slot, ShipId = -1, Quote = q };
+                    if (!found || CompareSegments(seg, best) < 0) { best = seg; found = true; }
+                }
+                if (found) TakeSegment(best, plan, planned, ref credits, ref alloy, ref quote);
+            }
+            return plan;
+        }
+
+        /// <summary>Adds a segment to the plan when what is left pays for it; true when it was taken.</summary>
+        private static bool TakeSegment(ClimbSegment seg, List<ClimbSegment> plan, Dictionary<int, Dictionary<int, int>> planned,
+                                        ref long credits, ref long alloy, ref ClimbQuote quote)
+        {
+            long c = checked(seg.Quote.Credits * Units.Credits), a = checked(seg.Quote.Alloy * Units.Alloy);
+            if (c > credits || a > alloy) return false;
+            credits -= c;
+            alloy -= a;
+            plan.Add(seg);
+            quote.Tiers++;
+            quote.Credits = checked(quote.Credits + seg.Quote.Credits);
+            quote.Alloy = checked(quote.Alloy + seg.Quote.Alloy);
+            if (seg.ShipId < 0)
+            {
+                Dictionary<int, int> levels;
+                if (!planned.TryGetValue(seg.ColonyId, out levels)) planned[seg.ColonyId] = levels = new Dictionary<int, int>();
+                levels[seg.Slot] = seg.Quote.TargetLevel;
+            }
+            return true;
+        }
+
+        /// <summary>Prices Climb all: what it would buy now (PlanClimb) and the cheapest segment it considers. Changes nothing.</summary>
+        public ClimbQuote QuoteClimbAll()
+        {
+            ClimbQuote quote;
+            int considered;
+            PlanClimb(out quote, out considered);
+            return quote;
+        }
+
+        /// <summary>As <see cref="ClimbAll(long, out int)"/>, without the count.</summary>
         public Err ClimbAll(long nowMs)
         {
+            int bought;
+            return ClimbAll(nowMs, out bought);
+        }
+
+        /// <summary>
+        /// Buys what PlanClimb plans, in order (one command): facility levels start or queue as a Next
+        /// buy does, hauler levels apply at once. <paramref name="bought"/> is how many segments were
+        /// paid for (measured after the command's own settlement, so it is what was bought). Ok when
+        /// at least one was bought; NothingToDo with nothing left to climb (or the climb not open);
+        /// else the funds error of the cheapest segment.
+        /// </summary>
+        public Err ClimbAll(long nowMs, out int bought)
+        {
+            bought = 0;
             Begin(nowMs);
-            var segments = ClimbSegments();
-            if (segments.Count == 0) return Err.NothingToDo;
-            int bought = 0;
-            Err first = Err.Ok;
-            foreach (var seg in segments)
+            ClimbQuote quote;
+            int considered;
+            var plan = PlanClimb(out quote, out considered);
+            if (considered == 0) return Err.NothingToDo;
+            if (plan.Count == 0)
             {
-                var funds = CheckFunds(seg.Quote.Credits, seg.Quote.Alloy, 0);
-                if (funds != Err.Ok)
-                {
-                    if (first == Err.Ok) first = funds;
-                    continue;
-                }
+                var funds = CheckFunds(quote.CheapestCredits, quote.CheapestAlloy, 0);
+                return funds == Err.Ok ? Err.InsufficientCredits : funds;
+            }
+            foreach (var seg in plan)
+            {
                 if (seg.ShipId >= 0) PayHauler(FindShip(seg.ShipId), seg.Quote);
                 else
                 {
@@ -408,7 +513,6 @@ namespace LongOrbit.Core
                 }
                 bought++;
             }
-            if (bought == 0) return first == Err.Ok ? Err.InsufficientCredits : first;
             return Done();
         }
 
@@ -454,12 +558,29 @@ namespace LongOrbit.Core
             return ScaledMilestoneCredits(def, RewardBasisForDisplay(), RewardRampPermille(State.LastSettledMs));
         }
 
-        /// <summary>Minutes of income a milestone's reward is worth; 0 when it pays its table value.</summary>
+        /// <summary>Minutes of income a milestone's reward is designed to be worth at the full ramp; 0 when it pays its table value.</summary>
         public int MilestoneRewardMinutes(int id)
         {
             var def = Milestones.Find(id);
             if (def == null || !Config.MilestoneRewardsScale) return 0;
             return Math.Max(0, def.RewardMinutes);
+        }
+
+        /// <summary>
+        /// Minutes of income a milestone's reward really is (v0.31.0 review): its minutes times the ramp
+        /// it was fixed at (or, not yet fixed, the ramp a command now would use), rounded down; 0 when
+        /// the table value is what pays (the scaled value is under it) or the ramp is unknown or 0. The
+        /// HUD's "30 min of income" chip shows this, so it never overstates a reward while the ramp rises.
+        /// </summary>
+        public int MilestoneRewardMinutesNow(int id)
+        {
+            int minutes = MilestoneRewardMinutes(id);
+            var def = Milestones.Find(id);
+            if (minutes <= 0 || def == null) return 0;
+            var term = FindMilestoneTerm(id);
+            int ramp = term != null ? term.RampPermille : RewardRampPermille(State.LastSettledMs);
+            if (ramp <= 0 || MilestoneRewardCredits(id) <= def.RewardCredits) return 0;
+            return (int)((long)minutes * Math.Min(1000, ramp) / 1000);
         }
 
         /// <summary>The term fixed for a milestone, or null.</summary>
@@ -512,7 +633,7 @@ namespace LongOrbit.Core
                     basis = RewardBasisPerHour();
                     ramp = RewardRampPermille(State.LastSettledMs);
                 }
-                State.MilestoneTerms.Add(new MilestoneTerm { Id = id, Credits = ScaledMilestoneCredits(def, basis, ramp) });
+                State.MilestoneTerms.Add(new MilestoneTerm { Id = id, Credits = ScaledMilestoneCredits(def, basis, ramp), RampPermille = ramp });
                 added = true;
             }
             if (!added) return;
@@ -596,9 +717,9 @@ namespace LongOrbit.Core
         /// <summary>
         /// The terms of commission <paramref name="index"/>, computed now: a target of
         /// CommissionTargetMinutes of its kind's output (never below the table's or, through the rate
-        /// floor, below CommissionRateFloorPermille of the last rate used for that kind), a reward of
-        /// 25-35 minutes of income (never below the table's, at most the ceiling) and half the table's
-        /// data. The scaled parts follow the reward ramp. Records the rate used for the kind.
+        /// floor, below CommissionRateFloorPermille of the highest rate measured for that kind), a
+        /// reward of 25-35 minutes of income (never below the table's, at most the ceiling) and half
+        /// the table's data. The scaled parts follow the reward ramp. Records the kind's highest rate.
         /// </summary>
         private CommissionTerms ComputeTerms(int index)
         {
@@ -617,10 +738,14 @@ namespace LongOrbit.Core
                 case CommissionKind.Credits: rate = income / Units.Credits; break;
                 default: rate = lab / Units.Data; break;
             }
+            // The floor is a share of the highest rate measured for the kind, and that high-water mark
+            // is what is kept: a rate pushed down for one measurement (alloy routes cleared around a
+            // claim, so nothing is delivered) gets the floor once and never compounds below it.
             int k = (int)kind;
-            long floor = MulDivSat(Math.Max(0, State.CommissionKindRate[k]), Config.CommissionRateFloorPermille, 1000);
+            long highest = Math.Max(0, State.CommissionKindRate[k]);
+            long floor = MulDivSat(highest, Config.CommissionRateFloorPermille, 1000);
+            State.CommissionKindRate[k] = Math.Max(highest, rate);
             rate = Math.Max(rate, floor);
-            State.CommissionKindRate[k] = rate;
 
             long target = Math.Max(tableTarget, WeeklyEvents.RoundUpNice(MinutesOf(rate, Config.CommissionTargetMinutes, ramp)));
             int minutes = Math.Min(Config.CommissionRewardMinutesMax, Config.CommissionRewardMinutesBase + Config.CommissionRewardMinutesPerRound * round);
