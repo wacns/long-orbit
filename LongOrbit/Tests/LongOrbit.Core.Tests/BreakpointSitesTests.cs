@@ -185,11 +185,11 @@ namespace LongOrbit.Core.Tests
         }
 
         [Fact]
-        public void BothBreakpointsInOneSettlementResolveTheFirstOnly()
+        public void BothBreakpointsInOneSettlementResolveToTheSameFacility()
         {
-            // Pinned as specified: a facility is used once per call, so when one Extractor passes
-            // Twin Drills and Deep Bore in one settlement the second line is not found. The client
-            // still has the line itself (banner text) and pulses the site once.
+            // Changed on review: a facility is used once per breakpoint level, so when one Extractor
+            // passes Twin Drills and Deep Bore in one settlement (a long pause) both lines are found,
+            // and both get the full banner and a pulse (Deep Bore is usually the bigger one).
             Colony colony; long now;
             var g = Start(out colony, out now);
             g.FindFacility(colony, 1).Level = 10;
@@ -200,7 +200,7 @@ namespace LongOrbit.Core.Tests
             var sites = BreakpointSites.Resolve(g, report);
             Assert.Equal(2, sites.Count);
             AssertSite(sites[0], colony, 1, FacilityType.Extractor, 5);
-            Assert.False(sites[1].Found);
+            AssertSite(sites[1], colony, 1, FacilityType.Extractor, 10);
             Assert.Equal(report.Breakpoints[1], sites[1].Line);
         }
 

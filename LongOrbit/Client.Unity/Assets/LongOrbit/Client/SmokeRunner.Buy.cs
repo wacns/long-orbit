@@ -127,6 +127,11 @@ namespace LongOrbit.Client
                 Check(toBp.Levels == bp - from && cost == Strings.F("hud.ladder.cost", hud.CostText(toBp.Credits, toBp.Alloy)),
                       "the ladder says what the levels to " + Strings.BreakpointName(f.Type, bp) + " cost (\"" + (cost ?? "none") + "\")");
             }
+            if (bp > 0)
+            {
+                string chip = hud.TextIn("buy-amount-next", null), chipWanted = Strings.F("hud.buy.to_breakpoint", Strings.BreakpointName(f.Type, bp));
+                Check(chip.Contains(chipWanted), "the Next chip names the breakpoint it reaches (\"" + chip + "\", wanted \"" + chipWanted + "\")");
+            }
             int gain = G.FacilityGainPercent(f.Type, f.Level, f.Level + 1);
             if (gain > 0 && f.Level < def.MaxLevel)
                 Check(hud.ShowsText(Strings.F("hud.slot.level_gain", f.Level + 1, gain)), "the next level's row says what it adds (+" + gain + "%)");

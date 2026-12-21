@@ -181,13 +181,14 @@ namespace LongOrbit.Client
         /// animates and the press squash (scale and translate) never touches, so the two can run at
         /// once; the layout around it does not move. Nothing under Reduced motion or while
         /// <see cref="InstantText"/>. A new shake on the same element replaces the running one.
+        /// <paramref name="swings"/> is the number of half swings (3: left, right, left).
         /// </summary>
-        public static void Shake(VisualElement e, float pixels, float seconds)
+        public static void Shake(VisualElement e, float pixels, float seconds, float swings = 3f)
         {
-            if (e == null || Reduced || Snap || pixels <= 0f || seconds <= 0f) return;
+            if (e == null || Reduced || Snap || pixels <= 0f || seconds <= 0f || swings <= 0f) return;
             Shaking running;
             if (Shakes.TryGetValue(e, out running)) running.Stop();
-            var shake = new Shaking(e, pixels, seconds);
+            var shake = new Shaking(e, pixels, seconds, swings);
             Shakes.Add(e, shake);
             shake.Start();
         }
@@ -196,19 +197,19 @@ namespace LongOrbit.Client
 
         private sealed class Shaking
         {
-            /// <summary>Swings in one shake (left, right, left).</summary>
-            private const float Swings = 3f;
             private readonly VisualElement _e;
-            private readonly float _pixels, _seconds;
+            /// <summary>Half swings in one shake (3: left, right, left).</summary>
+            private readonly float _pixels, _seconds, _swings;
             private float _t0 = -1f;
             private bool _over;
             private IVisualElementScheduledItem _tick;
 
-            public Shaking(VisualElement e, float pixels, float seconds)
+            public Shaking(VisualElement e, float pixels, float seconds, float swings)
             {
                 _e = e;
                 _pixels = pixels;
                 _seconds = seconds;
+                _swings = swings;
             }
 
             public void Start()
@@ -227,7 +228,7 @@ namespace LongOrbit.Client
                     Stop();
                     return;
                 }
-                _e.style.left = _pixels * Mathf.Sin(t * Swings * Mathf.PI) * (1f - t);
+                _e.style.left = _pixels * Mathf.Sin(t * _swings * Mathf.PI) * (1f - t);
             }
 
             /// <summary>Back to rest (the inline offset cleared) and stopped.</summary>

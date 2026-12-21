@@ -612,7 +612,8 @@ namespace LongOrbit.Client
         /// other finished job is a toast; the breakpoint and milestone lines are not toasted too.
         /// One sound however many finished together, by priority: a breakpoint (its own sound; in
         /// Calm mode the reward sound at half volume), else a milestone (the reward sound), else the
-        /// completion chime.
+        /// completion chime. The breakpoint's sound plays when its banner shows (Hud.Banner), with
+        /// its flash and income roll, so a banner that waits is not heard before it is seen.
         /// Also used by the scripted smoke run to check the routing.
         /// </summary>
         public void Announce(SettleReport report)
@@ -636,13 +637,8 @@ namespace LongOrbit.Client
                         if (site.Found) World.PulseBreakpoint(site.ColonyId, site.Slot);
             }
             if (milestone) Hud.MilestoneBanner(report.Milestones);
-            if (breakpoint)
-            {
-                if (Settings.CalmMode) AudioDirector.Fx(Sfx.Reward, 0.5f);
-                else AudioDirector.Fx(Sfx.Breakpoint);
-                // The Next strip may show the same breakpoint as a goal reached: this was its sound.
-                Hud.NoteActionSound();
-            }
+            // The Next strip may show the same breakpoint as a goal reached: the banner's sound is its sound.
+            if (breakpoint) Hud.NoteActionSound();
             else AudioDirector.Fx(milestone ? Sfx.Reward : Sfx.Complete);
         }
 

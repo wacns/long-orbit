@@ -157,19 +157,23 @@ namespace LongOrbit.Client
 
             int flash0 = hud.BreakpointFlashCount, pulse0 = world.BreakpointPulseCount, sound0 = AudioDirector.RequestCount(Sfx.Breakpoint);
             int announced0 = _app.AnnounceCount;
+            long income0 = hud.StripIncomePerSecond;
             WorldView.FeelInSmoke = true;   // the pulse is drawn for the screenshot
             // Over the end of the build without settling: GameApp's own settlement finishes it and announces it.
             _app.DebugOffsetMs += f.UpgradeEndMs - _app.NowMs + 1500;
-            // The sound is read in the frame GameApp announced the settlement: a later settlement or tap would ask for another.
-            // The banner may queue behind a milestone banner (about 4.5 s), so the wait is 8 s.
+            // The sound, flash and income roll come with the banner (review fix): the sound is read in the
+            // frame the banner shows, where it was asked for. The banner may queue behind a milestone
+            // banner (about 4.5 s), so the wait is 8 s.
             Sfx? sound = null;
             for (float until = Time.realtimeSinceStartup + 8f; Time.realtimeSinceStartup < until; )
             {
-                if (sound == null && _app.AnnounceCount > announced0) sound = AudioDirector.LastFx;
-                if (sound != null && hud.BreakpointBannerShown) break;
+                if (hud.BreakpointBannerShown)
+                {
+                    sound = AudioDirector.LastFx;
+                    break;
+                }
                 yield return null;
             }
-            if (sound == null) sound = AudioDirector.LastFx;
             string name = Strings.BreakpointName(FacilityType.Extractor, bp).ToUpperInvariant();
             string text = hud.BreakpointBannerText;
             string line = Strings.BreakpointReached(FacilityType.Extractor, bp, G.BodyName(body));
@@ -179,6 +183,16 @@ namespace LongOrbit.Client
             Check(sound == Sfx.Breakpoint && AudioDirector.RequestCount(Sfx.Breakpoint) > sound0, "the breakpoint plays its own sound (last sound " + (sound.HasValue ? sound.Value.ToString() : "none") + ")");
             Check(hud.BreakpointFlashCount > flash0, "the breakpoint flashes the screen (" + (hud.BreakpointFlashCount - flash0) + ")");
             Check(world.BreakpointPulseCount > pulse0, "a ring pulse goes out from the Extractor's site (" + (world.BreakpointPulseCount - pulse0) + ")");
+            // The income roll starts with the banner when the readout's figure rises (the roll is
+            // skipped when old and new read the same, "+1.2K" and "+1.2K").
+            long income1 = hud.StripIncomePerSecond;
+            if (income0 >= 0 && income1 > income0
+                && !string.Equals(Format.Compact(income0, Units.Credits), Format.Compact(income1, Units.Credits), StringComparison.Ordinal))
+                Check(hud.IncomeRollShown, "the income under Credits rolls from the old rate to the new one (" + Format.Compact(income0, Units.Credits) + " -> " + Format.Compact(income1, Units.Credits) + ")");
+            else Check(true, "the income roll is not checked here: the readout's figure does not rise (" + income0 + " -> " + income1 + ")");
+            // Minor 21: the site label takes the breakpoint's name.
+            Check(WorldView.SiteFacilityName(G, f) == Strings.BreakpointName(FacilityType.Extractor, bp),
+                  "the Extractor's site label is named after its breakpoint (\"" + WorldView.SiteFacilityName(G, f) + "\")");
             yield return Frames(2);
             Check(!hud.ToastShows(line), "the breakpoint is not also a toast line");
             Check(hud.LayoutFits(), "the HUD fits with the breakpoint banner up (" + hud.LayoutSummary() + ")");
@@ -198,8 +212,17 @@ namespace LongOrbit.Client
             report.Completed.Add(line);
             report.Breakpoints.Add(line);
             _app.Announce(report);
-            Sfx? calmSound = AudioDirector.LastFx;   // Announce asks for its one sound at once
-            for (float until = Time.realtimeSinceStartup + 6f; !hud.BreakpointBannerShown && Time.realtimeSinceStartup < until; ) yield return null;
+            // The sound comes with the banner: read in the frame it shows.
+            Sfx? calmSound = null;
+            for (float until = Time.realtimeSinceStartup + 6f; Time.realtimeSinceStartup < until; )
+            {
+                if (hud.BreakpointBannerShown)
+                {
+                    calmSound = AudioDirector.LastFx;
+                    break;
+                }
+                yield return null;
+            }
             string calmText = hud.BreakpointBannerText;
             Check(hud.BreakpointBannerShown && calmText != null && calmText.Contains(name), "in Calm mode a breakpoint still gets its banner");
             Check(hud.BreakpointFlashCount == flash1, "in Calm mode the breakpoint does not flash the screen");
@@ -278,6 +301,9 @@ namespace LongOrbit.Client
                 yield return Frames(2);
             }
             Check(hud.UpgradesViewShown, "the Upgrades view is open on the Colonies tab");
+            // The tab's badge is a nudge: seen once the tab is open (it is counted twice a second).
+            yield return new WaitForSecondsRealtime(0.6f);
+            Check(hud.UpgradeBadgeCount == 0 && !hud.Has("tab-badge-colonies"), "the Colonies badge clears while its tab is open (" + hud.UpgradeBadgeCount + ")");
             int facilities = 0, haulers = 0;
             foreach (var c in G.State.Colonies)
                 foreach (var f in c.Facilities)
@@ -406,6 +432,8 @@ namespace LongOrbit.Client
             }
             Check(pick != null, "a hauler two or more levels below its breakpoint for the scroll check");
             if (pick == null) yield break;
+            string haulerLadder = hud.HaulerLadderText(pick.Id);
+            Check(haulerLadder != null && hud.ShowsText(haulerLadder), "hauler " + number + "'s card shows its ladder (\"" + (haulerLadder ?? "none") + "\")");
             string name = "hauler-upgrade-" + number.ToString(CultureInfo.InvariantCulture);
             Check(hud.Click("buy-amount-max"), "Max can be chosen on the Fleet tab");
             yield return Frames(2);

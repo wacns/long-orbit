@@ -21,9 +21,13 @@ namespace LongOrbit.Client
     /// capitals and what it doubles ("TWIN DRILLS: x2 ore, x2 cargo"), and where ("On Kepra",
     /// "Hauler 2"). About three seconds, or until tapped (a tap closes it). One banner per
     /// breakpoint; past three waiting, the rest join the last one, counted on its second line
-    /// ("On Kepra, 2 more breakpoints"). Each call also
-    /// flashes the HUD once (a pale full-screen wash fading from 0.35 to 0 in 0.4 s; none in Calm
-    /// mode or with Reduced motion) and starts the income roll under Credits (Hud.Next).
+    /// ("On Kepra, 2 more breakpoints"). The moment comes with the banner, not before it: when a
+    /// breakpoint banner shows, its sound plays (Sfx.Breakpoint; in Calm mode the reward sound at
+    /// half volume), the HUD flashes once (a pale full-screen wash fading from 0.35 to 0 in 0.4 s;
+    /// none in Calm mode or with Reduced motion) and the income roll under Credits starts from the
+    /// rate the readout showed when the breakpoint was reached (Hud.Next). So a banner waiting
+    /// behind a milestone banner or an overlay is not announced early, and flashes are at least a
+    /// banner's length apart.
     ///
     /// GameApp.Announce calls BreakpointBanner before MilestoneBanner, so in a settlement with
     /// both the breakpoint shows first. Everything waits while an overlay covers the HUD, and a
@@ -57,6 +61,10 @@ namespace LongOrbit.Client
             public string Title, Sub;
             /// <summary>Breakpoints joined to this one.</summary>
             public int More;
+            /// <summary>A breakpoint: plays the breakpoint sound when it shows (one per settlement or buy).</summary>
+            public bool Sound;
+            /// <summary>A breakpoint: the income readout when it was reached, where the roll starts.</summary>
+            public long IncomeBefore;
 
             /// <summary>The second line: the place, and the breakpoints joined to it ("On Kepra, 2 more breakpoints"); never in the title, which stays one line.</summary>
             public string ShownSub
@@ -180,6 +188,7 @@ namespace LongOrbit.Client
             {
                 BuildBreakpointBanner(next);
                 _bannerLength = BreakpointBannerSeconds;
+                BreakpointMoment(next);
             }
             _bannerUntil = now + _bannerLength;
         }
@@ -265,26 +274,34 @@ namespace LongOrbit.Client
 
         /// <summary>
         /// Facilities reached breakpoints in this settlement (GameApp.Announce, before the
-        /// milestones): one banner per breakpoint, in report order, then one flash and the income
-        /// roll. A line no built facility matches (BreakpointSites) shows as it is, with no place.
+        /// milestones): one banner per breakpoint, in report order; the first carries the
+        /// settlement's sound, and each shows with a flash and the income roll. A line no built
+        /// facility matches (BreakpointSites) shows as it is, with no place.
         /// </summary>
         public void BreakpointBanner(SettleReport report)
         {
             if (report == null || report.Breakpoints == null || report.Breakpoints.Count == 0 || G == null) return;
+            bool sound = true;
             foreach (var site in BreakpointSites.Resolve(G, report))
             {
-                if (site.Found) QueueBreakpoint(BreakpointTitle(site), Strings.F("hud.banner.breakpoint_where", G.BodyName(site.BodyId)));
-                else QueueBreakpoint(site.Line, null);
+                if (site.Found) QueueBreakpoint(BreakpointTitle(site), Strings.F("hud.banner.breakpoint_where", G.BodyName(site.BodyId)), sound);
+                else QueueBreakpoint(site.Line, null, sound);
+                sound = false;
             }
-            BreakpointMoment();
         }
 
-        /// <summary>A hauler bought up to a breakpoint level (Fleet card or Upgrades row): its banner, the flash and the income roll. No toast.</summary>
-        public void HaulerBreakpointBanner(int level, int haulerNumber)
+        /// <summary>
+        /// A hauler bought up to a breakpoint level (Fleet card or Upgrades row): its banner, which
+        /// brings the breakpoint sound, the flash and the income roll when it shows. No toast. True
+        /// when the banner shows at once (nothing ahead of it); otherwise the buyer plays a confirm.
+        /// </summary>
+        public bool HaulerBreakpointBanner(int level, int haulerNumber)
         {
+            bool atOnce = !BannerShown && !BreakpointBannerShown && _bannerQueue.Count == 0 && _bannerPending.Count == 0
+                          && !OverlayOpen && (_bannerHost == null || _bannerHost.childCount == 0);
             string name = Strings.HaulerBreakpointName(level).ToUpperInvariant();
-            QueueBreakpoint(Strings.F("hud.banner.breakpoint_hauler", name), Strings.F("hud.banner.breakpoint_hauler_where", haulerNumber));
-            BreakpointMoment();
+            QueueBreakpoint(Strings.F("hud.banner.breakpoint_hauler", name), Strings.F("hud.banner.breakpoint_hauler_where", haulerNumber), true);
+            return atOnce;
         }
 
         /// <summary>"TWIN DRILLS: x2 ore, x2 cargo", by the facility type; the report line itself for a type without a banner text.</summary>
@@ -307,7 +324,7 @@ namespace LongOrbit.Client
         /// joins the last of them instead ("... and 2 more"), which then names no place unless all
         /// of them share it.
         /// </summary>
-        private void QueueBreakpoint(string title, string sub)
+        private void QueueBreakpoint(string title, string sub, bool sound)
         {
             if (string.IsNullOrEmpty(title)) return;
             int waiting = 0;
@@ -322,9 +339,13 @@ namespace LongOrbit.Client
             {
                 last.More++;
                 if (last.Sub != sub) last.Sub = null;
+                // Its settlement's sound comes with the banner it joined.
+                if (sound) last.Sound = true;
                 return;
             }
-            _bannerQueue.Add(new BannerEntry { Title = title, Sub = sub });
+            // The readout now: the roll starts from it when the banner shows (by then it may have moved on).
+            long before = _incomeRollUntil > 0f ? _incomeRollOld : _incomeShownLastFrame;
+            _bannerQueue.Add(new BannerEntry { Title = title, Sub = sub, Sound = sound, IncomeBefore = before });
         }
 
         private void BuildBreakpointBanner(BannerEntry entry)
@@ -357,11 +378,27 @@ namespace LongOrbit.Client
             if (!Still && !Settings.ReducedMotion && !Settings.CalmMode) HudMotion.Enter(banner);
         }
 
-        /// <summary>What every breakpoint banner call brings besides its banner: one flash and the income roll.</summary>
-        private void BreakpointMoment()
+        /// <summary>
+        /// What a breakpoint banner brings as it shows: its sound (once per settlement or buy), one
+        /// flash and the income roll from the rate shown when the breakpoint was reached.
+        /// </summary>
+        private void BreakpointMoment(BannerEntry entry)
         {
+            if (entry.Sound) PlayBreakpointSound();
             BreakpointFlash();
-            StartIncomeRoll();   // Hud.Next
+            StartIncomeRoll(entry.IncomeBefore);   // Hud.Next
+        }
+
+        /// <summary>
+        /// The breakpoint sound (build plan: above the milestone reward): Sfx.Breakpoint, or in Calm
+        /// mode the reward sound at half volume. The Next strip then celebrates a goal it reached
+        /// without a second sound. Facility and hauler breakpoints both play it.
+        /// </summary>
+        private void PlayBreakpointSound()
+        {
+            if (Settings.CalmMode) AudioDirector.Fx(Sfx.Reward, 0.5f);
+            else AudioDirector.Fx(Sfx.Breakpoint);
+            NoteActionSound();
         }
 
         /// <summary>

@@ -28,8 +28,10 @@ namespace LongOrbit.Core
     /// built facility of a type with breakpoints matches a breakpoint level b at or below its level
     /// when Strings.BreakpointReached(type, b, world) equals the line (ordinal). A facility exactly
     /// at b wins over one already past it (it went further in the same settlement); otherwise the
-    /// first match wins. Each facility is used at most once per call, so two identical lines from
-    /// two facilities on one world map to two sites.
+    /// first match wins. Each facility is used at most once per breakpoint level per call, so two
+    /// identical lines from two facilities on one world map to two sites (identical lines mean the
+    /// same level), and one facility that passes two breakpoints in one settlement (Twin Drills
+    /// and Deep Bore after a long pause) resolves both.
     /// </summary>
     public static class BreakpointSites
     {
@@ -63,10 +65,10 @@ namespace LongOrbit.Core
                 foreach (var f in c.Facilities)
                 {
                     if (f == null || f.Level < 1 || !GameConfig.HasBreakpoints(f.Type)) continue;
-                    if (Used(used, c.Id, f.Slot)) continue;
                     foreach (int b in breakpoints)
                     {
                         if (b > f.Level || (exact ? b != f.Level : b == f.Level)) continue;
+                        if (Used(used, c.Id, f.Slot, b)) continue;
                         if (!g.IsFacilityBreakpoint(f.Type, b)) continue;
                         if (!string.Equals(Strings.BreakpointReached(f.Type, b, g.BodyName(c.BodyId)), line, StringComparison.Ordinal)) continue;
                         site.Found = true;
@@ -82,9 +84,9 @@ namespace LongOrbit.Core
             return false;
         }
 
-        private static bool Used(List<BreakpointSite> sites, int colonyId, int slot)
+        private static bool Used(List<BreakpointSite> sites, int colonyId, int slot, int level)
         {
-            foreach (var s in sites) if (s.Found && s.ColonyId == colonyId && s.Slot == slot) return true;
+            foreach (var s in sites) if (s.Found && s.ColonyId == colonyId && s.Slot == slot && s.Level == level) return true;
             return false;
         }
     }

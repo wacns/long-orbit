@@ -520,7 +520,8 @@ namespace LongOrbit.Client
             }
             _stripAlloyMade = showMade;
             _stripAlloyShown = showMade ? made : kept;
-            ShowStripIncome(_stripAlloyRate, _stripAlloyRateRoll, _stripAlloyShown > 0);
+            // Hidden (keeping its line) while the alloy slot itself shows the refined rate (Hud.cs FlowSlot).
+            ShowStripIncome(_stripAlloyRate, _stripAlloyRateRoll, _stripAlloyShown > 0 && !_alloySlotFlow);
         }
 
         private static void ShowStripIncome(Label label, Action roll, bool shown)
@@ -541,7 +542,7 @@ namespace LongOrbit.Client
         /// none when the new rate is not higher (a breakpoint that adds no credits, or a game with
         /// no income). A second call during a roll keeps its old value and starts the time again.
         /// </summary>
-        private void StartIncomeRoll()
+        private void StartIncomeRoll(long before)
         {
             if (G == null) return;
             float t = Time.unscaledTime;
@@ -549,10 +550,15 @@ namespace LongOrbit.Client
             _stripIncomeTarget = _stripRates.CreditsPerSecond;
             _stripRatesAt = t + StripRatesSeconds;
             _stripRefreshAt = 0f;   // the Next goals are picked again with the new rates
-            long old = _incomeRollUntil > 0f ? _incomeRollOld : _incomeShownLastFrame;
+            long old = _incomeRollUntil > 0f ? _incomeRollOld : before;
             // No rise, or one too small to show (both read the same, "+1.2K"): no roll.
             if (_stripIncomeTarget <= old
                 || string.Equals(Format.Compact(old, Units.Credits), Format.Compact(_stripIncomeTarget, Units.Credits), StringComparison.Ordinal)) return;
+            // The readouts jump to the new rate (the old one is kept in _incomeRollOld): the plain
+            // readout after the roll then starts at the new rate instead of easing up from below it,
+            // which would read as the income falling back at the moment of the payoff.
+            _stripIncomeSmooth = _stripIncomeTarget;
+            _stripIncomeShown = _stripIncomeTarget;
             if (_incomeRollUntil <= 0f)
             {
                 _incomeRollOld = old;

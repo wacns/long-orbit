@@ -28,7 +28,8 @@ namespace LongOrbit.Client
     /// v0.29.1 also: the ladder at the top of the facility and hauler cards (Hud.Upgrades), the Next
     /// chip named after the breakpoint it reaches ("To Twin Drills"), the default amount of a
     /// facility sheet, a wobble and "Keep holding, or tap Launch now" after a press on the hold
-    /// control too short to launch, and a hauler breakpoint bought announced by its banner.
+    /// control too short to launch, and a hauler breakpoint bought announced by its banner, with
+    /// the same sound as a facility's.
     /// </summary>
     public sealed partial class Hud
     {
@@ -252,8 +253,8 @@ namespace LongOrbit.Client
         /// <summary>
         /// A hauler card's upgrade for the selected amount ("hauler-upgrade-N" in the card's button
         /// row), drawn in place as its quote moves. The next breakpoint is the ladder at the top of
-        /// the card (BuildFleet). Buying a breakpoint level is a reward moment: the reward sound and
-        /// the breakpoint banner (Hud.Banner).
+        /// the card (BuildFleet). Buying a breakpoint level is a reward moment: the breakpoint banner
+        /// with its sound (Hud.Banner, BuyHaulerLevels).
         /// </summary>
         private void BuildHaulerBuy(VisualElement buttons, VisualElement card, Ship ship, int haulerNumber)
         {
@@ -291,16 +292,28 @@ namespace LongOrbit.Client
 
         /// <summary>
         /// Buys a hauler's levels up to <paramref name="target"/> (the Fleet card and the Upgrades
-        /// view). Reaching its breakpoint is a reward moment: the reward sound and the breakpoint
-        /// banner (Hud.Banner, which keeps Calm mode and Reduced motion), instead of a toast.
+        /// view). Reaching its breakpoint is the same moment as a facility's: the breakpoint banner,
+        /// which brings the breakpoint sound (the reward sound at half volume in Calm mode), the
+        /// flash and the income roll as it shows (Hud.Banner), instead of a toast. If the banner has
+        /// to wait behind another, the tap gets the plain confirm now.
         /// </summary>
         private void BuyHaulerLevels(int shipId, int target, int haulerNumber)
         {
             var ship = G.FindShip(shipId);
             int bp = ship != null ? G.NextHaulerBreakpoint(ship.Level) : 0;
             bool reaches = bp > 0 && target >= bp;
-            if (!_app.Run(G.UpgradeHaulerTo(shipId, target, Now), reaches ? Sfx.Reward : Sfx.Confirm) || !reaches) return;
-            HaulerBreakpointBanner(bp, haulerNumber);
+            var result = G.UpgradeHaulerTo(shipId, target, Now);
+            if (!reaches || result != Err.Ok)
+            {
+                _app.Run(result, Sfx.Confirm);
+                return;
+            }
+            _app.StructureVersion++;
+            if (!HaulerBreakpointBanner(bp, haulerNumber))
+            {
+                AudioDirector.Fx(Sfx.Confirm);
+                NoteActionSound();
+            }
         }
 
         /// <summary>The cargo bonus a hauler's route gets from the breakpoints at its pick-up, at any hauler level; nothing without a bonus.</summary>
@@ -361,8 +374,12 @@ namespace LongOrbit.Client
             root.RegisterCallback<PointerCancelEvent>(e => EndLaunchHold(false), TrickleDown.TrickleDown);
         }
 
-        /// <summary>The wobble of a hold control released too early (HudMotion.Shake): 2 units, 0.15 s.</summary>
-        private const float ShortTapShakePixels = 2f, ShortTapShakeSeconds = 0.15f;
+        /// <summary>
+        /// The wobble of a hold control released too early (HudMotion.Shake): 8 units, 0.28 s, two
+        /// half swings, so it is seen on a phone (the design's 2 units over 0.15 s moved about two
+        /// device pixels). None under Reduced motion.
+        /// </summary>
+        private const float ShortTapShakePixels = 8f, ShortTapShakeSeconds = 0.28f, ShortTapShakeSwings = 2f;
 
         private void EndLaunchHold(bool released)
         {
@@ -373,7 +390,7 @@ namespace LongOrbit.Client
                 _keepHoldingUntil = Time.unscaledTime + KeepHoldingSeconds;
                 // The control answers the short tap: a small wobble (none with Reduced motion, none in the scripted run).
                 var hold = _launchHoldButton;
-                if (!Still && hold != null && hold.panel != null) HudMotion.Shake(hold, ShortTapShakePixels, ShortTapShakeSeconds);
+                if (!Still && hold != null && hold.panel != null) HudMotion.Shake(hold, ShortTapShakePixels, ShortTapShakeSeconds, ShortTapShakeSwings);
             }
             state.StartedAt = -1f;
         }

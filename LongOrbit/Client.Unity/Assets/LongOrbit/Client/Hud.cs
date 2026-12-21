@@ -709,7 +709,9 @@ namespace LongOrbit.Client
         /// "+1.2/s" (or "+12/min" when the rate per second rounds to 0), over "mined" or "refined":
         /// the sum over the colonies of what the colony cards show (ColonyPlan.LastExtract or
         /// LastRefineOut, the last tick's work). Otherwise the stock rolls as before. A switch back to
-        /// the stock starts a fresh roller, so it never keeps the rate's text.
+        /// the stock starts a fresh roller, so it never keeps the rate's text. While the alloy slot
+        /// shows its rate, the per-minute alloy line under it (Hud.Next) is hidden: it would say the
+        /// same thing again in other units.
         /// </summary>
         private Action FlowSlot(Res res, Label val, Label cap, string stockCaption, Func<long> stock)
         {
@@ -725,6 +727,7 @@ namespace LongOrbit.Client
                 {
                     first = false;
                     flow = showFlow;
+                    if (res == Res.Alloy) _alloySlotFlow = flow;
                     cap.text = flow ? flowCaption : stockCaption;
                     val.EnableInClassList("res-val-flow", flow);
                     shownRate = -1;
@@ -742,6 +745,9 @@ namespace LongOrbit.Client
                 if (val.text != text) val.text = text;
             };
         }
+
+        /// <summary>True while the alloy slot shows the refined rate instead of the stock (FlowSlot).</summary>
+        private bool _alloySlotFlow;
 
         /// <summary>
         /// Internal ore (or alloy) per second the colonies made in the last tick, and whether any

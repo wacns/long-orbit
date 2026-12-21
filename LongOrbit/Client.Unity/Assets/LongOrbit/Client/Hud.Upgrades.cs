@@ -247,15 +247,16 @@ namespace LongOrbit.Client
         /// On a facility or hauler card, after the ladder line: what every level to the next
         /// breakpoint costs ("for 380"), while the selected amount does not already reach it (with
         /// Next selected the button says it). Follows the price in place (no rebuild); hidden while
-        /// the breakpoint is being built or none is left. <paramref name="quote"/> gives the quote of
-        /// the selected amount and the quote to the breakpoint, false when there is none to show.
+        /// the breakpoint is being built or none is left. Once shown it keeps its place when it hides
+        /// (visibility), so nothing under it moves while the player reads the card.
+        /// <paramref name="quote"/> gives the quote to the breakpoint, false when there is none to show.
         /// </summary>
         private void BuildLadderCost(VisualElement ladderRow, LadderCostQuote quote)
         {
             var label = Text(ladderRow, "", "ladder-text ladder-cost");
             label.name = "ladder-cost";
             label.style.display = DisplayStyle.None;
-            bool shown = false;
+            bool shown = false, placed = false;
             long credits = -1, alloy = -1;
             Action update = () =>
             {
@@ -263,10 +264,14 @@ namespace LongOrbit.Client
                 bool show = quote(out toBp);
                 if (show == shown && (!show || (toBp.Credits == credits && toBp.Alloy == alloy))) return;
                 shown = show;
-                credits = toBp.Credits;
-                alloy = toBp.Alloy;
-                label.style.display = show ? DisplayStyle.Flex : DisplayStyle.None;
-                if (show) label.text = Strings.F("hud.ladder.cost", Cost(toBp.Credits, toBp.Alloy, 0));
+                if (show)
+                {
+                    credits = toBp.Credits;
+                    alloy = toBp.Alloy;
+                    label.text = Strings.F("hud.ladder.cost", Cost(toBp.Credits, toBp.Alloy, 0));
+                    if (!placed) { placed = true; label.style.display = DisplayStyle.Flex; }
+                }
+                label.style.visibility = show ? Visibility.Visible : Visibility.Hidden;
             };
             update();
             _live.Add(update);
