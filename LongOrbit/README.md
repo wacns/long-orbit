@@ -134,12 +134,12 @@ says the frames are left as they are:
 
 ```powershell
 New-Item -ItemType Directory -Force Logs\smoke-store | Out-Null
-Start-Process -Wait Build\Windows\LongOrbit.exe -ArgumentList '-smoke', "`"$PWD\Logs\smoke-store`"", '-store-shots', '-screen-width', '1080', '-screen-height', '1920', '-screen-fullscreen', '0', '-logFile', "`"$PWD\Logs\smoke-store\player.log`""
+Start-Process -Wait Build\Windows\LongOrbit.exe -ArgumentList '-smoke', "`"$PWD\Logs\smoke-store`"", '-store-shots', '-screen-width', '540', '-screen-height', '960', '-screen-fullscreen', '0', '-logFile', "`"$PWD\Logs\smoke-store\player.log`""
 .\tools\store-gif.ps1
 ```
 
-A 540x960 window works too (the frames are captured at twice its size); with the screen off the
-window keeps its size and the log says what size the frames have.
+The frames are captured at twice the size of the 540x960 window, as the art shots are, so this
+works with the screen off too; the log and a check name the size the frames have.
 
 ### Android
 

@@ -28,8 +28,8 @@ working while your phone is in your pocket.**
   fades in from the dark with its name. Jump drives open neighbouring stars, and sector gates lead
   to new sectors without end.
 - **Build:** colonies grow from outpost to developed world on fixed building sites. Gas giants
-  carry orbital platforms. Every facility upgrades through ten levels, one, ten or as many as you
-  can pay for at a time, and levels 5 and 10 are breakpoints that each double what most buildings
+  carry orbital platforms. Every facility upgrades through ten levels, bought one at a time, up to
+  the next breakpoint, or as many as you can pay for, and levels 5 and 10 are breakpoints that each double what most buildings
   make, with a banner and a sound of their own. The Upgrades list buys the best next level in one tap.
 - **Haul and trade:** your first hauler waits on the pad for you to launch it, and every docking
   pops with what it earned. Haulers run routes between colonies and the station, and levels 4 and 8

@@ -47,6 +47,12 @@ namespace LongOrbit.Client
                 Settings.TextSize = TextSize.Normal;
                 Settings.HighContrast = false;
                 Settings.ReducedMotion = false;
+                // RunVerbs ends on a game it adopted: a welcome-back card left up would cover everything here.
+                if (_app.OfflineReport != null)
+                {
+                    hud.Click("offline-ok");
+                    _app.OfflineReport = null;
+                }
                 CleanHome();
                 yield return Frames(3);
 
@@ -83,6 +89,10 @@ namespace LongOrbit.Client
             Check(Settings.Developer, "the developer details stay on for the rest of the scripted run");
             Check(hud.LayoutLooksValid(), "HUD has a valid layout after the v0.32.0 checks");
             CheckNoMissingKeys("after the v0.32.0 checks");
+            // The story's first shots follow: the banners and toasts of this section (Collect all, the
+            // developer details, the save code; toasts held under the overlay show once it closes) go first.
+            yield return HandsOnBannersGone(10f);
+            yield return new WaitForSecondsRealtime(3.5f);
         }
 
         /// <summary>The plain home-system overview on the Map tab, nothing selected, no overlay.</summary>

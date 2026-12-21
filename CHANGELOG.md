@@ -15,7 +15,7 @@ Clean deck: Settings behind a gear, a Command tab in two views, cards that lead 
 - Rates are per second everywhere (they were per minute), and stocks below 1,000 show whole units, with K, M, B and T above.
 - Tidier colony close-ups: an empty building site shows only its ring until you select it, the labels that matter most stay on top and are kept apart, and the guide's label shows only on what it points at.
 - Save codes: Copy save code puts your whole game on the clipboard as one line of text, to keep it safe or move it to another phone. Load save code (paste the code into the field) first shows what would change, now and in the code: credits, station level, colonies, systems and time since the start. Your current game is kept as a backup on this phone. A damaged code, or one from a newer version of Long Orbit, is refused with a message saying so. No account, and nothing is sent anywhere.
-- Smooth (60 fps), in Settings: on phones the game runs at 60 frames a second while you touch the screen and for 2 seconds after, then at 30 (20 in Calm mode) to save battery. It starts on for phones that use High graphics; off, phones run at 30 as before. On Windows, Low graphics now runs at 30 frames a second (High stays at 60).
+- Smooth (60 fps), in Settings: on phones the game runs at 60 frames a second while you touch the screen and for 2 seconds after, then at 30 (20 in Calm mode) to save battery. It starts on for phones that use High graphics; off, phones run at 30 as before.
 - The start-up timings in About are now developer details, hidden unless you tap the version line seven times.
 - Clearer wording on many everyday lines, and commissions say who is asking and where.
 - Saves from earlier versions load as before.

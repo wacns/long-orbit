@@ -20,7 +20,7 @@ New checks in SmokeRunner.Clean. `RunClean` plays on the late game after the clo
 
 ```powershell
 New-Item -ItemType Directory -Force Logs\smoke-store | Out-Null
-Start-Process -Wait Build\Windows\LongOrbit.exe -ArgumentList '-smoke', "`"$PWD\Logs\smoke-store`"", '-store-shots', '-screen-width', '1080', '-screen-height', '1920', '-screen-fullscreen', '0', '-logFile', "`"$PWD\Logs\smoke-store\player.log`""
+Start-Process -Wait Build\Windows\LongOrbit.exe -ArgumentList '-smoke', "`"$PWD\Logs\smoke-store`"", '-store-shots', '-screen-width', '540', '-screen-height', '960', '-screen-fullscreen', '0', '-logFile', "`"$PWD\Logs\smoke-store\player.log`""
 .\tools\store-gif.ps1
 ```
 

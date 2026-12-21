@@ -33,13 +33,16 @@ FIRST_LISTED = (0, 23, 0)
 VERSIONS_LISTED = 10
 TINT = "#5B4FD6"
 
-SUBTITLE = "An idle space exploration and colony game"
+SUBTITLE = "Scout, settle and haul across an endless galaxy"
 DESCRIPTION = (
-    "Scout unknown worlds, settle colonies, run hauler routes back to your station, research new "
-    "technology and push out across an endless galaxy, while your empire keeps working when the "
-    "game is closed.\n\n"
-    "Stylized low-poly 3D, portrait. Megaprojects, anomalies, terraforming and weekly events for the "
-    "long game. No purchases, no ads, no account: progress is saved on the device.\n\n"
+    "Send a scout into the dark, watch an unknown world fade in, and grow a colony empire that keeps "
+    "working while your phone is in your pocket.\n\n"
+    "No ads. No purchases. Nothing lost while away: every timer finishes while the game is closed, and "
+    "your mines, refineries and haulers keep working for up to 12 hours.\n\n"
+    "Launch your first hauler and watch it dock with a pop, push buildings to breakpoints that double "
+    "their output, and open star after star across sectors without end. Megaprojects, anomalies, "
+    "terraforming and weekly events for the long game. Copy your game as a save code to keep it or move "
+    "it to another phone: no account, and nothing is sent anywhere.\n\n"
     "Released in small steps; every version is listed on GitHub with its changes and checksums."
 )
 
