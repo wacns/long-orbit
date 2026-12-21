@@ -11,6 +11,12 @@ namespace LongOrbit.Client
     /// (Game.ClaimMilestone and Game.ClaimEventReward), plays the reward sound once, flares the
     /// resource bar once and says what came in, in one line. The resource bar's own count-up rolls
     /// the combined amount. Contracts are not claimed here.
+    /// v0.31.0: milestone rewards are the ones fixed at their unlock (G.MilestoneRewardCredits), and
+    /// the commissions ready on the board (up to four, Game.CommissionsReady) are claimed too and
+    /// counted on the badge; the authored contracts still are not. The count the badge and the button
+    /// show is kept for 5 s of real time (or until the HUD is rebuilt) outside the scripted run:
+    /// within it a job can finish or a reward be fixed, so the toast after the claim says what was
+    /// actually paid.
     /// </summary>
     public sealed partial class Hud
     {
@@ -24,7 +30,7 @@ namespace LongOrbit.Client
             int shownCount = -1;
             _live.Add(() =>
             {
-                int n = CommandClaimables();
+                int n = CommandClaimablesCached();
                 if (n == shownCount) return;
                 shownCount = n;
                 button.style.display = n >= 2 ? DisplayStyle.Flex : DisplayStyle.None;
@@ -66,6 +72,20 @@ namespace LongOrbit.Client
                     }
                 }
             }
+            // v0.31.0: every commission ready on the board, one claim each (progress carries into the next).
+            if (G.InCommissions)
+            {
+                for (int i = 0; i < CommissionClaimsMax && G.ContractReady(); i++)
+                {
+                    var c = G.CurrentContract();
+                    if (c == null || !c.IsCommission) break;
+                    long rc = c.RewardCredits, rd = c.RewardData;
+                    if (G.ClaimContract(now) != Err.Ok) break;
+                    claimed++;
+                    credits += rc;
+                    data += rd;
+                }
+            }
             if (!quiet || G.State.MilestonesUnlocked.Count > 0)
             {
                 for (int pass = 0; pass < 8; pass++)
@@ -73,9 +93,12 @@ namespace LongOrbit.Client
                     int before = claimed;
                     foreach (var def in Milestones.All)
                     {
-                        if (!G.MilestoneClaimable(def.Id) || G.ClaimMilestone(def.Id, now) != Err.Ok) continue;
+                        if (!G.MilestoneClaimable(def.Id)) continue;
+                        // v0.31.0: what the claim pays, the reward fixed at the unlock.
+                        long reward = G.MilestoneRewardCredits(def.Id);
+                        if (G.ClaimMilestone(def.Id, now) != Err.Ok) continue;
                         claimed++;
-                        credits += def.RewardCredits;
+                        credits += reward;
                         data += def.RewardData;
                     }
                     if (claimed == before) break;
@@ -94,6 +117,30 @@ namespace LongOrbit.Client
             _eventBackInView = false;
             _app.StructureVersion++;
             return claimed;
+        }
+
+        /// <summary>The most commissions one Collect all claims (the board holds up to four; a guard, never reached).</summary>
+        private const int CommissionClaimsMax = 16;
+
+        /// <summary>The cached count of rewards waiting (CommandClaimables), when it was taken and for which build.</summary>
+        private int _claimablesCached = -1, _claimablesVersion = -1;
+        private float _claimablesAt;
+        private const float ClaimablesCacheSeconds = 5f;
+
+        /// <summary>
+        /// Rewards waiting on the Command tab, kept for 5 s of real time or until the HUD is rebuilt
+        /// (a claim, a finished job), counted afresh every time in the scripted run.
+        /// </summary>
+        private int CommandClaimablesCached()
+        {
+            float t = UnityEngine.Time.unscaledTime;
+            if (Still || _claimablesCached < 0 || _claimablesVersion != _builtVersion || t - _claimablesAt >= ClaimablesCacheSeconds)
+            {
+                _claimablesCached = CommandClaimables();
+                _claimablesVersion = _builtVersion;
+                _claimablesAt = t;
+            }
+            return _claimablesCached;
         }
 
         /// <summary>How many rewards the last Collect all claimed. Used by the scripted smoke run.</summary>

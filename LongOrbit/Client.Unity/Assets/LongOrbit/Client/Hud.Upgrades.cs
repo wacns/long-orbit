@@ -269,6 +269,7 @@ namespace LongOrbit.Client
         /// <summary>The Upgrades view under the segments: the amount row, then the rows (or one line when there are none).</summary>
         private void BuildUpgradesView(VisualElement sheet)
         {
+            ClimbAllButton(sheet);   // Hud.Ladder (v0.31.0): every next tier at once, at the top of the view
             BuildBuyAmount(sheet);   // Hud.Buy: plain "Next" here
             Text(sheet, Strings.T("hud.upgrades.order"), "sub upgrades-order");
             RefreshUpgradeRows(!_sheetKeepScroll);

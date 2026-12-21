@@ -767,12 +767,14 @@ namespace LongOrbit.Client
             {
                 var reward = Milestones.Find(milestone);
                 string claimButton = "milestone-claim-" + milestone;
+                // v0.31.0 (changed on purpose): the claim pays the reward fixed at the unlock (Game.MilestoneRewardCredits).
+                long rewardCredits = G.MilestoneRewardCredits(milestone);
                 long credits0 = G.State.Credits, data0 = G.State.ResearchData;
                 Check(hud.Has(claimButton), "the reached milestone has a Claim button (" + claimButton + ")");
                 Check(hud.Click(claimButton), "Claim button claims milestone " + milestone + " (" + Strings.MilestoneName(milestone) + ")");
                 Check(G.IsMilestoneClaimed(milestone), "milestone " + milestone + " is claimed");
                 // Claiming settles first, so income may arrive too: at least the reward.
-                Check(G.State.Credits >= credits0 + reward.RewardCredits * Units.Credits && G.State.ResearchData >= data0 + reward.RewardData * Units.Data,
+                Check(G.State.Credits >= credits0 + rewardCredits * Units.Credits && G.State.ResearchData >= data0 + reward.RewardData * Units.Data,
                       "the milestone reward was granted");
                 yield return Frames(2);
                 Check(!hud.Has(claimButton), "the Claim button is gone after claiming");

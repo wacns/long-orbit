@@ -394,26 +394,50 @@ namespace LongOrbit.Client
 
         /// <summary>
         /// "Climb all: 7 tiers, 48M" (Game.QuoteClimbAll), enabled while it has a tier to buy, the
-        /// price kept current in place; the reason line says what is short when it has none. A press
-        /// buys them (one command) with the reward sound and says "7 tiers bought!".
+        /// title and price kept current in place. A press buys them (one command) with the reward
+        /// sound and says "7 tiers bought!". It is built when it has a tier to buy or once the climb
+        /// past 10 has begun (a facility at GameConfig.LadderFromLevel or more), then greyed out with
+        /// nothing to buy; otherwise it waits for the next rebuild, so it never pushes a sheet down
+        /// under the player's thumb. The quote is taken again at most twice a second (every frame in
+        /// the scripted run).
         /// </summary>
         private void ClimbAllButton(VisualElement parent)
         {
             var q = G.QuoteClimbAll();
+            if (q.Tiers <= 0 && !InLadderPhase()) return;
             var button = Btn(parent, "climb-all", ClimbTitle(q), "btn-amber climb-all", ClimbAll);
             button.SetEnabled(q.Tiers > 0);
             var shown = q;
+            bool first = true;
+            float next = 0f;
             _live.Add(() =>
             {
-                var now = G.QuoteClimbAll();
-                if (now.Tiers != shown.Tiers || now.Credits != shown.Credits)
+                float t = Time.unscaledTime;
+                if (!first && !Still && t < next) return;
+                next = t + ClimbQuoteSeconds;
+                var now = first ? q : G.QuoteClimbAll();
+                if (first || now.Tiers != shown.Tiers || now.Credits != shown.Credits)
                 {
                     shown = now;
                     string title = ClimbTitle(now);
                     if (button.text != title) button.text = title;
                 }
+                first = false;
                 SetEnabledLive(button, now.Tiers > 0);
             });
+        }
+
+        /// <summary>How often Climb all's quote is taken again (it walks every facility and hauler).</summary>
+        private const float ClimbQuoteSeconds = 0.5f;
+
+        /// <summary>True once any facility has reached the ladder past 10 (GameConfig.LadderFromLevel).</summary>
+        private bool InLadderPhase()
+        {
+            int from = G.Config.LadderFromLevel;
+            foreach (var c in G.State.Colonies)
+                foreach (var f in c.Facilities)
+                    if (f.Level >= from) return true;
+            return false;
         }
 
         private static string ClimbTitle(Game.ClimbQuote q)

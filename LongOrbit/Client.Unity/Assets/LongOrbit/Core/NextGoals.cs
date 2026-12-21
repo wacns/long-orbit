@@ -41,6 +41,10 @@ namespace LongOrbit.Core
         Jump,
         /// <summary>The next stage of a megaproject.</summary>
         Megaproject,
+        /// <summary>The next Expansion, once every megaproject is complete (v0.31.0).</summary>
+        Expansion,
+        /// <summary>Climb all: every next tier the empire can afford, in one press (v0.31.0).</summary>
+        ClimbAll,
     }
 
     /// <summary>
@@ -139,6 +143,15 @@ namespace LongOrbit.Core
     /// Horizon (hours to days): the Jump Drive until it is researched, then the nearest of the next
     /// star system, the next station level, a megaproject stage and a colony tier.
     ///
+    /// v0.31.0: Now offers Climb all (every next tier the empire can afford) once it buys three tiers
+    /// or more and no guided contract is due, after an idle hauler's route and a hauler for a
+    /// colony whose haulers are full. Horizon offers the next Expansion once they are open, and a
+    /// colony whose power is short past level 10 (Game.PowerShortAfterPaid) gets its Generator's next
+    /// tier as the Horizon, ahead of its producers, whose extra output would only be throttled (they
+    /// count no gain while it lasts). The station's goal names its sale step where it has one
+    /// ("Station Lv 10: sales x2"). A ladder breakpoint (Lv 15, 20, 25) adds half the output
+    /// (GameConfig.LadderBreakpointPermille) where v0.29's doubled it; its cargo still doubles.
+    ///
     /// Pure and read-only: it reads the state, the plan and the Game's queries and never calls a
     /// command. The same state gives the same goals. A goal whose HUD tab is hidden (the
     /// <c>tabShown</c> predicate says no) is passed over for the next candidate, and goals whose
@@ -192,7 +205,7 @@ namespace LongOrbit.Core
                     }
                 }
             }
-            else set.Now = PickNow(actions, used) ?? Empty();
+            else set.Now = PickNowOrClimb(g, rates, tabShown, actions, used) ?? Empty();
             used.Add(set.Now.Key);
 
             // Soon. In the guided contracts, with nothing else to do yet, a look at what comes after the
@@ -278,6 +291,47 @@ namespace LongOrbit.Core
             return Soonest(open);
         }
 
+        /// <summary>Climb all takes Now when it buys this many tiers or more (v0.31.0).</summary>
+        public const int ClimbNowTiers = 3;
+
+        /// <summary>
+        /// Now outside the guided contracts (v0.31.0): an idle hauler's route, then a hauler for a
+        /// colony whose haulers are full, then Climb all when it buys three tiers or more, then the
+        /// best quick action (PickNow).
+        /// </summary>
+        private static NextGoal PickNowOrClimb(Game g, IncomeRates rates, Predicate<string> tabShown, List<Candidate> actions, HashSet<string> used)
+        {
+            var open = Open(actions, used);
+            foreach (var a in open) if (a.Goal.Kind == NextGoalKind.HaulerRoute) return a.Goal;
+            foreach (var a in open) if (a.Goal.Kind == NextGoalKind.Hauler && a.Gain > 0 && Within(a.Goal, NowSeconds)) return a.Goal;
+            var climb = ClimbGoal(g, tabShown);
+            if (climb != null && !used.Contains(climb.Key)) return climb;
+            return PickNow(actions, used);
+        }
+
+        /// <summary>Climb all as a goal (v0.31.0), when it buys at least ClimbNowTiers tiers; null otherwise.</summary>
+        private static NextGoal ClimbGoal(Game g, Predicate<string> tabShown)
+        {
+            if (!Shown(tabShown, TabColonies)) return null;
+            var q = g.QuoteClimbAll();
+            if (q.Tiers < ClimbNowTiers) return null;
+            return new NextGoal
+            {
+                Kind = NextGoalKind.ClimbAll, Title = Strings.F("next.goal.climb", q.Tiers), Tab = TabColonies,
+                Credits = q.Credits, Alloy = q.Alloy, EtaSeconds = 0, Ready = true, Baseline = PaidLevels(g),
+            };
+        }
+
+        /// <summary>Every level paid for across the empire (facilities with their queued levels, and haulers): Climb all is done once it rises.</summary>
+        private static long PaidLevels(Game g)
+        {
+            long n = 0;
+            foreach (var c in g.State.Colonies)
+                foreach (var f in c.Facilities) n += g.FacilityLevelPaid(c.Id, f.Slot);
+            foreach (var s in g.State.Ships) if (s.Role == ShipRole.Hauler) n += s.Level;
+            return n;
+        }
+
         private static NextGoal PickSoon(List<Candidate> actions, HashSet<string> used)
         {
             var open = Open(actions, used);
@@ -327,6 +381,8 @@ namespace LongOrbit.Core
             if (open.Count == 0) return null;
             // The Jump Drive leads until it is researched: it is what the opening builds towards.
             foreach (var h in open) if (h.Kind == NextGoalKind.JumpDrive) return h;
+            // v0.31.0: a colony short of power past 10 needs its Generator's next tier before anything else there.
+            foreach (var h in open) if (h.Kind == NextGoalKind.Upgrade && h.Facility == FacilityType.Generator) return h;
             NextGoal best = null;
             foreach (var h in open)
             {
@@ -432,12 +488,24 @@ namespace LongOrbit.Core
                 }
             }
 
-            // Upgrades of the income buildings: the cheapest per colony and kind.
+            // Upgrades of the income buildings: the cheapest per colony and kind. v0.31.0: in a colony
+            // short of power past 10 the producers' extra output would be throttled, so the colony's
+            // Generator carries their best gain and ranks above them.
             foreach (var c in s.Colonies)
             {
+                int from = list.Count;
                 Upgrade(list, tabShown, g, rates, c, FacilityType.Extractor);
                 Upgrade(list, tabShown, g, rates, c, FacilityType.Refinery);
                 Upgrade(list, tabShown, g, rates, c, FacilityType.Harvester);
+                if (!PowerShortPastLadder(g, c)) continue;
+                long best = 0;
+                for (int i = from; i < list.Count; i++)
+                {
+                    best = Math.Max(best, list[i].Gain);
+                    list[i].Gain = 0;
+                }
+                var generator = GeneratorGoal(g, rates, c, false);
+                if (generator != null) Offer(list, tabShown, generator, Math.Max(1, best));
             }
 
             // A free survey.
@@ -527,14 +595,28 @@ namespace LongOrbit.Core
                 if (jump != null) list.Add(jump);
             }
 
-            // The next station level.
+            // v0.31.0: a colony short of power past 10: its Generator's next tier (PickHorizon puts it first).
+            if (Shown(tabShown, TabMap))
+                foreach (var c in s.Colonies)
+                {
+                    if (!PowerShortPastLadder(g, c)) continue;
+                    var generator = GeneratorGoal(g, rates, c, true);
+                    if (generator != null) list.Add(generator);
+                }
+
+            // The next station level; v0.31.0: named after its sale step where it has one ("Station Lv 10: sales x2").
             int level = g.StationLevel();
             if (level < g.Config.StationMaxLevel && !g.StationUpgrading() && Shown(tabShown, TabCommand))
+            {
+                int saleNow = g.StationSalePermille(level), saleNext = g.StationSalePermille(level + 1);
                 list.Add(Priced(g, rates, new NextGoal
                 {
-                    Kind = NextGoalKind.Station, Title = Strings.F("next.goal.station", level + 1), Tab = TabCommand, Level = level + 1,
+                    Kind = NextGoalKind.Station,
+                    Title = saleNext != saleNow ? Strings.F("next.goal.station_sale", level + 1, SaleMultiple(saleNext)) : Strings.F("next.goal.station", level + 1),
+                    Tab = TabCommand, Level = level + 1,
                     Credits = g.Config.StationUpgradeCredits(level + 1), Alloy = g.Config.StationUpgradeAlloy(level + 1),
                 }));
+            }
 
             // A megaproject stage, once the Command card for them is shown (station level 6).
             if (g.MegaprojectsUnlocked() && Shown(tabShown, TabCommand))
@@ -556,6 +638,14 @@ namespace LongOrbit.Core
                 }
             }
 
+            // v0.31.0: the next Expansion, once every megaproject is complete and none is under way.
+            if (g.ExpansionsOpen() && s.ExpansionEndMs == 0 && s.ExpansionsDone < g.Config.ExpansionMax && Shown(tabShown, TabCommand))
+                list.Add(Priced(g, rates, new NextGoal
+                {
+                    Kind = NextGoalKind.Expansion, Title = Strings.F("next.goal.expansion", s.ExpansionsDone + 1), Tab = TabCommand,
+                    Level = s.ExpansionsDone + 1, Credits = g.ExpansionCredits(),
+                }));
+
             // A colony tier, once the tier button is shown (alloy delivered, or a colony past tier 1).
             if (TierShown(g) && Shown(tabShown, TabMap))
             {
@@ -575,6 +665,63 @@ namespace LongOrbit.Core
                 }
             }
             return list;
+        }
+
+        /// <summary>A sale in permille as the HUD writes a multiple: "2", "2.2" (one decimal at most).</summary>
+        internal static string SaleMultiple(long permille)
+        {
+            var inv = CultureInfo.InvariantCulture;
+            return permille % 1000 == 0 ? (permille / 1000).ToString(inv) : (permille / 1000.0).ToString("0.#", inv);
+        }
+
+        /// <summary>
+        /// True when a colony is short of power, now or once the levels already paid for are built
+        /// (Game.PowerShortAfterPaid), and one of its producers is past the old ceiling
+        /// (GameConfig.LadderFromLevel): the climb past 10 is what makes Generators a real dependency
+        /// (v0.31.0). Below it a short colony keeps v0.29's goal, a new Generator (MakeBuild).
+        /// </summary>
+        private static bool PowerShortPastLadder(Game g, Colony c)
+        {
+            if (!g.PowerShortAfterPaid(c.Id)) return false;
+            int from = g.Config.LadderFromLevel;
+            foreach (var f in c.Facilities)
+                if (f.Type != FacilityType.Generator && f.Type != FacilityType.Laboratory && g.FacilityLevelPaid(c.Id, f.Slot) > from) return true;
+            return false;
+        }
+
+        /// <summary>
+        /// A colony's Generator goal (v0.31.0): the Generator with the fewest levels paid for, to its
+        /// next breakpoint (a whole tier, priced together) when <paramref name="tier"/>, else its next
+        /// level. Null when it has none below its ceiling, or the levels cannot be quoted.
+        /// </summary>
+        private static NextGoal GeneratorGoal(Game g, IncomeRates rates, Colony c, bool tier)
+        {
+            FacilityDef def;
+            if (!g.Config.Facilities.TryGetValue(FacilityType.Generator, out def)) return null;
+            Facility pick = null;
+            int pickPaid = 0;
+            foreach (var f in c.Facilities)
+            {
+                if (f.Type != FacilityType.Generator || f.Level <= 0) continue;
+                int paid = g.FacilityLevelPaid(c.Id, f.Slot);
+                if (paid >= def.MaxLevel) continue;
+                if (pick == null || paid < pickPaid || (paid == pickPaid && f.Slot < pick.Slot)) { pick = f; pickPaid = paid; }
+            }
+            if (pick == null) return null;
+            int bp = g.NextFacilityBreakpoint(FacilityType.Generator, pickPaid);
+            int target = tier && bp > pickPaid ? bp : pickPaid + 1;
+            var q = g.QuoteFacilityUpgrade(c.Id, pick.Slot, target - pickPaid);
+            if (q.Levels != target - pickPaid) return null;
+            bool atBreakpoint = g.IsFacilityBreakpoint(FacilityType.Generator, target);
+            return Priced(g, rates, new NextGoal
+            {
+                Kind = NextGoalKind.Upgrade,
+                Title = atBreakpoint ? Strings.F("next.goal.breakpoint", Strings.BreakpointName(FacilityType.Generator, target), Strings.FacilityName(FacilityType.Generator), target)
+                                     : Strings.F("next.goal.upgrade", Strings.FacilityName(FacilityType.Generator), target),
+                Place = g.BodyName(c.BodyId),
+                Tab = TabMap, BodyId = c.BodyId, ColonyId = c.Id, Slot = pick.Slot, Level = target, Facility = FacilityType.Generator,
+                Credits = q.Credits, Alloy = q.Alloy,
+            });
         }
 
         /// <summary>
@@ -901,6 +1048,11 @@ namespace LongOrbit.Core
                                   + (active != null && active.Id == goal.MegaprojectId ? 1 : 0);
                     return reached >= goal.Level;
                 }
+                case NextGoalKind.Expansion:
+                    // Started counts, as for a megaproject stage.
+                    return g.State.ExpansionsDone >= goal.Level || (g.State.ExpansionEndMs > 0 && g.State.ExpansionsDone + 1 >= goal.Level);
+                case NextGoalKind.ClimbAll:
+                    return goal.Baseline >= 0 && PaidLevels(g) > goal.Baseline;
                 default: return false;
             }
         }
@@ -1012,8 +1164,9 @@ namespace LongOrbit.Core
             }
             // v0.29.0: a breakpoint doubles the output and, for an Extractor or Refinery, the cargo of
             // its routes home, so it is worth what those already bring in, even where the haulers are full.
-            long doubled = cp != null ? BreakpointGain(g, c, cp, kind) : 0;
             bool atBreakpoint = g.IsFacilityBreakpoint(kind, target);
+            int bp = g.NextFacilityBreakpoint(kind, pick.Level);
+            long doubled = cp != null ? BreakpointGain(g, c, cp, kind, atBreakpoint ? target : bp) : 0;
             Offer(list, tabShown, Priced(g, rates, new NextGoal
             {
                 Kind = NextGoalKind.Upgrade,
@@ -1025,7 +1178,6 @@ namespace LongOrbit.Core
             }), atBreakpoint ? Math.Max(gain, doubled) : gain);
 
             // ... and the next breakpoint itself, when it is more than one level away: every level to it, priced together.
-            int bp = g.NextFacilityBreakpoint(kind, pick.Level);
             if (bp > target && doubled > 0)
             {
                 var q = g.QuoteFacilityUpgrade(c.Id, pick.Slot, bp - pick.Level);
@@ -1041,23 +1193,33 @@ namespace LongOrbit.Core
         }
 
         /// <summary>
-        /// What a breakpoint of this kind adds on a colony, in internal credits per second: what its
-        /// routes home already bring in (Extractor: ore, Refinery: alloy, both doubled with their
-        /// cargo), or its gas sales (Harvester). 0 for other kinds or with nothing arriving yet.
+        /// What a breakpoint of this kind at <paramref name="level"/> adds on a colony, in internal
+        /// credits per second: what its routes home already bring in (Extractor: ore, Refinery:
+        /// alloy), or its gas sales (Harvester). At v0.29's breakpoints (5 and 10) output and cargo
+        /// double, so all of it again; at a ladder breakpoint (v0.31.0: past LadderFromLevel, 15, 20
+        /// and 25) the cargo still doubles but the output grows by LadderBreakpointPermille (x1.5), so
+        /// the output's share: half of it. 0 for other kinds or with nothing arriving yet.
         /// </summary>
-        private static long BreakpointGain(Game g, Colony c, ColonyPlan cp, FacilityType kind)
+        internal static long BreakpointGain(Game g, Colony c, ColonyPlan cp, FacilityType kind, int level)
         {
+            long whole;
             switch (kind)
             {
                 case FacilityType.Extractor:
-                    return PerSecond(Math.Min(CarriedHome(g, c, Res.Ore), Math.Max(0, cp.ExtractRate - cp.RefineOreRate)), g.MarketPrice(Res.Ore));
+                    whole = PerSecond(Math.Min(CarriedHome(g, c, Res.Ore), Math.Max(0, cp.ExtractRate - cp.RefineOreRate)), g.MarketPrice(Res.Ore));
+                    break;
                 case FacilityType.Refinery:
-                    return PerSecond(Math.Min(CarriedHome(g, c, Res.Alloy), cp.RefineOutRate), g.MarketPrice(Res.Alloy));
+                    whole = PerSecond(Math.Min(CarriedHome(g, c, Res.Alloy), cp.RefineOutRate), g.MarketPrice(Res.Alloy));
+                    break;
                 case FacilityType.Harvester:
-                    return Math.Max(0, cp.HarvestBase) * Math.Max(1, 1000 / Units.TickMs);
+                    whole = Math.Max(0, cp.HarvestBase) * Math.Max(1, 1000 / Units.TickMs);
+                    break;
                 default:
                     return 0;
             }
+            if (!g.Config.IsLadderBreakpoint(level)) return whole;
+            long share = Math.Max(0, g.Config.LadderBreakpointPermille - 1000);
+            return whole > long.MaxValue / Math.Max(1, share) ? whole / 1000 * share : whole * share / 1000;
         }
 
         /// <summary>

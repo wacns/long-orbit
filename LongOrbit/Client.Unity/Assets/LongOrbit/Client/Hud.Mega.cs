@@ -1,3 +1,4 @@
+using System;
 using LongOrbit.Core;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -54,6 +55,53 @@ namespace LongOrbit.Client
             // each project would queue next, and the stages of each already waiting.
             var queued = active != null ? G.PlanBuildQueue() : new System.Collections.Generic.List<PlannedBuild>();
             foreach (var def in G.Config.Megaprojects) BuildMegaproject(card, def, active, queued);
+            BuildExpansions(card);   // v0.31.0
+        }
+
+        /// <summary>
+        /// Expansions (v0.31.0), under the projects: once every megaproject is complete, the next one
+        /// ("Expansion 1: +4% on every sale") with its price and time and "expansion-start"; while one
+        /// runs, its line and progress; after the last, "Every Expansion is built". Before they open,
+        /// one line says what opens them, once a first megaproject is complete.
+        /// </summary>
+        private void BuildExpansions(VisualElement card)
+        {
+            var c = G.Config;
+            if (c.ExpansionBaseCredits <= 0) return;
+            int done = G.State.ExpansionsDone;
+            var item = Add(card, "inner");
+            item.name = "expansion-row";
+            if (done >= c.ExpansionMax)
+            {
+                Text(item, Strings.T("hud.mega.expansion_done"), "sub good");
+                return;
+            }
+            long end = G.State.ExpansionEndMs;
+            if (end > 0)
+            {
+                long total = c.ExpansionSeconds * 1000L;
+                var status = Text(item, Strings.F("hud.mega.expansion_running", done + 1), "body");
+                status.name = "expansion-running";
+                var eta = Text(item, "", "sub warn");
+                Live(eta, () => Format.Duration(Math.Max(0, G.State.ExpansionEndMs - Now)));
+                Bar(item, "bar-amber", () => WorldView.Progress(end - total, end, Now));
+                return;
+            }
+            if (!G.ExpansionsOpen())
+            {
+                bool anyComplete = false;
+                foreach (var def in c.Megaprojects) if (G.MegaprojectComplete(def.Id)) anyComplete = true;
+                if (anyComplete) Text(item, Strings.T("hud.mega.expansion_locked"), "sub");
+                else item.RemoveFromHierarchy();
+                return;
+            }
+            long credits = G.ExpansionCredits();
+            var start = CostButton(item, "expansion-start", Strings.F("hud.mega.expansion", done + 1), credits, 0, 0, c.ExpansionSeconds * 1000L, "btn-amber", () =>
+            {
+                if (_app.Run(G.StartExpansion(Now), Sfx.Confirm)) _megaBackInView = true;
+            });
+            EnableWhen(start, () => G.State.ExpansionEndMs == 0 && CanPay(credits, 0, 0));
+            PayReason(item, credits, 0, 0);
         }
 
         /// <summary>Stages across every megaproject.</summary>

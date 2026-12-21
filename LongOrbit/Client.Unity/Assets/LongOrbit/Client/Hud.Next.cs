@@ -21,6 +21,10 @@ namespace LongOrbit.Client
     /// credits readout shows the income roll for 2.5 s: the old rate struck through and the new
     /// one (see StartIncomeRoll).
     ///
+    /// v0.31.0: a ready commission's line adds how many more are ready on the board ("+2 more
+    /// ready"); the Expansion goal opens the Command tab at the Megaprojects card, and the Climb all
+    /// goal opens the Colonies tab's Upgrades view, whose Climb all button is the confirming tap.
+    ///
     /// The host elements belong to the HUD layout (Hud.cs, Hud.Peek.cs): Labels "income-rate",
     /// "alloy-rate" and "peek-income", and VisualElement "next-host". They are found by name, cached, and
     /// found again whenever a cached one is detached; the slots inside next-host are built here
@@ -305,7 +309,14 @@ namespace LongOrbit.Client
             slot.Root.EnableInClassList("next-slot-claim", claim);
             if (goal == null) { StripSetLabel(slot.Title, ""); StripSetLabel(slot.Eta, ""); return; }
             StripSetLabel(slot.Title, goal.Title ?? "");
-            StripSetLabel(slot.Eta, StripEtaText(goal));
+            string eta = StripEtaText(goal);
+            // v0.31.0: the board can hold several ready commissions; a tap claims one, Collect all every one.
+            if (goal.Kind == NextGoalKind.Commission && goal.Ready)
+            {
+                int more = G.CommissionsReady() - 1;
+                if (more > 0) eta = Strings.F("next.eta.join", eta, Strings.F("hud.commission.ready_more", more));
+            }
+            StripSetLabel(slot.Eta, eta);
         }
 
         /// <summary>A contract or commission that can be claimed now, by a tap on its slot.</summary>
@@ -429,6 +440,17 @@ namespace LongOrbit.Client
                     return;
                 case NextGoalKind.Station:
                     _app.SelectStation();
+                    return;
+                case NextGoalKind.Expansion:
+                    // v0.31.0: the Megaprojects card, where Expansions start.
+                    _megaBackInView = true;
+                    _app.SetTab(Tab.Command);
+                    return;
+                case NextGoalKind.ClimbAll:
+                    // v0.31.0: the Upgrades view, with Climb all at its top: its button is the confirming tap.
+                    _coloniesSegment = ColoniesSegment.Upgrades;
+                    _coloniesSegmentChosen = true;
+                    _app.SetTab(Tab.Colonies);
                     return;
                 default:
                     StripGoToTab(goal.Tab);

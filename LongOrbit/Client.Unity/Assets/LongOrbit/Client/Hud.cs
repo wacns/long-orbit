@@ -1131,7 +1131,7 @@ namespace LongOrbit.Client
             foreach (var m in G.State.Missions) if (m.State != MissionState.Traveling) fleet++;
             foreach (var a in G.State.Anomalies) if (a.Status == AnomalyStatus.Ready) fleet++;
             ShowBadge(Tab.Fleet, fleet);
-            ShowBadge(Tab.Command, CommandClaimables());
+            ShowBadge(Tab.Command, CommandClaimablesCached());   // Hud.Collect (v0.31.0: kept 5 s)
             // v0.29.1: upgrades affordable at x1 that add credits, past the count last seen there (Hud.Upgrades).
             ShowBadge(Tab.Colonies, ColoniesBadgeCount());
         }
@@ -1150,6 +1150,8 @@ namespace LongOrbit.Client
                 command += EventClaimables(G.CurrentEvent());
                 command += EventClaimables(G.LastEvent());
             }
+            // v0.31.0: the commissions ready on the board, which Collect all claims too (Hud.Collect).
+            if (G.InCommissions) command += G.CommissionsReady();
             return command;
         }
 
@@ -2018,6 +2020,7 @@ namespace LongOrbit.Client
             // v0.29.0: while the starting hauler waits for its first launch, its card shows only the
             // launch, and the buy amounts wait too (nothing else on the tab buys levels yet).
             var launchable = G.LaunchableHauler();
+            if (launchable == null) ClimbAllButton(sheet);   // Hud.Ladder (v0.31.0): every next tier at once, hauler tiers too
             if (launchable == null) BuildBuyAmount(sheet);   // Hud.Buy
             int haulerNumber = 0, scoutNumber = 0, vesselNumber = 0;
             foreach (var ship in G.State.Ships)

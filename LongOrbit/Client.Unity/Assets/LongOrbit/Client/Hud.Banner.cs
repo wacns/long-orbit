@@ -119,6 +119,10 @@ namespace LongOrbit.Client
         private VisualElement _bannerHost, _banner, _breakpointBanner, _flash;
         /// <summary>The ladder, era or sector entry on screen (v0.31.0), or null.</summary>
         private BannerEntry _bannerEntry;
+        /// <summary>The credits the milestone banner up shows (v0.31.0: G.MilestoneRewardCredits of its milestones). Used by the scripted smoke run.</summary>
+        public long MilestoneBannerCredits { get { return MilestoneBannerUp ? _bannerShownCredits : -1; } }
+        private long _bannerShownCredits;
+
         /// <summary>The milestones on the banner that is up.</summary>
         private readonly List<int> _bannerIds = new List<int>();
         /// <summary>Milestones that arrived while the milestone banner was up: they join it on the next frame.</summary>
@@ -416,13 +420,16 @@ namespace LongOrbit.Client
             int first = _bannerIds[0];
             long credits = 0, data = 0;
             bool waiting = false;
+            int minutes = 0;
             foreach (int id in _bannerIds)
             {
                 var def = Milestones.Find(id);
                 if (def == null) continue;
-                credits += def.RewardCredits;
+                // v0.31.0: the reward fixed at the first command after the unlock (or what a command now would fix).
+                credits += G.MilestoneRewardCredits(id);
                 data += def.RewardData;
                 if (G.MilestoneClaimable(id)) waiting = true;
+                minutes += RewardMinutesShown(id);
             }
 
             var banner = new VisualElement { name = "milestone-banner" };
@@ -446,7 +453,11 @@ namespace LongOrbit.Client
             Text(words, _bannerIds.Count > 1 ? Strings.F("hud.banner.more", name, _bannerIds.Count - 1) : name, "h2 banner-title");
             // Where the reward is, unless it was already collected (Collect all can claim a milestone its own claims reached).
             if (waiting) Text(words, Strings.T("hud.banner.claim"), "sub banner-sub");
-            RewardChips(banner, credits, 0, data).AddToClassList("banner-chips");
+            var chips = RewardChips(banner, credits, 0, data);
+            chips.AddToClassList("banner-chips");
+            // v0.31.0: "30 min of income" for a reward that grows with income (Hud.Empire).
+            if (minutes > 0) Text(chips, Strings.F("hud.reward.minutes", minutes), "chip reward-minutes");
+            _bannerShownCredits = credits;
             _bannerHost.Add(banner);
             _banner = banner;
             _bannerCss = null;
