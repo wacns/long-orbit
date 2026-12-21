@@ -316,5 +316,48 @@ namespace LongOrbit.Core.Tests
             long exact = (long)((System.Numerics.BigInteger)a * b / c);
             Assert.InRange(UpgradeValue.MulDiv(a, b, c), exact - exact / 1_000_000, exact);
         }
+
+        // ------------------------------------------------------------------ the ladder past 10 (v0.31.0)
+
+        /// <summary>
+        /// Past level 10 the value follows the ladder's own factors (v0.31.0), read from
+        /// GameConfig.Output: +10% a level, x1.5 at 15, 20 and 25. With no route the gain is ore that
+        /// nothing sells yet (the other band), so the value is the output gained per credit.
+        /// </summary>
+        [Fact]
+        public void PastTenAPlainLevelIsWorthItsTenPercentAndABreakpointItsFifty()
+        {
+            long now; Colony colony;
+            var g = V031.WithColony(out now, out colony, (FacilityType.Generator, 25), (FacilityType.Extractor, 13), (FacilityType.Extractor, 14));
+            Assert.Equal(Err.Ok, g.ClearRoute(V029.Hauler(g).Id, now));
+            var def = g.Config.Facilities[FacilityType.Extractor];
+            long plain = UpgradeValue.PerCredit(g, colony.Id, 1, 1);        // 13 -> 14
+            long breakpoint = UpgradeValue.PerCredit(g, colony.Id, 2, 1);   // 14 -> 15 (Core Tap)
+            Assert.False(UpgradeValue.EarnsCredits(plain));
+            Assert.False(UpgradeValue.EarnsCredits(breakpoint));
+            // value = output gained / price: the ratio of the two is the ratio of the ladder's gains over the prices.
+            double expected = (double)(g.Config.Output(def, 15) - g.Config.Output(def, 14)) / g.FacilityCostCredits(def, 15)
+                            / ((double)(g.Config.Output(def, 14) - g.Config.Output(def, 13)) / g.FacilityCostCredits(def, 14));
+            double actual = (double)breakpoint / plain;
+            Assert.InRange(actual, expected * 0.99, expected * 1.01);
+            Assert.True(breakpoint > plain, "Core Tap (" + breakpoint + ") is worth more per credit than a plain level (" + plain + ")");
+        }
+
+        /// <summary>A ladder breakpoint of the colony's first Extractor still doubles its route cargo (v0.31.0), and that counts.</summary>
+        [Fact]
+        public void ALadderBreakpointStillCountsTheCargoItDoubles()
+        {
+            long now; Colony colony;
+            var g = V031.WithColony(out now, out colony, (FacilityType.Generator, 25), (FacilityType.Extractor, 14));
+            Assert.Equal(4_000, g.RouteCargoPermille(colony.Id, Res.Ore));
+            long withRoute = UpgradeValue.PerCredit(g, colony.Id, 1, 1);
+            var noRoute = V029.Clone(g);
+            Assert.Equal(Err.Ok, noRoute.ClearRoute(V029.Hauler(noRoute).Id, now));
+            long withoutRoute = UpgradeValue.PerCredit(noRoute, colony.Id, 1, 1);
+            Assert.True(UpgradeValue.EarnsCredits(withRoute));
+            Assert.False(UpgradeValue.EarnsCredits(withoutRoute));
+            // A hauler level to Titan Hull is worth something on a route.
+            Assert.True(UpgradeValue.PerCreditHauler(g, V029.Hauler(g).Id, 11) > 0);
+        }
     }
 }

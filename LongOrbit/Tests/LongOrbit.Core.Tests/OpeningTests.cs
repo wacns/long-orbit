@@ -121,6 +121,89 @@ namespace LongOrbit.Core.Tests
             Assert.NotNull(routeCargo); Assert.NotNull(sales); Assert.NotNull(breakpointName); Assert.NotNull(haulerBreakpointName);
         }
 
+        /// <summary>
+        /// The v0.31.0 interface the HUD, pacing and world parts build against: every member with its
+        /// exact types, so a rename or a changed signature fails to compile here first.
+        /// </summary>
+        [Fact]
+        public void TheV031InterfaceKeepsItsSignatures()
+        {
+            var g = Game.NewGame(GameConfig.CreateDefault(), 1, T0);
+            var c = g.Config;
+            Func<int, bool> isLadderBreakpoint = c.IsLadderBreakpoint;
+            Func<FacilityDef, int, long> preLadder = GameConfig.PreLadderCostCredits;
+            Func<int, int> stationSale = g.StationSalePermille;
+            Func<int, long> saleNow = g.SalePermilleNow;
+            Func<int> sinkPrice = g.SinkPricePermille;
+            Func<GameConfig, int, int> eraOf = Game.StationEra;
+            Func<int> era = g.StationEra;
+            Func<int> eraPending = g.EraPending;
+            Action<int> markEra = g.MarkEraShown;
+            Func<FacilityType, int, bool> ladderSeen = g.LadderSeen;
+            Action<FacilityType, int> markLadder = g.MarkLadderSeen;
+            Func<int> nextSale = g.NextStationSaleLevel;
+            Func<int, int, Game.Ladder> facilityLadder = g.FacilityLadder;
+            Func<int, Game.Ladder> haulerLadder = g.HaulerLadder;
+            Func<int, int, int, int> powerAfter = g.PowerAfterPermille;
+            Func<int, bool> powerShort = g.PowerShortAfterPaid;
+            Func<Game.ClimbQuote> quoteClimb = g.QuoteClimbAll;
+            Func<long, Err> climb = g.ClimbAll;
+            Func<long, int> ramp = g.RewardRampPermille;
+            Func<long> basis = g.RewardBasisPerHour;
+            Func<int, long> milestoneCredits = g.MilestoneRewardCredits;
+            Func<int, int> milestoneMinutes = g.MilestoneRewardMinutes;
+            Func<int> ready = g.CommissionsReady;
+            Func<long, long, long> satAdd = Game.SatAdd;
+            Func<int> deepest = g.DeepestSector;
+            Func<long> depth = g.SectorDepthPermilleNow;
+            Func<MultiplierSource, int> multiplier = g.MultiplierNowPermille;
+            Func<bool> open = g.ExpansionsOpen;
+            Func<long> expansionCredits = g.ExpansionCredits;
+            Func<long> expansionNow = g.ExpansionPermilleNow;
+            Func<long, Err> expand = g.StartExpansion;
+            Func<RefitReport> refit = g.CompleteRefit;
+            Func<string> cheaper = g.RefitCheaperLine;
+            bool due = g.RefitDue;
+            Func<FacilityType, int, string> effect = Strings.BreakpointEffect;
+            Func<string, int, string> shortName = Strings.ShortName;
+            Func<int, string> eraName = Strings.EraName;
+
+            var ladder = new Game.Ladder { Level = 1, Paid = 2, MaxLevel = 3, NextBreakpoint = 4, BreakpointsReached = 5, BreakpointsTotal = 6, SegmentGainPercent = 7, NextName = "x" };
+            var quote = new Game.ClimbQuote { Tiers = 1, Credits = 2, Alloy = 3 };
+            var report = new RefitReport();
+            Assert.Equal(10, report.FacilityCapBefore);
+            Assert.Equal(25, report.FacilityCapAfter);
+            Assert.Equal(8, report.HaulerCapBefore);
+            Assert.Equal(12, report.HaulerCapAfter);
+            Assert.Equal(10, report.StationCapBefore);
+            Assert.Equal(15, report.StationCapAfter);
+            var notice = new BreakpointNotice { ColonyId = -1, Slot = 3, Type = FacilityType.None, Level = 12 };
+            var terms = new CommissionTerms { Index = 16, Target = 1, Reward = 2, Data = 3 };
+            var term = new MilestoneTerm { Id = Milestones.SummitId, Credits = 4 };
+            var s = g.State;
+            Assert.Empty(s.CommissionBoard);
+            Assert.Equal(4, s.CommissionKindRate.Length);
+            Assert.Empty(s.MilestoneTerms);
+            Assert.Equal(1, s.EraShown);
+            Assert.Equal(0, s.ExpansionsDone + s.ExpansionEndMs + s.LadderSeenMask);
+            Assert.Empty(new SettleReport().LadderBreakpoints);
+            Assert.Equal(16, GameConfig.LadderRulesVersion);
+            Assert.Equal(16, c.RulesVersion);
+            Assert.Equal(4, SaveMigration.CurrentVersion);
+            Assert.Equal(new[] { 45, 46, 47 }, new[] { Milestones.SummitId, Milestones.ZenithId, Milestones.ApexId });
+            Assert.Equal(17, (int)MultiplierSource.CharterMarks);
+            Assert.Equal(18, (int)MultiplierSource.SectorDepth);
+            Assert.False(due);
+            Assert.True(ladder.Level + ladder.Paid + ladder.SegmentGainPercent > 0 && quote.Tiers + notice.Level + terms.Index + term.Id > 0);
+            Assert.NotNull(isLadderBreakpoint); Assert.NotNull(preLadder); Assert.NotNull(stationSale); Assert.NotNull(saleNow); Assert.NotNull(sinkPrice);
+            Assert.NotNull(eraOf); Assert.NotNull(era); Assert.NotNull(eraPending); Assert.NotNull(markEra); Assert.NotNull(ladderSeen); Assert.NotNull(markLadder);
+            Assert.NotNull(nextSale); Assert.NotNull(facilityLadder); Assert.NotNull(haulerLadder); Assert.NotNull(powerAfter); Assert.NotNull(powerShort);
+            Assert.NotNull(quoteClimb); Assert.NotNull(climb); Assert.NotNull(ramp); Assert.NotNull(basis); Assert.NotNull(milestoneCredits);
+            Assert.NotNull(milestoneMinutes); Assert.NotNull(ready); Assert.NotNull(satAdd); Assert.NotNull(deepest); Assert.NotNull(depth);
+            Assert.NotNull(multiplier); Assert.NotNull(open); Assert.NotNull(expansionCredits); Assert.NotNull(expansionNow); Assert.NotNull(expand);
+            Assert.NotNull(refit); Assert.NotNull(cheaper); Assert.NotNull(effect); Assert.NotNull(shortName); Assert.NotNull(eraName);
+        }
+
         /// <summary>Every string key of v0.29.0 that the HUD part uses resolves in English.</summary>
         [Fact]
         public void EveryOpeningKeyHasEnglishText()
