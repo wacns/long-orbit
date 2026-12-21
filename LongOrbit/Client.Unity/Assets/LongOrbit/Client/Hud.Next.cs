@@ -533,7 +533,8 @@ namespace LongOrbit.Client
             {
                 ShowStripIncome(_stripIncomeRate, _stripIncomeRateRoll, _stripIncomeTarget > 0);
                 // What the readout shows this frame: the "old" value of a roll that starts before the next one.
-                _incomeShownLastFrame = _stripIncomeRate != null && _stripIncomeTarget > 0 ? _stripIncomeShown : 0;
+                // At base (v0.30.0): the roll compares it with the measured rate, which a boost never touches.
+                _incomeShownLastFrame = _stripIncomeRate != null && _stripIncomeTarget > 0 ? (long)Math.Round(_stripIncomeSmooth) : 0;
             }
             ShowStripIncome(_stripPeekIncome, _stripPeekIncomeRoll, _stripIncomeTarget > 0);
             // Alloy kept at the station; before any reaches it, what the refineries make, so a new

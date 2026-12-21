@@ -339,7 +339,7 @@ namespace LongOrbit.Client
             _app.World.OnFocusChanged();
             _app.StructureVersion++;
             // The story's first shots follow: let the banners, coach marks and toasts of this section go first.
-            yield return PollSeconds(() => !hud.BannerShown && hud.CoachShown == null && !hud.OverlayOpen, 8f);
+            yield return PollSeconds(() => !hud.BannerShown && !hud.BreakpointBannerShown && hud.CoachShown == null && !hud.OverlayOpen, 8f);
             yield return new WaitForSecondsRealtime(3.4f);
         }
 
@@ -354,7 +354,9 @@ namespace LongOrbit.Client
             hud.SetSheetState(Hud.SheetState.Half);
             yield return new WaitForSecondsRealtime(0.6f);
 
-            // The rules unlock and bank during the whole run, whatever the scripted flags say.
+            // The verbs ship switched off; RunVerbs switched them on in this game's rules, and the next
+            // settlement unlocks them (two haulers and a breakpoint are long since there).
+            if (!G.TransientsUnlocked || !G.OverdriveUnlocked) Advance(1000);
             string granted = "";
             if (!G.TransientsUnlocked || !G.OverdriveUnlocked)
             {
@@ -368,7 +370,7 @@ namespace LongOrbit.Client
                 Advance(1000);
                 granted = (granted.Length > 0 ? granted + " and " : "") + "a hauler bought";
             }
-            Check(G.TransientsUnlocked && G.OverdriveUnlocked, "Transients and Overdrive unlocked during the run by themselves ("
+            Check(G.TransientsUnlocked && G.OverdriveUnlocked, "switched on in the rules, Transients and Overdrive unlock at the next settlement ("
                   + (granted.Length > 0 ? "needed a test grant: " + granted : "no grant needed") + ")");
 
             // Make the entry exact: at least two caches banked (one to catch, the rest to open), no slot live, never caught.
