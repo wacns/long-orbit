@@ -15,9 +15,17 @@
 // branch, not a keyword. Otherwise the original seam-grid look runs, plus baked occlusion and
 // nav-light blinking, which work on both paths.
 //
-// Vertex data: UV0 = (material slot, part hash 0..1, baked occlusion 0..1, 0).
+// Vertex data: UV0 = (material slot, part hash 0..1, baked occlusion 0..1, motion code).
 // Slots: 0 painted hull, 1 bare metal, 2 dark composite, 3 window band, 4 solar, 5 grille,
 // 6 steady light or nozzle, 7 nav blink, 8 white strobe.
+//
+// Motion (v0.31.0, Audit 9: the scene shows work going on): UV0.w = 1 turns the vertex about the
+// object's Y axis (an Extractor's top drive and what rides on it), 2 breathes it along its normal
+// (a vent grille). Both run in the vertex stage of every pass (Forward and DepthOnly move a vertex
+// alike) from _Time.y times _LO_MotionScale (0 with Reduced motion) times _LO_Quality (0 at Low),
+// so Low quality and Reduced motion hold every part at rest. A uniform branch, no keyword, no
+// per-object property: the material and the SRP Batcher are untouched. Code 0 (every other
+// vertex, and every mesh made before v0.31.0) leaves the vertex exactly where it was.
 
 #ifndef LONGORBIT_TOON_INCLUDED
 #define LONGORBIT_TOON_INCLUDED
@@ -73,6 +81,32 @@ bool LongOrbitHullOn()
     return _HullDetail * _LO_ArtReady * _LO_Quality > 0.5;
 }
 
+// Turn rate of a top drive (radians per second) and the breathing of a vent: amplitude in object
+// units, rate in radians per second (v0.31.0).
+#define LONGORBIT_SPIN_RATE 0.9
+#define LONGORBIT_VENT_DEPTH 0.015
+#define LONGORBIT_VENT_RATE 2.6
+
+// Animates a vertex by its motion code (UV0.w; see the header). At rest (code 0, Low quality or
+// Reduced motion) the position and normal are returned unchanged.
+void LongOrbitAnimate(inout float3 positionOS, inout float3 normalOS, float code, float hash)
+{
+    float motion = _LO_MotionScale * _LO_Quality;
+    [branch] if (code < 0.5 || motion <= 0.0) return;
+    float t = _Time.y * motion;
+    if (code < 1.5)
+    {
+        float s, c;
+        sincos(t * LONGORBIT_SPIN_RATE, s, c);
+        positionOS.xz = float2(c * positionOS.x - s * positionOS.z, s * positionOS.x + c * positionOS.z);
+        normalOS.xz = float2(c * normalOS.x - s * normalOS.z, s * normalOS.x + c * normalOS.z);
+    }
+    else
+    {
+        positionOS += normalOS * (LONGORBIT_VENT_DEPTH * motion * (0.5 + 0.5 * sin(t * LONGORBIT_VENT_RATE + hash * 6.2831853)));
+    }
+}
+
 // ------------------------------------------------------------------ Forward
 
 struct Attributes
@@ -104,16 +138,19 @@ Varyings vert(Attributes input)
     Varyings o;
     UNITY_SETUP_INSTANCE_ID(input);
     UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
-    float3 positionWS = TransformObjectToWorld(input.positionOS.xyz);
+    float3 positionOS = input.positionOS.xyz;
+    float3 normalOS = input.normalOS;
+    LongOrbitAnimate(positionOS, normalOS, input.uv0.w, input.uv0.y);   // v0.31.0: top drives and vents
+    float3 positionWS = TransformObjectToWorld(positionOS);
     o.positionCS = TransformWorldToHClip(positionWS);
-    o.normalWS = TransformObjectToWorldNormal(input.normalOS);
+    o.normalWS = TransformObjectToWorldNormal(normalOS);
     // Nudged inward so a face lying exactly on a grid plane never straddles two cells.
-    o.positionOS = input.positionOS.xyz - input.normalOS * 0.002;
+    o.positionOS = positionOS - normalOS * 0.002;
     // Seams run along the axes a face extends in; the axis closest to its normal is
     // masked out, so a face sitting on a grid plane does not go dark all over.
-    o.seamMask = saturate((0.9 - abs((half3)input.normalOS)) * 5.0);
-    o.normalOS = (half3)input.normalOS;
-    o.data = float4(input.uv0.xyz, input.positionOS.y);
+    o.seamMask = saturate((0.9 - abs((half3)normalOS)) * 5.0);
+    o.normalOS = (half3)normalOS;
+    o.data = float4(input.uv0.xyz, positionOS.y);
 
     // Per-vertex terms that are near linear across a triangle (moved here from the pixel).
     float3 toSun = normalize(_LongOrbitSunPos.xyz - positionWS);
@@ -404,6 +441,8 @@ half4 frag(Varyings i) : SV_Target
 struct AttributesDepth
 {
     float4 positionOS : POSITION;
+    float3 normalOS : NORMAL;     // v0.31.0: the same motion as the Forward pass
+    float4 uv0 : TEXCOORD0;
     UNITY_VERTEX_INPUT_INSTANCE_ID
 };
 
@@ -419,9 +458,12 @@ VaryingsDepth vertDepth(AttributesDepth input)
 {
     VaryingsDepth o;
     UNITY_SETUP_INSTANCE_ID(input);
-    o.positionCS = TransformObjectToHClip(input.positionOS.xyz);
+    float3 positionOS = input.positionOS.xyz;
+    float3 normalOS = input.normalOS;
+    LongOrbitAnimate(positionOS, normalOS, input.uv0.w, input.uv0.y);
+    o.positionCS = TransformObjectToHClip(positionOS);
 #ifdef LONGORBIT_TOON_CUT
-    o.objectY = input.positionOS.y;
+    o.objectY = positionOS.y;
 #endif
     return o;
 }

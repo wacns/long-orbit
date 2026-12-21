@@ -15,7 +15,9 @@ namespace LongOrbit.Client
     ///     4 solar, 5 radiator, 6 steady light or nozzle, 7 nav blink, 8 strobe), from <see cref="Slot"/>;
     /// y = part hash in [0,1), one value per primitive call (the blink phase for slots 7 and 8);
     /// z = baked ambient occlusion in [0,1] (0 open, 1 fully occluded), written by ToMesh when
-    ///     <see cref="BakeOcclusion"/> is on; w = 0.
+    ///     <see cref="BakeOcclusion"/> is on; w = the motion code from <see cref="Motion"/> (v0.31.0):
+    ///     0 still, 1 turns about the object's Y axis (a drill's top drive), 2 breathes along its
+    ///     normal (a vent). The Toon vertex stage animates codes 1 and 2 (LongOrbitToon.hlsl).
     /// UvQuad and Annulus keep their 0..1 UVs in xy with z = w = 0. A builder made with the
     /// default constructor writes slot 0, hash 0 and occlusion 0 everywhere, which is harmless.
     /// </summary>
@@ -40,6 +42,13 @@ namespace LongOrbit.Client
 
         /// <summary>Material slot written into UV0.x by the primitives that follow.</summary>
         public int Slot { get; set; }
+
+        /// <summary>
+        /// Motion code written into UV0.w by the primitives that follow (v0.31.0): 0 still, 1 turns
+        /// about the object's Y axis, 2 breathes along its normal. Only parts centred on the Y axis
+        /// may take code 1. Animated by the Toon vertex stage at no cost to the material or batching.
+        /// </summary>
+        public int Motion { get; set; }
 
         /// <summary>
         /// When set, every vertex takes its slot and colour from this instead of <see cref="Slot"/>
@@ -133,7 +142,7 @@ namespace LongOrbit.Client
                 slot = look.slot;
             }
             _v.Add(p); _n.Add(normal); _c.Add(col);
-            _uv.Add(new Vector4(slot, _hash, 0f, 0f));
+            _uv.Add(new Vector4(slot, _hash, 0f, Motion));
             _vPart.Add(_partIndex);
             return i;
         }
@@ -1204,6 +1213,20 @@ namespace LongOrbit.Client
         // research vessels; the station upgrading) is about 31k + 4k station + 6.2k + 18 x 481 +
         // 4 x 710 + 9 x 160 + 10 x 342 = 57.6k, plus 168 for each site being upgraded (about 80k at
         // full detail). The smoke run measures the system view (SmokeRunner.Hardware).
+        //
+        // v0.31.0 (counted by building every mesh outside Unity with the builder above):
+        // | Mesh                 | t4         | t5         | t6         |
+        // |----------------------|------------|------------|------------|
+        // | Station              | 4688       | 5274       |            |
+        // | Facility Generator   |  968 / 340 | 1016 / 364 | 1064 / 388 |
+        // | Facility Extractor   |  664 / 229 |  712 / 253 |  760 / 277 |
+        // | Facility Refinery    | 1056 / 382 | 1104 / 406 | 1152 / 430 |
+        // | Facility Laboratory  |  800 / 336 |  928 / 400 | 1056 / 464 |
+        // | Facility Depot       |  934 / 264 |  982 / 288 | 1030 / 312 |
+        // | Facility Harvester   | 1030 / 384 | 1078 / 408 | 1126 / 432 |
+        // Crate stacks (WorldView.Growth): 88-484 full, 24-132 far, by crate count (1-10).
+        // Station tiers 4-5 only come with the eras, and the rank bands add at most 72 per far site
+        // (192 for a Laboratory), so the system view keeps inside 60k (checked at era 4, smoke step 6).
 
         private const int SlotPaint = 0, SlotMetal = 1, SlotDark = 2, SlotWindow = 3, SlotSolar = 4,
             SlotRadiator = 5, SlotLight = 6, SlotNav = 7, SlotStrobe = 8;
@@ -1367,7 +1390,8 @@ namespace LongOrbit.Client
         /// within <paramref name="halfWidth"/> of the point along the face and between yMin and yMax.
         /// They stand at most 0.012 proud, so a slab inset by that much keeps its footprint. 10 triangles each.
         /// </summary>
-        private static void Greebles(MeshBuilder mb, SeedRng rng, Vector3 point, Vector3 normal, float halfWidth, float yMin, float yMax, int count)
+        private static void Greebles(MeshBuilder mb, SeedRng rng, Vector3 point, Vector3 normal, float halfWidth, float yMin, float yMax, int count,
+                                     bool ventsBreathe = false)
         {
             Vector3 along = Vector3.Cross(Vector3.up, normal).normalized;
             float height = yMax - yMin;
@@ -1387,7 +1411,10 @@ namespace LongOrbit.Client
                 float depth = rng.Range(0.006f, 0.012f);
                 float x = rng.Range(-halfWidth + w * 0.5f, halfWidth - w * 0.5f);
                 float y = rng.Range(yMin + h * 0.5f + 0.005f, yMax - h * 0.5f - 0.005f);
+                // v0.31.0: a vent grille breathes (motion code 2) where the caller asks for it.
+                mb.Motion = ventsBreathe && slot == SlotRadiator ? 2 : 0;
                 Plate(mb, slot, new Vector3(point.x, y, point.z) + along * x, along, normal, w, h, depth, col);
+                mb.Motion = 0;
             }
         }
 
@@ -1423,28 +1450,42 @@ namespace LongOrbit.Client
         /// high on y = 0: a bevelled plate inset by 0.012 with 3-4 seeded greebles on each side, so the
         /// footprint stays today's. About 44 + 4 * 3.5 * 10 = 184 triangles.
         /// </summary>
-        private static void Slab(MeshBuilder mb, SeedRng rng, float sx, float h, float sz)
+        private static void Slab(MeshBuilder mb, SeedRng rng, float sx, float h, float sz, bool ventsBreathe = false)
         {
             const float inset = 0.012f;
             float hx = sx * 0.5f - inset, hz = sz * 0.5f - inset;
             mb.BevelBox(new Vector3(0, h * 0.5f, 0), new Vector3(hx * 2f, h, hz * 2f), Quaternion.identity, Metal, SlotMetal, Mathf.Min(0.02f, h * 0.2f));
             float lo = Mathf.Min(0.02f, h * 0.2f) + 0.004f, hi = h - lo;
-            Greebles(mb, rng, new Vector3(hx, 0, 0), Vector3.right, hz - 0.04f, lo, hi, rng.Range(3, 4));
-            Greebles(mb, rng, new Vector3(-hx, 0, 0), Vector3.left, hz - 0.04f, lo, hi, rng.Range(3, 4));
-            Greebles(mb, rng, new Vector3(0, 0, hz), Vector3.forward, hx - 0.04f, lo, hi, rng.Range(3, 4));
-            Greebles(mb, rng, new Vector3(0, 0, -hz), Vector3.back, hx - 0.04f, lo, hi, rng.Range(3, 4));
+            Greebles(mb, rng, new Vector3(hx, 0, 0), Vector3.right, hz - 0.04f, lo, hi, rng.Range(3, 4), ventsBreathe);
+            Greebles(mb, rng, new Vector3(-hx, 0, 0), Vector3.left, hz - 0.04f, lo, hi, rng.Range(3, 4), ventsBreathe);
+            Greebles(mb, rng, new Vector3(0, 0, hz), Vector3.forward, hx - 0.04f, lo, hi, rng.Range(3, 4), ventsBreathe);
+            Greebles(mb, rng, new Vector3(0, 0, -hz), Vector3.back, hx - 0.04f, lo, hi, rng.Range(3, 4), ventsBreathe);
         }
 
         /// <summary>Seeded detail generator for one tier's parts of a facility, so an upgrade keeps the detail it had.</summary>
         private static SeedRng TierRng(FacilityType type, int tier) { return new SeedRng(StableSeed("facility:" + type + ":" + tier)); }
 
         /// <summary>
-        /// Visual tier of a facility: 1 for levels 1-3, 2 for levels 4-6, 3 for levels 7 and up.
-        /// Level 0 (first construction) shows the construction site instead.
+        /// Visual tier of a facility: 1 for levels 1-3, 2 for levels 4-6, 3 for levels 7-14, and
+        /// (v0.31.0, the ladder past 10) 4 from Lv 15, 5 from Lv 20 and 6 at Lv 25. Level 0 (first
+        /// construction) shows the construction site instead.
         /// </summary>
         public static int FacilityTier(int level)
         {
-            return level >= 7 ? 3 : level >= 4 ? 2 : 1;
+            return level >= 25 ? 6 : level >= 20 ? 5 : level >= 15 ? 4 : level >= 7 ? 3 : level >= 4 ? 2 : 1;
+        }
+
+        /// <summary>The highest facility tier (v0.31.0): tier 3's model with three rank bands.</summary>
+        public const int FacilityTierMax = 6;
+
+        /// <summary>
+        /// How much larger a facility model stands on its site at each tier, from tier 3 (v0.31.0):
+        /// 1.00, 1.05, 1.10 and 1.15 for tiers 3-6 (tiers 1 and 2 stay at 1). The site slab is 0.3
+        /// world units and the tier 3 model at 0.82 of it leaves room for 1.15x.
+        /// </summary>
+        public static float FacilityTierScale(int tier)
+        {
+            return tier <= 3 ? 1f : tier == 4 ? 1.05f : tier == 5 ? 1.10f : 1.15f;
         }
 
         /// <summary>Tier 1 model; kept for callers that do not know the level.</summary>
@@ -1463,7 +1504,7 @@ namespace LongOrbit.Client
         /// </summary>
         public static Mesh Facility(FacilityType type, int tier, bool far)
         {
-            tier = Mathf.Clamp(tier, 1, 3);
+            tier = Mathf.Clamp(tier, 1, FacilityTierMax);
             switch (type)
             {
                 case FacilityType.Generator:
@@ -1479,18 +1520,76 @@ namespace LongOrbit.Client
             }
             return CachedHull("facility:" + type + ":" + tier, StableSeed("facility:" + type), 0.2f, true, mb =>
             {
+                // Tiers 4-6 (v0.31.0) are tier 3's model plus one, two or three rank bands, added
+                // last so every earlier part keeps its hash (and its paint).
+                int model = Mathf.Min(tier, 3);
                 switch (type)
                 {
-                    case FacilityType.Generator: BuildGenerator(mb, tier); break;
-                    case FacilityType.Extractor: BuildExtractor(mb, tier); break;
-                    case FacilityType.Refinery: BuildRefinery(mb, tier); break;
-                    case FacilityType.Laboratory: BuildLaboratory(mb, tier); break;
-                    case FacilityType.Depot: BuildDepot(mb, tier); break;
-                    case FacilityType.Harvester: BuildHarvester(mb, tier); break;
+                    case FacilityType.Generator: BuildGenerator(mb, model); break;
+                    case FacilityType.Extractor: BuildExtractor(mb, model); break;
+                    case FacilityType.Refinery: BuildRefinery(mb, model); break;
+                    case FacilityType.Laboratory: BuildLaboratory(mb, model); break;
+                    case FacilityType.Depot: BuildDepot(mb, model); break;
+                    case FacilityType.Harvester: BuildHarvester(mb, model); break;
                     default: BuildConstructionSite(mb, TierRng(type, 1)); break;
                 }
+                if (tier > 3) RankBands(mb, type, tier - 3);
                 return mb;
             }, far);
+        }
+
+        // Rank bands (v0.31.0, facility tiers 4-6): thin lit frames (window band, slot 3) round the
+        // rim of the slab, stacked one above the other, one per tier past 3. The Laboratory has no
+        // slab: its bands are rings round the dome. A square band is four boxes (48 triangles; two at
+        // far detail, 24), a round one a 16-segment torus (128; 64 at far detail).
+        private const float RankBandHeight = 0.016f, RankBandDepth = 0.014f, RankBandStep = 0.026f;
+
+        /// <summary>The slab of each facility type: half-width along X, half-depth along Z and height (see the builders).</summary>
+        private static Vector3 SlabOf(FacilityType type)
+        {
+            switch (type)
+            {
+                case FacilityType.Generator: return new Vector3(0.45f, 0.12f, 0.45f);
+                case FacilityType.Extractor: return new Vector3(0.425f, 0.16f, 0.425f);
+                case FacilityType.Refinery: return new Vector3(0.475f, 0.14f, 0.40f);
+                case FacilityType.Depot: return new Vector3(0.475f, 0.10f, 0.475f);
+                case FacilityType.Harvester: return new Vector3(0.425f, 0.12f, 0.425f);
+                default: return new Vector3(0.45f, 0.08f, 0.45f);
+            }
+        }
+
+        /// <summary><paramref name="count"/> (1-3) rank bands round a tier 3 facility of <paramref name="type"/>.</summary>
+        private static void RankBands(MeshBuilder mb, FacilityType type, int count)
+        {
+            if (type == FacilityType.Laboratory)
+            {
+                // Rings round the dome (centre y 0.25, radius 0.38), clear of the tier 3 halo at 0.43.
+                float[] heights = { 0.29f, 0.345f, 0.395f };
+                for (int k = 0; k < count && k < heights.Length; k++)
+                {
+                    float h = heights[k] - 0.25f;
+                    float r = Mathf.Sqrt(0.38f * 0.38f - h * h) + 0.012f;
+                    mb.Torus(heights[k], r, 0.011f, 16, 4, s => (WindowWarm, SlotWindow));
+                }
+                return;
+            }
+            Vector3 slab = SlabOf(type);
+            // On the slab's inset rim (Slab insets the plate by 0.012), so the band stands on the plate.
+            float hx = slab.x - 0.012f - RankBandDepth * 0.5f, hz = slab.z - 0.012f - RankBandDepth * 0.5f;
+            for (int k = 0; k < count; k++)
+            {
+                float y = slab.y + RankBandHeight * 0.5f + 0.002f + k * RankBandStep;
+                mb.BeginPart();
+                SBox(mb, SlotWindow, new Vector3(0f, y, hz), new Vector3(hx * 2f + RankBandDepth, RankBandHeight, RankBandDepth), WindowWarm);
+                SBox(mb, SlotWindow, new Vector3(0f, y, -hz), new Vector3(hx * 2f + RankBandDepth, RankBandHeight, RankBandDepth), WindowWarm);
+                if (!mb.Far)
+                {
+                    // Far detail (a building a few pixels tall) keeps the two long sides only.
+                    SBox(mb, SlotWindow, new Vector3(hx, y, 0f), new Vector3(RankBandDepth, RankBandHeight, hz * 2f - RankBandDepth), WindowWarm);
+                    SBox(mb, SlotWindow, new Vector3(-hx, y, 0f), new Vector3(RankBandDepth, RankBandHeight, hz * 2f - RankBandDepth), WindowWarm);
+                }
+                mb.EndPart();
+            }
         }
 
         /// <summary>Construction site: a plate with hazard-painted corner posts and rails, a half-built core and a work light.</summary>
@@ -1583,11 +1682,17 @@ namespace LongOrbit.Client
                 float r = Mathf.Lerp(0.30f, 0.09f, (y - 0.16f) / (top - 0.16f));
                 SFrustum(mb, SlotMetal, new Vector3(0, y, 0), new Vector3(0, y + 0.03f, 0), r + 0.012f, r + 0.008f, 4, Metal);
             }
+            // v0.31.0: the cab on the tower is the drill's top drive and turns (motion code 1, with
+            // everything on it); the side unit's grille breathes (code 2). See MeshBuilder.Motion.
+            mb.Motion = 1;
             BBox(mb, new Vector3(0, top + 0.05f, 0), new Vector3(0.26f, 0.12f, 0.26f), PaintBase, SlotPaint);
             mb.Phase(0.35f);
             SFrustum(mb, SlotNav, new Vector3(0, top + 0.11f, 0), new Vector3(0, top + 0.27f, 0), 0.04f, 0.0f, 5, tier == 3 ? AmberBright : AmberGlow);
+            mb.Motion = 0;
             BBox(mb, new Vector3(0.34f, 0.26f, 0.2f), new Vector3(0.22f, 0.2f, 0.3f), PaintBase, SlotPaint);
+            mb.Motion = 2;
             SBox(mb, SlotRadiator, new Vector3(0.34f, 0.26f, 0.354f), new Vector3(0.16f, 0.12f, 0.008f), Radiator);
+            mb.Motion = 0;
             if (tier < 2) return;
 
             // Tier 2: a lit window band on the cab, a drive collar on the tower, and an ore hopper
@@ -1596,7 +1701,9 @@ namespace LongOrbit.Client
             rng = TierRng(FacilityType.Extractor, 2);
             // Centred on the window row the cab's middle falls in, so the band is all pane.
             float bandY = (Mathf.Floor((top + 0.05f) / SiteWindowRow) + 0.5f) * SiteWindowRow;
+            mb.Motion = 1;   // on the turning cab
             SBox(mb, SlotWindow, new Vector3(0, bandY, 0), new Vector3(0.275f, 0.03f, 0.275f), WindowWarm);
+            mb.Motion = 0;
             const float collarY = 0.55f;
             float collarR = Mathf.Lerp(0.30f, 0.09f, (collarY - 0.16f) / (top - 0.16f));
             SFrustum(mb, SlotMetal, new Vector3(0, collarY, 0), new Vector3(0, collarY + 0.08f, 0), collarR + 0.04f, collarR + 0.03f, 4, Metal);
@@ -1615,8 +1722,10 @@ namespace LongOrbit.Client
             // Four lights on the tower's corners (the tower is a diamond: corners on the X and Z axes).
             LightPoints(mb, AmberBright, LightPointSize, new Vector3(ringR + 0.01f, ringY + 0.025f, 0), new Vector3(-ringR - 0.01f, ringY + 0.025f, 0),
                         new Vector3(0, ringY + 0.025f, ringR + 0.01f), new Vector3(0, ringY + 0.025f, -ringR - 0.01f));
+            mb.Motion = 1;   // the floodlights ride on the turning cab
             for (int x = -1; x <= 1; x += 2)
                 SBox(mb, SlotLight, new Vector3(x * 0.15f, top + 0.12f, 0.15f), new Vector3(0.05f, 0.035f, 0.035f), AmberBright);
+            mb.Motion = 0;
             Blinker(mb, SlotNav, new Vector3(0.34f, 0.38f, 0.2f), 0.06f, AmberBright, 0.6f);
             LightPoints(mb, strip, LightPointSize, new Vector3(0.455f, 0.3f, 0.1f));
         }
@@ -1628,8 +1737,8 @@ namespace LongOrbit.Client
             var rng = TierRng(FacilityType.Refinery, 1);
 
             // Tier 1: plate, main tank (taller at tier 3) with a hatch and two riser pipes, a second
-            // tank and a flare stack.
-            Slab(mb, rng, 0.95f, 0.14f, 0.8f);
+            // tank and a flare stack. v0.31.0: the furnace vents (the slab's grilles) breathe.
+            Slab(mb, rng, 0.95f, 0.14f, 0.8f, true);
             mb.SmoothFrustum(new Vector3(-0.22f, 0.14f, 0.05f), new Vector3(-0.22f, tankTop, 0.05f), 0.22f, 0.22f, 16, PaintBase, SlotPaint, false, true, 0.08f);
             BBox(mb, new Vector3(-0.22f, tankTop + 0.02f, 0.05f), new Vector3(0.14f, 0.04f, 0.14f), Metal, SlotMetal);
             foreach (float a in new[] { 2.2f, 2.75f })
@@ -2029,7 +2138,11 @@ namespace LongOrbit.Client
             }, far);
         }
 
-        /// <summary>Visual tier of the command station: 1 for levels 1-3, 2 for levels 4-6, 3 for levels 7-10.</summary>
+        /// <summary>
+        /// Visual tier of the command station by its level: 1 for levels 1-3, 2 for levels 4-6, 3 from
+        /// level 7. Tiers 4 and 5 (v0.31.0) come only from the era drawn (WorldView.StationTierShown),
+        /// never from the level, so the era's pull-back has something to reveal.
+        /// </summary>
         public static int StationTier(int level)
         {
             return level >= 7 ? 3 : level >= 4 ? 2 : 1;
@@ -2037,6 +2150,9 @@ namespace LongOrbit.Client
 
         /// <summary>Tier 1 station; kept for callers that do not know the level.</summary>
         public static Mesh Station() { return Station(1); }
+
+        /// <summary>The highest station tier (v0.31.0): tier 5, the Beacon era's station.</summary>
+        public const int StationTierMax = 5;
 
         /// <summary>A lattice spoke: two rails and three diagonals in a vertical plane, from <paramref name="a"/> to <paramref name="b"/>.</summary>
         private static void Truss(MeshBuilder mb, Vector3 a, Vector3 b, float halfHeight)
@@ -2079,10 +2195,15 @@ namespace LongOrbit.Client
         /// an antenna array, lit rings round the spine and blinking beacons on the outer torus.
         /// Everything stays within about 1.2 units of the spine (the wing tips, as before) so haulers
         /// holding near the station stay clear of it; the tier 3 whips reach 1.37 up, as before.
+        /// v0.31.0, the eras: tier 4 (Citadel) adds an outer habitat torus at 1.18x the first one's
+        /// radius, raised clear of it, on six truss spokes, and two more solar wings high on the
+        /// diagonals; tier 5 (Beacon) adds the beacon mast with a ring of 12 lit windows and its
+        /// beam, and three docking arms, one above and two below the plane the haulers hold in
+        /// (never in it). Both keep within 1.2 units of the spine and under 6,000 triangles.
         /// </summary>
         public static Mesh Station(int tier)
         {
-            tier = Mathf.Clamp(tier, 1, 3);
+            tier = Mathf.Clamp(tier, 1, StationTierMax);
             return CachedHull("station:" + tier, StableSeed("station"), 0.22f, false, mb =>
             {
                 System.Func<int, (Color col, int slot)> ringLook = s => s == 0 || s == 1 ? (WindowWarm, SlotWindow) : s == 4 ? (Metal, SlotMetal) : (PaintBase, SlotPaint);
@@ -2171,8 +2292,71 @@ namespace LongOrbit.Client
                     float a = Mathf.PI * 0.5f * i + Mathf.PI / 12f;
                     Blinker(mb, SlotNav, new Vector3(Mathf.Cos(a) * 0.8f, 0.1f, Mathf.Sin(a) * 0.8f), 0.045f, AmberBright, 0.25f * i);
                 }
+                if (tier < 4) return mb;
+
+                // Tier 4 (v0.31.0, the Citadel era): an outer habitat torus at 1.18x the first one's
+                // radius (within the 1.2 hauler clearance at era scale 1.20), raised to y 0.17 so it
+                // clears the first torus, on six truss spokes from the spine; and two more solar
+                // wings high on the diagonals (45 and 225 degrees), clear of the whips on X.
+                const float ring3Y = 0.17f, ring3R = 0.8f * 1.18f, ring3Tube = 0.06f;
+                mb.Torus(ring3Y, ring3R, ring3Tube, 24, 6, ringLook);
+                for (int i = 0; i < 6; i++)
+                {
+                    float a = Mathf.PI * 2f * i / 6f + Mathf.PI / 12f;
+                    var dir = new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a));
+                    Truss(mb, dir * 0.2f + Vector3.up * ring3Y, dir * (ring3R - ring3Tube * 0.6f) + Vector3.up * ring3Y, 0.022f);
+                }
+                for (int s = -1; s <= 1; s += 2)
+                {
+                    var dir = new Vector3(s, 0, s).normalized;
+                    SolarWing(mb, dir * 0.11f + Vector3.up * 0.62f, dir, 0.08f, 0.82f, 0.38f, Quaternion.AngleAxis(s * 16f, dir));
+                    Blinker(mb, SlotNav, dir * 1.04f + Vector3.up * 0.62f, 0.035f, s > 0 ? NavGreen : NavRed, 0.5f);
+                }
+                if (tier < 5) return mb;
+
+                // Tier 5 (v0.31.0, the Beacon era): the beacon mast off the upper shoulder at 315
+                // degrees (clear of the dish, the whips and the new wings) with a ring of 12 lit
+                // windows (window slot) and a blinking crown, and its beam (a thin light cylinder,
+                // slot 6) above it; three docking arms out of the haulers' holding plane: one above,
+                // off the upper cone, and two below on a keel under the lower cone.
+                var mast = new Vector3(0.18f, 0f, -0.18f);
+                const float mastBase = 0.45f, mastTop = 1.95f, windowsY = 1.52f;
+                mb.SmoothFrustum(mast + Vector3.up * mastBase, mast + Vector3.up * mastTop, 0.045f, 0.03f, 10, PaintBase, SlotPaint, false, true);
+                mb.SmoothFrustum(mast + Vector3.up * (windowsY - 0.05f), mast + Vector3.up * (windowsY + 0.05f), 0.06f, 0.06f, 12, Metal, SlotMetal, true, true);
+                mb.BeginPart();
+                for (int i = 0; i < 12; i++)
+                {
+                    float a = Mathf.PI * 2f * i / 12f;
+                    var n = new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a));
+                    SBox(mb, SlotWindow, mast + Vector3.up * windowsY + n * 0.061f, new Vector3(0.022f, 0.035f, 0.022f), Quaternion.LookRotation(n), WindowWarm);
+                }
+                mb.EndPart();
+                Blinker(mb, SlotStrobe, mast + Vector3.up * (mastTop + 0.03f), 0.05f, StrobeWhite, 0.15f);
+                SFrustum(mb, SlotLight, mast + Vector3.up * (mastTop + 0.06f), mast + Vector3.up * (mastTop + 0.72f), 0.014f, 0.006f, 6, CyanBright);
+                DockingArmAt(mb, Mathf.PI * 0.75f, 0.55f, 0.14f, 0.46f);
+                Strut(mb, new Vector3(0, -0.76f, 0), new Vector3(0, -1.0f, 0), 0.04f);
+                mb.SmoothFrustum(new Vector3(0, -0.93f, 0), new Vector3(0, -1.0f, 0), 0.1f, 0.1f, 12, Metal, SlotMetal, true, true);
+                DockingArmAt(mb, Mathf.PI * 0.5f, -0.965f, 0.09f, 0.44f);
+                DockingArmAt(mb, Mathf.PI * 1.5f, -0.965f, 0.09f, 0.44f);
                 return mb;
             });
+        }
+
+        /// <summary>
+        /// A level docking arm (v0.31.0, station tier 5): a strut out along <paramref name="azimuth"/>
+        /// at height <paramref name="y"/> from <paramref name="from"/> to <paramref name="reach"/>
+        /// from the spine, a short tube and a dark collar rim with one small light on top.
+        /// </summary>
+        private static void DockingArmAt(MeshBuilder mb, float azimuth, float y, float from, float reach)
+        {
+            var dir = new Vector3(Mathf.Cos(azimuth), 0, Mathf.Sin(azimuth));
+            Vector3 root = dir * from + Vector3.up * y, tip = dir * reach + Vector3.up * y;
+            Strut(mb, root, tip, 0.03f);
+            mb.SmoothFrustum(tip, tip + dir * 0.12f, 0.05f, 0.05f, 10, PaintBase, SlotPaint, true, false);
+            mb.BeginPart();
+            mb.SmoothFrustum(tip + dir * 0.12f, tip + dir * 0.14f, 0.065f, 0.065f, 10, Composite, SlotDark, false, true);
+            SBox(mb, SlotLight, tip + dir * 0.13f + Vector3.up * 0.07f, new Vector3(0.03f, 0.03f, 0.03f), AmberBright);
+            mb.EndPart();
         }
 
         /// <summary>A docking arm from the station's lower cone, out and down along an azimuth, with a lit collar.</summary>
@@ -2188,8 +2372,50 @@ namespace LongOrbit.Client
             // The collar's rim: a dark ring with one small light on top.
             mb.BeginPart();
             mb.SmoothFrustum(tip + dir * 0.06f, tip + dir * 0.08f, 0.06f, 0.06f, 12, Composite, SlotDark, false, true);
-            SBox(mb, SlotLight, tip + dir * 0.07f + Vector3.up * 0.065f, new Vector3(0.03f, 0.03f, 0.03f), tier == 3 ? AmberBright : AmberGlow);
+            SBox(mb, SlotLight, tip + dir * 0.07f + Vector3.up * 0.065f, new Vector3(0.03f, 0.03f, 0.03f), tier >= 3 ? AmberBright : AmberGlow);
             mb.EndPart();
+        }
+
+        // ------------------------------------------------------------------ crate stacks (v0.31.0, Audit 9)
+
+        /// <summary>Crates a full stack holds: one per tenth of the storage it stands for (WorldView.Growth).</summary>
+        public const int CrateStackMax = 10;
+
+        /// <summary>
+        /// Where each crate of a stack stands: a pallet of 2 x 3 on the ground, then 2 x 2 on top,
+        /// so the stack grows in footprint first and then in height. (x, z, layer.)
+        /// </summary>
+        private static readonly Vector3[] CrateSpots =
+        {
+            new Vector3(-0.12f, 0f, -0.24f), new Vector3(0.12f, 0f, -0.24f), new Vector3(-0.12f, 0f, 0f),
+            new Vector3(0.12f, 0f, 0f), new Vector3(-0.12f, 0f, 0.24f), new Vector3(0.12f, 0f, 0.24f),
+            new Vector3(-0.12f, 1f, -0.12f), new Vector3(0.12f, 1f, -0.12f), new Vector3(-0.12f, 1f, 0.12f), new Vector3(0.12f, 1f, 0.12f),
+        };
+
+        /// <summary>
+        /// A stack of <paramref name="crates"/> (1-10) cargo crates on a metal pallet, base on y = 0,
+        /// about 0.5 x 0.7 units: one combined static mesh per count (cached as "crates:" + count),
+        /// so a pad's stack is one draw in the hull material it already uses. Crates take paint A or
+        /// B by a fixed hash, with a dark band; 0 crates is an empty mesh never drawn. Full detail
+        /// 44 x 11 = 484 triangles at most; far detail 132.
+        /// </summary>
+        public static Mesh CrateStack(int crates, bool far)
+        {
+            crates = Mathf.Clamp(crates, 0, CrateStackMax);
+            return CachedHull("crates:" + crates, StableSeed("crates"), 0.12f, true, mb =>
+            {
+                if (crates == 0) return mb;
+                const float size = 0.2f, pallet = 0.04f;
+                BBox(mb, new Vector3(0f, pallet * 0.5f, 0f), new Vector3(0.52f, pallet, 0.76f), Metal, SlotMetal);
+                for (int i = 0; i < crates; i++)
+                {
+                    Vector3 spot = CrateSpots[i];
+                    float y = pallet + size * (spot.y + 0.5f);
+                    mb.Phase(i % 3 == 1 ? 0.85f : 0.2f + 0.05f * i);
+                    BBox(mb, new Vector3(spot.x, y, spot.z), new Vector3(size, size * 0.96f, size), PaintBase, SlotPaint);
+                }
+                return mb;
+            }, far);
         }
 
         /// <summary>
