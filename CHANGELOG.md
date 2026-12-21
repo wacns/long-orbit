@@ -17,7 +17,7 @@ Something to catch: comets, derelicts and Overdrive are switched on.
   - The odds are in the Handbook.
 - Drift caches. A Transient you miss leaves a drift cache with part of its reward. Up to three wait for you, while you play or while you are away. Open them with one tap, or, after half an hour without a catch, send a hauler for the oldest one and get all of it.
 - Overdrive. From your first breakpoint, a ring fills while your haulers deliver. When a charge is ready, hold the ring or tap Fire, and every sale pays five times as much for 30 seconds. Charges bank, up to three, and never run down; firing several at once adds 30 seconds each. Inside a trade convoy's window, Overdrive pays ten times as much. Overdrive auto-fire in Settings spends charges as soon as they are ready.
-- Four catch milestones on the Empire card: Spotter, Comet Chaser, Salvager and Star Catcher. Transients stay longer, catches pay more and Overdrive lasts longer as you reach them.
+- Four catch milestones on the Empire card: Spotter, Comet Chaser, Salvager and Overdrive Ace. Transients stay longer, catches pay more and Overdrive lasts longer as you reach them.
 - Overdrive plays its own music while it runs. Your income readout shows the multiplier while it runs; the times on the Next strip do not jump.
 - Welcome back tells you about drift caches waiting and Overdrive charges banked.
 - Calm mode keeps Transients, quiet and still with no countdown, and lets Overdrive fire by itself, without the glow, the sound or the message; the auto-fire row in Settings reads On while Calm mode is on. The Calm mode and auto-fire notes in Settings now say so.

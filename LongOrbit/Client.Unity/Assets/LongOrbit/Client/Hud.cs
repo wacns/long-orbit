@@ -2186,23 +2186,24 @@ namespace LongOrbit.Client
             }
         }
 
-        /// <summary>Per research id, the longest time left seen on a project under way this session (ResearchSpanMs).</summary>
-        private readonly Dictionary<int, long> _researchSpanMs = new Dictionary<int, long>();
+        /// <summary>Per research id, {end time, longest time left seen} of a project under way this session (ResearchSpanMs).</summary>
+        private readonly Dictionary<int, long[]> _researchSpanMs = new Dictionary<int, long[]>();
 
         /// <summary>
         /// What a research card measures its time chip and bar against: the definition's time, or more
         /// when the project under way was started with a longer one. v0.30.1 cut Orbital Platforms from
         /// 900 s to 340 s and a v0.30.0 save keeps the end time it was started with (ResearchState.EndMs),
-        /// so its bar would sit at zero until the last 340 s. The longest time left seen this session.
+        /// so its bar would sit at zero until the last 340 s. The longest time left seen this session for
+        /// that same end time (another game, or the project started again, starts afresh).
         /// </summary>
         private long ResearchSpanMs(ResearchDef def, ResearchState state)
         {
             long span = def.Seconds * 1000L;
             if (state.Status != ResearchStatus.InProgress) return span;
-            long seen;
-            _researchSpanMs.TryGetValue(def.Id, out seen);
-            span = Math.Max(span, Math.Max(seen, state.EndMs - Now));
-            _researchSpanMs[def.Id] = span;
+            long[] seen;
+            if (_researchSpanMs.TryGetValue(def.Id, out seen) && seen[0] == state.EndMs) span = Math.Max(span, seen[1]);
+            span = Math.Max(span, state.EndMs - Now);
+            _researchSpanMs[def.Id] = new[] { state.EndMs, span };
             return span;
         }
 

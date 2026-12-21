@@ -141,7 +141,7 @@ namespace LongOrbit.Core
             Add(list, 41, 1, MilestoneKind.TransientsCaught, 3, "Spotter", 400, 15);
             Add(list, 42, 1, MilestoneKind.TransientsCaught, 15, "Comet Chaser", 2000, 60);
             Add(list, 43, 2, MilestoneKind.TransientsCaught, 60, "Salvager", 8000, 150);
-            Add(list, 44, 3, MilestoneKind.TransientsCaught, 250, "Star Catcher", 40000, 400);
+            Add(list, 44, 3, MilestoneKind.TransientsCaught, 250, "Overdrive Ace", 40000, 400);
             return list;
         }
 

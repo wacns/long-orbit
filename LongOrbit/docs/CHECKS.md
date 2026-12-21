@@ -48,7 +48,7 @@ After the v0.30.1 review (client):
   time left seen this session when that is more than the definition's time (a v0.30.0 save that started
   Orbital Platforms at 900 s keeps its end time). Shots unchanged: for any project started under the
   current rules the span is the definition's time.
-- Milestone 44 is renamed "Star Catcher" (was "Long Watch", the name of research 19). A shot of the Empire
+- Milestone 44 is renamed "Overdrive Ace" (was "Long Watch", the name of research 19). A shot of the Empire
   card with the catch milestones shows the new name; VerbStringsTests pins it.
 
 Rules tests (LongOrbit.Core.Tests):

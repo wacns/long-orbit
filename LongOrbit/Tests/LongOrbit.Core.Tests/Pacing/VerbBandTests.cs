@@ -251,7 +251,7 @@ namespace LongOrbit.Core.Tests.Pacing
         /// Since the v0.30.1 review, the month of each seed is gated too, loosely: days 1-29 production
         /// against None at least MonthSeedFloor (0.93) on every month seed. A seed below MonthShiftBelow
         /// (0.96) is run again with its first Transient 1 and 2 s later (TransientFirstDelaySeconds 31,
-        /// 32; None does not depend on it) and the median of the three counts: that removes the
+        /// 32; the None run is identical at all three, checked on seeds 7, 16838 and 183137) and the median of the three counts: that removes the
         /// schedule chaos (Active 16838: 0.842, 1.018, 1.029) and keeps a steady deficit (Active 183137:
         /// 0.942, 0.938, 0.949), so a play that costs some seeds 10-15% of a month fails here even when
         /// the 30-seed means pass.
@@ -320,7 +320,8 @@ namespace LongOrbit.Core.Tests.Pacing
         /// <summary>
         /// The month run of a play (1 Idle, 2 Active) on MonthSeeds[i] with the first Transient
         /// <paramref name="shift"/> seconds later (TransientFirstDelaySeconds): the same rules, another
-        /// Transient schedule. The None run does not depend on it (it never catches or opens anything).
+        /// Transient schedule. The None run does not depend on it (it never catches or opens anything;
+        /// identical at 30, 31 and 32 s on seeds 7, 16838 and 183137).
         /// </summary>
         private static PacingResult ShiftedMonth(int play, int i, int shift)
         {

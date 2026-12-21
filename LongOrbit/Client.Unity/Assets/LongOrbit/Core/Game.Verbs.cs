@@ -56,10 +56,10 @@ namespace LongOrbit.Core
             return per - Math.Max(0, State.OverdriveCharge) % per;
         }
 
-        /// <summary>Seconds one charge burns: OverdriveSeconds, plus OverdriveBonusSeconds with milestone 44 (Star Catcher).</summary>
+        /// <summary>Seconds one charge burns: OverdriveSeconds, plus OverdriveBonusSeconds with milestone 44 (Overdrive Ace).</summary>
         public int OverdriveBurnSeconds()
         {
-            return Config.OverdriveSeconds + (IsMilestoneUnlocked(MilestoneStarCatcher) ? Config.OverdriveBonusSeconds : 0);
+            return Config.OverdriveSeconds + (IsMilestoneUnlocked(MilestoneOverdriveAce) ? Config.OverdriveBonusSeconds : 0);
         }
 
         /// <summary>
@@ -129,7 +129,7 @@ namespace LongOrbit.Core
         // ------------------------------------------------------------------ rules (private)
 
         /// <summary>Milestone ids whose perks the rules read (Milestones.cs, v0.30.0).</summary>
-        private const int MilestoneCometChaser = 42, MilestoneSalvager = 43, MilestoneStarCatcher = 44;
+        private const int MilestoneCometChaser = 42, MilestoneSalvager = 43, MilestoneOverdriveAce = 44;
 
         /// <summary>
         /// Called after every economy step of the settlement with its productive ticks: charges the

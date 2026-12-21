@@ -120,7 +120,7 @@ measured again here. Every number below is the final rules (rules version 16) un
 | 5. First catch is the tutorial comet | every seed; Transients unlock at minute 1.95-2.17 | pass |
 | 6. Idle first fire in minutes 9-20 | 11.0, 12.0, 14.1, 12.1, 11.6; 5 fires in the hour | pass |
 | 7. DataAt(60) Active/Idle at most 1.8 | 1.319, 1.353, 1.608, 1.253, 1.132 | pass |
-| 8. Month, Idle and Active against None, days 1, 7, 29, mean over 30 seeds in [0.97, 1.12] (restated, below) | Idle 1.027, 1.049, 1.028; Active 1.030, 1.044, 1.019 | pass |
+| 8. Month, Idle and Active against None, days 1, 7, 29, mean over 30 seeds in [0.97, 1.12]; every seed's days 1-29 at least 0.93 (median of three Transient schedules below 0.96) (restated, below) | Idle 1.027, 1.049, 1.028; Active 1.030, 1.044, 1.019; lowest seed Idle 0.950 (16838), Active 0.942 (183137) | pass |
 | 9. Active month keeps the 30-day bands | station 9 on day 1; station 10 at 144, 226, 123, 125, 192 h; day-2 levels to max 29-33; 229-232 catches, 41 and 42 reached; day-7 mean catch 2.23, 7.20, 4.70, 3.11, 1.13 minutes of income | pass |
 
 Compounded (reported, not asserted): credits earned by minute 60, Active/Idle 1.25-1.39, Idle/None
@@ -162,8 +162,8 @@ Active/None production on days 1, 7 and 29 in [0.97, 1.12], and the mean over se
 [0.97, 1.12], and for each play the mean of its three day means at least 1.00; and, added after the
 v0.30.1 review, **a loose per-seed floor on the month**: on every month seed, Idle/None and Active/None
 production over days 1-29 at least 0.93, where a seed below 0.96 counts as the median of three runs with
-its first Transient 0, 1 and 2 s later (`TransientFirstDelaySeconds` 30, 31, 32; None does not depend
-on it). Why:
+its first Transient 0, 1 and 2 s later (`TransientFirstDelaySeconds` 30, 31, 32; the None run is
+identical at all three, checked on seeds 7, 16838 and 183137). Why:
 
 - With no verbs and no rule changed, redrawing only the times of the simulated player's sessions
   (`PacingNoise.SessionSalt`) puts 7 of 30 seeds outside [0.97, 1.12] on day 1 and 11 of 30 on day 7
@@ -202,17 +202,18 @@ different things:
 - *Schedule chaos* (Active 16838; the review's 86753): one Transient landing a second earlier or later
   sends the 30-day player down another path. The shifted median removes it.
 - *Steady deficits of 3-6%* (Active 183137 and seed 7, Idle seed 7 and 16838), unchanged by the shift.
-  The traces show the simulated player's purchase rules, not a rule of the game. Active 183137 ends the
-  month with six haulers against None's seven and 61M banked: the simulated player buys a hauler only
-  when a route it wants has none (an ore store full, or an alloy hauler at its top level and capacity),
-  and on that path the condition never came up. Seed 7 (Idle and Active) has the same seven colonies at
-  the same hour as None and more facility levels (340 against 320) and terraforming stages (20 against
-  19) by day 29, yet 7% less ore and alloy: it put its levels and terraforming into other worlds first.
-  A real player could take either path. Changing the simulated player's hauler rule would move every
-  30-day table in this file, so it is left as a lead for the next balance pass, not done here.
+  What the day traces show (the cause is not traced further): Active 183137 delivers 19% less alloy
+  than None on day 5 and 27% less on day 7, with six haulers on both sides; it had started megaproject
+  and terraforming stages earlier (day 5: 2 and 3 against None's 1 and 1). None buys a seventh hauler
+  by day 10 and the Active run never does; on day 29 it has 61M banked towards a 78M Orbital Ring stage.
+  Seed 7 settles its seventh colony at about the same hour on every play (8.3 h), but its terraforming lags None's
+  mid-month (Idle 7 stages against 11 on day 14 and 15 against 19 on day 21; Active 2 against 6 on day
+  10, with station 10 later) and by day 29 it produces 7% less ore and alloy despite more facility
+  levels (340 against 320) and one more terraforming stage. These are the simulated player's purchase
+  paths reacting to the verbs' extra credits early on; a real player could take them too.
 
-Over days 1-29 no seed loses more than 16% (Active 0.842, the chaos seed; the lowest shifted median is Active 183137's 0.942) and the
-mean gains 3-4%, as the design hoped.
+Over days 1-29 no seed loses more than 16% (Active 0.842, the chaos seed; the lowest shifted median is
+Active 183137's 0.942) and the mean gains 3-4%, as the design hoped.
 
 **The megaproject checks of the 30-day bands (PacingTests.MegaprojectsAreTheLateGameCreditSink).** The
 shorter Orbital Platforms finishes before the 30-day player's first session ends (from 600 s down, the
@@ -260,8 +261,11 @@ v0.30.0 rules already give under session redraws and one-minute gifts (9-14).
 
 - The day-29 tail of the month (above): about one seed in five ends the month outside [0.97, 1.12] with
   the verbs, mostly through the simulated player's purchases. Four seeds carry a steady 3-6% deficit
-  over days 1-29 (now floored at 0.93 per seed). Watch real players' month-one curves. The simulated
-  player's need-only hauler buying is a candidate simulator fix for the next balance pass.
+  over days 1-29 (now floored at 0.93 per seed, with about 1% of room on Active 183137; session
+  redraws alone reach 0.943, so an innocent later change can trip it, and then the shifted runs and the
+  noise rows say whether it is real). Watch real players' month-one curves. Where those paths lose
+  ground (a later seventh hauler, terraforming behind None) is worth one look at the simulated player in
+  the next balance pass.
 - The TargetCurve ceiling at minute 60 has about 1% of margin on seed 99 (138.8 against 140), and the
   players who use the verbs pass it on 11-14 of 100 seeds (not gated).
 - Orbital Platforms at 340 s sits between two failures on the band seeds; 4 of 100 other seeds pass the
