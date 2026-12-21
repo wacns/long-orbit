@@ -158,8 +158,9 @@ namespace LongOrbit.Client
             // Over the end of the build without settling: GameApp's own settlement finishes it and announces it.
             _app.DebugOffsetMs += f.UpgradeEndMs - _app.NowMs + 1500;
             // The sound is read in the frame GameApp announced the settlement: a later settlement or tap would ask for another.
+            // The banner may queue behind a milestone banner (about 4.5 s), so the wait is 8 s.
             Sfx? sound = null;
-            for (float until = Time.realtimeSinceStartup + 3f; Time.realtimeSinceStartup < until; )
+            for (float until = Time.realtimeSinceStartup + 8f; Time.realtimeSinceStartup < until; )
             {
                 if (sound == null && _app.AnnounceCount > announced0) sound = AudioDirector.LastFx;
                 if (sound != null && hud.BreakpointBannerShown) break;
@@ -315,15 +316,20 @@ namespace LongOrbit.Client
             Check(Mathf.Abs(after.y - offset.y) <= 2f, "the Upgrades list keeps its scroll after the buy (" + HandsOnPx(offset.y) + " -> " + HandsOnPx(after.y) + " px"
                   + (offset.y < 1f ? "; the list does not scroll here" : "") + ")");
 
-            // Audit 11: with no ore in stock, the Ore slot shows how fast it is mined.
+            // Audit 11: with no ore in stock and a colony mining, the Ore slot shows how fast it is mined
+            // (the HUD's rule: any colony's planned ExtractRate above 0; "+N/min" when "+N/s" would read 0).
             bool mining = false;
-            foreach (var c in G.State.Colonies)
-                foreach (var f in c.Facilities)
-                    if (f.Type == FacilityType.Extractor && f.Level >= 1) mining = true;
+            if (G.Plan != null)
+                foreach (var c in G.State.Colonies)
+                {
+                    var p = G.Plan.FindColony(c.Id);
+                    if (p != null && p.ExtractRate > 0) mining = true;
+                }
             if (G.State.Station.Ore == 0 && mining)
             {
                 string ore = hud.TextIn("res-val-ore", null);
-                Check(ore.StartsWith("+", StringComparison.Ordinal) && ore.EndsWith("/s", StringComparison.Ordinal), "with no ore in stock the Ore slot shows the mined rate (\"" + ore + "\")");
+                Check(ore.StartsWith("+", StringComparison.Ordinal) && (ore.EndsWith("/s", StringComparison.Ordinal) || ore.EndsWith("/min", StringComparison.Ordinal)),
+                      "with no ore in stock the Ore slot shows the mined rate (\"" + ore + "\")");
             }
             else Check(true, "the Ore slot's mined rate is not checked here: the station holds ore or nothing mines");
             CheckNoMissingKeys("in the Upgrades view");

@@ -276,7 +276,8 @@ namespace LongOrbit.Client
                 yield return Frames(2);
                 Check(hauler.Level == hbp, "the hauler is at its breakpoint at once (level " + level0 + " -> " + hauler.Level + ")");
                 // v0.29.1: a hauler breakpoint gets the breakpoint banner (it was a toast).
-                for (float until = Time.realtimeSinceStartup + 3f; !hud.BreakpointBannerShown && Time.realtimeSinceStartup < until; ) yield return null;
+                // Banners queue one at a time: a milestone banner up now would come first (about 4.5 s).
+                for (float until = Time.realtimeSinceStartup + 8f; !hud.BreakpointBannerShown && Time.realtimeSinceStartup < until; ) yield return null;
                 string banner = hud.BreakpointBannerText;
                 string haulerName = Strings.HaulerBreakpointName(hbp).ToUpperInvariant();
                 Check(hud.BreakpointBannerShown && banner != null && banner.Contains(haulerName), "reaching a hauler breakpoint shows its banner (\"" + (banner ?? "none") + "\" has " + haulerName + ")");
