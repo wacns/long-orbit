@@ -42,10 +42,22 @@ namespace LongOrbit.Core
             return Strings.F("fmt.per_second", PerSecondNumber(perTickInternal, r));
         }
 
-        /// <summary>The figure of <see cref="PerSecond"/> without its unit ("12.5", "1.2K").</summary>
+        /// <summary>
+        /// The figure of <see cref="PerSecond"/> without its unit ("12.5", "1.2K"). Below one unit a
+        /// second it keeps hundredths ("0.05", "0.12"; "&lt;0.01" for less), so a slow laboratory or a
+        /// colony short of power never reads 0 while it still makes something.
+        /// </summary>
         public static string PerSecondNumber(long perTickInternal, Res r)
         {
-            return Compact(perTickInternal * 1000 / Units.TickMs, Units.Scale(r));
+            long perSecond = perTickInternal * 1000 / Units.TickMs, scale = Units.Scale(r);
+            long size = perSecond < 0 ? -perSecond : perSecond;
+            if (size == 0 || size >= scale) return Compact(perSecond, scale);
+            long hundredths = size * 100 / scale;
+            string sign = perSecond < 0 ? "-" : "";
+            if (hundredths == 0) return sign + "<0.01";
+            string text = "0." + (hundredths / 10).ToString(Inv);
+            if (hundredths % 10 != 0) text += (hundredths % 10).ToString(Inv);
+            return sign + text;
         }
 
         /// <summary>

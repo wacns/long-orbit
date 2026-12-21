@@ -311,7 +311,61 @@ namespace LongOrbit.Core.Tests
             Assert.True(tooLong.Count == 0, "card lines over 44 characters:\n" + string.Join("\n", tooLong));
             // Every sample belongs to a listed key.
             foreach (string key in Strings.CardLineSamples.Keys) Assert.Contains(key, Strings.CardLineKeys);
+
+            // The names come from the data: the longest of each kind, so no hand-picked sample hides a long one.
+            var c = GameConfig.CreateDefault();
+            const string world = "Quastania";   // the longest world name WorldGenerator can make: 3 + 4 + 2 letters
+            string mega = "", anomaly = "", result = "", needs = "", research = "", eventName = "", step = "", status = "";
+            foreach (var m in c.Megaprojects) mega = Longer(mega, Strings.MegaprojectName(m.Id));
+            foreach (var a in c.Anomalies)
+            {
+                anomaly = Longer(anomaly, Strings.F("anomaly.title", Strings.AnomalyKindName(a.Kind), world));
+                for (int choice = 1; a.OutcomeNames != null && choice <= a.OutcomeNames.Length; choice++)
+                    result = Longer(result, Strings.AnomalyResultName(a.Kind, choice));
+            }
+            foreach (var r in c.Research)
+            {
+                research = Longer(research, Strings.ResearchName(r.Id));
+                // The card names the first project it waits for, then how many more.
+                if (r.Prereqs.Length > 0) needs = Longer(needs, Strings.ResearchName(r.Prereqs[0]));
+            }
+            foreach (WeeklyEventKind kind in Enum.GetValues(typeof(WeeklyEventKind)))
+                if (kind != WeeklyEventKind.None) eventName = Longer(eventName, Strings.EventName(kind));
+            foreach (BodyType type in Enum.GetValues(typeof(BodyType)))
+                foreach (TerraformAttribute attr in Enum.GetValues(typeof(TerraformAttribute)))
+                {
+                    if (attr == TerraformAttribute.None) continue;
+                    string name = Strings.TerraformStepName(type, attr);
+                    if (!StringTable.IsMissing(name)) step = Longer(step, name);
+                }
+            foreach (AnomalyStatus st in Enum.GetValues(typeof(AnomalyStatus))) status = Longer(status, Strings.AnomalyStatusName(st));
+            var worst = new Dictionary<string, string>
+            {
+                { "hud.queue.item_mega", Strings.F("hud.queue.item_mega", 6, mega, 10) },
+                { "hud.queue.item_terraform", Strings.F("hud.queue.item_terraform", 6, world, 4) },
+                { "hud.common.open_named", Strings.F("hud.common.open_named", anomaly) },
+                { "hud.research.needs", Strings.F("hud.research.needs", needs) },
+                { "hud.research.needs_more", Strings.F("hud.research.needs_more", research, 9) },
+                { "hud.event.next", Strings.F("hud.event.next", eventName) },
+                { "hud.event.last_text", Strings.F("hud.event.last_text", eventName) },
+                { "hud.terraform.stage_step", Strings.F("hud.terraform.stage_step", 4, step) },
+                { "hud.terraform.busy", Strings.F("hud.terraform.busy", world) },
+                { "hud.discoveries.entry (status)", Strings.F("hud.discoveries.entry", status, world) },
+                { "hud.discoveries.entry (result)", Strings.F("hud.discoveries.entry", Strings.AnomalyStatusName(AnomalyStatus.Resolved), result) },
+                { "hud.fleet.route", Strings.F("hud.fleet.route", world, world, Strings.T("cargo.alloy"), 999) },
+                { "hud.fleet.in_orbit", Strings.F("hud.fleet.in_orbit", world) },
+                { "hud.fleet.surveying", Strings.F("hud.fleet.surveying", world, "12m 05s") },
+                { "hud.route.from", Strings.F("hud.route.from", world) },
+                { "hud.terraform.needs_research", Strings.F("hud.terraform.needs_research", research) },
+                { "hud.body.orbital_needs", Strings.F("hud.body.orbital_needs", research) },
+                { "hud.fleet.vessel_locked", Strings.F("hud.fleet.vessel_locked", research) },
+            };
+            var over = new List<string>();
+            foreach (var kv in worst) if (kv.Value.Length > 44) over.Add(kv.Key + " (" + kv.Value.Length + "): " + kv.Value);
+            Assert.True(over.Count == 0, "card lines over 44 characters with the longest names:\n" + string.Join("\n", over));
         }
+
+        private static string Longer(string a, string b) { return b != null && b.Length > a.Length ? b : a; }
 
         [Fact]
         public void EveryCommissionKindAsksWithItsPlaceAndTarget()
@@ -331,7 +385,9 @@ namespace LongOrbit.Core.Tests
                 Assert.StartsWith("Ellun ", ask);
                 Assert.Contains(Format.Compact(c.Target, 1), ask);
                 Assert.DoesNotContain("!", ask);
-                Assert.True(ask.Length <= 44, ask + " is " + ask.Length + " characters");
+                // The Soon slot shows it on one line at a smaller size (Hud.Next): at most 37 characters,
+                // the longest world name and a five-character amount included (checked below).
+                Assert.True(ask.Length <= 37, ask + " is " + ask.Length + " characters");
                 kinds.Add(c.TextKey);
                 // The title and goal keep their pinned English.
                 Assert.Equal(c.Title, Strings.ContractTitle(c));
@@ -342,6 +398,11 @@ namespace LongOrbit.Core.Tests
                 Assert.True(Strings.English.Has("commission.ask." + kind), "commission.ask." + kind);
             g.State.ContractIndex = first;
             Assert.Equal("Ellun foundry wants 150 alloy", Strings.CommissionAsk(g.CurrentContract(), "Ellun"));
+            foreach (string kind in new[] { "alloy", "ore", "credits", "data" })
+            {
+                string worst = Strings.F("commission.ask." + kind, "Quastania", "999.9K");
+                Assert.True(worst.Length <= 37, worst + " is " + worst.Length + " characters");
+            }
             // An authored contract keeps its title.
             Assert.Equal("Power Up", Strings.CommissionAsk(g.Config.Contracts[2], "Ellun"));
             Assert.Equal("", Strings.CommissionAsk(null, "Ellun"));

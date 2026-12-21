@@ -79,7 +79,7 @@ namespace LongOrbit.Core
 
             // Why a choice is held back in the opening, and the guide's new lines.
             t.Add("hud.build.reserved", "This site is kept for {0}. Your contracts need it.")
-             .Add("hud.fleet.too_early", "Establish your first outpost before buying or upgrading ships.")
+             .Add("hud.fleet.too_early", "Ships wait for your first outpost")
              .Add("guide.build.no_site", "No free site for {0}. Settle another world, or demolish a building you can spare.")
              .Add("guide.survey.for_data", "Survey {0} for more research data while you wait")
              .Add("guide.outpost.for", "Settle {0} to make room for {1}");

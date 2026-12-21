@@ -46,7 +46,7 @@ namespace LongOrbit.Client
 
         private const int VersionTapsToFlip = 7;
         private const float VersionTapGap = 1.5f;
-        private const float GearIcon = 52f, SegmentBadgeSeconds = 0.5f;
+        private const float GearIcon = 40f, SegmentBadgeSeconds = 0.5f;
 
         /// <summary>True while the Settings overlay is open.</summary>
         public bool SettingsOpen { get { return _settingsOpen; } }
@@ -89,6 +89,9 @@ namespace LongOrbit.Client
         /// </summary>
         public bool Back()
         {
+            // The introduction, the welcome-back summary and a story card have their own buttons; the
+            // back gesture leaves them (and Settings under them) alone.
+            if (_introPage >= 0 || (_app != null && _app.OfflineReport != null) || _storyCard >= 0) return false;
             if (SaveCodeConfirmOpen) { CloseSaveCodeConfirm(); return true; }
             if (_creditsOpen)
             {
@@ -123,7 +126,7 @@ namespace LongOrbit.Client
 
         /// <summary>
         /// The gear at the right of the resource bar: an 88 x 88 target (about 44 pt at Normal text,
-        /// larger with the text size), the Settings icon with "Settings" as its text alternative.
+        /// larger with the text size), the Settings icon over its caption "Settings", like the tabs.
         /// </summary>
         private void BuildSettingsGear(VisualElement row)
         {
@@ -139,6 +142,10 @@ namespace LongOrbit.Client
             icon.pickingMode = PickingMode.Ignore;
             icon.AddToClassList("settings-gear-icon");
             gear.Add(icon);
+            var caption = new Label(Strings.T("hud.settings.open"));
+            caption.AddToClassList("settings-gear-label");
+            caption.pickingMode = PickingMode.Ignore;
+            gear.Add(caption);
             HudMotion.Pressable(gear);
             row.Add(gear);
         }
@@ -404,18 +411,6 @@ namespace LongOrbit.Client
         /// <summary>True when the details ("(i)") of the card <paramref name="cardKey"/> are open.</summary>
         public bool InfoOpen(string cardKey) { return cardKey != null && _infoOpen.Contains(cardKey); }
 
-        /// <summary>
-        /// A line that shows only while the details of <paramref name="cardKey"/> are open, outside
-        /// that card's body (the research blurbs under each project, for one (i) on the tab).
-        /// </summary>
-        private Label InfoLine(VisualElement parent, string cardKey, string text, string classes)
-        {
-            var line = Text(parent, text, classes);
-            line.AddToClassList("info-of-" + cardKey);
-            line.style.display = InfoOpen(cardKey) ? DisplayStyle.Flex : DisplayStyle.None;
-            return line;
-        }
-
         /// <summary>Opens or closes a card's details in place: no rebuild, so the sheet keeps its scroll.</summary>
         private void ToggleInfo(string cardKey, Button toggle, VisualElement icon, VisualElement body)
         {
@@ -424,7 +419,6 @@ namespace LongOrbit.Client
             else _infoOpen.Remove(cardKey);
             var display = open ? DisplayStyle.Flex : DisplayStyle.None;
             body.style.display = display;
-            _root.Query(className: "info-of-" + cardKey).ForEach(e => e.style.display = display);
             toggle.EnableInClassList("info-on", open);
             // The shape changes too (an i, then a cross), so the state is not told by colour alone.
             HudIcons.Set(icon, open ? IconId.Close : IconId.Info, HudSkin.Teal, IconTealAccent);

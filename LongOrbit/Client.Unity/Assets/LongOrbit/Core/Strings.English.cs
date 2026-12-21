@@ -257,7 +257,7 @@ namespace LongOrbit.Core
              .Add("hud.body.orbital_sites", "Orbital sites")
              .Add("hud.body.orbital_power", "Generator output")
              .Add("hud.body.orbital_text", "A colony here lives on up to {0} platforms circling the planet. Gas Harvesters sell its gases for credits, generators run {1} stronger, and refineries work on ore hauled in.")
-             .Add("hud.body.orbital_needs", "Settling needs {0} research")
+             .Add("hud.body.orbital_needs", "Settling needs {0}")
              .Add("hud.body.establish_orbital", "Establish orbital platform  -  {0}")
              .Add("hud.body.establish_title", "Establish outpost")
              .Add("hud.body.establish_orbital_title", "Establish orbital platform");
@@ -348,7 +348,7 @@ namespace LongOrbit.Core
              .Add("hud.fleet.hauler", "Hauler {0}")
              .Add("hud.fleet.hauler_level", "Level {0}  -  holds {1}")
              .Add("hud.fleet.no_route", "No route. An idle hauler moves nothing.")
-             .Add("hud.fleet.route", "{0} to {1}: {2}, {3}s round trip")
+             .Add("hud.fleet.route", "{0} to {1}: {2}, {3}s trip")
              .Add("hud.fleet.moving", "Moving {0} of {1}: {2}")
              .Add("hud.fleet.set_route", "Set route")
              .Add("hud.fleet.change_route", "Change route")
@@ -359,7 +359,7 @@ namespace LongOrbit.Core
              .Add("hud.fleet.buy_scout_title", "Buy another scout")
              .Add("hud.fleet.buy_hauler_title", "Buy another hauler")
              .Add("hud.fleet.buy_vessel_title", "Buy a research vessel")
-             .Add("hud.route.needs_colony", "Routes need a colony. Establish an outpost first.")
+             .Add("hud.route.needs_colony", "Routes need a colony: settle a world first")
              .Add("hud.route.tap_line", "Tap a line to change it")
              .Add("hud.route.from", "Pick up at:  {0}")
              .Add("hud.route.to", "Deliver to:  {0}")
@@ -375,7 +375,8 @@ namespace LongOrbit.Core
              .Add("hud.research.done", "Done")
              .Add("hud.research.cost", "{0}  -  {1}")
              .Add("hud.research.in_progress", "In progress. Done in {0}")
-             .Add("hud.research.needs", "Needs {0} first.")
+             .Add("hud.research.needs", "After {0}")
+             .Add("hud.research.needs_more", "After {0} and {1} more")
              .Add("hud.research.start", "Start research");
 
             // Command tab

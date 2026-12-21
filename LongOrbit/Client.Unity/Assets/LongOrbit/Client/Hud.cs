@@ -460,7 +460,8 @@ namespace LongOrbit.Client
         /// <summary>
         /// A card's details toggle (v0.32.0, audit 18): an (i) button "info-&lt;cardKey&gt;" at the end of
         /// the card's header row (an 88 x 88 target, "Details" as its text alternative), and the body
-        /// "info-body-&lt;cardKey&gt;" right under the header, shown only while open. The explanations go
+        /// "info-body-&lt;cardKey&gt;" right under the header, shown only while open (with the text marks
+        /// on, the button shows the word beside the icon). The explanations go
         /// in the body; the card itself keeps icon, number and verb rows. Open or closed is kept per
         /// card key for the session (not saved) and changes in place, so the sheet keeps its scroll.
         /// </summary>
@@ -482,6 +483,15 @@ namespace LongOrbit.Client
             icon = HudIcons.Make(open ? IconId.Close : IconId.Info, 40f, HudSkin.Teal, IconTealAccent);
             icon.pickingMode = PickingMode.Ignore;
             toggle.Add(icon);
+            // With the text marks on, the word too ("Details"), so the button is never an icon alone.
+            if (Settings.StatusMarkers)
+            {
+                toggle.AddToClassList("info-toggle-words");
+                var words = new Label(Strings.T("hud.card.info"));
+                words.AddToClassList("info-toggle-label");
+                words.pickingMode = PickingMode.Ignore;
+                toggle.Add(words);
+            }
             HudMotion.Pressable(toggle);
             header.Add(toggle);
             return body;
@@ -2316,7 +2326,8 @@ namespace LongOrbit.Client
                 {
                     var names = new List<string>();
                     foreach (int p in def.Prereqs) if (!G.IsResearched(p)) names.Add(Strings.ResearchName(p));
-                    Text(card, Strings.F("hud.research.needs", string.Join(Strings.T("hud.common.and"), names)), "sub warn");
+                    // One line: the first project it waits for, and how many more (each has its own card above).
+                    Text(card, names.Count == 1 ? Strings.F("hud.research.needs", names[0]) : Strings.F("hud.research.needs_more", names[0], names.Count - 1), "sub warn");
                 }
                 else
                 {

@@ -304,7 +304,12 @@ namespace LongOrbit.Client
             // A claimable contract or commission: the whole slot is its Claim, marked gold and in words.
             slot.Root.EnableInClassList("next-slot-claim", claim);
             if (goal == null) { StripSetLabel(slot.Title, ""); StripSetLabel(slot.Eta, ""); return; }
-            StripSetLabel(slot.Title, StripTitle(goal));
+            string title = StripTitle(goal);
+            StripSetLabel(slot.Title, title);
+            // A commission's request is longer than the other titles: a smaller size keeps its amount in view.
+            bool ask = goal.Kind == NextGoalKind.Commission;
+            slot.Title.EnableInClassList("next-slot-title-long", ask && title.Length > StripTitleShort);
+            slot.Title.EnableInClassList("next-slot-title-longer", ask && title.Length > StripTitleLong);
             StripSetLabel(slot.Eta, StripEtaText(goal));
         }
 
@@ -329,6 +334,9 @@ namespace LongOrbit.Client
             if (colonies.Count == 0) return G.LocName(0);
             return G.BodyName(colonies[(c.Index % colonies.Count + colonies.Count) % colonies.Count].BodyId);
         }
+
+        /// <summary>Characters of a slot title at its full size, and at the first smaller size (a commission request).</summary>
+        private const int StripTitleShort = 22, StripTitleLong = 28;
 
         /// <summary>A contract or commission that can be claimed now, by a tap on its slot.</summary>
         private static bool StripClaimable(NextGoal goal)

@@ -1401,6 +1401,7 @@
     border-width: 2px;
     border-color: rgba(120, 150, 255, 0.35);
     background-color: rgba(8, 11, 32, 0.94);
+    flex-direction: column;
     align-items: center;
     justify-content: center;
     transition-duration: 0.08s;
@@ -1408,6 +1409,7 @@
 .root .settings-gear:hover { background-color: rgb(24, 30, 74); }
 .root .settings-gear:active { background-color: rgb(40, 50, 116); }
 .settings-gear-icon { margin: 0; }
+.settings-gear-label { font-size: 18px; margin: 0; padding: 0; -unity-text-align: middle-center; white-space: nowrap; color: rgb(214, 220, 255); }
 
 /* The overlay: a header that stays while the cards scroll, and a message line under it. */
 .settings-modal { max-height: 92%; }
@@ -1453,6 +1455,13 @@
 }
 .root .info-toggle:hover { background-color: rgba(95, 240, 230, 0.10); }
 .root .info-on { border-color: rgb(53, 208, 200); background-color: rgba(12, 62, 72, 0.92); }
+/* With the text marks on: the word beside the icon, so the button grows to fit it. */
+.root .info-toggle-words { flex-direction: row; width: auto; padding: 0 16px 0 8px; border-radius: 44px; }
+.info-toggle-label { font-size: 22px; margin: 0 0 0 4px; padding: 0; color: rgb(160, 248, 240); white-space: nowrap; }
+
+/* A commission request in the Soon slot (Hud.Next): a smaller size so the amount stays in view. */
+.root .next-slot-title-long { font-size: 18px; }
+.root .next-slot-title-longer { font-size: 16px; }
 
 /* The details under a card's header: the explanations, set apart by a teal edge. */
 .info-body {
@@ -1498,6 +1507,7 @@
 .root.hc .settings-toast { background-color: rgb(6, 8, 26); border-width: 3px; border-color: rgb(255, 255, 255); color: rgb(255, 255, 255); }
 .root.hc .info-toggle { background-color: rgb(6, 8, 26); border-width: 3px; border-color: rgb(255, 255, 255); }
 .root.hc .info-on { background-color: rgb(12, 62, 72); border-color: rgb(130, 255, 246); }
+.root.hc .info-toggle-label, .root.hc .settings-gear-label { color: rgb(255, 255, 255); }
 .root.hc .info-body { background-color: rgb(10, 13, 40); border-left-width: 3px; border-color: rgb(255, 255, 255); }
 .root.hc .seg-off { border-width: 3px; border-color: rgba(214, 220, 255, 0.85); }
 .root.hc .savecode-field > .unity-base-text-field__input, .root.hc .savecode-field .unity-text-field__input { background-color: rgb(0, 0, 0); border-width: 3px; border-color: rgb(255, 255, 255); }

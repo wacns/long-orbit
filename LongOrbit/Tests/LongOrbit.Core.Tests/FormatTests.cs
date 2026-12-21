@@ -24,6 +24,15 @@ namespace LongOrbit.Core.Tests
             Assert.Equal("3.2M/s", Format.PerSecond(3_200_000 * Units.Alloy, Res.Alloy));
             Assert.Equal("0/s", Format.PerSecond(0, Res.Ore));
             Assert.Equal("-1.5/s", Format.PerSecond(-1500, Res.Ore));
+            // Below one unit a second: hundredths, so a slow rate never reads 0.
+            Assert.Equal("0.05/s", Format.PerSecond(50, Res.Ore));
+            Assert.Equal("0.12/s", Format.PerSecond(125, Res.Ore));
+            Assert.Equal("0.08/s", Format.PerSecond(80_000, Res.Data));   // a level 1 Laboratory at 80% power
+            Assert.Equal("0.5/s", Format.PerSecond(500, Res.Ore));
+            Assert.Equal("<0.01/s", Format.PerSecond(5, Res.Ore));
+            Assert.Equal("-0.05/s", Format.PerSecond(-50, Res.Ore));
+            Assert.Equal("1/s", Format.PerSecond(1000, Res.Ore));
+            Assert.Equal("1.2/s", Format.PerSecond(1_250, Res.Ore));
             // The same figure as the per-minute one, sixty times smaller.
             Assert.Equal("60/min", Format.PerMinute(1000, Res.Ore));
         }

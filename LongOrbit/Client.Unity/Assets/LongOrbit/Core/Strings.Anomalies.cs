@@ -97,7 +97,7 @@ namespace LongOrbit.Core
              .Add("hud.fleet.vessel_idle", "Idle. Tap an anomaly to analyse it")
              .Add("hud.fleet.vessel_busy", "Analysing, results in {0}")
              .Add("hud.fleet.buy_vessel", "Buy a research vessel  -  {0}")
-             .Add("hud.fleet.vessel_locked", "Research vessels analyse the anomalies your scouts find. They need the {0} research.")
+             .Add("hud.fleet.vessel_locked", "Research vessels need {0}")
              .Add("hud.discoveries.title", "Discoveries")
              .Add("hud.discoveries.summary", "{0} anomalies found, {1} analysed")
              .Add("hud.discoveries.none", "None found yet.")
