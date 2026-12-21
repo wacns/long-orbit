@@ -130,7 +130,7 @@ namespace LongOrbit.Core.Tests
         public void CatalogueIsValidWithUniqueIdsAndResolvingText()
         {
             Assert.Null(Milestones.Validate());
-            // 44 since v0.30.0: the catch milestones 41-44 (Spotter, Comet Chaser, Salvager, Long Watch).
+            // 44 since v0.30.0: the catch milestones 41-44 (Spotter, Comet Chaser, Salvager, Overdrive Ace; 44 was Long Watch in v0.30.0, the name of research 19).
             Assert.InRange(Milestones.All.Count, 30, 44);
             var ids = new HashSet<int>();
             var names = new HashSet<string>();

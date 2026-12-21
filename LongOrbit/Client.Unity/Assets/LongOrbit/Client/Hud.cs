@@ -2186,10 +2186,32 @@ namespace LongOrbit.Client
             }
         }
 
+        /// <summary>Per research id, {end time, longest time left seen} of a project under way this session (ResearchSpanMs).</summary>
+        private readonly Dictionary<int, long[]> _researchSpanMs = new Dictionary<int, long[]>();
+
+        /// <summary>
+        /// What a research card measures its time chip and bar against: the definition's time, or more
+        /// when the project under way was started with a longer one. v0.30.1 cut Orbital Platforms from
+        /// 900 s to 340 s and a v0.30.0 save keeps the end time it was started with (ResearchState.EndMs),
+        /// so its bar would sit at zero until the last 340 s. The longest time left seen this session for
+        /// that same end time (another game, or the project started again, starts afresh).
+        /// </summary>
+        private long ResearchSpanMs(ResearchDef def, ResearchState state)
+        {
+            long span = def.Seconds * 1000L;
+            if (state.Status != ResearchStatus.InProgress) return span;
+            long[] seen;
+            if (_researchSpanMs.TryGetValue(def.Id, out seen) && seen[0] == state.EndMs) span = Math.Max(span, seen[1]);
+            span = Math.Max(span, state.EndMs - Now);
+            _researchSpanMs[def.Id] = new[] { state.EndMs, span };
+            return span;
+        }
+
         private void BuildResearchCard(VisualElement sheet, ResearchDef def)
         {
             var state = G.FindResearch(def.Id);
             int id = def.Id;
+            long spanMs = ResearchSpanMs(def, state);
             var card = Add(sheet, "inner");
             var head = Add(card, "row");
             Text(head, Strings.ResearchName(id), "h2 grow");
@@ -2205,7 +2227,7 @@ namespace LongOrbit.Client
             {
                 // Price and time as chips; the price chips turn red while it cannot be paid.
                 var chips = state.Status == ResearchStatus.NotStarted ? CostChips(card, 0, def.CostAlloy, def.CostData) : PlainChips(card, 0, def.CostAlloy, def.CostData);
-                TimeChip(chips, def.Seconds * 1000L);
+                TimeChip(chips, spanMs);
             }
             Text(card, Strings.ResearchBlurb(id), "sub");
 
@@ -2213,7 +2235,7 @@ namespace LongOrbit.Client
             {
                 var status = Text(card, "", "sub warn");
                 Live(status, () => Strings.F("hud.research.in_progress", Format.Duration(state.EndMs - Now)));
-                Bar(card, "", () => 1f - Mathf.Clamp01((float)(state.EndMs - Now) / (def.Seconds * 1000f)));
+                Bar(card, "", () => 1f - Mathf.Clamp01((float)(state.EndMs - Now) / spanMs));
             }
             else if (state.Status == ResearchStatus.NotStarted)
             {
@@ -2405,11 +2427,24 @@ namespace LongOrbit.Client
                 () => { Settings.MusicVolume -= Settings.VolumeStep; refresh(); },
                 () => { Settings.MusicVolume += Settings.VolumeStep; refresh(); });
             // Overdrive auto-fire, once Overdrive exists for this player (never in a scripted run's pinned shots).
-            Button autoFire = null;
+            // Calm mode always auto-fires (UpdateAutoFire), so the row then reads On and cannot be pressed,
+            // like the haptics row below (v0.30.1); it looks again four times a second for the same reason.
+            Action autoFireRefresh = null;
             if (VerbsShown && G.OverdriveUnlocked)
             {
-                autoFire = Btn(card, "set-autofire", "", "btn-small", () => { Settings.OverdriveAutoFire = !Settings.OverdriveAutoFire; refresh(); });
+                var autoFire = Btn(card, "set-autofire", "", "btn-small", () => { Settings.OverdriveAutoFire = !Settings.OverdriveAutoFire; refresh(); });
                 Text(card, Strings.T("hud.settings.autofire_note"), "sub");
+                int autoShown = -1;
+                autoFireRefresh = () =>
+                {
+                    bool calm = Settings.CalmMode, on = Settings.OverdriveAutoFire || calm;
+                    int state = (calm ? 2 : 0) + (on ? 1 : 0);
+                    if (state == autoShown) return;
+                    autoShown = state;
+                    SetToggle(autoFire, Strings.F("hud.settings.autofire", OnOff(on)), on);
+                    autoFire.SetEnabled(!calm);
+                };
+                autoFire.schedule.Execute(() => autoFireRefresh()).Every(250);
             }
             // Haptics only where the game can vibrate (Android), so no screenshot of the card changes.
             // Calm mode turns haptics off, so the row then reads Off and cannot be pressed (Calm mode is
@@ -2419,7 +2454,8 @@ namespace LongOrbit.Client
             if (Application.platform == RuntimePlatform.Android)
             {
                 haptics = Btn(card, "set-haptics", "", "btn-small", () => { Settings.Haptics = !Settings.Haptics; refresh(); });
-                // The note names catches only while the player can have them (v0.30.0 ships Transients off).
+                // The note names catches only while the player can have them: always since v0.30.1 (v0.30.0
+                // shipped Transients off); not in a scripted run, which plays the verbs off.
                 bool catches = VerbsShown && G != null && G.Config.TransientsEnabled;
                 Text(card, Strings.T(catches ? "hud.settings.haptics_note" : "hud.settings.haptics_note_plain"), "sub");
                 var hapticsButton = haptics;
@@ -2458,7 +2494,7 @@ namespace LongOrbit.Client
                 musicText.text = Strings.F("hud.settings.music", Settings.MusicVolume);
                 musicDown.SetEnabled(Settings.MusicVolume > 0);
                 musicUp.SetEnabled(Settings.MusicVolume < 100);
-                if (autoFire != null) SetToggle(autoFire, Strings.F("hud.settings.autofire", OnOff(Settings.OverdriveAutoFire)), Settings.OverdriveAutoFire);
+                if (autoFireRefresh != null) autoFireRefresh();
                 if (hapticsRefresh != null) hapticsRefresh();
                 SetToggle(motion, Strings.F("hud.settings.motion", OnOff(Settings.ReducedMotion)), Settings.ReducedMotion);
                 bool high = Settings.Quality == GraphicsQuality.High;

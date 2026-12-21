@@ -380,11 +380,11 @@ namespace LongOrbit.Client
 
         private IEnumerator StepSave()
         {
-            if (Smoke == SmokePhase.Full) Game = Game.NewGame(GameConfig.CreateDefault(), 12345, NowMs);
+            if (Smoke == SmokePhase.Full) Game = Game.NewGame(RulesForThisRun(), 12345, NowMs);
             else if (Smoke == SmokePhase.Save)
             {
                 if (File.Exists(SavePath)) File.Delete(SavePath);
-                Game = Game.NewGame(GameConfig.CreateDefault(), 12345, NowMs);
+                Game = Game.NewGame(RulesForThisRun(), 12345, NowMs);
             }
             else LoadOrCreate();
             yield break;

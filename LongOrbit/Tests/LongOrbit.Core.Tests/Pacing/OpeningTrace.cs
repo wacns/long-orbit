@@ -52,7 +52,7 @@ namespace LongOrbit.Core.Tests.Pacing
                     w.WriteLine();
                 }
 
-                // v0.30.0: the Active player with the verbs on (they ship off, docs/BALANCE.md).
+                // v0.30.0: the Active player with the verbs on (on by default since v0.30.1, docs/BALANCE.md).
                 w.WriteLine("######## AFTER (v0.30.0, Transients and Overdrive switched on, Active player)");
                 string activeSeed = Environment.GetEnvironmentVariable("LONGORBIT_OPENING_SEED");
                 var active = PacingSim.RunOpening(string.IsNullOrEmpty(activeSeed) ? 2026 : long.Parse(activeSeed, Ci), 1, PlayerProfile.Engaged, V030.Config(), false, VerbPlay.Active);

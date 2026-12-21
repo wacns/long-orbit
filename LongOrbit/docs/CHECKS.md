@@ -5,6 +5,69 @@ tests (`LongOrbit/Tests/LongOrbit.Core.Tests`) grow with every release. This fil
 release, what was added and which existing checks were changed on purpose and why. It is not part
 of the public release notes (CHANGELOG.md is).
 
+## v0.30.1
+
+Transients and Overdrive are switched on for players (GameConfig.CreateDefault; rules version 16).
+A scripted run keeps playing them switched off: every game the scripted runs create or load (Full,
+Save, Load and Recover, the hands-on snapshot put back, RunSceneLaunch's fresh game) gets its rules
+from GameApp.RulesForThisRun, which is CreateDefault with both verbs off in SmokeMode. Nothing then
+unlocks, banks a Drift Cache or charges the gauge on its own, so credits, state fingerprints and pinned
+shots are what they were in v0.30.0. RunVerbs switches them on in the live game's rules for its section
+as before (it never relied on the default).
+
+Checks changed on purpose:
+- RunVerbs' closing check also requires both verbs switched off again in the live game's rules
+  ("the verbs are switched off again ...").
+- The Empire card, the Calm mode note and the haptics note read the rules' switches, so in a scripted
+  run they still show the v0.29 versions; a player now sees the catch milestones 41-44 and the notes
+  that name Transients and Overdrive. Their shots are expected unchanged.
+- Expected to change: a shot of the Research tab that shows the Orbital Platforms card before it is
+  done (16_research, and the Research tab in the UI and larger-text shots, if the card is in frame) shows
+  its time chip at 5m 40s instead of 15m. RunOrbital grants the research, so no check waits on it.
+- May change inside RunVerbs: a Derelict, or a Derelict's Drift Cache, pays 36 s of alloy deliveries
+  (was 90), so the alloy amounts on the chip, the payout pop and the welcome-back line are smaller where
+  one appears (shots 36_transient_live, 36a_catch_flight, 36b_catch_pop, 37b_drift_caches). The payout
+  checks read the amount fixed at the catch, so they are unchanged.
+- Not yet run in Unity for v0.30.1: these expectations come from the code, not from a scripted run.
+
+After the v0.30.1 review (client):
+- New in RunVerbs, section 9, after shot 37_overdrive_ready: a Transient arriving while the Overdrive
+  coach mark is up closes it without marking it seen ("a Transient arriving under the Overdrive coach
+  mark closes it, not marked seen"), a tap at the catch chip's centre then reaches the chip
+  (Hud.CatchChipTakesTaps, a panel pick: "with that coach mark closed a tap on the catch chip reaches the
+  chip"), and the coach mark opens again once that Transient has gone. The coach used to close only on
+  a fire or Got it, and its card sits over the dock's chip row. The hold-to-fire checks that follow are
+  unchanged; the game is one Transient slot (3-5 minutes) further on when they run.
+- Calm mode: the Settings auto-fire row reads On and cannot be pressed (it looks four times a second,
+  like the haptics row), and auto-fire in Calm mode plays no Overdrive sound and shows no toast (design:
+  only the readout's multiplier). VerbsCalm's checks are unchanged. Expected to change: shot
+  37d_settings_music (the auto-fire note gains "Always on in Calm mode."), and any shot of the
+  Accessibility card that shows the verbs' Calm mode note ("fires by itself, without the glow or a
+  sound").
+- Research card: the time chip and the bar of a project under way are measured against the longest
+  time left seen this session when that is more than the definition's time (a v0.30.0 save that started
+  Orbital Platforms at 900 s keeps its end time). Shots unchanged: for any project started under the
+  current rules the span is the definition's time.
+- Milestone 44 is renamed "Overdrive Ace" (was "Long Watch", the name of research 19). A shot of the Empire
+  card with the catch milestones shows the new name; VerbStringsTests pins it.
+
+Rules tests (LongOrbit.Core.Tests):
+- OverdriveTests: TheVerbsShipSwitchedOff became TheVerbsShipSwitchedOn (the default unlocks both; the
+  same game with the switches off never does); SwitchingTheVerbsOnUnlocksThemAtTheNextSettlement now
+  starts from a config with the verbs off; new AV030SaveWithTheVerbsOffGetsThemOnLoad (a v0.30.0 save,
+  rules 15 with the verbs off, loads with no migration, gets both verbs on load anchored at its last
+  settlement, banks caches for an hour away, and settling that hour once or in pieces gives the same state).
+- Rules version pins 15 -> 16 (OverdriveTests, BuildQueueTests); OrbitalTests pins Orbital Platforms at 340 s.
+- VerbBandTests: bands 2, 4 and 8 un-skipped. Band 8 (TheMonthMovesLittle) asserts the mean over 30 seeds
+  and prints the per-seed tail; NoiseFloor now uses session redraws and income gifts (PacingNoise).
+  After the review it also floors every month seed: days 1-29 production against None at least 0.93,
+  a seed below 0.96 taken as the median of three runs with its first Transient 0, 1 and 2 s later
+  (docs/BALANCE.md, band 8). New measuring aid WideSeeds (LONGORBIT_VERB_WIDE): the opening bands on
+  100 other seeds; SweepVerbs also prints every player's minute-60 multiple.
+- PacingTests.MegaprojectsAreTheLateGameCreditSink: the ten stages are the median of the run and four
+  session redraws, and the bank limit after day 10 is 50M or 1.2 times the next stage's price
+  (docs/BALANCE.md, v0.30.1).
+
 ## v0.30.0
 
 New checks in SmokeRunner.Verbs. RunVerbs plays on the fixed-seed late game after the closing checks (so they still see the screen they always did) and before RunStoryOpening. v0.30.0 ships both verbs switched off (GameConfig.CreateDefault sets OverdriveEnabled and TransientsEnabled to false; docs/BALANCE.md), so RunVerbs first switches them on in this game's rules and puts them back off in a finally, for the game it started with and any game it adopted. It marks both coach marks seen, then switches the verbs on for the scripted run (Hud.VerbsInSmoke, WorldView.TransientsInSmoke), with sound on, music at least at its default, Normal text, Calm mode, Reduced motion and auto-fire off; every setting it touches is put back at the end (and in Finish if the run stops early), the two flags are cleared in a finally, and it waits until no banner, coach mark, overlay or toast is left before the story's first shots. It uses its own AdvanceTo and Land; the shared Advance is unchanged.

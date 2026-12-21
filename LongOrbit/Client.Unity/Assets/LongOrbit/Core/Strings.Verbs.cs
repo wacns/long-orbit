@@ -78,10 +78,11 @@ namespace LongOrbit.Core
             // Settings.
             t.Add("hud.settings.music", "Music: {0}%")
              .Add("hud.settings.autofire", "Overdrive auto-fire: {0}")
-             .Add("hud.settings.autofire_note", "Fires as soon as a charge is ready, and spends banked charges together when you come back.")
+             .Add("hud.settings.autofire_note", "Fires as soon as a charge is ready, and spends banked charges together when you come back. Always on in Calm mode.")
              .Add("hud.settings.haptics", "Haptics: {0}")
              .Add("hud.settings.haptics_note", "Short vibrations when a hauler docks, on a catch, on a breakpoint and when a hold completes. Off in Calm mode.")
-             // While Transients are switched off (v0.30.0 ships them off): nothing can be caught.
+             // While Transients are switched off (v0.30.0 shipped them off; on since v0.30.1, off in a
+             // scripted run): nothing can be caught.
              .Add("hud.settings.haptics_note_plain", "Short vibrations when a hauler docks, on a breakpoint and when a hold completes. Off in Calm mode.");
 
             // The Handbook section.

@@ -136,11 +136,12 @@ namespace LongOrbit.Core
             Add(list, 40, 3, MilestoneKind.WorldsTerraformed, 2, "Worldshaper", 40000, 500);
             // Catches (v0.30.0). Perks, read by the rules once reached: 42 Transients stay longer
             // (StayBonusSeconds), 43 catches and caches pay more (CatchMasteryPermille), 44 Overdrive
-            // burns longer (OverdriveBonusSeconds).
+            // burns longer (OverdriveBonusSeconds). 44 was "Long Watch" in v0.30.0, the name research 19
+            // already had; v0.30.1 renamed it (ids, not names, are saved).
             Add(list, 41, 1, MilestoneKind.TransientsCaught, 3, "Spotter", 400, 15);
             Add(list, 42, 1, MilestoneKind.TransientsCaught, 15, "Comet Chaser", 2000, 60);
             Add(list, 43, 2, MilestoneKind.TransientsCaught, 60, "Salvager", 8000, 150);
-            Add(list, 44, 3, MilestoneKind.TransientsCaught, 250, "Long Watch", 40000, 400);
+            Add(list, 44, 3, MilestoneKind.TransientsCaught, 250, "Overdrive Ace", 40000, 400);
             return list;
         }
 

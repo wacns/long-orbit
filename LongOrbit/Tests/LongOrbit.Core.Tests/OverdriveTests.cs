@@ -14,8 +14,8 @@ namespace LongOrbit.Core.Tests
         public static string Dump(GameState s) { return V029.Dump(s); }
 
         /// <summary>
-        /// The default rules with both verbs switched on. v0.30.0 ships them off (GameConfig.CreateDefault,
-        /// docs/BALANCE.md), so every v0.30.0 test plays the verbs through this.
+        /// The default rules with both verbs switched on. v0.30.0 shipped them off and every v0.30.0 test
+        /// played the verbs through this; since v0.30.1 it is the default rules (GameConfig.CreateDefault).
         /// </summary>
         public static GameConfig Config()
         {
@@ -201,7 +201,7 @@ namespace LongOrbit.Core.Tests
             Assert.Equal(22, (int)MilestoneKind.TransientsCaught);
             Assert.Equal(10, EconomyPlan.VStatCreditsBoost);
             Assert.Equal(11, EconomyPlan.VColonyBase);
-            Assert.Equal(15, g.Config.RulesVersion);
+            Assert.Equal(16, g.Config.RulesVersion);
             Assert.Equal(3, SaveMigration.CurrentVersion);
             Assert.Null(g.Config.ValidateVerbs());
             var report = new SettleReport();
@@ -215,24 +215,29 @@ namespace LongOrbit.Core.Tests
         }
 
         /// <summary>
-        /// v0.30.0 ships both verbs switched off (docs/BALANCE.md): a new game with the default rules
-        /// never unlocks them, whatever it reaches. Turning them on is the whole switch (V030.Config).
+        /// v0.30.1 switches both verbs on (docs/BALANCE.md): a new game with the default rules unlocks
+        /// Overdrive at its first breakpoint and Transients at its second hauler. v0.30.0 shipped them off.
         /// </summary>
         [Fact]
-        public void TheVerbsShipSwitchedOff()
+        public void TheVerbsShipSwitchedOn()
         {
             var c = GameConfig.CreateDefault();
-            Assert.False(c.OverdriveEnabled);
-            Assert.False(c.TransientsEnabled);
+            Assert.True(c.OverdriveEnabled);
+            Assert.True(c.TransientsEnabled);
+            Assert.Null(c.ValidateVerbs());
             long now; Colony colony;
             var g = V030.Catchable(out now, out colony, 12345, c);
             g.Settle(now + V030.Hour, true);
             Assert.True(g.CountHaulers() >= 2);
-            Assert.False(g.OverdriveUnlocked || g.TransientsUnlocked);
-            Assert.Equal(1000, g.SaleBoostPermille());
-            var on = V030.Config();
-            Assert.True(on.OverdriveEnabled && on.TransientsEnabled);
-            Assert.Null(on.ValidateVerbs());
+            Assert.True(g.OverdriveUnlocked && g.TransientsUnlocked);
+            // Switched off, the same game never unlocks them, whatever it reaches (the v0.29 rules).
+            var off = GameConfig.CreateDefault();
+            off.OverdriveEnabled = false;
+            off.TransientsEnabled = false;
+            var h = V030.Catchable(out now, out colony, 12345, off);
+            h.Settle(now + V030.Hour, true);
+            Assert.False(h.OverdriveUnlocked || h.TransientsUnlocked);
+            Assert.Equal(1000, h.SaleBoostPermille());
         }
 
         /// <summary>
@@ -242,8 +247,11 @@ namespace LongOrbit.Core.Tests
         [Fact]
         public void SwitchingTheVerbsOnUnlocksThemAtTheNextSettlement()
         {
+            var off = GameConfig.CreateDefault();
+            off.OverdriveEnabled = false;
+            off.TransientsEnabled = false;
             long now; Colony colony;
-            var g = V030.Catchable(out now, out colony, 12345, GameConfig.CreateDefault());
+            var g = V030.Catchable(out now, out colony, 12345, off);
             Assert.False(g.OverdriveUnlocked || g.TransientsUnlocked);
             g.Config.OverdriveEnabled = true;
             g.Config.TransientsEnabled = true;
@@ -258,6 +266,48 @@ namespace LongOrbit.Core.Tests
             Assert.Equal(8, g.CatchesToGolden);
             V030.CatchNext(g, ref now);
             Assert.Equal(1, g.State.Stats.TransientsCaught);
+        }
+
+        /// <summary>
+        /// A v0.30.0 save (the verbs off, rules version 15, save version 3) loads in v0.30.1 with no
+        /// migration: the save version is the same, the rules version moves on, and the verbs unlock on
+        /// load from what the game already reached. Played away for an hour, it banks
+        /// what it missed as Drift Caches, and settling that hour once or in pieces gives the same state.
+        /// </summary>
+        [Fact]
+        public void AV030SaveWithTheVerbsOffGetsThemOnLoad()
+        {
+            var old = GameConfig.CreateDefault();
+            old.OverdriveEnabled = false;
+            old.TransientsEnabled = false;
+            old.RulesVersion = 15;
+            long now; Colony colony;
+            var g = V030.Catchable(out now, out colony, 12345, old);
+            now += V030.Hour;
+            g.Settle(now, true);
+            Assert.Equal(15, g.State.RulesVersion);
+            Assert.Equal(3, g.State.SaveVersion);
+            Assert.Equal(0, g.State.OverdriveFromMs);
+            Assert.Equal(0, g.State.TransientsFromMs);
+            string saved = V030.Dump(g.State);
+
+            Func<Game> load = () => Game.FromState(GameConfig.CreateDefault(), System.Text.Json.JsonSerializer.Deserialize<GameState>(saved, V029.Json));
+            var once = load();
+            Assert.Equal(16, once.State.RulesVersion);
+            Assert.Equal(SaveMigration.CurrentVersion, once.State.SaveVersion);
+            // Unlocked on load, anchored at the save's last settlement (LoadVerbs): the schedule is a
+            // pure function of the seed and that moment, so nothing new needs saving.
+            Assert.True(once.OverdriveUnlocked && once.TransientsUnlocked);
+            Assert.Equal(now, once.State.OverdriveFromMs);
+            Assert.Equal(now, once.State.TransientsFromMs);
+            long back = now + V030.Hour;
+            once.Settle(back, true);
+            Assert.True(once.DriftCacheCount > 0);
+
+            var pieces = load();
+            for (long t = now + 7_000; t < back; t += 7 * V030.Minute + 13_000) pieces.Settle(t, true);
+            pieces.Settle(back, true);
+            Assert.Equal(V030.Dump(once.State), V030.Dump(pieces.State));
         }
 
         /// <summary>The config checks of design 2.1 hold for the defaults and catch each broken number.</summary>

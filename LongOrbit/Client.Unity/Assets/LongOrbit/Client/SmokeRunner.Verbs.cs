@@ -20,8 +20,8 @@ namespace LongOrbit.Client
     ///   5. caught by tapping the object: the hauler's detour, the payout and its pop;
     ///   6. caught from the chip; 7. from the peek strip with a Full sheet, and at Larger text;
     ///   8. Reduced motion holding it still;
-    ///   9. Overdrive: the ring, its coach mark once the screen is quiet, fired by a hold and by the
-    ///      Fire button, sale prices x5 for exactly the burn, amber trails, the station ring, the
+    ///   9. Overdrive: the ring, its coach mark once the screen is quiet (and out of the way of a
+    ///      Transient that arrives under it), fired by a hold and by the Fire button, sale prices x5 for exactly the burn, amber trails, the station ring, the
     ///      vignette, the music, the scene budget with a Transient on screen, banked charges stacking;
     ///  10. Calm mode: auto-fire with no glow, a quiet chip, no object, the bed at half;
     ///  11. the Golden Derelict; 12. the Settings rows and auto-fire; 13. the Handbook's odds;
@@ -270,8 +270,9 @@ namespace LongOrbit.Client
         // ------------------------------------------------------------------ RunVerbs
 
         /// <summary>
-        /// The rules' config with both verbs switched on. v0.30.0 ships them switched off
-        /// (GameConfig.CreateDefault, docs/BALANCE.md): RunVerbs checks them as they play when on.
+        /// The rules' config with both verbs switched on: GameConfig.CreateDefault since v0.30.1. A
+        /// scripted run plays them off (GameApp.RulesForThisRun), so the checks that load a save to
+        /// see the verbs (the migrated v0.29 save) say so here.
         /// </summary>
         private static GameConfig VerbConfig()
         {
@@ -286,8 +287,9 @@ namespace LongOrbit.Client
             var hud = _app.Hud;
             TakeSettings();
             var sheet0 = hud.SheetNow;
-            // The verbs ship switched off: switch them on in this game's rules for the section (they
-            // unlock at the next settlement) and back off at the end, for every game it used.
+            // A scripted run plays the verbs switched off (GameApp.RulesForThisRun): switch them on in
+            // this game's rules for the section (they unlock at the next settlement) and back off at the
+            // end, for every game it used.
             var game0 = G;
             bool overdrive0 = game0.Config.OverdriveEnabled, transients0 = game0.Config.TransientsEnabled;
             game0.Config.OverdriveEnabled = true;
@@ -332,7 +334,7 @@ namespace LongOrbit.Client
                 }
                 RestoreSettings();
             }
-            Check(!Hud.VerbsInSmoke && !WorldView.TransientsInSmoke && Settings.CalmMode == _calm0 && Settings.OverdriveAutoFire == _autoFire0
+            Check(!Hud.VerbsInSmoke && !WorldView.TransientsInSmoke && !G.Config.OverdriveEnabled && !G.Config.TransientsEnabled && Settings.CalmMode == _calm0 && Settings.OverdriveAutoFire == _autoFire0
                   && Settings.MusicVolume == _music0 && Settings.TextSize == _textSize0, "the verbs are switched off again and the settings are back as they were");
             VerbsHome();
             hud.SetSheetState(sheet0);
@@ -354,8 +356,8 @@ namespace LongOrbit.Client
             hud.SetSheetState(Hud.SheetState.Half);
             yield return new WaitForSecondsRealtime(0.6f);
 
-            // The verbs ship switched off; RunVerbs switched them on in this game's rules, and the next
-            // settlement unlocks them (two haulers and a breakpoint are long since there).
+            // The scripted run plays the verbs off; RunVerbs switched them on in this game's rules, and the
+            // next settlement unlocks them (two haulers and a breakpoint are long since there).
             if (!G.TransientsUnlocked || !G.OverdriveUnlocked) Advance(1000);
             string granted = "";
             if (!G.TransientsUnlocked || !G.OverdriveUnlocked)
@@ -629,6 +631,18 @@ namespace LongOrbit.Client
             CheckNoMissingKeys("with the Overdrive coach mark");
             yield return Shot("37_overdrive_ready");
 
+            // --- v0.30.1: a Transient arriving while the coach mark is up closes it unseen (the card sits
+            // where the dock puts the catch chip), and it opens again once the Transient has gone
+            Check(ToLiveTransient(1000, true), "a Transient arrives while the Overdrive coach mark is up");
+            yield return PollFrames(() => hud.CoachShown != "overdrive", 10);
+            Check(_polled && !Settings.IntroSeen("overdrive"), "a Transient arriving under the Overdrive coach mark closes it, not marked seen");
+            yield return PollFrames(() => hud.CatchChipTakesTaps, 10);
+            Check(_polled, "with that coach mark closed a tap on the catch chip reaches the chip");
+            live = G.CurrentTransient();
+            if (live.Live && !live.FromCache) AdvanceTo(live.LeaveMs + 1000);
+            yield return PollSeconds(() => hud.CoachShown == "overdrive", 8f);
+            Check(_polled, "once that Transient has gone the Overdrive coach mark opens again (" + (hud.CoachShown ?? "none") + ")");
+
             // --- hold to fire
             var route = SoldRoute();
             Check(route != null && route.Price == route.BasePrice, "a selling route is at its base price before the burn");
@@ -899,7 +913,7 @@ namespace LongOrbit.Client
         {
             var hud = _app.Hud;
             var world = _app.World;
-            _app.AdoptForCheck(Game.NewGame(GameConfig.CreateDefault(), 12345, _app.NowMs));
+            _app.AdoptForCheck(Game.NewGame(_app.RulesForThisRun(), 12345, _app.NowMs));
             VerbsHome();
             yield return Frames(3);
             Check(G.State.Routes.Count == 0 && G.State.Colonies.Count == 0, "scene launch: a fresh game is in hand");
