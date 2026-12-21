@@ -35,6 +35,7 @@ namespace LongOrbit.Client
 
         private static AudioClip[] _clips;
         private static AudioClip[] _dockLadder;
+        private static AudioClip[] _ladderBells;
 
         /// <summary>The first ambience loop (the low pad, 7 s): <see cref="AmbienceLoops"/>[0].</summary>
         public static AudioClip Ambience { get; private set; }
@@ -51,7 +52,11 @@ namespace LongOrbit.Client
         /// <summary>The generative bed's pad notes (v0.30.0), built lazily by <see cref="BuildMusicBed"/>; null until built.</summary>
         public static AudioClip[] MusicBed { get; private set; }
 
-        /// <summary>The era pad (v0.31.0): a slow loop under the ambience that grows with the station's era; null while the era look is not built.</summary>
+        /// <summary>
+        /// The era pad (v0.31.0): a 24 s seamless loop of two detuned saws on A3 and E4 under a slow
+        /// low-pass sweep, played under the ambience louder with each station era (AudioDirector).
+        /// Made by the last startup step; null before the build.
+        /// </summary>
         public static AudioClip EraPad { get; private set; }
 
         /// <summary>Time the synthesis of <see cref="MusicBurn"/> took, in milliseconds (frames between slices not counted).</summary>
@@ -124,13 +129,15 @@ namespace LongOrbit.Client
 
         /// <summary>
         /// How many calls to <see cref="BuildStep"/> a full build takes: one per sound, then one per
-        /// ambience loop (v0.30.0: three), so the loading bar moves in even steps.
+        /// ambience loop (v0.30.0: three), then the era pad (v0.31.0: one more), so the loading bar
+        /// moves in even steps.
         /// </summary>
-        public const int BuildSteps = SfxCount + AmbienceLoopCount;
+        public const int BuildSteps = SfxCount + AmbienceLoopCount + 1;
 
         // A build in progress (BuildStep): the clips made so far, the next one to make, and the time spent.
         private static AudioClip[] _partial;
         private static AudioClip[] _partialLadder;
+        private static AudioClip[] _partialBells;
         private static AudioClip[] _partialLoops;
         private static int _next;
         private static double _partialMs;
@@ -141,7 +148,8 @@ namespace LongOrbit.Client
             get
             {
                 return _clips != null && _clips[0] != null && Ambience != null
-                    && AmbienceLoops.Length == AmbienceLoopCount && AmbienceLoops[AmbienceLoopCount - 1] != null;
+                    && AmbienceLoops.Length == AmbienceLoopCount && AmbienceLoops[AmbienceLoopCount - 1] != null
+                    && EraPad != null;
             }
         }
 
@@ -168,6 +176,7 @@ namespace LongOrbit.Client
             {
                 _partial = new AudioClip[SfxCount];
                 _partialLadder = new AudioClip[DockSteps];
+                _partialBells = new AudioClip[DockSteps];
                 _partialLoops = new AudioClip[AmbienceLoopCount];
                 _next = 0;
                 _partialMs = 0;
@@ -182,24 +191,35 @@ namespace LongOrbit.Client
                     _partialLadder[0] = _partial[_next];
                     for (int k = 1; k < DockSteps; k++) _partialLadder[k] = MakeClip("sfx-dock-" + k, SoundSynth.Dock(k));
                 }
+                // v0.31.0: the ladder bells follow the docking chime's step, one clip per step (step 0 is Sfx.Ladder itself).
+                if (sfx == Sfx.Ladder)
+                {
+                    _partialBells[0] = _partial[_next];
+                    for (int k = 1; k < DockSteps; k++) _partialBells[k] = MakeClip("sfx-ladder-" + k, SoundSynth.Ladder(k));
+                }
                 _next++;
                 _partialMs += watch.Elapsed.TotalMilliseconds;
                 return false;
             }
             int loop = _next - SfxCount;
-            _partialLoops[loop] = MakeClip("ambience-" + loop, SoundSynth.AmbienceLoop(loop));
-            _next++;
-            if (loop < AmbienceLoopCount - 1)
+            if (loop < AmbienceLoopCount)
             {
+                _partialLoops[loop] = MakeClip("ambience-" + loop, SoundSynth.AmbienceLoop(loop));
+                _next++;
                 _partialMs += watch.Elapsed.TotalMilliseconds;
                 return false;
             }
+            // v0.31.0: the last step, the era pad.
+            var pad = MakeClip("era-pad", SoundSynth.EraPad(), SoundSynth.EraPadRate);
             AmbienceLoops = _partialLoops;
             Ambience = _partialLoops[0];
             _clips = _partial;
             _dockLadder = _partialLadder;
+            _ladderBells = _partialBells;
+            EraPad = pad;
             _partial = null;
             _partialLadder = null;
+            _partialBells = null;
             _partialLoops = null;
             _next = 0;
             BuildMs = (float)(_partialMs + watch.Elapsed.TotalMilliseconds);
@@ -219,6 +239,13 @@ namespace LongOrbit.Client
             return _dockLadder[Mathf.Clamp(step, 0, _dockLadder.Length - 1)];
         }
 
+        /// <summary>The ladder bells (v0.31.0) for a docking-chime step: the two notes one and three steps above it; Sfx.Ladder's clip before the build.</summary>
+        public static AudioClip LadderStep(int step)
+        {
+            if (_ladderBells == null) return Get(Sfx.Ladder);
+            return _ladderBells[Mathf.Clamp(step, 0, _ladderBells.Length - 1)];
+        }
+
         /// <summary>
         /// Every Sfx whose clip is missing or empty after the build (none when all is well), as a
         /// comma-separated list, plus "ambience" if any loop is missing. For the scripted run.
@@ -233,12 +260,15 @@ namespace LongOrbit.Client
             }
             if (AmbienceLoops.Length != AmbienceLoopCount) missing.Add("ambience");
             else foreach (var loop in AmbienceLoops) if (loop == null || loop.samples <= 0) { missing.Add("ambience"); break; }
+            if (EraPad == null || EraPad.samples <= 0) missing.Add("era pad");
             return string.Join(", ", missing);
         }
 
-        private static AudioClip MakeClip(string name, float[] samples)
+        private static AudioClip MakeClip(string name, float[] samples) { return MakeClip(name, samples, SoundSynth.Rate); }
+
+        private static AudioClip MakeClip(string name, float[] samples, int rate)
         {
-            var clip = AudioClip.Create(name, samples.Length, 1, SoundSynth.Rate, false);
+            var clip = AudioClip.Create(name, samples.Length, 1, rate, false);
             clip.SetData(samples, 0);
             return clip;
         }
@@ -296,9 +326,8 @@ namespace LongOrbit.Client
                 case Sfx.Research: return Research();
                 case Sfx.Jump: return Jump();
                 case Sfx.TierUp: return TierUp();
-                // v0.31.0: the ladder breakpoint and the era swell start from the breakpoint and tier-up recipes.
-                case Sfx.Ladder: return Breakpoint();
-                case Sfx.Era: return TierUp();
+                case Sfx.Ladder: return Ladder(0);
+                case Sfx.Era: return Era();
                 default: return Launch();
             }
         }
@@ -673,6 +702,138 @@ namespace LongOrbit.Client
             Note(buf, 0.080, 1046.50, 0.80, 0.003, 0.060, 0.40, 0.20);
             Note(buf, 0.160, 1318.51, 1.00, 0.003, 0.120, 0.40, 0.20);
             return Finish(buf);
+        }
+
+        // ------------------------------------------------------------------ v0.31.0 sounds
+
+        /// <summary>Semitones above E5 of the ladder bells: the docking chime's major pentatonic carried three steps further.</summary>
+        private static readonly int[] BellLadder = { 0, 2, 4, 7, 9, 12, 14, 16, 19, 21 };
+
+        /// <summary>
+        /// A ladder breakpoint (v0.31.0: Lv 15, 20 or 25, or a hauler's Lv 12): two sine bells, one
+        /// and three steps of the docking chime's pentatonic above <paramref name="dockStep"/> (the
+        /// step the last docking rang), 90 ms apart, the second ringing out; 0.35 s. It answers the
+        /// docking music from where it stands, a step up, so it reads as part of the same climb.
+        /// </summary>
+        public static float[] Ladder(int dockStep)
+        {
+            int k = Math.Max(0, Math.Min(SoundBank.DockSteps - 1, dockStep));
+            double low = 659.25 * Math.Pow(2.0, BellLadder[k + 1] / 12.0);
+            double high = 659.25 * Math.Pow(2.0, BellLadder[k + 3] / 12.0);
+            var buf = Buffer(0.35);
+            Note(buf, 0.000, low, 0.80, 0.003, 0.070, 0.15, 0.0);
+            Bell(buf, 0.000, low, 0.30, 0.08);
+            Note(buf, 0.090, high, 1.00, 0.003, 0.090, 0.15, 0.0);
+            Bell(buf, 0.090, high, 0.35, 0.10);
+            return Finish(buf);
+        }
+
+        /// <summary>Root and fifth of the era swell and pad: A3 and E4.</summary>
+        private const double EraRoot = 220.0, EraFifth = 330.0;
+
+        /// <summary>
+        /// The era swell (v0.31.0), under the pull-back: A3 and E4 (root and fifth), each a band-limited
+        /// saw with a sine under it, through a low-pass that opens from 350 Hz to 3.2 kHz as the swell
+        /// rises over 1.6 s, then eases out by 2.4 s. Warm and wide, never a stinger.
+        /// </summary>
+        public static float[] Era()
+        {
+            const double length = 2.4, rise = 1.6;
+            var buf = Buffer(length);
+            double pr = 0, pf = 0, low1 = 0, low2 = 0;
+            for (int i = 0; i < buf.Length; i++)
+            {
+                double t = (double)i / Rate;
+                pr += EraRoot / Rate; pr -= Math.Floor(pr);
+                pf += EraFifth / Rate; pf -= Math.Floor(pf);
+                double saw = BlepSaw(pr, EraRoot / Rate) + 0.8 * BlepSaw(pf, EraFifth / Rate);
+                double sine = Math.Sin(TwoPi * pr) + 0.7 * Math.Sin(TwoPi * pf);
+                double u = Math.Min(1.0, t / rise);
+                double cutoff = 350.0 * Math.Pow(3200.0 / 350.0, u * u * (3.0 - 2.0 * u));
+                double a = 1.0 - Math.Exp(-TwoPi * cutoff / Rate);
+                low1 += a * (0.6 * saw - low1);   // two poles: a gentle 12 dB slope
+                low2 += a * (low1 - low2);
+                double env;
+                if (t < rise) { double s = Math.Sin(t / rise * Math.PI * 0.5); env = s * s; }
+                else { double k = (length - t) / (length - rise); env = k * k; }
+                buf[i] = (float)((low2 + 0.45 * sine) * env);
+            }
+            return Finish(buf);
+        }
+
+        /// <summary>Length of the era pad loop.</summary>
+        public const int EraPadSeconds = 24;
+
+        /// <summary>
+        /// Sample rate of the era pad: half the one-shots' rate. It holds nothing above 2 kHz, so this
+        /// halves its memory and its synthesis time and loses nothing.
+        /// </summary>
+        public const int EraPadRate = Rate / 2;
+
+        /// <summary>
+        /// The era pad loop (v0.31.0), seamless over <see cref="EraPadSeconds"/>: two saws on A3 and E4
+        /// (each two voices a quarter of a hertz apart, a slow beat), through a low-pass swept from
+        /// 600 to 1,400 Hz and back twice a loop (about 0.083 Hz: 0.07 Hz is 1.68 sweeps in 24 s,
+        /// which would click at the seam, so the nearest whole number is kept). Every partial and the
+        /// sweep complete whole cycles in the loop, the saws are summed from their harmonics (none
+        /// above 2 kHz, so nothing aliases), and the low-pass is the sweep's gain on each harmonic (a
+        /// two-pole magnitude, evaluated every 256 samples and blended between, with no running
+        /// filter state), so the last sample flows into the first. At <see cref="EraPadRate"/>,
+        /// normalised like the one-shots; the director sets its level.
+        /// </summary>
+        public static float[] EraPad()
+        {
+            const int rate = EraPadRate, block = 256, sweeps = 2;
+            const double maxPartial = 2000.0;
+            int n = EraPadSeconds * rate;
+            var buf = new float[n];
+            var sine = new float[n];
+            for (int i = 0; i < n; i++) sine[i] = (float)Math.Sin(TwoPi * i / n);
+            // Cycles per loop of each voice: 220 and 330 Hz, each with a twin 0.25 Hz higher (6 cycles more).
+            int[] voices = { (int)(EraRoot * EraPadSeconds), (int)(EraRoot * EraPadSeconds) + 6, (int)(EraFifth * EraPadSeconds), (int)(EraFifth * EraPadSeconds) + 6 };
+            double[] level = { 0.5, 0.5, 0.38, 0.38 };
+            int blocks = (n + block - 1) / block;
+            var gains = new float[blocks + 1];
+            for (int v = 0; v < voices.Length; v++)
+            {
+                double f0 = voices[v] / (double)EraPadSeconds;
+                for (int h = 1; f0 * h <= maxPartial; h++)
+                {
+                    double fh = f0 * h;
+                    // The sweep's gain on this harmonic at each block edge (block count wraps to 0).
+                    for (int b = 0; b <= blocks; b++)
+                    {
+                        double at = (double)(b * block % n) / n;
+                        double cutoff = 1000.0 + 400.0 * Math.Sin(TwoPi * sweeps * at);
+                        double x = fh / cutoff;
+                        gains[b] = (float)(level[v] / h / (1.0 + x * x * x * x));
+                    }
+                    long step = (long)voices[v] * h % n;
+                    long ph = (v * 7919L * h) % n;   // a fixed phase per voice and harmonic, so the voices never start together
+                    for (int b = 0; b < blocks; b++)
+                    {
+                        int from = b * block, to = Math.Min(n, from + block);
+                        float g = gains[b], dg = (gains[b + 1] - g) / block;
+                        for (int i = from; i < to; i++)
+                        {
+                            buf[i] += g * sine[ph];
+                            g += dg;
+                            ph += step; if (ph >= n) ph -= n;
+                        }
+                    }
+                }
+            }
+            Normalise(buf);
+            return buf;
+        }
+
+        /// <summary>A band-limited sawtooth (-1..1) at phase <paramref name="p"/> (0..1) with phase step <paramref name="dt"/> (polyBLEP).</summary>
+        private static double BlepSaw(double p, double dt)
+        {
+            double v = 2.0 * p - 1.0;
+            if (p < dt) { double x = p / dt; v -= x + x - x * x - 1.0; }
+            else if (p > 1.0 - dt) { double x = (p - 1.0) / dt; v -= x * x + x + x + 1.0; }
+            return v;
         }
 
         // ------------------------------------------------------------------ ambience

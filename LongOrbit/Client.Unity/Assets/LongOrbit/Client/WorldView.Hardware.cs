@@ -164,6 +164,7 @@ namespace LongOrbit.Client
         private readonly Dictionary<BodyType, Material> _apronMats = new Dictionary<BodyType, Material>();
         private int _hullProfile = -1;   // 1 hull path values on the materials, 0 fallback values, -1 not yet set
         private int _stationTierOverride;   // scripted art shots only: show this station tier (0 = the real one)
+        private int _facilityTierOverride;  // scripted art shots only (v0.31.0): show every built facility at this tier (0 = its own)
         private Color _stationPaintA, _stationPaintB;
         private Color _hullSkyShown = Color.clear;
 
@@ -602,11 +603,13 @@ namespace LongOrbit.Client
         private void AddSiteModel(BodyView bv, SiteView site, Game game, Facility f)
         {
             bool building = f.Level == 0;
-            var mesh = MeshFactory.Facility(f.Type, building ? 1 : MeshFactory.FacilityTier(f.Level), SiteFar(bv));
+            int tier = building ? 1 : FacilityTierShown(f.Level);
+            var mesh = MeshFactory.Facility(f.Type, tier, SiteFar(bv));
             // A building going up draws with LongOrbit/ToonCut (the reveal); the rest never clip.
             var model = NewObject("Model", site.Root, mesh, building && _siteCutMat != null ? _siteCutMat : SiteMat(bv));
             model.transform.localPosition = new Vector3(0f, DeckTop, 0f);
-            model.transform.localScale = Vector3.one * 0.82f;
+            // v0.31.0: tiers 4-6 stand a little larger (1.05, 1.10, 1.15 of the tier 3 model).
+            model.transform.localScale = Vector3.one * (0.82f * MeshFactory.FacilityTierScale(tier));
             var renderer = model.GetComponent<MeshRenderer>();
             var part = new HullPart { Renderer = renderer };
             if (building)
@@ -890,12 +893,71 @@ namespace LongOrbit.Client
             return false;
         }
 
-        /// <summary>Scripted art shots only: show the station at this tier (1-3), or 0 for its real tier.</summary>
+        /// <summary>Scripted art shots only: show the station at this tier (1-5), or 0 for its real tier.</summary>
         public void ShowStationTier(int tier)
         {
-            _stationTierOverride = Mathf.Clamp(tier, 0, 3);
+            _stationTierOverride = Mathf.Clamp(tier, 0, MeshFactory.StationTierMax);
             if (_stationFilter == null) return;
             _stationTier = 0;   // the next UpdateStationLook puts the right mesh on
+        }
+
+        /// <summary>
+        /// Scripted art shots only (v0.31.0): show every built facility at this tier (1-6), or 0 for
+        /// its own. The site signature carries it, so the sites are re-seated at once.
+        /// </summary>
+        public void ShowFacilityTier(int tier)
+        {
+            _facilityTierOverride = Mathf.Clamp(tier, 0, MeshFactory.FacilityTierMax);
+            foreach (var bv in _bodies) bv.SiteSignature = null;
+        }
+
+        /// <summary>
+        /// For the scripted checks (v0.31.0, facility tiers 4-6): true when no two built models on a
+        /// surface world stand over each other. Each model's footprint is the circle round its mesh's
+        /// x-z bounds at its drawn scale, in radians of the unit globe; two sites are clear when the
+        /// angle between them is more than the two radii. <paramref name="detail"/> names the closest
+        /// pair and the largest footprint.
+        /// </summary>
+        public bool SiteFootprintsClear(int bodyId, out string detail)
+        {
+            detail = "world not drawn";
+            var bv = FindView(bodyId);
+            if (bv == null || bv.Orbital) return false;
+            var dirs = new List<Vector3>();
+            var radii = new List<float>();
+            var slots = new List<int>();
+            foreach (var site in bv.Sites)
+            {
+                if (site.Model == null) continue;
+                var filter = site.Model.GetComponent<MeshFilter>();
+                if (filter == null || filter.sharedMesh == null) continue;
+                Bounds b = filter.sharedMesh.bounds;
+                float half = Mathf.Sqrt(Mathf.Max(Mathf.Abs(b.min.x), Mathf.Abs(b.max.x)) * Mathf.Max(Mathf.Abs(b.min.x), Mathf.Abs(b.max.x))
+                                      + Mathf.Max(Mathf.Abs(b.min.z), Mathf.Abs(b.max.z)) * Mathf.Max(Mathf.Abs(b.min.z), Mathf.Abs(b.max.z)));
+                radii.Add(half * site.Model.transform.localScale.x * site.Root.localScale.x);
+                dirs.Add(site.LocalDir.normalized);
+                slots.Add(site.Slot);
+            }
+            if (dirs.Count < 2) { detail = dirs.Count + " built models"; return dirs.Count > 0; }
+            float worstGap = float.MaxValue, largest = 0f;
+            string pair = "";
+            foreach (float r in radii) largest = Mathf.Max(largest, r);
+            for (int i = 0; i < dirs.Count; i++)
+                for (int j = i + 1; j < dirs.Count; j++)
+                {
+                    float angle = Mathf.Acos(Mathf.Clamp(Vector3.Dot(dirs[i], dirs[j]), -1f, 1f));
+                    float gap = angle - radii[i] - radii[j];
+                    if (gap < worstGap) { worstGap = gap; pair = "sites " + (slots[i] + 1) + " and " + (slots[j] + 1); }
+                }
+            detail = dirs.Count + " models, closest " + pair + " with " + worstGap.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture)
+                     + " rad to spare, largest footprint " + largest.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture) + " rad";
+            return worstGap > 0f;
+        }
+
+        /// <summary>The visual tier a built facility at <paramref name="level"/> is drawn at: its level's, unless an art shot asked for another.</summary>
+        private int FacilityTierShown(int level)
+        {
+            return _facilityTierOverride > 0 ? _facilityTierOverride : MeshFactory.FacilityTier(level);
         }
 
         /// <summary>The headlights at the front of a rover (camera-facing sprites, turned in PlaceRover).</summary>

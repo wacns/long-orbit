@@ -76,7 +76,12 @@ namespace LongOrbit.Client
 
             if (app.ViewSystem == 0)
             {
-                MeshFactory.Station(MeshFactory.StationTier(game.StationLevel()));
+                // v0.31.0: the tier the era shown draws, and the next one while the station
+                // upgrades into it (an era level, or the next level look), so the pull-back never
+                // bakes a mesh in the middle of the ceremony.
+                MeshFactory.Station(StationTierFor(game, ShownEra(game), game.StationLevel()));
+                int next = NextStationTier(game);
+                if (next > 0) MeshFactory.Station(next);
                 MeshFactory.StationScaffold();
             }
             yield return (float)++done / total;
@@ -97,7 +102,12 @@ namespace LongOrbit.Client
             {
                 if (WorldGenerator.SystemOf(colony.BodyId) != app.ViewSystem) continue;
                 foreach (var f in colony.Facilities)
+                {
                     MeshFactory.Facility(f.Type, f.Level == 0 ? 1 : MeshFactory.FacilityTier(f.Level), true);
+                    // v0.31.0: the next look of a facility upgrading into one (Lv 15, 20 or 25 among them).
+                    int next = NextFacilityTier(f);
+                    if (next > 0) MeshFactory.Facility(f.Type, next, true);
+                }
                 MeshFactory.Rover(true);
             }
             yield return 1f;
@@ -105,6 +115,83 @@ namespace LongOrbit.Client
 
         /// <summary>True while the warm-up objects exist.</summary>
         public bool WarmingUp { get { return _warmRoot != null; } }
+
+        // ------------------------------------------------------------------ next looks (v0.31.0)
+
+        /// <summary>The station tier drawn for an era and level: 5 in era 4, 4 in era 3, else the level's (WorldView.StationTierShown).</summary>
+        private static int StationTierFor(Game game, int era, int level)
+        {
+            return era >= 4 ? 5 : era >= 3 ? 4 : MeshFactory.StationTier(level);
+        }
+
+        /// <summary>
+        /// The station tier the upgrade under way will bring (the era of its target level, one of
+        /// GameConfig.StationEraLevels, or the target level's own look), when it differs from the
+        /// one drawn now; else 0.
+        /// </summary>
+        private static int NextStationTier(Game game)
+        {
+            if (!game.StationUpgrading()) return 0;
+            int target = game.StationLevel() + 1;
+            int era = Mathf.Max(ShownEra(game), Game.StationEra(game.Config, target));
+            int now = StationTierFor(game, ShownEra(game), game.StationLevel());
+            int next = StationTierFor(game, era, target);
+            return next != now ? next : 0;
+        }
+
+        /// <summary>
+        /// The facility tier the levels under way (the one being built and any queued behind it)
+        /// will reach, when it differs from the current look (Lv 4, 7, 15, 20 and 25); else 0. Read
+        /// from the tier rule itself, not from the rules' breakpoints.
+        /// </summary>
+        private static int NextFacilityTier(Facility f)
+        {
+            if (f.Level <= 0 || f.UpgradeEndMs <= 0) return 0;
+            int now = MeshFactory.FacilityTier(f.Level);
+            int top = f.Level + 1 + Mathf.Clamp(f.QueuedLevels, 0, 64);
+            for (int level = f.Level + 1; level <= top; level++)
+            {
+                int tier = MeshFactory.FacilityTier(level);
+                if (tier != now) return tier;
+            }
+            return 0;
+        }
+
+        private float _nextLooksAt;
+        private int _nextLooksCursor;
+
+        /// <summary>
+        /// While the game runs: bakes, at most one mesh a frame and a pass a second, the next look of
+        /// the station (an upgrade into an era level) and of every facility in view upgrading into a
+        /// new tier, near and far detail, so the swap at the end of the job (or of the pull-back)
+        /// finds it cached. MeshFactory caches every mesh, so a look already made costs a lookup.
+        /// </summary>
+        private void WarmNextLooks(Game game)
+        {
+            if (_app == null || !_app.Ready || WarmingUp) return;
+            float now = Time.unscaledTime;
+            if (now < _nextLooksAt) return;
+            int index = 0;
+            if (_builtSystem == 0)
+            {
+                int station = NextStationTier(game);
+                if (station > 0 && index++ == _nextLooksCursor) { MeshFactory.Station(station); _nextLooksCursor++; return; }
+            }
+            foreach (var colony in game.State.Colonies)
+            {
+                if (WorldGenerator.SystemOf(colony.BodyId) != _builtSystem) continue;
+                foreach (var f in colony.Facilities)
+                {
+                    int next = NextFacilityTier(f);
+                    if (next <= 0) continue;
+                    if (index++ == _nextLooksCursor) { MeshFactory.Facility(f.Type, next, true); _nextLooksCursor++; return; }
+                    if (index++ == _nextLooksCursor) { MeshFactory.Facility(f.Type, next, false); _nextLooksCursor++; return; }
+                }
+            }
+            // Every next look is made: look again in a second.
+            _nextLooksCursor = 0;
+            _nextLooksAt = now + 1f;
+        }
 
         /// <summary>
         /// Creates the warm-up objects in front of the camera. They are made by the same helpers as
