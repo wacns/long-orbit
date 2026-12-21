@@ -258,6 +258,13 @@ namespace LongOrbit.Client
         /// <summary>Length of the third ambience loop (the high air). 7, 11 and 13 are co-prime: the layers line up every 1,001 s.</summary>
         public const int AmbienceHighSeconds = 13;
 
+        /// <summary>
+        /// The common level of the ambience layers. Each plays at a third of the old single loop's
+        /// gain, so they are made louder than a one-shot's 0.5 peak (their peaks are 0.65 to 0.88):
+        /// together they sit within 2 dB of the old loop's loudness.
+        /// </summary>
+        public const double AmbienceScale = 1.5;
+
         /// <summary>The length of ambience loop <paramref name="loop"/> (0 to 2) in seconds.</summary>
         public static int AmbienceLoopSeconds(int loop)
         {
@@ -616,8 +623,8 @@ namespace LongOrbit.Client
         /// only repeats after 1,001 s. Loop 0 is the low pad (A1, A2 twice, E3), loop 1 the middle
         /// (A3 twice, E4), loop 2 the high air (B4, E5, A5, quieter). Every partial and swell
         /// completes whole cycles in its loop, so the last sample flows into the first. No fade or
-        /// normalising is applied: the amplitudes sum to at most 1 and are scaled to <see cref="Peak"/>,
-        /// which keeps the three layers in balance.
+        /// normalising is applied: every loop is scaled by the same <see cref="AmbienceScale"/>, which
+        /// keeps the three layers in balance.
         /// </summary>
         public static float[] AmbienceLoop(int loop)
         {
@@ -656,7 +663,7 @@ namespace LongOrbit.Client
             for (int p = 0; p < freqs.Length; p++)
             {
                 int c = (int)Math.Round(freqs[p] * seconds), s = swells[p];
-                float amp = (float)amps[p] * Peak;
+                float amp = (float)(amps[p] * AmbienceScale);
                 int ph = 0, sw = (int)(swellPhase[p] * n) % n;
                 for (int i = 0; i < n; i++)
                 {

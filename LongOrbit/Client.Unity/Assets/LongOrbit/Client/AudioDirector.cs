@@ -291,11 +291,12 @@ namespace LongOrbit.Client
         {
             int i = (int)sfx;
             if (sfx == Sfx.Dock) { PlayDock(); return; }   // counts its own requests
-            if (i < 0 || i >= Requests.Length) return;
+            if (i < 0 || i >= Requests.Length || i >= Gain.Length) return;
             Requests[i]++;   // the requested sound, even when Calm mode plays Reward instead
-            if (_background) return;
-            if (!Settings.Sound || Settings.EffectsVolume <= 0 || i >= Gain.Length) return;
             if (_lastFrame[i] == Time.frameCount) return;
+            _lastFrame[i] = Time.frameCount;
+            // What would be heard is decided whether or not it is (background, sound off), so the
+            // hooks below read the same in an unattended scripted run.
             var played = sfx;
             float gain = Gain[i];
             if (Settings.CalmMode && IsStinger(sfx))
@@ -303,19 +304,17 @@ namespace LongOrbit.Client
                 played = Sfx.Reward;
                 gain = Gain[(int)Sfx.Reward] * CalmStingerScale;
             }
-            var clip = SoundBank.Get(played);
-            if (clip == null) return;
-            _lastFrame[i] = Time.frameCount;
             float now = Time.unscaledTime;
             bool repeat = now - _lastPlayAt[i] < RepeatSeconds;
             _lastPlayAt[i] = now;
+            float pitch = repeat && Varies(sfx) ? VariedPitch() : 1f;
             LastPlayed = played;
-            if (repeat && Varies(sfx)) PlayVaried(clip, gain);
-            else
-            {
-                LastPitch = 1f;
-                _fx.PlayOneShot(clip, gain);
-            }
+            LastPitch = pitch;
+            if (_background || !Settings.Sound || Settings.EffectsVolume <= 0) return;
+            var clip = SoundBank.Get(played);
+            if (clip == null) return;
+            if (pitch != 1f) PlayVaried(clip, gain, pitch);
+            else _fx.PlayOneShot(clip, gain);
         }
 
         /// <summary>The celebratory stingers Calm mode softens to Reward at half volume.</summary>
@@ -335,14 +334,19 @@ namespace LongOrbit.Client
         /// A one-shot at a pitch of 1 +/- <see cref="PitchSpread"/>, on the next voice of a small pool:
         /// a source's pitch bends every sound still ringing on it, so the main source stays at 1.
         /// </summary>
-        private void PlayVaried(AudioClip clip, float gain)
+        private void PlayVaried(AudioClip clip, float gain, float pitch)
         {
             var voice = _vary[_varyNext];
             _varyNext = (_varyNext + 1) % _vary.Length;
-            float pitch = 1f + ((float)_random.NextDouble() * 2f - 1f) * PitchSpread;
             voice.pitch = pitch;
-            LastPitch = pitch;
             voice.PlayOneShot(clip, gain);
+        }
+
+        /// <summary>A pitch in 1 +/- <see cref="PitchSpread"/>, never exactly 1 (so it always takes the varied voice).</summary>
+        private float VariedPitch()
+        {
+            float pitch = 1f + ((float)_random.NextDouble() * 2f - 1f) * PitchSpread;
+            return pitch == 1f ? 1f + PitchSpread * 0.5f : pitch;
         }
 
         private void PlayDock()
@@ -360,17 +364,15 @@ namespace LongOrbit.Client
             _dockStep = Settings.CalmMode ? 0 : climb ? (_dockStep + 1) % SoundBank.DockSteps : 0;
             _lastDockAt = now;
             _lastPlayAt[i] = now;
+            // Calm mode keeps the chime at its base pitch, so it gets no variation either.
+            float pitch = repeat && !Settings.CalmMode ? VariedPitch() : 1f;
+            LastPlayed = Sfx.Dock;
+            LastPitch = pitch;
             if (_background || !Settings.Sound || Settings.EffectsVolume <= 0) return;
             var clip = SoundBank.DockStep(_dockStep);
             if (clip == null) return;
-            LastPlayed = Sfx.Dock;
-            // Calm mode keeps the chime at its base pitch, so it gets no variation either.
-            if (repeat && !Settings.CalmMode) PlayVaried(clip, Gain[i]);
-            else
-            {
-                LastPitch = 1f;
-                _fx.PlayOneShot(clip, Gain[i]);
-            }
+            if (pitch != 1f) PlayVaried(clip, Gain[i], pitch);
+            else _fx.PlayOneShot(clip, Gain[i]);
         }
 
         private void Apply()
