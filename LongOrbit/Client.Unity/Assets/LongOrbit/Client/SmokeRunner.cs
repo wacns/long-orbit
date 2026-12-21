@@ -772,6 +772,8 @@ namespace LongOrbit.Client
                 var reward = Milestones.Find(milestone);
                 string claimButton = "milestone-claim-" + milestone;
                 // v0.31.0 (changed on purpose): the claim pays the reward fixed at the unlock (Game.MilestoneRewardCredits).
+                // A command that changes nothing fixes it first (review), so the value read is the one the claim pays.
+                G.SetSellReserve(Res.Ore, G.SellReserve(Res.Ore), _app.NowMs);
                 long rewardCredits = G.MilestoneRewardCredits(milestone);
                 long credits0 = G.State.Credits, data0 = G.State.ResearchData;
                 Check(hud.Has(claimButton), "the reached milestone has a Claim button (" + claimButton + ")");

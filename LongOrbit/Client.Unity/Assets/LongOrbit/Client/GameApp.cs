@@ -821,7 +821,7 @@ namespace LongOrbit.Client
                 foreach (int id in report.Milestones) bannerLines.Add(Strings.F("job.milestone_reached", Strings.MilestoneName(id)));
                 bannerLines.AddRange(report.Breakpoints);
                 foreach (string line in report.Completed)
-                    if (!bannerLines.Contains(line)) Hud.Toast(line);
+                    if (!bannerLines.Contains(line)) Hud.Toast(Hud.WithExpansionGain(line));
                 // v0.31.0 review: quick ladder levels (2 s apart) are one toast for the report, none when
                 // every one of them landed on the sheet that is open (its bar clicks in instead).
                 if (report.QuickLevels > 0 && !Hud.QuickLevelsAllOnOpenSheet(report.QuickLevelSites))

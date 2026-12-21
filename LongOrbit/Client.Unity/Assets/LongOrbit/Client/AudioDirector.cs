@@ -244,15 +244,17 @@ namespace LongOrbit.Client
         public static int Era { get; private set; } = 1;
 
         /// <summary>
-        /// The level the era pad is fading toward (v0.31.0): <c>AmbienceLevel x EraPadMax x</c> the
-        /// era's share (0, 0.30, 0.45, 0.60); 0 in Calm mode, with sound off or with no director.
+        /// The level the era pad is fading toward (v0.31.0): <c>min(AmbienceLevel, MusicLevel) x
+        /// EraPadMax x</c> the era's share (0, 0.30, 0.45, 0.60); 0 in Calm mode, with sound off or with
+        /// no director. The pad is a tonal chord, so the Music slider silences it as well as the
+        /// Ambience one (v0.31.0 review), and neither slider alone raises it.
         /// </summary>
         public static float EraPadTarget
         {
             get
             {
                 if (I == null || !Settings.Sound || Settings.CalmMode) return 0f;
-                return Settings.AmbienceLevel * EraPadMax * EraPadShares[Mathf.Clamp(Era, 1, EraPadShares.Length) - 1];
+                return Mathf.Min(Settings.AmbienceLevel, Settings.MusicLevel) * EraPadMax * EraPadShares[Mathf.Clamp(Era, 1, EraPadShares.Length) - 1];
             }
         }
 

@@ -15,8 +15,8 @@ namespace LongOrbit.Client
     /// was drawn. Three rows: "Lv 17/25" beside "next at Lv 20: Mantle Drill" (or "Top of the
     /// ladder"), with Status markers also "3/5 tiers"; then one pip per level up to the ceiling
     /// (ladder-pip), in segments ending at each breakpoint (ladder-seg; a breakpoint pip has a gold
-    /// edge, --bp), built (--done), paid for and waiting (--queued) or still to buy; then "Next tier:
-    /// +46% output, x2 ore cargo, x2 power draw" with v0.29.1's "for 380" (what every level to the
+    /// edge, --bp), built (--done), paid for and waiting (--queued) or still to buy; then "To Lv 15:
+    /// +46% ore, x2 ore cargo, x2 power draw" (Strings.LadderSegment) with v0.29.1's "for 380" (what every level to the
     /// breakpoint costs, kept current in place). Colour is never the only signal: the text rows give
     /// the level and the next breakpoint. The bar is decoration, with no tap target. The Upgrades
     /// view's rows show the same pips and the same next-breakpoint line.
@@ -33,12 +33,15 @@ namespace LongOrbit.Client
     /// II: +12% income" (the measured change in empire income, or the effect under 1%), joined into
     /// one banner when several land together ("Core Tap and 2 more breakpoints"). It brings
     /// Sfx.Ladder, a firm vibration and the income roll as it shows; a tap opens the facility (or the
-    /// Fleet tab). A name seen before is one toast line for the batch, with the sound at once. Calm
-    /// mode: toasts only (the sound plays as the softer reward). The welcome-back summary lists the
-    /// ones reached while away, and they count as seen once it closes.
+    /// Fleet tab). A name seen before is one toast line for the batch (one facility's is its warm job
+    /// line), with the sound at once. Calm mode: toasts only, with no stinger (the level's own chime).
+    /// When the breakpoints left income lower (a world short of power) the banner's line says so in
+    /// amber and a tap opens that world's Generator. The welcome-back summary lists the ones reached
+    /// while away, and they count as seen once it closes.
     ///
-    /// Climb all ("climb-all", at the top of the Colonies tab's Upgrades view and on the Fleet tab):
-    /// one button that buys every next tier the empire can afford, cheapest first (Game.ClimbAll).
+    /// Climb all ("climb-all", at the top of the Colonies tab's Upgrades view and on the Fleet tab,
+    /// once a producer is paid to Lv 10): one button that buys every next tier the empire can
+    /// afford, cheapest first, and a Generator tier where those would leave a world short (Game.ClimbAll).
     /// </summary>
     public sealed partial class Hud
     {
@@ -561,6 +564,25 @@ namespace LongOrbit.Client
             }
             // The press's reward sound is the sound: the ladder banner brings none of its own.
             if (titan.Count > 0) LadderAnnounce(titan, false);
+        }
+
+        // ------------------------------------------------------------------ Expansions
+
+        /// <summary>
+        /// The toast of an Expansion that just finished, with the measured change in income (v0.31.0
+        /// review: +4% is a small step, so the toast says what it added, "Expansion 2 complete: every
+        /// sale +4%, income +4.8M/h"): the readout's figure before the settlement against the rules'
+        /// after it. Any other line, or no measurable gain, comes back as it was.
+        /// </summary>
+        public string WithExpansionGain(string line)
+        {
+            if (G == null || G.State.ExpansionsDone <= 0) return line;
+            int percent = G.Config.ExpansionPermille / 10;
+            if (line != Strings.F("job.expansion_done", G.State.ExpansionsDone, percent)) return line;
+            long before = StripIncomePerSecond >= 0 ? StripIncomePerSecond : _incomeShownLastFrame;
+            long after = IncomeView.CreditsPerSecond(G);
+            if (before <= 0 || after <= before) return line;
+            return Strings.F("job.expansion_done_gain", G.State.ExpansionsDone, percent, Format.Compact(checked((after - before) * 3600), Units.Credits));
         }
 
         // ------------------------------------------------------------------ hooks (also read by the scripted smoke run)

@@ -840,6 +840,10 @@ namespace LongOrbit.Client
             var captures = new Color32[GrowthStates.Length][];
             var masks = new bool[GrowthStates.Length][];
             long systemMs = 0;
+            // v0.31.0 review: the shader's own motion (drill cabs turning, vents breathing, _Time.y x
+            // _LO_MotionScale) is not on the game clock, so it is frozen for the captures: only what the
+            // empire has built may differ between them. Put back in the finally block.
+            Shader.SetGlobalFloat(ArtCatalog.MotionScaleId, 0f);
             try
             {
                 // The system time: the one (of 60, every 30 s) at which the minute 60 empire shows the
@@ -893,6 +897,7 @@ namespace LongOrbit.Client
             finally
             {
                 _app.World.HideLabelsForShot = false;
+                Shader.SetGlobalFloat(ArtCatalog.MotionScaleId, Settings.ReducedMotion ? 0f : 1f);
             }
             yield return PutBackGame(original);
 

@@ -415,6 +415,9 @@ namespace LongOrbit.Client
             Check(waiting >= 2 && hud.Shown("collect-all"), "Collect all is at the top of the Command tab with " + waiting + " rewards waiting");
             yield return Shot("33b_collect_all");
             G.Settle(_app.NowMs, true);
+            // A command that changes nothing fixes every waiting milestone's reward first (v0.31.0 review),
+            // so the sum below is what the claims pay, not the display estimate.
+            G.SetSellReserve(Res.Ore, G.SellReserve(Res.Ore), _app.NowMs);
             long credits0 = G.State.Credits, rewardCredits = 0;
             // v0.31.0 (changed on purpose): a milestone pays the reward fixed at its unlock (Game.MilestoneRewardCredits),
             // which grows with income once the game is a few hours old, so that is what the sum adds.

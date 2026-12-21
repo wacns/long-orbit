@@ -379,21 +379,27 @@ namespace LongOrbit.Core.Tests.Pacing
             }
             foreach (var r in x.AllCasual) Assert.True(r.DayStats[Days - 1].MegaComplete >= 3, Why(r) + ", projects complete: " + r.DayStats[Days - 1].MegaComplete);
             foreach (var r in x.AllDaily) Assert.True(r.DayStats[Days - 1].MegaComplete >= 1, Why(r) + ", projects complete: " + r.DayStats[Days - 1].MegaComplete);
-            // The bank band is its own (skipped) test: TheBankStaysUnderTwelveHoursOfProductionPlusTheNextSink.
+            // The bank band (BankBand) holds for every engaged run (highest bank / (12 h production + next
+            // sink) from day 10: 0.42-0.78), so it is asserted for them here (v0.31.0 review: without it no
+            // bank ceiling was asserted for any profile). Casual and daily runs miss it: their part is the
+            // skipped TheBankStaysUnderTwelveHoursOfProductionPlusTheNextSink.
+            foreach (var r in x.AllEngaged) BankBand(r);
         }
 
         /// <summary>
-        /// The v0.31.0 bank band (design 5.2, BankBand) on every run, the part of
+        /// The v0.31.0 bank band (design 5.2, BankBand) on the casual and daily runs, the part of
         /// MegaprojectsAreTheLateGameCreditSink and TheBuildQueueStopsADailyPlayerBankingHundredsOfMillions
-        /// that the shipped rules do not meet. Asserted as designed and skipped (see the Fact).
+        /// that the shipped rules do not meet (the engaged runs meet it and are asserted in
+        /// Megaprojects). Asserted as designed and skipped (see the Fact).
         /// </summary>
         public static void Bank(Runs x)
         {
             if (!Climb(x)) return;
-            foreach (var r in x.All) BankBand(r);
+            foreach (var r in x.AllCasual) BankBand(r);
+            foreach (var r in x.AllDaily) BankBand(r);
         }
 
-        [Fact(Skip = "v0.31.0: the bank band as designed (from day 10, credits at most 12 h of production plus the cheapest next sink) was never measured by the probe (its bank / 12 h was 0.6-5.8 for daily players with the sink term left out), and the shipped rules miss it on casual and daily runs: highest bank / (12 h production + next sink) from day 10 is engaged 0.42-0.78, casual 0.59-2.48, daily 0.80-3.69 (seed 99 Casual 647M on day 15; seed 2026 Daily 747M on day 19 while saving 2.2 h for station 15 at 706M with a 4.5M stage the cheapest sink, then 0.7-2.1B on days 27-29). No lever the design lists moves it (LadderGrowthPermille 1500 gets casual to 1.40 but fails IncomeClimbsAllMonth). The rest of both bands still runs; docs/BALANCE.md, Climb past 10")]
+        [Fact(Skip = "v0.31.0, casual and daily runs (engaged runs pass it, 0.42-0.78, and are asserted in MegaprojectsAreTheLateGameCreditSink): the bank band as designed (from day 10, credits at most 12 h of production plus the cheapest next sink) was never measured by the probe. Highest bank / (12 h production + next sink) from day 10: casual 0.59-2.48, daily 0.80-3.69. The worst cases: casual seed 7 day 21 (2.4B, 2.48) and daily seed 99 day 25 (4.2B, 3.69) and casual seed 12345 day 23 (794M, 1.02) fall in a no-sink window (the last megaproject running with every stage paid, station 15, Expansions not yet open, so NextSinkPrice is 0, against the design's premise that one always exists); counting the first Expansion (2.0B) there gives 0.89, 2.64 and 0.56. Failing with a sink: casual seed 99 day 15 (647M, 1.32), daily seed 2026 day 19 (747M, 2.44, saving for station 15), daily seed 31337 day 10 (182M, 2.48), daily seed 7 day 27 (1.8B, 1.62). These numbers come from a PacingSim bot that sells the alloy of its next facility levels (review of v0.31.0); with PacingSim.KeepLevelAlloy (LONGORBIT_PACING_LEVEL_ALLOY=1) the worst are casual 1.32 and daily 2.48, and TheLadderLastsTheMonth then fails (seed 99 engaged buys out the ladder on day 26, first Lv 25 on day 19.0); LadderGrowthPermille 1450 and 1500 each fail five other bands. Lead decision, with the dropped v0.29 casual limits (100M and 250M on day 29); docs/BALANCE.md, Climb past 10")]
         public void TheBankStaysUnderTwelveHoursOfProductionPlusTheNextSink() { Bank(Default.Value); }
 
         /// <summary>The megaproject band for the rules before v0.31.0 (absolute bank limits, an escape once everything is built).</summary>
@@ -544,9 +550,10 @@ namespace LongOrbit.Core.Tests.Pacing
             var daily = x.Daily;
             long limit = 100L * 1_000_000 * Units.Credits;
             bool climb = Climb(x);
-            // v0.31.0: the absolute 100M becomes the bank band (BankBand): income reaches 50-150M an hour
-            // by day 29, and the next Expansion is always there to save for.
-            // (Skipped, with its measured numbers: TheBankStaysUnderTwelveHoursOfProductionPlusTheNextSink.)
+            // v0.31.0: the absolute 100M (daily and casual, day 29 and after day 10) becomes the bank band
+            // (BankBand): income reaches 50-150M an hour by day 29. The casual 100M below and the casual
+            // 250M of MegaprojectsV029 go with it. For casual and daily runs the band is skipped, with its
+            // measured numbers: TheBankStaysUnderTwelveHoursOfProductionPlusTheNextSink (a lead decision).
             if (!climb)
             {
                 Assert.True(daily.DayStats[Days - 1].Credits <= limit || daily.EverythingBuilt(), Why(daily) + ", banked on day 29: " + PacingResult.Short(daily.DayStats[Days - 1].Credits));
@@ -558,6 +565,11 @@ namespace LongOrbit.Core.Tests.Pacing
             // (With the v0.31.0 rules the terraforming half is skipped, with its measured numbers:
             // ADailyPlayerQueuesTerraformingStagesToo.)
             Assert.True(daily.MegaQueued >= 3 && (climb || daily.TerraformQueued >= 2), "daily queued " + daily.MegaQueued + " megaproject and " + daily.TerraformQueued + " terraforming stages");
+            // v0.31.0 review: the terraforming half holds on the four other daily seeds (99: 8, 7: 2,
+            // 12345: 6, 31337: 3), so it stays asserted there; only seed 2026 (1) is the skipped part.
+            if (climb)
+                foreach (var r in x.AllDaily)
+                    if (r != daily) Assert.True(r.TerraformQueued >= 2, "seed " + r.Seed + " daily queued " + r.TerraformQueued + " terraforming stages");
             Assert.True(daily.DayStats[Days - 1].MegaStages >= 25, Why(daily) + ", stages by day 30: " + daily.DayStats[Days - 1].MegaStages);
             // ... without rushing: nothing queued before megaprojects open, no terraforming in the
             // first days (TerraformingIsALongProjectForTheSecondWeekOn), and the last project not
@@ -569,7 +581,8 @@ namespace LongOrbit.Core.Tests.Pacing
             var casual = x.Casual;
             if (!climb) Assert.True(casual.DayStats[Days - 1].Credits <= limit || casual.EverythingBuilt(), Why(casual));
             // Engaged players look in every few hours and seldom need it: they play as before
-            // (MegaprojectsAreTheLateGameCreditSink keeps them under 50M after day 10).
+            // (MegaprojectsAreTheLateGameCreditSink keeps them under 50M after day 10 with the v0.29 rules,
+            // and under the bank band with the v0.31.0 rules).
             foreach (var r in EngagedRuns(x)) Assert.True(r.MegaQueued <= 20, "seed " + r.Seed + " queued " + r.MegaQueued + " megaproject stages");
         }
 
@@ -580,7 +593,7 @@ namespace LongOrbit.Core.Tests.Pacing
             Assert.True(x.Daily.TerraformQueued >= 2, "daily queued " + x.Daily.MegaQueued + " megaproject and " + x.Daily.TerraformQueued + " terraforming stages");
         }
 
-        [Fact(Skip = "v0.31.0: the daily player (seed 2026, the one run this check reads) queues 9 megaproject stages but only 1 terraforming stage (band: at least 2); on most visits the bot's queue note is 'terraforming waits for it' (a megaproject stage it cannot yet afford comes first), and its fourth terraforming stage costs 761M on day 19 (x3 from station 10). It still terraforms 5 worlds by day 29, starting stages directly. Measured with the listed levers and the sink price: LadderGrowthPermille 1450 gives 2 and 0, 1500 gives 1 and 2 (and fails TheLadderLastsTheMonth and IncomeClimbsAllMonth), SinkScaleFromStation 0 gives 7 and 1, SinkPricePermille 2000 passes it but fails IncomeClimbsAllMonth (day 29 / day 21 at 1.36 on seed 7); docs/BALANCE.md, Climb past 10")]
+        [Fact(Skip = "v0.31.0: the daily player on seed 2026 (the one run this check reads; the four other daily seeds queue 8, 2, 6 and 3 and are asserted in TheBuildQueueStopsADailyPlayerBankingHundredsOfMillions) queues 9 megaproject stages but only 1 terraforming stage (band: at least 2); on most visits the bot's queue note is 'terraforming waits for it' (a megaproject stage it cannot yet afford comes first), and its fourth terraforming stage costs 761M on day 19 (x3 from station 10). It still terraforms 5 worlds by day 29, starting stages directly. Measured with the listed levers and the sink price: LadderGrowthPermille 1450 gives 2 and 0, 1500 gives 1 and 2 (and fails TheLadderLastsTheMonth and IncomeClimbsAllMonth), SinkScaleFromStation 0 gives 7 and 1, SinkPricePermille 2000 passes it but fails IncomeClimbsAllMonth (day 29 / day 21 at 1.36 on seed 7); docs/BALANCE.md, Climb past 10")]
         public void ADailyPlayerQueuesTerraformingStagesToo() { TerraformQueueUse(Default.Value); }
 
         // ------------------------------------------------------------------ no dead air
@@ -838,19 +851,31 @@ namespace LongOrbit.Core.Tests.Pacing
             {
                 Assert.True(r.DayStats[Days - 1].GeneratorLevelsLeft <= 80, "seed " + r.Seed + " " + r.Profile + ": " + r.DayStats[Days - 1].GeneratorLevelsLeft + " Generator levels left on day 29");
             }
-            // The every-day shortfall part is its own (skipped) test: NoRunEndsADayWithMoreThanTwoColoniesShortOfPower.
+            // v0.31.0 review: past the opening (from day 4, where the climb past 10 has begun) engaged and
+            // casual runs end every day with at most two colonies short of power (measured 0-2), so that
+            // part of the every-day check is asserted here. The opening (days 0-3, the v0.29 rules) and the
+            // daily profile are the skipped NoRunEndsADayWithMoreThanTwoColoniesShortOfPower.
+            foreach (var runs in new[] { x.AllEngaged, x.AllCasual })
+                foreach (var r in runs)
+                    for (int d = 4; d < r.DayStats.Count; d++)
+                        Assert.True(r.DayStats[d].ThrottledColonies <= 2, "seed " + r.Seed + " " + r.Profile + ": " + r.DayStats[d].ThrottledColonies + " colonies short of power at the end of day " + d);
         }
 
-        /// <summary>The second half of the Generators band as designed: no run ends any day with more than two colonies short of power.</summary>
+        /// <summary>
+        /// The second half of the Generators band as designed, the part the shipped rules miss: no run
+        /// ends a day of the opening (days 0-3) with more than two colonies short of power, and no daily
+        /// run any day. (Engaged and casual runs from day 4 pass and are asserted in Generators.)
+        /// </summary>
         public static void PowerShortfalls(Runs x)
         {
             if (!Climb(x)) return;
             foreach (var r in x.All)
                 foreach (var d in r.DayStats)
-                    Assert.True(d.ThrottledColonies <= 2, "seed " + r.Seed + " " + r.Profile + ": " + d.ThrottledColonies + " colonies short of power at the end of day " + d.Day);
+                    if (d.Day < 4 || r.Profile == PlayerProfile.Daily)
+                        Assert.True(d.ThrottledColonies <= 2, "seed " + r.Seed + " " + r.Profile + ": " + d.ThrottledColonies + " colonies short of power at the end of day " + d.Day);
         }
 
-        [Fact(Skip = "v0.31.0: as designed (at most 2 colonies short of power at any day's end; the probe measured 0-1 on day 29 only) it fails in the opening, where levels 1-10 are the v0.29 rules: the most at a day's end on days 0-3 is engaged 0-3, casual 1-4, daily 2-4 (seed 99 Engaged: 3 at the end of day 0), and 3-4 on 12 of 15 runs with the v0.29 rules too; from day 4 on engaged 1-2, casual 0-2, daily 1-3, and 0-1 on the last day. No listed lever moves the opening; docs/BALANCE.md, Climb past 10")]
+        [Fact(Skip = "v0.31.0, the opening (days 0-3) and the daily profile (engaged and casual runs from day 4 pass, 0-2, and are asserted in GeneratorsAreBoughtBecauseTheyAreNeeded): as designed (at most 2 colonies short of power at any day's end; the probe measured 0-1 on day 29 only) it fails in the opening, where levels 1-10 are the v0.29 rules: the most at a day's end on days 0-3 is engaged 0-3, casual 1-4, daily 2-4 (seed 99 Engaged: 3 at the end of day 0), and 3-4 on 12 of 15 runs with the v0.29 rules too; from day 4 on daily 1-3 (seed 7 Daily: 3 on day 15). No listed lever moves the opening; docs/BALANCE.md, Climb past 10")]
         public void NoRunEndsADayWithMoreThanTwoColoniesShortOfPower() { PowerShortfalls(Default.Value); }
 
         /// <summary>

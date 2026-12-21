@@ -132,6 +132,9 @@ namespace LongOrbit.Client
             }
             else
             {
+                // v0.31.0 review: the line says a tap plays the pull-back ("... Tap to see it"), and the
+                // banner stays 6 s (Hud.Banner, once per save), so the moment is not missed.
+                entry.Sub = Strings.F("hud.era.banner", Strings.T("hud.era.text." + era), Strings.T("hud.era.tap"));
                 entry.OnTapped = () =>
                 {
                     EraMark(era);
@@ -191,10 +194,13 @@ namespace LongOrbit.Client
             Text(content, Strings.T("hud.era.text." + era), "body reveal-text");
             var what = Add(content, "inner");
             int level = G.StationLevel();
-            Text(what, Strings.F("hud.station.gain_sale", Multiple(G.StationSalePermille(level))), "sub good");
+            // v0.31.0 review: the era's line already says the sale, so the list says only what is new:
+            // a hauler bay, the wider view and, while the sale still steps up, the level where it next does.
             int bays = G.StationHaulerSlots(level) - G.StationHaulerSlots(level - 1);
             if (bays > 0) Text(what, Strings.F("hud.station.gain_bay", G.MaxHaulers(), G.MaxHaulers() - bays), "sub good");
             Text(what, Strings.T("hud.era.widens"), "sub good");
+            int nextSale = G.NextStationSaleLevel();
+            if (nextSale > 0) Text(what, Strings.F("hud.station.next_sale", nextSale), "sub");
             var row = Add(card, "row");
             Btn(row, "era-see", Strings.T("hud.era.see"), "btn-primary btn-flex", () =>
             {

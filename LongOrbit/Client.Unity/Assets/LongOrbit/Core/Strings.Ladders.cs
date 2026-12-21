@@ -207,7 +207,10 @@ namespace LongOrbit.Core
              .Add("hud.mega.expansion_done", "Every Expansion is built")
              .Add("hud.mega.expansion_locked", "Complete every megaproject to start Expansions")
              // The job line when one finishes ({0} its number, {1} the sale gain in percent).
-             .Add("job.expansion_done", "Expansion {0} complete: every sale +{1}%");
+             .Add("job.expansion_done", "Expansion {0} complete: every sale +{1}%")
+             // The same toast with the measured change in income ({2}, Format.Compact per hour), so a
+             // step of a few percent is seen landing (v0.31.0 review).
+             .Add("job.expansion_done_gain", "Expansion {0} complete: every sale +{1}%, income +{2}/h");
 
             // Climb all: {0} tiers, {1} the price (Hud.Cost: credits and alloy); button_one {0} the price;
             // waiting {0} the price of the cheapest tier while none can be paid.

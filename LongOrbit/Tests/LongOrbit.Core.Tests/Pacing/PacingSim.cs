@@ -1573,6 +1573,7 @@ namespace LongOrbit.Core.Tests.Pacing
             }
             want += MegaAlloyWanted();
             want += TerraformAlloyWanted();
+            if (KeepLevelAlloy && StationSettled) want += LevelAlloyWanted();
             want = Math.Min(want, cap * 9 / 10);
             _alloyWant = want;
             long have = _g.State.Station.Alloy / Units.Alloy;
@@ -1603,6 +1604,34 @@ namespace LongOrbit.Core.Tests.Pacing
         }
 
         private long _alloyWant;
+
+        /// <summary>
+        /// v0.31.0 review: once the station is settled the player also keeps the alloy of its next
+        /// ladder level (the largest next-level alloy over its producers and Generators), so a level
+        /// that costs alloy past 10 (Gas Harvester 1,420+ from Lv 10) is not sold away before it can be
+        /// bought. Off by default: the bands were measured with the bot that sells it, and with it on
+        /// TheLadderLastsTheMonth fails (seed 99 engaged buys out the ladder on day 26, first Lv 25 on
+        /// day 19.0) while LadderGrowthPermille 1450 or 1500 fails five other bands (docs/BALANCE.md;
+        /// a lead decision). LONGORBIT_PACING_LEVEL_ALLOY=1 turns it on for a measurement.
+        /// </summary>
+        internal static bool KeepLevelAlloy = Environment.GetEnvironmentVariable("LONGORBIT_PACING_LEVEL_ALLOY") == "1";
+
+        /// <summary>The largest alloy price of a next level over the finished Extractors, Refineries, Gas Harvesters and Generators below their ceiling.</summary>
+        private long LevelAlloyWanted()
+        {
+            long most = 0;
+            foreach (var c in _g.State.Colonies)
+                foreach (var f in c.Facilities)
+                {
+                    if (f.Level <= 0) continue;
+                    if (f.Type != FacilityType.Extractor && f.Type != FacilityType.Refinery && f.Type != FacilityType.Harvester && f.Type != FacilityType.Generator) continue;
+                    var def = _g.Config.Facilities[f.Type];
+                    int next = Paid(f) + 1;
+                    if (next > def.MaxLevel) continue;
+                    most = Math.Max(most, _g.Config.CostAlloy(def, next));
+                }
+            return most;
+        }
 
         /// <summary>
         /// Before closing the game. While saving alloy, auto-sell is off; but if the haulers would
