@@ -2003,7 +2003,7 @@ namespace LongOrbit.Client
 
         /// <summary>
         /// A colony's full ore or alloy storage, written as its fix (StorageFixFor), for example
-        /// "Haulers carry 0.8 of 1.3 ore/s: buy another hauler".
+        /// "Ore 0.8 of 1.3/s moved: buy a hauler".
         /// </summary>
         private string StorageFix(int colonyId, Res res, long last, long rate)
         {
