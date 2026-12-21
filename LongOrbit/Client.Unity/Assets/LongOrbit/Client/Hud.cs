@@ -1684,7 +1684,13 @@ namespace LongOrbit.Client
             Text(sheet, f.Level > 0 ? Strings.F("hud.slot.title_level", Strings.FacilityName(f.Type), f.Level) : Strings.FacilityName(f.Type), "h2");
             // v0.29.1: the ladder to the next breakpoint, at the top of the card (Hud.Upgrades).
             Ladder ladder;
-            if (FacilityLadder(colonyId, slot, out ladder)) BuildLadder(sheet, ladder, true).name = "facility-ladder";
+            if (FacilityLadder(colonyId, slot, out ladder))
+            {
+                // The title already gives the level, so the ladder shows only the pips and the line.
+                var ladderRow = BuildLadder(sheet, ladder, false);
+                ladderRow.name = "facility-ladder";
+                BuildFacilityLadderCost(ladderRow, colonyId, slot, _buyAmount);
+            }
             Text(sheet, Strings.FacilityBlurb(f.Type), "sub");
 
             if (f.UpgradeEndMs > 0)
@@ -2048,7 +2054,12 @@ namespace LongOrbit.Client
                 }
                 // v0.29.1: the ladder to the hauler's next breakpoint, at the top of the card (Hud.Upgrades).
                 Ladder ladder;
-                if (HaulerLadder(shipId, out ladder)) BuildLadder(card, ladder, true).name = "hauler-ladder-" + haulerNumber;
+                if (HaulerLadder(shipId, out ladder))
+                {
+                    var ladderRow = BuildLadder(card, ladder, false);
+                    ladderRow.name = "hauler-ladder-" + haulerNumber;
+                    BuildHaulerLadderCost(ladderRow, shipId, _buyAmount);
+                }
                 if (route == null) Text(card, Strings.T("hud.fleet.no_route"), "sub warn");
                 else
                 {

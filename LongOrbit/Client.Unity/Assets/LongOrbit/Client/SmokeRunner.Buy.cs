@@ -109,12 +109,24 @@ namespace LongOrbit.Client
             if (Settings.StatusMarkers)
                 Check(hud.ShowsText(Strings.F("hud.buy.selected", Strings.T("hud.buy.x1"))), "the selected amount is marked in words, not by colour alone");
             int bp = G.NextFacilityBreakpoint(f.Type, from);
-            // v0.29.1: the ladder at the top of the card names the next breakpoint (the grey line under the button is gone).
+            // v0.29.1: the ladder at the top of the card names the next breakpoint and what it does (the
+            // grey line under the button is gone); a breakpoint paid for and still being built reads "Building ...".
             string ladder = hud.FacilityLadderText(colonyId, slot);
-            string ladderWanted = bp <= 0 ? Strings.T("hud.ladder.top")
-                : bp - from == 1 ? Strings.F("hud.ladder.to_breakpoint_one", Strings.BreakpointName(f.Type, bp).ToUpperInvariant())
-                : Strings.F("hud.ladder.to_breakpoint", bp - from, Strings.BreakpointName(f.Type, bp).ToUpperInvariant());
-            Check(ladder == ladderWanted && hud.ShowsText(ladder), "the card's ladder names the next breakpoint (\"" + (ladder ?? "none") + "\", wanted \"" + ladderWanted + "\")");
+            int bpBuilt = G.NextFacilityBreakpoint(f.Type, f.Level);
+            string effect = Strings.BreakpointEffect(f.Type);
+            string ladderWanted = bpBuilt > 0 && bpBuilt <= from ? Strings.F("hud.ladder.building", Strings.BreakpointName(f.Type, bpBuilt).ToUpperInvariant())
+                : bp <= 0 ? Strings.T("hud.ladder.top")
+                : bp - from == 1 ? Strings.F("hud.ladder.to_breakpoint_one", Strings.BreakpointName(f.Type, bp).ToUpperInvariant(), effect)
+                : Strings.F("hud.ladder.to_breakpoint", bp - from, Strings.BreakpointName(f.Type, bp).ToUpperInvariant(), effect);
+            Check(ladder == ladderWanted && hud.ShowsText(ladder), "the card's ladder names the next breakpoint and what it does (\"" + (ladder ?? "none") + "\", wanted \"" + ladderWanted + "\")");
+            // With x1 selected the card also says what every level to it costs (when more than the one level x1 buys).
+            if (bp > 0 && !(bpBuilt > 0 && bpBuilt <= from) && bp - from > 1)
+            {
+                var toBp = G.QuoteFacilityUpgrade(colonyId, slot, bp - from);
+                string cost = hud.TextIn("ladder-cost", null);
+                Check(toBp.Levels == bp - from && cost == Strings.F("hud.ladder.cost", hud.CostText(toBp.Credits, toBp.Alloy)),
+                      "the ladder says what the levels to " + Strings.BreakpointName(f.Type, bp) + " cost (\"" + (cost ?? "none") + "\")");
+            }
             int gain = G.FacilityGainPercent(f.Type, f.Level, f.Level + 1);
             if (gain > 0 && f.Level < def.MaxLevel)
                 Check(hud.ShowsText(Strings.F("hud.slot.level_gain", f.Level + 1, gain)), "the next level's row says what it adds (+" + gain + "%)");

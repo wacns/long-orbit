@@ -16,13 +16,18 @@ namespace LongOrbit.Core
             // hud.banner.word.* words. Extractor and Refinery use hud.banner.breakpoint, a Generator
             // breakpoint_power, a Laboratory or Harvester breakpoint_output, a hauler breakpoint_hauler.
             // The second line names the place: the world ({0} = body name) or the hauler number.
-            t.Add("hud.banner.breakpoint_eyebrow", "Breakpoint")
+            // Breakpoints that joined one banner are counted on that line, never in the title
+            // (breakpoint_more{_one}, after the place with breakpoint_where_more when all share it).
+            t.Add("hud.banner.breakpoint_eyebrow", "Breakpoint reached")
              .Add("hud.banner.breakpoint", "{0}: x2 {1}, x2 cargo")
              .Add("hud.banner.breakpoint_power", "{0}: x2 power")
              .Add("hud.banner.breakpoint_output", "{0}: x2 {1}")
              .Add("hud.banner.breakpoint_hauler", "{0}: x2 cargo")
              .Add("hud.banner.breakpoint_where", "On {0}")
              .Add("hud.banner.breakpoint_hauler_where", "Hauler {0}")
+             .Add("hud.banner.breakpoint_more", "{0} more breakpoints")
+             .Add("hud.banner.breakpoint_more_one", "1 more breakpoint")
+             .Add("hud.banner.breakpoint_where_more", "{0}, {1}")
              .Add("hud.banner.word.ore", "ore")
              .Add("hud.banner.word.alloy", "alloy")
              .Add("hud.banner.word.data", "data")
@@ -40,16 +45,23 @@ namespace LongOrbit.Core
              .Add("hud.upgrades.facility", "{0} Lv {1}")
              .Add("hud.upgrades.hauler", "Hauler {0} Lv {1}")
              .Add("hud.upgrades.buy", "Buy")
+             .Add("hud.upgrades.buy_to", "To Lv {0}")
+             .Add("hud.upgrades.order", "Biggest income gain for your credits first")
              .Add("hud.upgrades.none", "Build a facility to see its upgrades here.")
              .Add("hud.upgrades.no_route", "No route");
 
-            // The ladder at the top of a facility or hauler card: "Lv 3", the pips, then how far the
-            // next breakpoint is ({1} or {0} of the _one form is its name in capitals). pips_text is
-            // the pips as text when Status markers are on. hud.buy.to_breakpoint is the Next chip on
-            // a facility card while a breakpoint is ahead ({0} = the breakpoint's name).
+            // The ladder at the top of a facility or hauler card: the pips, then how far the next
+            // breakpoint is and what it does ({1} or {0} of the _one form is its name in capitals,
+            // the last argument Strings.BreakpointEffect or HaulerBreakpointEffect). building: a
+            // breakpoint paid for and under construction. cost: on the cards, what every level to it
+            // costs ({0} = the price), while the selected amount does not reach it. pips_text is the
+            // pips as text when Status markers are on. hud.buy.to_breakpoint is the Next chip on a
+            // facility card while a breakpoint is ahead ({0} = the breakpoint's name).
             t.Add("hud.ladder.level", "Lv {0}")
-             .Add("hud.ladder.to_breakpoint", "{0} levels to {1} x2")
-             .Add("hud.ladder.to_breakpoint_one", "1 level to {0} x2")
+             .Add("hud.ladder.to_breakpoint", "{0} levels to {1}: {2}")
+             .Add("hud.ladder.to_breakpoint_one", "1 level to {0}: {1}")
+             .Add("hud.ladder.building", "Building {0}")
+             .Add("hud.ladder.cost", "for {0}")
              .Add("hud.ladder.top", "Top of the ladder")
              .Add("hud.ladder.pips_text", "{0}/{1}")
              .Add("hud.buy.to_breakpoint", "To {0}");

@@ -20,7 +20,8 @@ namespace LongOrbit.Client
     /// a breakpoint is a moment, not a toast. Teal and gold, with a star, the breakpoint's name in
     /// capitals and what it doubles ("TWIN DRILLS: x2 ore, x2 cargo"), and where ("On Kepra",
     /// "Hauler 2"). About three seconds, or until tapped (a tap closes it). One banner per
-    /// breakpoint; past three waiting, the rest join the last one ("... and 2 more"). Each call also
+    /// breakpoint; past three waiting, the rest join the last one, counted on its second line
+    /// ("On Kepra, 2 more breakpoints"). Each call also
     /// flashes the HUD once (a pale full-screen wash fading from 0.35 to 0 in 0.4 s; none in Calm
     /// mode or with Reduced motion) and starts the income roll under Credits (Hud.Next).
     ///
@@ -57,7 +58,16 @@ namespace LongOrbit.Client
             /// <summary>Breakpoints joined to this one.</summary>
             public int More;
 
-            public string ShownTitle { get { return More > 0 ? Strings.F("hud.banner.more", Title, More) : Title; } }
+            /// <summary>The second line: the place, and the breakpoints joined to it ("On Kepra, 2 more breakpoints"); never in the title, which stays one line.</summary>
+            public string ShownSub
+            {
+                get
+                {
+                    if (More <= 0) return Sub;
+                    string more = More == 1 ? Strings.T("hud.banner.breakpoint_more_one") : Strings.F("hud.banner.breakpoint_more", More);
+                    return string.IsNullOrEmpty(Sub) ? more : Strings.F("hud.banner.breakpoint_where_more", Sub, more);
+                }
+            }
         }
 
         private VisualElement _bannerHost, _banner, _breakpointBanner, _flash;
@@ -319,7 +329,7 @@ namespace LongOrbit.Client
 
         private void BuildBreakpointBanner(BannerEntry entry)
         {
-            string title = entry.ShownTitle, sub = entry.Sub;
+            string title = entry.Title, sub = entry.ShownSub;
             var banner = new VisualElement { name = "breakpoint-banner" };
             banner.AddToClassList("milestone-banner");
             banner.AddToClassList("banner-breakpoint");

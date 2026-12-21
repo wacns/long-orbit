@@ -12,13 +12,16 @@ namespace LongOrbit.Core.Tests
     {
         private static readonly string[][] HandsOnKeys =
         {
-            new[] { "hud.banner.breakpoint_eyebrow", "Breakpoint" },
+            new[] { "hud.banner.breakpoint_eyebrow", "Breakpoint reached" },
             new[] { "hud.banner.breakpoint", "{0}: x2 {1}, x2 cargo" },
             new[] { "hud.banner.breakpoint_power", "{0}: x2 power" },
             new[] { "hud.banner.breakpoint_output", "{0}: x2 {1}" },
             new[] { "hud.banner.breakpoint_hauler", "{0}: x2 cargo" },
             new[] { "hud.banner.breakpoint_where", "On {0}" },
             new[] { "hud.banner.breakpoint_hauler_where", "Hauler {0}" },
+            new[] { "hud.banner.breakpoint_more", "{0} more breakpoints" },
+            new[] { "hud.banner.breakpoint_more_one", "1 more breakpoint" },
+            new[] { "hud.banner.breakpoint_where_more", "{0}, {1}" },
             new[] { "hud.banner.word.ore", "ore" },
             new[] { "hud.banner.word.alloy", "alloy" },
             new[] { "hud.banner.word.data", "data" },
@@ -29,11 +32,15 @@ namespace LongOrbit.Core.Tests
             new[] { "hud.upgrades.facility", "{0} Lv {1}" },
             new[] { "hud.upgrades.hauler", "Hauler {0} Lv {1}" },
             new[] { "hud.upgrades.buy", "Buy" },
+            new[] { "hud.upgrades.buy_to", "To Lv {0}" },
+            new[] { "hud.upgrades.order", "Biggest income gain for your credits first" },
             new[] { "hud.upgrades.none", "Build a facility to see its upgrades here." },
             new[] { "hud.upgrades.no_route", "No route" },
             new[] { "hud.ladder.level", "Lv {0}" },
-            new[] { "hud.ladder.to_breakpoint", "{0} levels to {1} x2" },
-            new[] { "hud.ladder.to_breakpoint_one", "1 level to {0} x2" },
+            new[] { "hud.ladder.to_breakpoint", "{0} levels to {1}: {2}" },
+            new[] { "hud.ladder.to_breakpoint_one", "1 level to {0}: {1}" },
+            new[] { "hud.ladder.building", "Building {0}" },
+            new[] { "hud.ladder.cost", "for {0}" },
             new[] { "hud.ladder.top", "Top of the ladder" },
             new[] { "hud.ladder.pips_text", "{0}/{1}" },
             new[] { "hud.buy.to_breakpoint", "To {0}" },
@@ -49,7 +56,7 @@ namespace LongOrbit.Core.Tests
         [Fact]
         public void EveryHandsOnKeyHasItsExactTextAndFormats()
         {
-            Assert.Equal(32, HandsOnKeys.Length);
+            Assert.Equal(39, HandsOnKeys.Length);
             foreach (var pair in HandsOnKeys)
             {
                 string key = pair[0];
@@ -94,8 +101,16 @@ namespace LongOrbit.Core.Tests
         [Fact]
         public void LadderAndUpgradeRowsReadAsDesigned()
         {
-            Assert.Equal("2 levels to TWIN DRILLS x2", Strings.English.F("hud.ladder.to_breakpoint", 2, "TWIN DRILLS"));
-            Assert.Equal("1 level to DEEP BORE x2", Strings.English.F("hud.ladder.to_breakpoint_one", "DEEP BORE"));
+            // The ladder says what the breakpoint does, so a new player sees why it is worth saving for.
+            Assert.Equal("2 levels to TWIN DRILLS: x2 ore, x2 ore cargo",
+                Strings.English.F("hud.ladder.to_breakpoint", 2, "TWIN DRILLS", Strings.BreakpointEffect(FacilityType.Extractor)));
+            Assert.Equal("1 level to TWIN HOLDS: x2 cargo", Strings.English.F("hud.ladder.to_breakpoint_one", "TWIN HOLDS", Strings.HaulerBreakpointEffect()));
+            Assert.Equal("Building TWIN DRILLS", Strings.English.F("hud.ladder.building", "TWIN DRILLS"));
+            Assert.Equal("To Lv 8", Strings.English.F("hud.upgrades.buy_to", 8));
+            // Breakpoints joined to one banner are counted on its second line, never in the title.
+            Assert.Equal("On Kepra, 2 more breakpoints",
+                Strings.English.F("hud.banner.breakpoint_where_more", Strings.English.F("hud.banner.breakpoint_where", "Kepra"), Strings.English.F("hud.banner.breakpoint_more", 2)));
+            Assert.Equal("1 more breakpoint", Strings.English.T("hud.banner.breakpoint_more_one"));
             Assert.Equal("Lv 3", Strings.English.F("hud.ladder.level", 3));
             Assert.Equal("3/5", Strings.English.F("hud.ladder.pips_text", 3, 5));
             Assert.Equal("To Twin Drills", Strings.English.F("hud.buy.to_breakpoint", Strings.BreakpointName(FacilityType.Extractor, 5)));
