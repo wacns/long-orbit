@@ -944,7 +944,22 @@ namespace LongOrbit.Client
                 Check(hud.Click("act-back"), "the System view button returns to the system view");
                 VerbsHome();
                 _app.World.OnFocusChanged();
-                yield return new WaitForSecondsRealtime(0.8f);
+                // The camera eases back from the close-up (the main run waits 1.3 s after act-back);
+                // then the ship's screen point must hold still before it is read and shot.
+                yield return new WaitForSecondsRealtime(1.5f);
+                var lead = G.LaunchableHauler();
+                if (lead != null)
+                {
+                    Vector2 p0 = new Vector2(float.NaN, float.NaN), p1;
+                    float r1;
+                    for (int i = 0; i < 90; i++)
+                    {
+                        bool seen = world.HaulerPadScreenPoint(lead.Id, out p1, out r1);
+                        if (seen && !float.IsNaN(p0.x) && (p1 - p0).magnitude < 1f) break;
+                        p0 = seen ? p1 : new Vector2(float.NaN, float.NaN);
+                        yield return null;
+                    }
+                }
                 var waiting = G.LaunchableHauler();
                 Check(waiting != null && G.AutopilotAtMs > _app.NowMs, "scene launch: the hauler waits for its first launch, the autopilot counting down");
                 if (waiting == null) yield break;

@@ -335,7 +335,7 @@ namespace LongOrbit.Client
         /// <summary>
         /// The state of one hold control: when the press began, how long it has to be held, and
         /// whether it has fired. The launch control holds for <see cref="LaunchHoldSeconds"/>; the
-        /// Overdrive ring and the scene launch ring (v0.30.0) for 0.8 s.
+        /// scene launch ring (v0.30.0) as long; the Overdrive ring for 0.8 s.
         /// </summary>
         private sealed class HoldState
         {
@@ -506,7 +506,7 @@ namespace LongOrbit.Client
 
         /// <summary>
         /// Completes the hold on a named hold control, as a full press would (0.6 s on the launch
-        /// control, 0.8 s on "od-ring" and "launch-ring"). False when there is no such control or it is
+        /// control and "launch-ring", 0.8 s on "od-ring"). False when there is no such control or it is
         /// disabled. Used by the scripted smoke run.
         /// </summary>
         public bool HoldButton(string name)

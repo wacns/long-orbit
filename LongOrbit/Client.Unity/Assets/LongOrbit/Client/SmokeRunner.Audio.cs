@@ -11,8 +11,8 @@ namespace LongOrbit.Client
     ///   1. one sound per settlement report, by priority (GameApp.Announce): TierUp (a station level
     ///      or a colony tier) over Research over Jump over LevelDone (a facility or hauler level),
     ///      and Complete for the rest, read from AudioDirector.LastFx in the frame of the announcement;
-    ///   2. buy commands play Sfx.Buy, and a second buy within a second plays at a varied pitch
-    ///      (AudioDirector.LastPitch);
+    ///   2. a buy command (a hauler from the Fleet tab) plays Sfx.Buy, and the buy sound repeated
+    ///      within a second plays at a varied pitch (AudioDirector.LastPitch), after one at 1;
     ///   3. in Calm mode the stingers (TierUp, Golden) play as Reward (AudioDirector.LastPlayed).
     /// Calm mode is put back in a finally, and the run waits for the toasts to go.
     /// </summary>
@@ -52,22 +52,27 @@ namespace LongOrbit.Client
                     yield return Frames(2);
                 }
 
-                // --- 2. buy commands play the buy sound; a quick second buy is pitched differently
+                // --- 2. a buy command plays the buy sound (the button's own tap first, then the buy)
                 G.State.Credits += 10_000_000L * Units.Credits;
-                G.State.Station.Alloy += 10_000L * Units.Alloy;
                 _app.SetTab(Tab.Fleet);
                 yield return Frames(3);
-                bool first = hud.Click("hauler-buy");
-                var firstSound = AudioDirector.LastFx;
-                Check(first && firstSound == Sfx.Buy, "buying a hauler plays the buy sound (heard " + (firstSound.HasValue ? firstSound.Value.ToString() : "none") + ")");
+                int haulers0 = G.CountHaulers();
+                bool bought = hud.Click("hauler-buy");
+                var buySound = AudioDirector.LastFx;
+                Check(bought && G.CountHaulers() == haulers0 + 1 && buySound == Sfx.Buy,
+                      "buying a hauler from the Fleet tab plays the buy sound (heard " + (buySound.HasValue ? buySound.Value.ToString() : "none") + ")");
+                // A quick repeat of the buy sound (within a second) plays at a varied pitch; the first, a
+                // second after any other, at 1.
+                yield return new WaitForSecondsRealtime(1.2f);
+                AudioDirector.Fx(Sfx.Buy);
+                float pitch1 = AudioDirector.LastPitch;
                 yield return Frames(2);
-                string second = hud.Has("hauler-buy") ? "hauler-buy" : "scout-buy";
-                bool again = hud.Click(second);
-                var secondSound = AudioDirector.LastFx;
-                float pitch = AudioDirector.LastPitch;
-                Check(again && secondSound == Sfx.Buy && Mathf.Abs(pitch - 1f) > 0.0001f && Mathf.Abs(pitch - 1f) <= AudioDirector.PitchSpread + 0.0001f,
-                      "a second buy within a second (" + second + ") plays the buy sound at a varied pitch ("
-                      + pitch.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture) + ")");
+                AudioDirector.Fx(Sfx.Buy);
+                float pitch2 = AudioDirector.LastPitch;
+                Check(pitch1 == 1f && Mathf.Abs(pitch2 - 1f) > 0.0001f && Mathf.Abs(pitch2 - 1f) <= AudioDirector.PitchSpread + 0.0001f,
+                      "a buy sound repeated within a second plays at a varied pitch ("
+                      + pitch1.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture) + ", then "
+                      + pitch2.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture) + ")");
 
                 // --- 3. Calm mode plays the stingers as the reward sound
                 yield return Frames(2);

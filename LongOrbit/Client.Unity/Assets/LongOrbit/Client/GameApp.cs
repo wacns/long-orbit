@@ -799,7 +799,9 @@ namespace LongOrbit.Client
             // The breakpoint banner brings its own sound; the Next strip may show the same breakpoint as a goal reached.
             if (sound == Sfx.Breakpoint) Hud.NoteActionSound();
             else AudioDirector.Fx(sound);
-            if (caught) Haptics.Strong();
+            // One firm vibration for what landed together: a breakpoint banner with its sound brings its
+            // own when it shows (Hud.Banner), so a catch with it adds none.
+            if (caught && !(breakpoint && !golden)) Haptics.Strong();
         }
 
         /// <summary>The one sound of an announcement, by the priority given at Announce (Sfx.Breakpoint: the banner plays it).</summary>
