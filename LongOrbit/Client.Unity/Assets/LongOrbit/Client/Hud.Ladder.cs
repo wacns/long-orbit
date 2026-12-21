@@ -560,7 +560,7 @@ namespace LongOrbit.Client
                     titan.Add(new BreakpointNotice { ColonyId = -1, Slot = s.Id, Type = FacilityType.None, Level = HaulerLadderLevel });
                 else
                     for (int level = was + 1; level <= s.Level; level++)
-                        if (G.IsHaulerBreakpoint(level) && level < HaulerLadderLevel) { HaulerBreakpointBanner(level, HaulerNumberOf(s.Id)); break; }
+                        if (G.IsHaulerBreakpoint(level) && level < HaulerLadderLevel) { HaulerBreakpointBanner(level, HaulerNumberOf(s.Id), false); break; }
             }
             // The press's reward sound is the sound: the ladder banner brings none of its own.
             if (titan.Count > 0) LadderAnnounce(titan, false);

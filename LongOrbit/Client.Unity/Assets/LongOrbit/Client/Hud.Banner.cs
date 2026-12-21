@@ -571,13 +571,14 @@ namespace LongOrbit.Client
         /// A hauler bought up to a breakpoint level (Fleet card or Upgrades row): its banner, which
         /// brings the breakpoint sound, the flash and the income roll when it shows. No toast. True
         /// when the banner shows at once (nothing ahead of it); otherwise the buyer plays a confirm.
+        /// <paramref name="sound"/> false (Climb all, whose press already plays the reward): no sound of its own.
         /// </summary>
-        public bool HaulerBreakpointBanner(int level, int haulerNumber)
+        public bool HaulerBreakpointBanner(int level, int haulerNumber, bool sound = true)
         {
             bool atOnce = !BannerShown && !BreakpointBannerShown && _bannerQueue.Count == 0 && _bannerPending.Count == 0
                           && !OverlayOpen && (_bannerHost == null || _bannerHost.childCount == 0);
             string name = Strings.HaulerBreakpointName(level).ToUpperInvariant();
-            QueueBreakpoint(Strings.F("hud.banner.breakpoint_hauler", name), Strings.F("hud.banner.breakpoint_hauler_where", haulerNumber), true);
+            QueueBreakpoint(Strings.F("hud.banner.breakpoint_hauler", name), Strings.F("hud.banner.breakpoint_hauler_where", haulerNumber), sound);
             return atOnce;
         }
 
