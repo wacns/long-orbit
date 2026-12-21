@@ -256,6 +256,7 @@ namespace LongOrbit.Client
                         foreach (var f in c.Facilities)
                             if (f.Slot == _ladderSlot) { f.Level = 14; f.UpgradeEndMs = 0; f.QueuedLevels = 0; }
             });
+            yield return LaddersBannersGone(10f);
             var f14 = LadderExtractor();
             Check(f14 != null && f14.Level == 14, "ladder bar: the Extractor is at Lv 14 (" + (f14 != null ? f14.Level : 0) + ")");
             if (f14 == null) yield break;
@@ -302,7 +303,8 @@ namespace LongOrbit.Client
             int clickIn0 = hud.ClickInCount;
             // Over the end of the build without settling: GameApp's own settlement finishes and announces it.
             _app.DebugOffsetMs += f.UpgradeEndMs - _app.NowMs + 1000;
-            yield return PollSeconds(() => hud.LadderBannerShown, 3f);
+            // Within 8 s: a milestone banner from an earlier step may still be up (a banner is never cut short).
+            yield return PollSeconds(() => hud.LadderBannerShown, 8f);
             Check(f.Level == 15, "the Extractor reached Lv 15 in GameApp's own settlement (Lv " + f.Level + ")");
             Check(_polled && hud.Has("ladder-banner"), "a ladder breakpoint reached in play shows the ladder banner");
             string name = Strings.BreakpointName(FacilityType.Extractor, 15);
@@ -327,12 +329,16 @@ namespace LongOrbit.Client
             Check(G.IsMilestoneUnlocked(Milestones.SummitId), "Summit (a building at Lv 15) is reached");
             yield return PollSeconds(() => hud.MilestoneBannerCredits >= 0, 6f);
             Check(_polled, "the milestone banner follows the ladder banner within 6 s");
-            _summitBannerCredits = hud.MilestoneBannerCredits;
+            long bannerCredits = hud.MilestoneBannerCredits;
+            var bannerIds = hud.MilestoneBannerIds;
             // The first command after the unlock fixes the reward (a command that changes nothing).
             G.SetSellReserve(Res.Ore, G.SellReserve(Res.Ore), _app.NowMs);
-            long frozen = G.MilestoneRewardCredits(Milestones.SummitId);
-            Check(_summitBannerCredits >= 0 && _summitBannerCredits == frozen,
-                  "the milestone banner showed the reward a command then fixed (" + Format.Compact(_summitBannerCredits, 1) + ", fixed " + Format.Compact(frozen, 1) + ")");
+            long frozen = 0;
+            foreach (int id in bannerIds) frozen += G.MilestoneRewardCredits(id);
+            _summitBannerCredits = G.MilestoneRewardCredits(Milestones.SummitId);
+            Check(bannerIds.Contains(Milestones.SummitId) && bannerCredits >= 0 && bannerCredits == frozen,
+                  "the milestone banner (Summit" + (bannerIds.Count > 1 ? " and " + (bannerIds.Count - 1) + " more" : "") + ") showed the reward a command then fixed ("
+                  + Format.Compact(bannerCredits, 1) + ", fixed " + Format.Compact(frozen, 1) + ")");
             CheckNoMissingKeys("after the ladder breakpoint");
             yield return LaddersBannersGone(10f);
         }
@@ -389,7 +395,7 @@ namespace LongOrbit.Client
             var ship = G.FindShip(shipId);
             Check(ship != null && ship.Level == 12, "hauler 1 is at Lv 12 (" + (ship != null ? ship.Level : 0) + ")");
             string name = Strings.HaulerBreakpointName(12);
-            yield return PollSeconds(() => hud.LadderBannerShown && hud.KindBannerText != null && hud.KindBannerText.Contains(name), 6f);
+            yield return PollSeconds(() => hud.LadderBannerShown && hud.KindBannerText != null && hud.KindBannerText.Contains(name), 8f);
             Check(_polled && hud.LadderBannersQueued == banners0 + 1 && G.LadderSeen(FacilityType.None, 12), "the hauler's Lv 12 brings the " + name + " banner (\"" + (hud.KindBannerText ?? "none") + "\")");
             yield return Frames(2);
             Check(hud.HaulerLadderText(shipId) == Strings.T("hud.ladder.top") && hud.ShowsText(Strings.T("hud.ladder.top")), "the hauler's bar reads Top of the ladder");
@@ -525,10 +531,13 @@ namespace LongOrbit.Client
             var hud = _app.Hud;
             int id = Milestones.SummitId;
             Check(G.MilestoneClaimable(id), "Summit waits to be claimed");
+            // The others waiting are claimed first (directly), so Summit's row is among the ones the Empire card lists.
+            foreach (var def in Milestones.All)
+                if (def.Id != id && G.MilestoneClaimable(def.Id)) G.ClaimMilestone(def.Id, _app.NowMs);
             // Any command fixes it (it already was, at step 2): the value is the one the banner showed.
             G.SetSellReserve(Res.Ore, G.SellReserve(Res.Ore), _app.NowMs);
             long frozen = G.MilestoneRewardCredits(id);
-            Check(frozen == _summitBannerCredits, "Summit's reward stays the one the banner showed (" + Format.Compact(frozen, 1) + ")");
+            Check(frozen == _summitBannerCredits, "Summit's reward stays the one fixed when its banner showed (" + Format.Compact(frozen, 1) + ")");
             _app.SetTab(Tab.Command);
             yield return Frames(3);
             hud.ScrollTo("empire-card");

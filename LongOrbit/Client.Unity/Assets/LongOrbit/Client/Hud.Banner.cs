@@ -121,6 +121,9 @@ namespace LongOrbit.Client
         private BannerEntry _bannerEntry;
         /// <summary>The credits the milestone banner up shows (v0.31.0: G.MilestoneRewardCredits of its milestones). Used by the scripted smoke run.</summary>
         public long MilestoneBannerCredits { get { return MilestoneBannerUp ? _bannerShownCredits : -1; } }
+
+        /// <summary>The milestones on the milestone banner that is up (a copy; empty when none is). Used by the scripted smoke run.</summary>
+        public List<int> MilestoneBannerIds { get { return MilestoneBannerUp ? new List<int>(_bannerIds) : new List<int>(); } }
         private long _bannerShownCredits;
 
         /// <summary>The milestones on the banner that is up.</summary>
