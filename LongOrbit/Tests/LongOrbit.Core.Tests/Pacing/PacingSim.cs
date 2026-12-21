@@ -33,6 +33,13 @@ namespace LongOrbit.Core.Tests.Pacing
         V015 = 1,
         /// <summary>The v0.16.0 player, for the v0.19.0 "before" runs: everything but anomalies.</summary>
         V016 = 2,
+        /// <summary>
+        /// v0.31.0, reported only (never banded): the Current player, except that from station level
+        /// 10 it keeps saving for station levels 11-15 before a megaproject stage (it skips the
+        /// "megaproject stage first" habit of Reserve). It bounds the upside of rushing the sale steps
+        /// (docs/BALANCE.md, "Climb past 10"). With the station capped at 10 it plays exactly as Current.
+        /// </summary>
+        StationFirst = 3,
     }
 
     /// <summary>
@@ -131,6 +138,39 @@ namespace LongOrbit.Core.Tests.Pacing
         public int EmptyCheckIns;
         /// <summary>The cheapest thing the player wanted but could not afford at the day's last check-in, in hours of income.</summary>
         public string Waiting;
+
+        // ------------------------------------------------------------------ climb past 10 (v0.31.0)
+
+        /// <summary>Game time at the end of the day, in ms since the game started: DayStats[d] is taken at 24 d + 15 hours (the game starts at 09:00).</summary>
+        public long AtMs;
+        /// <summary>Credits paid by the commissions claimed during the day (internal units): the Commissions flow row of the multiplier budget.</summary>
+        public long CommissionCredits;
+        /// <summary>Credits paid by the milestones claimed during the day (internal units): the Milestones flow row.</summary>
+        public long MilestoneCredits;
+        /// <summary>Credits paid by the weekly event tiers claimed during the day (internal units): the WeeklyEvents flow row.</summary>
+        public long EventCredits;
+        /// <summary>
+        /// Income-raising events that finished during the day (PacingResult.IncomeEventMs): a producer
+        /// level past 10 (Extractor, Refinery, Gas Harvester), a station level of 10 or more, an Expansion.
+        /// </summary>
+        public int IncomeEvents;
+        /// <summary>The longest gap so far between two income-raising events, counting the gaps that end after hour 72 (ms; 0 before).</summary>
+        public long MaxIncomeEventGapMs;
+        /// <summary>Expansions finished in total.</summary>
+        public int Expansions;
+        /// <summary>Generator levels still to buy: MaxLevel minus the level, over every Generator.</summary>
+        public long GeneratorLevelsLeft;
+        /// <summary>Colonies short of power at the end of the day (ColonyPlan.PowerPermille under 1000).</summary>
+        public int ThrottledColonies;
+        /// <summary>
+        /// The cheapest next sink at the end of the day, whole credits: the next Expansion (once they are
+        /// open), megaproject stage, terraforming stage or station level; 0 when there is none.
+        /// </summary>
+        public long NextSinkPrice;
+        /// <summary>Game.MultiplierNowPermille of every budget row at the end of the day, indexed by MultiplierSource.</summary>
+        public int[] MultiplierPermille;
+        /// <summary>Game.DeepestSector() at the end of the day (0-based: the home sector is 0).</summary>
+        public int DeepestSector;
     }
 
     /// <summary>One weekly event as the simulated player saw it.</summary>
@@ -157,6 +197,43 @@ namespace LongOrbit.Core.Tests.Pacing
         public Game Game;
         /// <summary>Stages the player queued behind one under way (v0.24.0), megaprojects and terraforming.</summary>
         public int MegaQueued, TerraformQueued;
+
+        // ------------------------------------------------------------------ climb past 10 (v0.31.0)
+
+        /// <summary>The habits the player had.</summary>
+        public PacingBot Bot;
+        /// <summary>
+        /// When each income-raising event finished (game time in ms, in time order once the run is
+        /// done): a producer level past 10 (Extractor, Refinery or Gas Harvester; Generators are power,
+        /// not income), a station level of 10 or more, or an Expansion. Exact times: a level queued
+        /// behind another starts at its end (Game.Buy.cs), so each finish is reconstructed from the end
+        /// time seen when it was bought.
+        /// </summary>
+        public readonly List<long> IncomeEventMs = new List<long>();
+        /// <summary>The highest Game.MultiplierNowPermille seen for each budget row (index as MultiplierBudget.Rows), at every check-in and day end.</summary>
+        public int[] MultiplierMax;
+        /// <summary>
+        /// When each budget row first reached its ReachPermille and LateReachPermille (game time in ms;
+        /// -1 if never). Exact for the station's sale (the station level's end), Expansions (the
+        /// Expansion's end) and the facility ladder (the level's end); for the other rows the first
+        /// check-in that saw it (at most one look late).
+        /// </summary>
+        public long[] MultiplierReachMs, MultiplierLateReachMs;
+
+        /// <summary>Production income per hour on a day (sales and gas, no rewards), whole credits.</summary>
+        public double ProducedPerHour(int day) { return DayStats[day].Produced / 24.0 / Units.Credits; }
+
+        /// <summary>The longest gap in hours between two income-raising events, counting the gaps that end after <paramref name="afterHours"/>; with <paramref name="toEnd"/> also the stretch from the last one to the end of the run.</summary>
+        public double LongestIncomeEventGapHours(double afterHours, bool toEnd = false)
+        {
+            var times = new List<long>(IncomeEventMs);
+            times.Sort();
+            long longest = 0;
+            for (int i = 1; i < times.Count; i++)
+                if (times[i] > afterHours * 3600_000 && times[i] - times[i - 1] > longest) longest = times[i] - times[i - 1];
+            if (toEnd && times.Count > 0) longest = Math.Max(longest, Days * 24 * 3600_000L - 9 * 3600_000L - times[times.Count - 1]);
+            return longest / 3600_000.0;
+        }
 
         // ------------------------------------------------------------------ verb play (v0.30.0)
 
@@ -465,14 +542,21 @@ namespace LongOrbit.Core.Tests.Pacing
             foreach (var m in Milestones.All) if (Verbs != VerbPlay.None || m.Kind != MilestoneKind.TransientsCaught) milestones++;
             string maxed = "never";
             foreach (var d in DayStats) if (d.LevelsToMax == 0 && d.Colonies >= g.MaxColonies()) { maxed = "day " + d.Day; break; }
+            // v0.31.0: the station goes past 10 ("station max"), and so do the facility ladders.
+            bool climb = g.Config.StationMaxLevel > 10;
+            int topLevel = 0;
+            foreach (var def in g.Config.Facilities.Values) topLevel = Math.Max(topLevel, def.MaxLevel);
             return "research " + When("research", g.Config.Research.Count, true)
                 + ", station 5 " + When("station", 5, false)
-                + ", station 10 " + When("station", g.Config.StationMaxLevel, false)
+                + ", station 10 " + When("station", Math.Min(10, g.Config.StationMaxLevel), false)
+                + (climb ? ", station max " + When("station", g.Config.StationMaxLevel, false) : "")
                 + ", all facilities maxed " + maxed
                 + ", 50 commissions " + When("commission", 50, true)
                 + ", 16 contracts " + When("contract", g.Config.Contracts.Count, false)
                 + ", " + g.MaxColonies() + " colonies " + When("colonies", g.MaxColonies(), false)
                 + ", level 10 " + When("facility", 10, false)
+                + (topLevel > 10 ? ", level 15 " + When("facility", 15, false) + ", level 20 " + When("facility", 20, false) + ", level 25 " + When("facility", 25, false) : "")
+                + (g.Config.ExpansionBaseCredits > 0 && Count("expansion", Days * 24) > 0 ? ", expansion 1 " + When("expansion", 1, false) : "")
                 + ", sector 2 " + When("sector", 2, false)
                 + ", sector 3 " + When("sector", 3, false)
                 + ", milestones " + When("milestone", milestones, true)
@@ -565,6 +649,14 @@ namespace LongOrbit.Core.Tests.Pacing
     /// it plays exactly as before.
     /// Since v0.29.0 RunOpening plays the same player with a new player's first hour (the target
     /// curve, TargetCurveTests): see RunOpening and docs/BALANCE.md. Run keeps the habits above.
+    /// Since v0.31.0 the station goes to 15, so "once the station is finished" above means once it is
+    /// settled at level 10 (StationSettledLevel); from there a megaproject stage being saved for comes
+    /// before station levels 11-15 (PacingBot.StationFirst, reported only, keeps saving for the
+    /// station), and once every megaproject is complete it starts an Expansion whenever none runs and
+    /// one is affordable after the reserve (Expansions). With the station capped at 10 (the v0.29 rules,
+    /// PacingReport.UndoV031Tuning) every one of these plays exactly as before. It also records what the
+    /// v0.31.0 bands read: the credits each claim pays, income-raising events at their exact times, the
+    /// multiplier budget's rows, Generator levels left, throttled colonies and the next sink's price.
     /// </summary>
     public sealed class PacingSim
     {
@@ -593,6 +685,19 @@ namespace LongOrbit.Core.Tests.Pacing
         };
 
         private readonly PacingBot _bot;
+        /// <summary>True for the players with every habit of the current one (Current, and the station-first variant of v0.31.0).</summary>
+        private bool CurrentHabits { get { return _bot == PacingBot.Current || _bot == PacingBot.StationFirst; } }
+
+        /// <summary>
+        /// v0.31.0: the station level from which the player counts the station as settled and turns
+        /// to the late game (terraforming, keeping alloy for several stages, topping off facilities),
+        /// although levels 11-15 are still to buy. It was the station's maximum (10) before: without
+        /// this the player would wait for station 15 to start terraforming or top off a facility.
+        /// </summary>
+        private const int StationSettledLevel = 10;
+
+        /// <summary>True once the station is settled (StationSettledLevel, or the maximum when that is lower).</summary>
+        private bool StationSettled { get { return _g.StationLevel() >= Math.Min(_g.Config.StationMaxLevel, StationSettledLevel); } }
         private int[] ResearchOrder { get { return _bot == PacingBot.V015 ? ResearchOrderV015 : _bot == PacingBot.V016 ? ResearchOrderV016 : ResearchOrderCurrent; } }
 
         // The sixth site only exists on a terraformed ocean world (v0.21.0).
@@ -626,7 +731,12 @@ namespace LongOrbit.Core.Tests.Pacing
             _bot = bot;
             _g = Game.NewGame(config ?? GameConfig.CreateDefault(), seed, StartMs);
             _rng = new Rng(Rng.Hash(seed, 0x50414345, (long)profile, 1));   // "PACE"
-            _r = new PacingResult { Seed = seed, Profile = profile, Days = days, Game = _g };
+            _r = new PacingResult { Seed = seed, Profile = profile, Days = days, Game = _g, Bot = bot };
+            int rows = MultiplierBudget.Rows.Count;
+            _r.MultiplierMax = new int[rows];
+            _r.MultiplierReachMs = new long[rows];
+            _r.MultiplierLateReachMs = new long[rows];
+            for (int i = 0; i < rows; i++) { _r.MultiplierReachMs[i] = -1; _r.MultiplierLateReachMs[i] = -1; }
             _systems = _g.State.Systems.Count;
             _sector = 1;
             _scouts = _g.CountScouts();
@@ -656,6 +766,7 @@ namespace LongOrbit.Core.Tests.Pacing
             sim._r.Opening = true;
             sim.Play(days, profile);
             sim._r.SortEvents();
+            sim._r.IncomeEventMs.Sort();
             return sim._r;
         }
 
@@ -668,6 +779,7 @@ namespace LongOrbit.Core.Tests.Pacing
             if (diagnose) sim._r.Diagnostics = new StringBuilder();
             sim.Play(days, profile);
             sim._r.SortEvents();
+            sim._r.IncomeEventMs.Sort();
             return sim._r;
         }
 
@@ -723,6 +835,7 @@ namespace LongOrbit.Core.Tests.Pacing
         {
             if (t <= _now && _now > 0) return false;
             _now = t;
+            _day = day;
             long abs = StartMs + t;
             var report = _g.Settle(abs, true);
             day.CappedHours += report.IdleTicks / 3600.0;
@@ -849,6 +962,7 @@ namespace LongOrbit.Core.Tests.Pacing
             d.AnomaliesFound = st.Stats.AnomaliesFound;
             d.AnomaliesAnalysed = st.Stats.AnomaliesAnalysed;
             d.Waiting = _queueNote.Length > 0 ? _waiting + "; queue: " + _queueNote : _waiting;
+            ClimbDay(d, endMs);
             _r.DayStats.Add(d);
         }
 
@@ -878,6 +992,7 @@ namespace LongOrbit.Core.Tests.Pacing
             any |= QueueStages(now);
             any |= Anomalies(now);
             any |= Upgrades(now);
+            any |= Expansions(now);
             return any;
         }
 
@@ -891,7 +1006,7 @@ namespace LongOrbit.Core.Tests.Pacing
         /// </summary>
         private bool Anomalies(long now)
         {
-            if (_bot != PacingBot.Current || !_g.HasResearchVessels()) return false;
+            if (!CurrentHabits || !_g.HasResearchVessels()) return false;
             bool any = false;
             int owned = _g.CountResearchVessels();
             if (owned < _g.MaxResearchVessels())
@@ -1003,7 +1118,9 @@ namespace LongOrbit.Core.Tests.Pacing
         {
             int id = NextMegaproject();
             if (id == 0 || !_g.MegaprojectsUnlocked() || _g.ActiveMegaproject() != null) return 0;
-            if (_g.StationLevel() < 8 || StationGoal() > 0) return 0;
+            // v0.31.0: once the station is settled (level 10) a megaproject stage is a goal even while
+            // a station level 11-15 is being saved for; before, the station came first.
+            if (_g.StationLevel() < 8 || StationGoal() > 0 && _g.StationLevel() < StationSettledLevel) return 0;
             long cost = _g.MegaStageCredits(_g.MegaNextStage(id)) * Units.Credits;
             return cost <= _g.State.Credits + 8 * IncomePerHour() ? cost : 0;
         }
@@ -1085,7 +1202,7 @@ namespace LongOrbit.Core.Tests.Pacing
         // ------------------------------------------------------------------ the build queue (v0.24.0)
 
         /// <summary>True when the rules have a build queue and this player uses it.</summary>
-        private bool Queueing { get { return _bot == PacingBot.Current && _g.BuildQueueLimit() > 0; } }
+        private bool Queueing { get { return CurrentHabits && _g.BuildQueueLimit() > 0; } }
 
         /// <summary>Roughly how long until the player looks again (set at each check-in).</summary>
         private long _away;
@@ -1097,7 +1214,7 @@ namespace LongOrbit.Core.Tests.Pacing
         private const long LongGap = 6 * Hour;
 
         /// <summary>True when the player keeps alloy for the stages it will queue, not only the next: away for long and the station finished.</summary>
-        private bool KeepsAlloyAhead { get { return _gap >= LongGap && _g.StationLevel() >= _g.Config.StationMaxLevel; } }
+        private bool KeepsAlloyAhead { get { return _gap >= LongGap && StationSettled; } }
 
         /// <summary>The first project in MegaOrder with a stage left to start or queue, or 0.</summary>
         private int NextMegaToQueueId()
@@ -1209,7 +1326,7 @@ namespace LongOrbit.Core.Tests.Pacing
                 _r.MegaQueued++;
                 any = true;
             }
-            while (_g.StationLevel() >= _g.Config.StationMaxLevel && _g.BuildLineBusy(BuildKind.Terraform) && !_g.QueueFull(BuildKind.Terraform))
+            while (StationSettled && _g.BuildLineBusy(BuildKind.Terraform) && !_g.QueueFull(BuildKind.Terraform))
             {
                 if (LineBusyUntil(BuildKind.Terraform) >= back) break;
                 int colony = TerraformQueueColony();
@@ -1237,7 +1354,7 @@ namespace LongOrbit.Core.Tests.Pacing
         /// </summary>
         private int TerraformColony()
         {
-            if (_bot != PacingBot.Current || !_g.HasTerraforming()) return 0;
+            if (!CurrentHabits || !_g.HasTerraforming()) return 0;
             Colony best = null;
             long bestScore = -1;
             var active = _g.ActiveTerraform();
@@ -1263,7 +1380,7 @@ namespace LongOrbit.Core.Tests.Pacing
         /// </summary>
         private long TerraformGoal()
         {
-            if (_g.StationLevel() < _g.Config.StationMaxLevel || _g.ActiveTerraform() != null) return 0;
+            if (!StationSettled || _g.ActiveTerraform() != null) return 0;
             int id = TerraformColony();
             if (id == 0) return 0;
             long cost = _g.TerraformStageCredits(_g.TerraformNextStage(_g.FindColony(id).BodyId)) * Units.Credits;
@@ -1274,7 +1391,7 @@ namespace LongOrbit.Core.Tests.Pacing
         private int TerraformStageWanted(out int colonyId)
         {
             colonyId = 0;
-            if (_g.StationLevel() < _g.Config.StationMaxLevel) return 0;
+            if (!StationSettled) return 0;
             if (Queueing)
             {
                 colonyId = TerraformQueueColony();
@@ -1345,14 +1462,19 @@ namespace LongOrbit.Core.Tests.Pacing
             foreach (var m in new List<Mission>(_g.State.Missions))
                 if (m.State == MissionState.Arrived && _g.ClaimMission(m.Id, now) == Err.Ok) any = true;
 
+            // The credits each claim pays are counted by day (v0.31.0, the multiplier budget's flow rows):
+            // a claim settles nothing new (the check-in already settled to this moment), so what the
+            // balance gains is the reward.
             while (_g.ContractReady())
             {
                 var c = _g.CurrentContract();
+                long credits = _g.State.Credits;
                 if (_g.ClaimContract(now) != Err.Ok) break;
                 any = true;
                 long t = now - StartMs;
                 if (c.IsCommission)
                 {
+                    _day.CommissionCredits += _g.State.Credits - credits;
                     if (_lastCommissionClaimMs >= 0) _r.CommissionHours.Add((t - _lastCommissionClaimMs) / 3600_000.0);
                     else _r.CommissionHours.Add(0);
                     _lastCommissionClaimMs = t;
@@ -1368,7 +1490,9 @@ namespace LongOrbit.Core.Tests.Pacing
             foreach (var def in Milestones.All)
             {
                 if (!_g.MilestoneClaimable(def.Id)) continue;
+                long credits = _g.State.Credits;
                 if (_g.ClaimMilestone(def.Id, now) != Err.Ok) continue;
+                _day.MilestoneCredits += _g.State.Credits - credits;
                 any = true;
                 Add("milestone", def.Name, def.Id);
             }
@@ -1380,7 +1504,9 @@ namespace LongOrbit.Core.Tests.Pacing
                 int week = Game.WeekOfEvent(e);
                 for (int tier = 1; tier <= WeeklyEvents.Tiers; tier++)
                 {
+                    long credits = _g.State.Credits;
                     if (!Game.EventTierClaimable(e, tier) || _g.ClaimEventReward(week, tier, now) != Err.Ok) continue;
+                    _day.EventCredits += _g.State.Credits - credits;
                     any = true;
                     Add("event", e.Kind + " tier " + tier, tier);
                 }
@@ -1846,6 +1972,10 @@ namespace LongOrbit.Core.Tests.Pacing
                 else if (!_g.HasSectorGates() && _g.IsSystemUnlocked(GalaxyGenerator.ExitStarOf(_g.FurthestSector() - 1))) what = "gate research";
             }
             long station = StationGoal();
+            // v0.31.0: from station level 10 a megaproject stage being saved for comes before the station
+            // levels 11-15. The station-first player (PacingBot.StationFirst, reported only) keeps saving
+            // for the station.
+            if (_bot != PacingBot.StationFirst && station > 0 && _g.StationLevel() >= StationSettledLevel && MegaGoal() > 0) station = 0;
             if (station > 0) { goal = station; what = "station " + (_g.StationLevel() + 1); }
             else if (StationCost() > 0 && StationCost() < goal) { goal = StationCost(); what = "station " + (_g.StationLevel() + 1); }
             long mega = station > 0 ? 0 : MegaGoal();
@@ -1870,6 +2000,21 @@ namespace LongOrbit.Core.Tests.Pacing
         private bool Affordable(long credits, long alloy, long reserve)
         {
             return _g.State.Credits - credits * Units.Credits >= reserve && _g.State.Station.Alloy >= alloy * Units.Alloy;
+        }
+
+        /// <summary>
+        /// v0.31.0: once every megaproject is complete, the player starts the next Expansion whenever
+        /// none is under way and it is affordable after the usual reserve. It does not save for one:
+        /// facility levels it tops off come first (Step runs this after Upgrades).
+        /// </summary>
+        private bool Expansions(long now)
+        {
+            // Nothing else is read while they are closed (Reserve would rewrite the day's "waiting for").
+            if (!_g.ExpansionsOpen() || _g.State.ExpansionEndMs > 0 || _g.State.ExpansionsDone >= _g.Config.ExpansionMax) return false;
+            if (!Affordable(_g.ExpansionCredits(), 0, false)) return false;
+            if (!Did(_g.StartExpansion(now))) return false;
+            Add("expansion", "expansion " + (_g.State.ExpansionsDone + 1) + " started", _g.State.ExpansionsDone + 1);
+            return true;
         }
 
         private bool Upgrades(long now)
@@ -1940,7 +2085,7 @@ namespace LongOrbit.Core.Tests.Pacing
             // costing at most eight hours of income: credits no longer pile up to make the last
             // levels look cheap, but they still get bought.
             long cheap = spare / 20;
-            if (_bot != PacingBot.V015 && _g.StationLevel() >= _g.Config.StationMaxLevel)
+            if (_bot != PacingBot.V015 && StationSettled)
                 cheap = Math.Max(cheap, Math.Min(spare, 8 * IncomePerHour() / Units.Credits));
             var picked = new HashSet<long>();
             foreach (var cand in candidates) if (cand[1] == 0) picked.Add(cand[2] * 100 + cand[3]);
@@ -2133,6 +2278,159 @@ namespace LongOrbit.Core.Tests.Pacing
             }
         }
 
+        // ------------------------------------------------------------------ climb past 10 (v0.31.0)
+
+        /// <summary>The day being played (CheckIn), for the credits the claims pay.</summary>
+        private PacingDay _day;
+
+        /// <summary>An income-raising event is a producer level past this, or a station level of at least this.</summary>
+        private const int IncomeLevelFrom = 10;
+
+        /// <summary>Last seen level of every facility (colony id * 100 + slot), and the end of the level under way then (game time, 0 when none).</summary>
+        private readonly Dictionary<long, int> _levelSeen = new Dictionary<long, int>();
+        private readonly Dictionary<long, long> _levelEnd = new Dictionary<long, long>();
+        private long _expansionEnd;
+        private int _expansionsSeen;
+        private long _lastDayEndMs;
+
+        private static bool IsIncome(FacilityType type)
+        {
+            return type == FacilityType.Extractor || type == FacilityType.Refinery || type == FacilityType.Harvester;
+        }
+
+        /// <summary>
+        /// Records the facility levels and Expansions finished since the last look at their exact end
+        /// times: the first at the end seen then, each queued level after it BuildMs later (a queued level
+        /// starts at the end of the one before, Game.Buy.cs). Income-raising events and the facility
+        /// ladder's reach come from them. Reads the state only.
+        /// </summary>
+        private void NoteLevelsAndExpansions()
+        {
+            foreach (var c in _g.State.Colonies)
+                foreach (var f in c.Facilities)
+                {
+                    long key = c.Id * 100L + f.Slot;
+                    int seen;
+                    if (_levelSeen.TryGetValue(key, out seen) && f.Level > seen)
+                    {
+                        var def = _g.Config.Facilities[f.Type];
+                        long end;
+                        _levelEnd.TryGetValue(key, out end);
+                        long at = end > 0 ? end : _now;
+                        for (int level = seen + 1; level <= f.Level; level++)
+                        {
+                            if (level > seen + 1) at += _g.BuildMs(def, level);
+                            if (!IsIncome(f.Type)) continue;
+                            if (level > IncomeLevelFrom) _r.IncomeEventMs.Add(at);
+                            long first = _g.Config.Output(def, 1);
+                            if (first > 0) NoteReach(MultiplierSource.FacilityLadder, _g.Config.Output(def, level) * 1000 / first, at);
+                        }
+                    }
+                    _levelSeen[key] = f.Level;
+                    _levelEnd[key] = f.UpgradeEndMs > 0 ? f.UpgradeEndMs - StartMs : 0;
+                }
+            while (_expansionsSeen < _g.State.ExpansionsDone)
+            {
+                _expansionsSeen++;
+                long at = _expansionEnd > 0 ? _expansionEnd : _now;
+                _r.IncomeEventMs.Add(at);
+                NoteReach(MultiplierSource.Expansions, _g.ExpansionPermilleNow(), at);
+                _expansionEnd = 0;
+            }
+            if (_g.State.ExpansionEndMs > 0) _expansionEnd = _g.State.ExpansionEndMs - StartMs;
+        }
+
+        private static int RowIndex(MultiplierSource source)
+        {
+            var rows = MultiplierBudget.Rows;
+            for (int i = 0; i < rows.Count; i++) if (rows[i].Source == source) return i;
+            return -1;
+        }
+
+        /// <summary>Notes a budget row's value at a game time: the first time it reached the row's reach values (ReachPermille, LateReachPermille).</summary>
+        private void NoteReach(MultiplierSource source, long value, long at)
+        {
+            int i = RowIndex(source);
+            if (i < 0) return;
+            var row = MultiplierBudget.Rows[i];
+            if (row.ReachPermille > 0 && value >= row.ReachPermille && (_r.MultiplierReachMs[i] < 0 || at < _r.MultiplierReachMs[i])) _r.MultiplierReachMs[i] = at;
+            if (row.LateReachPermille > 0 && value >= row.LateReachPermille && (_r.MultiplierLateReachMs[i] < 0 || at < _r.MultiplierLateReachMs[i])) _r.MultiplierLateReachMs[i] = at;
+        }
+
+        /// <summary>Reads every budget row now (Game.MultiplierNowPermille): the highest seen, and the first look that saw a reach value. Returns the values.</summary>
+        private int[] NoteMultipliers(long at)
+        {
+            var rows = MultiplierBudget.Rows;
+            var now = new int[rows.Count];
+            for (int i = 0; i < rows.Count; i++)
+            {
+                int v = _g.MultiplierNowPermille(rows[i].Source);
+                now[i] = v;
+                if (v > _r.MultiplierMax[i]) _r.MultiplierMax[i] = v;
+                NoteReach(rows[i].Source, v, at);
+            }
+            return now;
+        }
+
+        /// <summary>The v0.31.0 fields of a day's snapshot (PacingDay), at the end of the day.</summary>
+        private void ClimbDay(PacingDay d, long endMs)
+        {
+            var st = _g.State;
+            d.AtMs = endMs;
+            d.Expansions = st.ExpansionsDone;
+            foreach (var c in st.Colonies)
+            {
+                var cp = _g.Plan.FindColony(c.Id);
+                if (cp != null && cp.PowerPermille < 1000) d.ThrottledColonies++;
+                foreach (var f in c.Facilities)
+                    if (f.Type == FacilityType.Generator) d.GeneratorLevelsLeft += Math.Max(0, _g.Config.Facilities[f.Type].MaxLevel - f.Level);
+            }
+            d.NextSinkPrice = NextSinkPrice();
+            d.MultiplierPermille = NoteMultipliers(endMs);
+            d.DeepestSector = _g.DeepestSector();
+            var times = new List<long>();
+            foreach (long t in _r.IncomeEventMs)
+            {
+                if (t > endMs) continue;
+                times.Add(t);
+                if (t > _lastDayEndMs) d.IncomeEvents++;
+            }
+            times.Sort();
+            for (int i = 1; i < times.Count; i++)
+                if (times[i] > 72 * Hour) d.MaxIncomeEventGapMs = Math.Max(d.MaxIncomeEventGapMs, times[i] - times[i - 1]);
+            _lastDayEndMs = endMs;
+        }
+
+        /// <summary>
+        /// The cheapest next sink in whole credits (the bank band): the next Expansion once they are
+        /// open, the next megaproject stage to start or queue, the next terraforming stage of a world
+        /// that can still be terraformed, or the next station level not yet paid for. 0 when there is none.
+        /// </summary>
+        private long NextSinkPrice()
+        {
+            long best = 0;
+            if (_g.ExpansionsOpen() && _g.State.ExpansionsDone < _g.Config.ExpansionMax) best = Cheaper(best, _g.ExpansionCredits());
+            if (_g.MegaprojectsUnlocked())
+                foreach (int id in MegaOrder)
+                {
+                    if (_g.Config.FindMegaproject(id) == null) continue;
+                    var p = _g.NextMegaToQueue(id);
+                    if (p != null) best = Cheaper(best, p.Credits);
+                }
+            if (_g.HasTerraforming())
+                foreach (var c in _g.State.Colonies)
+                {
+                    if (!Game.CanBeTerraformed(_g.FindBody(c.BodyId)) || _g.TerraformComplete(c.BodyId)) continue;
+                    var p = _g.NextTerraformToQueue(c.Id);
+                    if (p != null) best = Cheaper(best, p.Credits);
+                }
+            int next = _g.StationLevel() + (_g.StationUpgrading() ? 2 : 1);
+            if (next <= _g.Config.StationMaxLevel) best = Cheaper(best, _g.Config.StationUpgradeCredits(next));
+            return best;
+        }
+
+        private static long Cheaper(long best, long price) { return price > 0 && (best == 0 || price < best) ? price : best; }
+
         private bool DataWanted()
         {
             if (_g.InCommissions && _g.CurrentContract().TextKey == "commission.data") return true;
@@ -2190,8 +2488,13 @@ namespace LongOrbit.Core.Tests.Pacing
             if (_g.StationLevel() > _station)
             {
                 _station = _g.StationLevel();
-                _r.Events.Add(new PacingEvent { AtMs = _stationEnd > 0 ? _stationEnd : _now, Kind = "station", Label = "station level " + _station, Value = _station });
+                long at = _stationEnd > 0 ? _stationEnd : _now;
+                _r.Events.Add(new PacingEvent { AtMs = at, Kind = "station", Label = "station level " + _station, Value = _station });
+                // v0.31.0: a station level of 10 or more raises every sale.
+                if (_station >= IncomeLevelFrom) _r.IncomeEventMs.Add(at);
+                NoteReach(MultiplierSource.StationSale, _g.StationSalePermille(_station), at);
             }
+            NoteLevelsAndExpansions();
             // Megaproject and terraforming stages, logged when they finished. Since v0.24.0 several can
             // finish between two looks (queued stages start by themselves), so the end of every stage
             // under way or queued is remembered by project or world and stage.
@@ -2272,6 +2575,7 @@ namespace LongOrbit.Core.Tests.Pacing
         private void Observe()
         {
             NoteJobs();
+            NoteMultipliers(_now);
             NoteWeek(_g.CurrentEvent());
             NoteWeek(_g.LastEvent());
             var st = _g.State;

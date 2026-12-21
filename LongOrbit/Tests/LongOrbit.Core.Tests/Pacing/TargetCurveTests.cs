@@ -96,12 +96,16 @@ namespace LongOrbit.Core.Tests.Pacing
 
         /// <summary>
         /// The written day-7 band: 250-450x, growth on from day 1 (about twice it) without a reset
-        /// loop. Measured 280-383x (v0.27: 174-239x, a third more than its day 1).
+        /// loop. Measured 280-383x (v0.27: 174-239x, a third more than its day 1). v0.31.0 ("Climb past
+        /// 10"): levels past 10, station sale steps from level 10 and power past 10 make day 7 a much
+        /// bigger multiple, 1,100-2,300x (probe 1,351-1,808, design 5.2); the rules before it keep
+        /// 250-450x. Day 7 at least 1.4 times day 1 either way.
         /// </summary>
         [Fact]
         public void IncomeKeepsGrowingInTheFirstWeek()
         {
-            Band("multiple on day 7", r => r.DayMultiple(7), 250, 450);
+            if (PacingTests.ClimbRules(Runs.Value[0].Game.Config)) Band("multiple on day 7", r => r.DayMultiple(7), 1100, 2300);
+            else Band("multiple on day 7", r => r.DayMultiple(7), 250, 450);
             foreach (var r in Runs.Value) Assert.True(r.DayMultiple(7) >= 1.4 * r.DayMultiple(1), "day 7 not well above day 1:" + All(x => x.DayMultiple(7) / x.DayMultiple(1)));
         }
 
@@ -184,6 +188,55 @@ namespace LongOrbit.Core.Tests.Pacing
             Assert.Equal(4_682_853, c.CostCredits(c.Facilities[FacilityType.Refinery], 10));
             Assert.Equal(4150, c.Output(c.Facilities[FacilityType.Extractor], 10));
             Assert.Equal(186, c.HaulerCapacity(8));
+        }
+
+        /// <summary>
+        /// The "before" of the v0.31.0 report (PacingReport.V029Config): the v0.29/v0.30 balance, every
+        /// v0.31.0 rule off. Prices and rates as v0.29.0 and v0.30.0 had them.
+        /// </summary>
+        [Fact]
+        public void TheV031BeforeRulesAreTheV029Balance()
+        {
+            var c = PacingReport.V029Config();
+            Assert.False(PacingTests.ClimbRules(c));
+            Assert.Equal(15, c.RulesVersion);
+            var extractor = c.Facilities[FacilityType.Extractor];
+            Assert.Equal(10_975, c.CostCredits(extractor, 7));
+            Assert.Equal(71_375, c.CostCredits(extractor, 8));
+            Assert.Equal(3_018_750, c.CostCredits(extractor, 10));
+            Assert.Equal(7_104, c.Output(extractor, 10));
+            Assert.Equal(55, c.CostAlloy(extractor, 10));
+            Assert.Equal(189_000, c.BuildMs(extractor, 10));
+            Assert.Equal(632_000, c.BuildMs(c.Facilities[FacilityType.Harvester], 10));
+            Assert.Equal(22_090_861, c.StationUpgradeCredits(10));
+            Assert.Equal(460, c.HaulerCapacity(8));
+            foreach (var d in c.Facilities.Values) Assert.Equal(10, d.MaxLevel);
+            Assert.Equal(new[] { 5, 10 }, c.FacilityBreakpoints);
+            Assert.Equal(new[] { 4, 8 }, c.HaulerBreakpoints);
+            Assert.Equal(8, c.HaulerMaxLevel);
+            Assert.Equal(10, c.StationMaxLevel);
+        }
+
+        /// <summary>
+        /// The station-first player (PacingBot.StationFirst, reported only) differs from the current one
+        /// only from station level 10 on, when levels 11-15 compete with megaproject stages: with the
+        /// station stopping at 10 (the rules before v0.31.0) it plays exactly the same game.
+        /// </summary>
+        [Fact]
+        public void TheStationFirstPlayerIsTheCurrentOneWhileTheStationStopsAt10()
+        {
+            var a = PacingSim.Run(99, 12, PlayerProfile.Engaged, PacingReport.V029Config());
+            var b = PacingSim.Run(99, 12, PlayerProfile.Engaged, PacingReport.V029Config(), false, PacingBot.StationFirst);
+            Assert.Equal(PacingBot.StationFirst, b.Bot);
+            Assert.True(a.FirstHours("station", 10) > 0 && a.Count("mega", 12 * 24) > 0 && a.Count("anomaly", 12 * 24) > 0);
+            Assert.Equal(a.Events.Count, b.Events.Count);
+            for (int i = 0; i < a.Events.Count; i++)
+            {
+                Assert.Equal(a.Events[i].AtMs, b.Events[i].AtMs);
+                Assert.Equal(a.Events[i].Label, b.Events[i].Label);
+            }
+            Assert.Equal(a.Game.State.Credits, b.Game.State.Credits);
+            Assert.Equal(a.Game.State.Stats.CreditsIncome, b.Game.State.Stats.CreditsIncome);
         }
     }
 }
