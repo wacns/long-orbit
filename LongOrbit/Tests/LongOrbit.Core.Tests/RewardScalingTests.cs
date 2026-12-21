@@ -198,7 +198,7 @@ namespace LongOrbit.Core.Tests
         }
 
         [Fact]
-        public void TheTargetRateNeverFallsBelow75PercentOfTheLastForItsKind()
+        public void TheTargetRateNeverFallsBelow75PercentOfTheHighestForItsKind()
         {
             Colony colony;
             var g = AtCommission(Producing(7, out colony), 17);   // the board holds 18-20; 20 is an Alloy one
