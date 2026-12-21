@@ -1,7 +1,11 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Text.RegularExpressions;
+using System.Xml;
 using LongOrbit.Client;
 using UnityEditor;
+using UnityEditor.Build;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -342,6 +346,8 @@ namespace LongOrbit.EditorTools
         {
             if (!BuildPipeline.IsBuildTargetSupported(BuildTargetGroup.Android, BuildTarget.Android))
                 throw new Exception("Android Build Support is not installed for this editor.");
+            // v0.32.0: the save must stay in Android's Auto Backup (before anything is changed for the build).
+            CheckAndroidBackupAllowed();
 
             string sdk = Environment.GetEnvironmentVariable("LONGORBIT_ANDROID_SDK");
             string ndk = Environment.GetEnvironmentVariable("LONGORBIT_ANDROID_NDK");
@@ -407,6 +413,90 @@ namespace LongOrbit.EditorTools
                 // Last in, first out: the signing goes before the bundle switch and the tool paths.
                 for (int i = restore.Count - 1; i >= 0; i--) restore[i]();
             }
+        }
+
+        // ------------------------------------------------------------------ Android backups (v0.32.0)
+
+        /// <summary>
+        /// The save (longorbit_save_v1.json, with its .bak and .tmp, in Application.persistentDataPath,
+        /// which is the app's files/ folder on Android) is covered by Android's Auto Backup only while
+        /// the app allows backups: android:allowBackup is true by default, and neither Unity's
+        /// generated manifests nor this project set it. Every Android build (the APK and the signed
+        /// bundle) first scans the project's own manifests (every AndroidManifest.xml under a
+        /// Plugins/Android folder or inside a *.androidlib folder in Assets) and fails with a
+        /// BuildFailedException naming each one that sets allowBackup (under any namespace prefix) to
+        /// "false". AndroidBackupGradleCheck (below) checks the generated launcher and
+        /// unityLibrary manifests the same way. iOS keeps the save in Documents/, which the device
+        /// backup covers; nothing there turns it off.
+        /// </summary>
+        public static void CheckAndroidBackupAllowed()
+        {
+            var blocking = new List<string>();
+            foreach (string manifest in ProjectAndroidManifests(Application.dataPath))
+                if (DisablesBackup(manifest)) blocking.Add(manifest);
+            if (blocking.Count > 0) throw new BuildFailedException(BackupMessage(blocking));
+        }
+
+        /// <summary>Every AndroidManifest.xml under <paramref name="assetsDir"/> that Unity merges into an Android build: under a Plugins/Android folder or inside a *.androidlib folder.</summary>
+        public static List<string> ProjectAndroidManifests(string assetsDir)
+        {
+            var found = new List<string>();
+            if (string.IsNullOrEmpty(assetsDir) || !Directory.Exists(assetsDir)) return found;
+            foreach (string file in Directory.GetFiles(assetsDir, "AndroidManifest.xml", SearchOption.AllDirectories))
+            {
+                string path = file.Replace('\\', '/');
+                if (path.IndexOf("/Plugins/Android/", StringComparison.OrdinalIgnoreCase) >= 0 || path.IndexOf(".androidlib/", StringComparison.OrdinalIgnoreCase) >= 0)
+                    found.Add(file);
+            }
+            return found;
+        }
+
+        /// <summary>
+        /// True when the manifest at <paramref name="path"/> sets allowBackup to "false" on any element,
+        /// whatever its namespace prefix (android:allowBackup, a:allowBackup). Read as XML, so a
+        /// commented-out attribute does not count; a file that is not well-formed XML is searched as
+        /// text instead (comments removed first). A missing file sets nothing.
+        /// </summary>
+        public static bool DisablesBackup(string path)
+        {
+            if (string.IsNullOrEmpty(path) || !File.Exists(path)) return false;
+            string text = File.ReadAllText(path);
+            try
+            {
+                var doc = new XmlDocument { XmlResolver = null };
+                doc.LoadXml(text);
+                foreach (XmlNode node in doc.SelectNodes("//*"))
+                {
+                    if (node.Attributes == null) continue;
+                    foreach (XmlAttribute attribute in node.Attributes)
+                        if (attribute.LocalName == "allowBackup" && string.Equals(attribute.Value.Trim(), "false", StringComparison.OrdinalIgnoreCase)) return true;
+                }
+                return false;
+            }
+            catch (XmlException)
+            {
+                string bare = Regex.Replace(text, "<!--.*?-->", "", RegexOptions.Singleline);
+                return Regex.IsMatch(bare, "(^|[\\s:])allowBackup\\s*=\\s*[\"']\\s*false\\s*[\"']", RegexOptions.IgnoreCase);
+            }
+        }
+
+        internal static string BackupMessage(List<string> manifests)
+        {
+            return "Android build stopped: " + string.Join(", ", manifests.ToArray()) + (manifests.Count == 1 ? " sets" : " set")
+                   + " allowBackup=\"false\". That takes the save (Application.persistentDataPath) out of Android's Auto Backup, so a player"
+                   + " who changes or resets a phone would lose the game. Remove the attribute (the default is true) and build again.";
+        }
+
+        /// <summary>The generated unityLibrary and launcher manifests of the Gradle project whose unityLibrary module is <paramref name="unityLibraryDir"/>.</summary>
+        public static string[] GeneratedManifests(string unityLibraryDir)
+        {
+            if (string.IsNullOrEmpty(unityLibraryDir)) return new string[0];
+            string root = Path.GetDirectoryName(Path.GetFullPath(unityLibraryDir).TrimEnd('\\', '/'));
+            return new[]
+            {
+                Path.Combine(unityLibraryDir, "src", "main", "AndroidManifest.xml"),
+                Path.Combine(root ?? unityLibraryDir, "launcher", "src", "main", "AndroidManifest.xml"),
+            };
         }
 
         // UnityEditor.Android.AndroidExternalToolsSettings only exists when the Android module is
@@ -545,6 +635,26 @@ namespace LongOrbit.EditorTools
                 Debug.LogError("[LongOrbit] " + e);
                 EditorApplication.Exit(1);
             }
+        }
+    }
+
+    /// <summary>
+    /// The same check on the Gradle project Unity generates for every Android build: the
+    /// unityLibrary manifest and the launcher manifest beside it (LongOrbitBuild.CheckAndroidBackupAllowed
+    /// checks the project's own manifests before the build starts). A manifest that sets
+    /// allowBackup to "false" fails the build (BuildFailedException).
+    /// </summary>
+    public sealed class AndroidBackupGradleCheck : UnityEditor.Android.IPostGenerateGradleAndroidProject
+    {
+        public int callbackOrder { get { return 0; } }
+
+        /// <param name="path">The unityLibrary module of the generated Gradle project.</param>
+        public void OnPostGenerateGradleAndroidProject(string path)
+        {
+            var blocking = new List<string>();
+            foreach (string manifest in LongOrbitBuild.GeneratedManifests(path))
+                if (LongOrbitBuild.DisablesBackup(manifest)) blocking.Add(manifest);
+            if (blocking.Count > 0) throw new BuildFailedException(LongOrbitBuild.BackupMessage(blocking));
         }
     }
 }
