@@ -39,6 +39,21 @@ namespace LongOrbit.Core.Tests.Pacing
     /// How the simulated player uses Transients and Overdrive (v0.30.0). None leaves both alone (the
     /// v0.29 player; every existing band and the baseline report use it).
     /// </summary>
+    /// <summary>
+    /// A perturbation of the simulated player that changes no rule of the game (v0.30.1), for the noise
+    /// floor of the month bands: the same rules played with another draw of the session times, or with
+    /// a small gift of credits once. A band whose per-seed result moves this much under such a change
+    /// measures the simulated player's own path, not the rules.
+    /// </summary>
+    public sealed class PacingNoise
+    {
+        /// <summary>Not 0: the 30-day sessions (start times and lengths) are drawn from another stream.</summary>
+        public long SessionSalt;
+        /// <summary>At the first check-in at or after this hour, GiftMinutes of the base income (IncomeView.CreditsPerSecond) are added to the credits.</summary>
+        public double GiftAtHour;
+        public int GiftMinutes;
+    }
+
     public enum VerbPlay
     {
         /// <summary>Never catches, opens or fires.</summary>
@@ -90,6 +105,8 @@ namespace LongOrbit.Core.Tests.Pacing
     {
         public int Day;
         public long Credits;
+        /// <summary>Whole credits of the megaproject stage the player starts or queues next at the end of the day (0: none left).</summary>
+        public long NextMegaCredits;
         /// <summary>Credits earned during the day: sales, gas and rewards.</summary>
         public long Earned;
         /// <summary>Credits earned from production only (no rewards).</summary>
@@ -620,6 +637,8 @@ namespace LongOrbit.Core.Tests.Pacing
         /// <summary>False for the v0.27 rules' opening player: one level per command and nothing queued, as v0.27 had no x10 / Max.</summary>
         private bool _multiBuy;
         private Rng _openRng;
+        private PacingNoise _noise;
+        private bool _gifted;
 
         private PacingSim(long seed, PlayerProfile profile, int days, GameConfig config, PacingBot bot)
         {
@@ -662,9 +681,23 @@ namespace LongOrbit.Core.Tests.Pacing
         public static PacingResult Run(long seed, int days, PlayerProfile profile = PlayerProfile.Engaged, GameConfig config = null, bool diagnose = false, PacingBot bot = PacingBot.Current,
                                        VerbPlay verbs = VerbPlay.None)
         {
+            return Run(seed, days, profile, config, diagnose, bot, verbs, null);
+        }
+
+        /// <summary>
+        /// As Run, with a perturbation of the simulated player that changes no rule (v0.30.1, the noise
+        /// floor of the month bands): see PacingNoise. Null plays exactly as Run.
+        /// </summary>
+        public static PacingResult Run(long seed, int days, PlayerProfile profile, GameConfig config, bool diagnose, PacingBot bot, VerbPlay verbs, PacingNoise noise)
+        {
             var sim = new PacingSim(seed, profile, days, config, bot);
             sim._verbs = verbs;
             sim._r.Verbs = verbs;
+            if (noise != null)
+            {
+                sim._noise = noise;
+                if (noise.SessionSalt != 0) sim._rng = new Rng(Rng.Hash(seed, 0x50414345, (long)profile, 1 + noise.SessionSalt));
+            }
             if (diagnose) sim._r.Diagnostics = new StringBuilder();
             sim.Play(days, profile);
             sim._r.SortEvents();
@@ -740,6 +773,13 @@ namespace LongOrbit.Core.Tests.Pacing
                 long sales = _g.SalesPerTick();
                 _r.Sales.Add(new[] { t, sales, _g.State.Credits, _g.State.Station.Alloy, _g.SellReserve(Res.Alloy), _g.State.Stats.CreditsIncome });
                 if (_r.R0 == 0 && sales > 0) { _r.R0 = sales; _r.FirstSaleMs = t; }
+            }
+            if (_noise != null && _noise.GiftMinutes > 0 && !_gifted && t >= _noise.GiftAtHour * Hour)
+            {
+                // A gift of a few minutes of the base income (IncomeView), straight into the credits: no rule
+                // pays it, so it only measures how the simulated player reacts to a small windfall.
+                _gifted = true;
+                _g.State.Credits += _noise.GiftMinutes * 60L * IncomeView.CreditsPerSecond(_g);
             }
             _r.VerbSamples.Add(new[] { t, _g.State.Stats.CreditsIncome, _g.State.Stats.CreditsBoostExtra, _g.State.Stats.CreditsCaught,
                                        _g.CreditsEarnedTotal(), _g.State.Stats.DataProduced + _verbData + _dataRewards, _handSales, _verbAlloyValue });
@@ -843,6 +883,8 @@ namespace LongOrbit.Core.Tests.Pacing
             d.Scouts = _g.CountScouts();
             d.MegaStages = _g.MegaStagesTotal();
             d.MegaComplete = _g.MegaprojectsCompleted();
+            var nextMega = NextMegaPlanned();
+            d.NextMegaCredits = nextMega != null ? nextMega.Credits : 0;
             d.TerraformStages = _g.TerraformStagesTotal();
             d.WorldsTerraformed = _g.WorldsTerraformed();
             d.Data = st.ResearchData / Units.Data;
