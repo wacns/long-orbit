@@ -169,7 +169,9 @@ namespace LongOrbit.Client
             }
             WriteClipboard(code);
             _saveCodeCopiedUntil = Time.unscaledTime + SaveCodeCopiedSeconds;
-            Toast(Strings.T("hud.savecode.copied"));
+            // The toast waits while Settings is open: one is enough however often Copy is pressed.
+            string copied = Strings.T("hud.savecode.copied");
+            if (!_pendingToasts.Contains(copied)) Toast(copied);
         }
 
         /// <summary>Load save code: reads the held code; an error line when it cannot be loaded, else the confirm.</summary>

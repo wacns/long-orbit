@@ -533,18 +533,25 @@ namespace LongOrbit.Client
         /// <summary>
         /// Takes over a game read from a save the way a launch from that save does: sets Game, goes
         /// back to the home system's overview on the Map tab with nothing selected (as StartNewGame),
-        /// rebuilds the world, settles the time away (the welcome-back summary when it was a minute
+        /// rebuilds the world (reframing the camera when it was on a close-up or the galaxy map), settles the time away (the welcome-back summary when it was a minute
         /// or more), bumps StructureVersion and saves (nothing is written in the full scripted run).
         /// </summary>
         private void Adopt(Game loaded)
         {
             if (loaded == null) return;
+            // From the colony close-up or the galaxy map (Settings opens over either) the camera is
+            // framed for the system overview again; from the overview it is left as it was.
+            bool reframe = FocusedBody >= 0 || GalaxyOpen;
             Game = loaded;
             ViewSystem = 0; SelectedBody = -1; FocusedBody = -1; SelectedSlot = -1; StationSelected = false; SelectedAnomaly = -1; Tab = Tab.Map;
             GalaxyOpen = false; SelectedStar = -1;
             OfflineReport = null;
             _savedRevision = -1;
-            if (World != null) World.Rebuild();
+            if (World != null)
+            {
+                World.Rebuild();
+                if (reframe) World.OnFocusChanged();
+            }
             SettleAfterAbsence();
             StructureVersion++;
             Save();
