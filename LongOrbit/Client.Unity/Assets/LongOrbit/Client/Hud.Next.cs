@@ -550,7 +550,9 @@ namespace LongOrbit.Client
             _stripRatesAt = t + StripRatesSeconds;
             _stripRefreshAt = 0f;   // the Next goals are picked again with the new rates
             long old = _incomeRollUntil > 0f ? _incomeRollOld : _incomeShownLastFrame;
-            if (_stripIncomeTarget <= old) return;
+            // No rise, or one too small to show (both read the same, "+1.2K"): no roll.
+            if (_stripIncomeTarget <= old
+                || string.Equals(Format.Compact(old, Units.Credits), Format.Compact(_stripIncomeTarget, Units.Credits), StringComparison.Ordinal)) return;
             if (_incomeRollUntil <= 0f)
             {
                 _incomeRollOld = old;
