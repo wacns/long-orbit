@@ -65,7 +65,7 @@ namespace LongOrbit.Client
             Live(line, () =>
             {
                 var p = G.Plan.FindColony(colonyId);
-                return p != null && p.HarvestRate > 0 ? Strings.F("hud.colony.harvest", Format.PerMinute(p.HarvestRate, Res.Credits))
+                return p != null && p.HarvestRate > 0 ? Strings.F("hud.colony.harvest", Format.PerSecond(p.HarvestRate, Res.Credits))
                                                       : Strings.T("hud.colony.no_harvester");
             });
         }

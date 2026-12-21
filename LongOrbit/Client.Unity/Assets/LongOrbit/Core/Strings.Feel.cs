@@ -86,13 +86,13 @@ namespace LongOrbit.Core
             // short of power, a route with nothing to carry or nowhere to put it) stay amber. Each line
             // names the fix that applies: a route when there is none, another hauler while a hauler
             // bay is free, a faster hauler when every bay is taken, and the drop-off when it is full.
-            t.Add("hud.fix.mining_haulers", "Haulers carry {0} of {1} ore/min: buy another hauler")
-             .Add("hud.fix.mining_faster", "Haulers carry {0} of {1} ore/min: upgrade a hauler")
+            t.Add("hud.fix.mining_haulers", "Haulers carry {0} of {1} ore/s: buy another hauler")
+             .Add("hud.fix.mining_faster", "Haulers carry {0} of {1} ore/s: upgrade a hauler")
              .Add("hud.fix.mining_no_route", "Mining {0} of {1}: storage full. Put a hauler on a route from here")
              .Add("hud.fix.mining_full", "Mining {0} of {1}: storage full until the next pickup")
              .Add("hud.fix.mining_blocked", "Mining {0} of {1}: storage full while the drop-off is full")
-             .Add("hud.fix.smelting_haulers", "Haulers carry {0} of {1} alloy/min: buy another hauler")
-             .Add("hud.fix.smelting_faster", "Haulers carry {0} of {1} alloy/min: upgrade a hauler")
+             .Add("hud.fix.smelting_haulers", "Haulers carry {0} of {1} alloy/s: buy another hauler")
+             .Add("hud.fix.smelting_faster", "Haulers carry {0} of {1} alloy/s: upgrade a hauler")
              .Add("hud.fix.smelting_no_route", "Smelting {0} of {1}: alloy storage full. Put a hauler on an alloy route")
              .Add("hud.fix.smelting_full", "Smelting {0} of {1}: alloy storage full until the next pickup")
              .Add("hud.fix.smelting_blocked", "Smelting {0} of {1}: alloy storage full while the drop-off is full")
@@ -106,10 +106,10 @@ namespace LongOrbit.Core
              .Add("hud.fix.status_alloy_no_route", "Alloy waiting: put a hauler on an alloy route")
              .Add("hud.fix.status_alloy_pickup", "Alloy waiting for the next pickup")
              .Add("hud.fix.status_alloy_blocked", "Alloy waiting: the drop-off is full")
-             .Add("hud.fix.route_behind", "Haulers carry {0} of {1} ore/min: buy another hauler")
-             .Add("hud.fix.route_behind_faster", "Haulers carry {0} of {1} ore/min: upgrade a hauler")
-             .Add("hud.fix.route_behind_alloy", "Haulers carry {0} of {1} alloy/min: buy another hauler")
-             .Add("hud.fix.route_behind_alloy_faster", "Haulers carry {0} of {1} alloy/min: upgrade a hauler")
+             .Add("hud.fix.route_behind", "Haulers carry {0} of {1} ore/s: buy another hauler")
+             .Add("hud.fix.route_behind_faster", "Haulers carry {0} of {1} ore/s: upgrade a hauler")
+             .Add("hud.fix.route_behind_alloy", "Haulers carry {0} of {1} alloy/s: buy another hauler")
+             .Add("hud.fix.route_behind_alloy_faster", "Haulers carry {0} of {1} alloy/s: upgrade a hauler")
              .Add("hud.fix.route_full", "Moving {0}, full loads every trip");
         }
     }

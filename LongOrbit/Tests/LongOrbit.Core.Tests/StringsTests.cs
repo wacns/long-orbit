@@ -252,17 +252,20 @@ namespace LongOrbit.Core.Tests
                 Strings.F("hud.collect.summary", 6, Strings.F("hud.collect.credits", Format.Compact(45_000, 1)) + Strings.T("hud.collect.join")
                                                      + Strings.F("hud.collect.data", Format.Compact(120, 1))));
             Assert.Equal("Contractor and 2 more", Strings.F("hud.banner.more", "Contractor", 2));
-            Assert.Equal("Haulers carry 48 of 78 ore/min: buy another hauler", Strings.F("hud.fix.mining_haulers", "48", "78"));
-            Assert.Equal("Haulers carry 48 of 78 ore/min: upgrade a hauler", Strings.F("hud.fix.mining_faster", "48", "78"));
-            Assert.Equal("Haulers carry 6 of 9 alloy/min: buy another hauler", Strings.F("hud.fix.route_behind_alloy", "6", "9"));
-            Assert.Equal("Moving 48/min, full loads every trip", Strings.F("hud.fix.route_full", Format.PerMinute(800, Res.Ore)));
+            // v0.32.0: rates per second (audit 20).
+            Assert.Equal("Haulers carry 0.8 of 1.3 ore/s: buy another hauler", Strings.F("hud.fix.mining_haulers", Format.PerSecondNumber(800, Res.Ore), Format.PerSecondNumber(1300, Res.Ore)));
+            Assert.Equal("Haulers carry 0.8 of 1.3 ore/s: upgrade a hauler", Strings.F("hud.fix.mining_faster", "0.8", "1.3"));
+            Assert.Equal("Haulers carry 6 of 9 alloy/s: buy another hauler", Strings.F("hud.fix.route_behind_alloy", "6", "9"));
+            Assert.Equal("Moving 0.8/s, full loads every trip", Strings.F("hud.fix.route_full", Format.PerSecond(800, Res.Ore)));
+            foreach (string key in Strings.English.Keys)
+                if (key.StartsWith("hud.fix.", StringComparison.Ordinal)) Assert.DoesNotContain("/min", Strings.English.T(key));
             foreach (string key in new[] { "hud.fix.mining_no_route", "hud.fix.mining_full", "hud.fix.mining_blocked", "hud.fix.smelting_haulers",
                                            "hud.fix.smelting_faster", "hud.fix.smelting_no_route", "hud.fix.smelting_full", "hud.fix.smelting_blocked",
                                            "hud.fix.status_ore_full", "hud.fix.status_ore_faster", "hud.fix.status_ore_no_route", "hud.fix.status_ore_pickup",
                                            "hud.fix.status_ore_blocked", "hud.fix.status_alloy_full", "hud.fix.status_alloy_faster", "hud.fix.status_alloy_no_route",
                                            "hud.fix.status_alloy_pickup", "hud.fix.status_alloy_blocked", "hud.fix.route_behind", "hud.fix.route_behind_faster",
                                            "hud.fix.route_behind_alloy", "hud.fix.route_behind_alloy_faster" })
-                Resolves(Strings.F(key, "1/min", "2/min"), key);
+                Resolves(Strings.F(key, "1/s", "2/s"), key);
             // None of these keys belong to the other v0.28.0 parts' prefixes.
             foreach (string key in Strings.English.Keys)
                 if (key.StartsWith("hud.peek.") || key.StartsWith("hud.reveal.") || key.StartsWith("hud.banner.") || key.StartsWith("hud.collect.") || key.StartsWith("hud.fix."))

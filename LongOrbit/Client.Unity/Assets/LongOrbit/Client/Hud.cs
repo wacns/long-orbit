@@ -1492,10 +1492,10 @@ namespace LongOrbit.Client
             switch (type)
             {
                 case FacilityType.Generator: return Strings.F("hud.stat.power", Format.Compact(output * G.GeneratorPermille(body) / 1000, 1000));
-                case FacilityType.Harvester: return Strings.F("hud.stat.credits", Format.PerMinute(G.HarvestRate(def, level), Res.Credits));
-                case FacilityType.Extractor: return Strings.F("hud.stat.ore", Format.PerMinute(output * body.OreRichness / 1000, Res.Ore));
-                case FacilityType.Refinery: return Strings.F("hud.stat.alloy", Format.PerMinute(output * body.RefineBonus / 1000 * G.Config.RefineRatio, Res.Alloy));
-                case FacilityType.Laboratory: return Strings.F("hud.stat.data", Format.PerMinute(output * body.LabBonus / 1000, Res.Data));
+                case FacilityType.Harvester: return Strings.F("hud.stat.credits", Format.PerSecond(G.HarvestRate(def, level), Res.Credits));
+                case FacilityType.Extractor: return Strings.F("hud.stat.ore", Format.PerSecond(output * body.OreRichness / 1000, Res.Ore));
+                case FacilityType.Refinery: return Strings.F("hud.stat.alloy", Format.PerSecond(output * body.RefineBonus / 1000 * G.Config.RefineRatio, Res.Alloy));
+                case FacilityType.Laboratory: return Strings.F("hud.stat.data", Format.PerSecond(output * body.LabBonus / 1000, Res.Data));
                 default: return Strings.F("hud.stat.depot", Format.Compact(G.Config.DepotOrePerLevel * level, 1), Format.Compact(G.Config.DepotAlloyPerLevel * level, 1));
             }
         }
@@ -1545,7 +1545,7 @@ namespace LongOrbit.Client
             var oreRow = Add(prod, "row");
             Text(oreRow, Strings.T("res.ore"), "h2");
             var oreText = Text(oreRow, "", "sub");
-            Live(oreText, () => Strings.F("hud.common.of_cap", Format.Amount(colony.Inv.Ore, Res.Ore), Format.Amount(G.LocCap(colonyId, Res.Ore), Res.Ore)));
+            Live(oreText, () => Strings.F("hud.common.of_cap", Format.Stock(colony.Inv.Ore, Res.Ore), Format.Stock(G.LocCap(colonyId, Res.Ore), Res.Ore)));
             Bar(prod, "bar-amber", () => Ratio(colony.Inv.Ore, G.LocCap(colonyId, Res.Ore)));
             var oreStatus = Text(prod, "", "sub");
             // Full storage is the normal state of a working mine: a neutral line that says what clears it.
@@ -1554,14 +1554,14 @@ namespace LongOrbit.Client
                 var p = G.Plan.FindColony(colonyId);
                 if (p == null || p.ExtractRate == 0) return Strings.T(orbital ? "hud.colony.no_ore_orbital" : "hud.colony.no_extractor");
                 if (p.ExtractLimit == LimitReason.StorageFull) return StorageFix(colonyId, Res.Ore, p.LastExtract, p.ExtractRate);
-                return Strings.F("hud.colony.mining", Format.PerMinute(p.LastExtract, Res.Ore), Format.PerMinute(p.ExtractRate, Res.Ore));
+                return Strings.F("hud.colony.mining", Format.PerSecond(p.LastExtract, Res.Ore), Format.PerSecond(p.ExtractRate, Res.Ore));
             });
 
             var alloyRow = Add(prod, "row");
             alloyRow.style.marginTop = 10;
             Text(alloyRow, Strings.T("res.alloy"), "h2");
             var alloyText = Text(alloyRow, "", "sub");
-            Live(alloyText, () => Strings.F("hud.common.of_cap", Format.Amount(colony.Inv.Alloy, Res.Alloy), Format.Amount(G.LocCap(colonyId, Res.Alloy), Res.Alloy)));
+            Live(alloyText, () => Strings.F("hud.common.of_cap", Format.Stock(colony.Inv.Alloy, Res.Alloy), Format.Stock(G.LocCap(colonyId, Res.Alloy), Res.Alloy)));
             Bar(prod, "bar-steel", () => Ratio(colony.Inv.Alloy, G.LocCap(colonyId, Res.Alloy)));
             var alloyStatus = Text(prod, "", "sub");
             // A refinery with no ore is a real stall (amber); full alloy storage is a neutral fix line.
@@ -1571,10 +1571,10 @@ namespace LongOrbit.Client
                 if (p == null || p.RefineOutRate == 0) return Strings.T("hud.colony.no_refinery");
                 if (p.RefineLimit == LimitReason.OutputFull) return StorageFix(colonyId, Res.Alloy, p.LastRefineOut, p.RefineOutRate);
                 string key = p.RefineLimit == LimitReason.NoInput ? "hud.colony.smelting_short" : "hud.colony.smelting";
-                return Strings.F(key, Format.PerMinute(p.LastRefineOut, Res.Alloy), Format.PerMinute(p.RefineOutRate, Res.Alloy));
+                return Strings.F(key, Format.PerSecond(p.LastRefineOut, Res.Alloy), Format.PerSecond(p.RefineOutRate, Res.Alloy));
             }, () => { var p = G.Plan.FindColony(colonyId); return p != null && p.RefineOutRate > 0 && p.RefineLimit == LimitReason.NoInput; });
             var labStatus = Text(prod, "", "sub");
-            Live(labStatus, () => { var p = G.Plan.FindColony(colonyId); return p != null && p.LabRate > 0 ? Strings.F("hud.colony.lab", Format.PerMinute(p.LabRate, Res.Data)) : ""; });
+            Live(labStatus, () => { var p = G.Plan.FindColony(colonyId); return p != null && p.LabRate > 0 ? Strings.F("hud.colony.lab", Format.PerSecond(p.LabRate, Res.Data)) : ""; });
             if (orbital) HarvestLine(prod, colonyId);
 
             // Focus: held back until it means something, a second colony (Hud.Reveal).
@@ -1805,8 +1805,8 @@ namespace LongOrbit.Client
                 if (colony.Focus != Focus.None) Text(head, Strings.T(FocusKey(colony.Focus)), "chip");
                 Text(col, Strings.F("hud.colonies.where", WorldView.TypeName(body.Type), G.SystemName(WorldGenerator.SystemOf(bodyId))), "sub");
                 var stock = Text(col, "", "body");
-                Live(stock, () => Strings.F("hud.colonies.stock", Format.Amount(colony.Inv.Ore, Res.Ore), Format.Amount(G.LocCap(colonyId, Res.Ore), Res.Ore),
-                                            Format.Amount(colony.Inv.Alloy, Res.Alloy), Format.Amount(G.LocCap(colonyId, Res.Alloy), Res.Alloy)));
+                Live(stock, () => Strings.F("hud.colonies.stock", Format.Stock(colony.Inv.Ore, Res.Ore), Format.Stock(G.LocCap(colonyId, Res.Ore), Res.Ore),
+                                            Format.Stock(colony.Inv.Alloy, Res.Alloy), Format.Stock(G.LocCap(colonyId, Res.Alloy), Res.Alloy)));
                 var status = Text(col, "", "sub");
                 LiveTone(status, () => ColonyStatus(colonyId), () => ColonyStalled(colonyId));
                 var chevron = HudIcons.Make(IconId.Chevron, 36f, HudSkin.TextMid, HudSkin.Border);
@@ -1837,10 +1837,10 @@ namespace LongOrbit.Client
             if (p.PowerPermille < 1000) parts.Add(Strings.F("hud.status.short_power", Format.Percent(p.PowerPermille)));
             // Full storage is written as what clears it (v0.28.0), with the same choice of fix as the
             // facility lines (StorageFixFor); the line is amber only for a real stall (ColonyStalled).
-            if (p.ExtractRate > 0) parts.Add(p.ExtractLimit == LimitReason.StorageFull ? StatusFix(colonyId, Res.Ore, p.ExtractRate) : Strings.F("hud.status.mining", Format.PerMinute(p.LastExtract, Res.Ore)));
-            if (p.RefineOutRate > 0) parts.Add(p.RefineLimit == LimitReason.NoInput ? Strings.T("hud.status.refinery_short") : p.RefineLimit == LimitReason.OutputFull ? StatusFix(colonyId, Res.Alloy, p.RefineOutRate) : Strings.F("hud.status.smelting", Format.PerMinute(p.LastRefineOut, Res.Alloy)));
-            if (p.LabRate > 0) parts.Add(Strings.F("hud.status.research", Format.PerMinute(p.LabRate, Res.Data)));
-            if (p.HarvestRate > 0) parts.Add(Strings.F("hud.status.gas_sales", Format.PerMinute(p.HarvestRate, Res.Credits)));
+            if (p.ExtractRate > 0) parts.Add(p.ExtractLimit == LimitReason.StorageFull ? StatusFix(colonyId, Res.Ore, p.ExtractRate) : Strings.F("hud.status.mining", Format.PerSecond(p.LastExtract, Res.Ore)));
+            if (p.RefineOutRate > 0) parts.Add(p.RefineLimit == LimitReason.NoInput ? Strings.T("hud.status.refinery_short") : p.RefineLimit == LimitReason.OutputFull ? StatusFix(colonyId, Res.Alloy, p.RefineOutRate) : Strings.F("hud.status.smelting", Format.PerSecond(p.LastRefineOut, Res.Alloy)));
+            if (p.LabRate > 0) parts.Add(Strings.F("hud.status.research", Format.PerSecond(p.LabRate, Res.Data)));
+            if (p.HarvestRate > 0) parts.Add(Strings.F("hud.status.gas_sales", Format.PerSecond(p.HarvestRate, Res.Credits)));
             return parts.Count == 0 ? Strings.T("hud.status.nothing") : string.Join(Strings.T("hud.status.join"), parts);
         }
 
@@ -1919,7 +1919,7 @@ namespace LongOrbit.Client
 
         /// <summary>
         /// A colony's full ore or alloy storage, written as its fix (StorageFixFor), for example
-        /// "Haulers carry 48 of 78 ore/min: buy another hauler".
+        /// "Haulers carry 0.8 of 1.3 ore/s: buy another hauler".
         /// </summary>
         private string StorageFix(int colonyId, Res res, long last, long rate)
         {
@@ -1928,15 +1928,15 @@ namespace LongOrbit.Client
             switch (StorageFixFor(colonyId, res, rate, out haul))
             {
                 case HaulFix.NoRoute:
-                    return Strings.F(ore ? "hud.fix.mining_no_route" : "hud.fix.smelting_no_route", Format.PerMinute(last, res), Format.PerMinute(rate, res));
+                    return Strings.F(ore ? "hud.fix.mining_no_route" : "hud.fix.smelting_no_route", Format.PerSecond(last, res), Format.PerSecond(rate, res));
                 case HaulFix.Blocked:
-                    return Strings.F(ore ? "hud.fix.mining_blocked" : "hud.fix.smelting_blocked", Format.PerMinute(last, res), Format.PerMinute(rate, res));
+                    return Strings.F(ore ? "hud.fix.mining_blocked" : "hud.fix.smelting_blocked", Format.PerSecond(last, res), Format.PerSecond(rate, res));
                 case HaulFix.MoreHaulers:
-                    return Strings.F(ore ? "hud.fix.mining_haulers" : "hud.fix.smelting_haulers", Format.PerMinuteNumber(haul, res), Format.PerMinuteNumber(rate, res));
+                    return Strings.F(ore ? "hud.fix.mining_haulers" : "hud.fix.smelting_haulers", Format.PerSecondNumber(haul, res), Format.PerSecondNumber(rate, res));
                 case HaulFix.FasterHauler:
-                    return Strings.F(ore ? "hud.fix.mining_faster" : "hud.fix.smelting_faster", Format.PerMinuteNumber(haul, res), Format.PerMinuteNumber(rate, res));
+                    return Strings.F(ore ? "hud.fix.mining_faster" : "hud.fix.smelting_faster", Format.PerSecondNumber(haul, res), Format.PerSecondNumber(rate, res));
                 default:
-                    return Strings.F(ore ? "hud.fix.mining_full" : "hud.fix.smelting_full", Format.PerMinute(last, res), Format.PerMinute(rate, res));
+                    return Strings.F(ore ? "hud.fix.mining_full" : "hud.fix.smelting_full", Format.PerSecond(last, res), Format.PerSecond(rate, res));
             }
         }
 
@@ -1961,13 +1961,13 @@ namespace LongOrbit.Client
                     var fix = StorageFixFor(route.FromLoc, res, made, out haul);
                     bool ore = res == Res.Ore;
                     if (fix == HaulFix.MoreHaulers)
-                        return Strings.F(ore ? "hud.fix.route_behind" : "hud.fix.route_behind_alloy", Format.PerMinuteNumber(haul, res), Format.PerMinuteNumber(made, res));
+                        return Strings.F(ore ? "hud.fix.route_behind" : "hud.fix.route_behind_alloy", Format.PerSecondNumber(haul, res), Format.PerSecondNumber(made, res));
                     if (fix == HaulFix.FasterHauler)
-                        return Strings.F(ore ? "hud.fix.route_behind_faster" : "hud.fix.route_behind_alloy_faster", Format.PerMinuteNumber(haul, res), Format.PerMinuteNumber(made, res));
+                        return Strings.F(ore ? "hud.fix.route_behind_faster" : "hud.fix.route_behind_alloy_faster", Format.PerSecondNumber(haul, res), Format.PerSecondNumber(made, res));
                 }
-                return Strings.F("hud.fix.route_full", Format.PerMinute(rp.LastMoved, res));
+                return Strings.F("hud.fix.route_full", Format.PerSecond(rp.LastMoved, res));
             }
-            return Strings.F("hud.fleet.moving", Format.PerMinute(rp.LastMoved, res), Format.PerMinute(rp.Rate, res), Format.LimitText(rp.Limit));
+            return Strings.F("hud.fleet.moving", Format.PerSecond(rp.LastMoved, res), Format.PerSecond(rp.Rate, res), Format.LimitText(rp.Limit));
         }
 
         private bool RouteStalled(int shipId)
@@ -2147,7 +2147,7 @@ namespace LongOrbit.Client
             Btn(editor, "route-from", Strings.F("hud.route.from", G.LocName(_routeFrom)), "btn-ghost btn-small", () => { _routeFrom = NextLocation(_routeFrom, _routeTo); _app.StructureVersion++; });
             Btn(editor, "route-to", Strings.F("hud.route.to", G.LocName(_routeTo)), "btn-ghost btn-small", () => { _routeTo = NextLocation(_routeTo, _routeFrom); _app.StructureVersion++; });
             Btn(editor, "route-res", Strings.F("hud.route.cargo", Strings.T(_routeRes == Res.Ore ? "res.ore" : "res.alloy")), "btn-ghost btn-small", () => { _routeRes = _routeRes == Res.Ore ? Res.Alloy : Res.Ore; _app.StructureVersion++; });
-            Text(editor, Strings.F("hud.route.carries", Format.PerMinute(G.RouteRate(ship.Level, _routeRes, _routeFrom, _routeTo), _routeRes), G.TravelSeconds(_routeFrom, _routeTo)), "sub good");
+            Text(editor, Strings.F("hud.route.carries", Format.PerSecond(G.RouteRate(ship.Level, _routeRes, _routeFrom, _routeTo), _routeRes), G.TravelSeconds(_routeFrom, _routeTo)), "sub good");
 
             var buttons = Add(editor, "row");
             Btn(buttons, "route-assign", Strings.T("hud.route.assign"), "btn-primary btn-small btn-flex", () =>
@@ -2495,7 +2495,7 @@ namespace LongOrbit.Client
             var row = Add(parent, "row");
             Text(row, name, "h2");
             var text = Text(row, "", "sub");
-            Live(text, () => Strings.F("hud.common.of_cap", Format.Amount(G.State.Station.Get(res), res), Format.Amount(G.LocCap(0, res), res)));
+            Live(text, () => Strings.F("hud.common.of_cap", Format.Stock(G.State.Station.Get(res), res), Format.Stock(G.LocCap(0, res), res)));
             Bar(parent, barClass, () => Ratio(G.State.Station.Get(res), G.LocCap(0, res)));
         }
 

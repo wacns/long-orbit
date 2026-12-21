@@ -50,25 +50,35 @@ namespace LongOrbit.Core
 
         /// <summary>
         /// A stock on hand (v0.32.0): whole units (rounded toward zero, invariant digits) below 1000
-        /// of the unit ("12", "999"), otherwise <see cref="Compact"/> ("1500", "12.5K", "3.2M").
+        /// of the unit ("79" for 79.4, "999"), then K/M/B/T from 1000 up ("1K", "1.5K", "12.5K",
+        /// "3.2M"), the same shortening as <see cref="Compact"/> but starting at 1000 rather than 10000.
         /// </summary>
         public static string Stock(long internalAmount, Res r)
         {
             long scale = Units.Scale(r);
             long whole = internalAmount / scale;
             if (whole < 1000 && whole > -1000) return whole.ToString(Inv);
-            return Compact(internalAmount, scale);
+            return Shorten(internalAmount, scale, 10000);
         }
 
+        /// <summary>Plain numbers up to 9999, then K/M/B/T with at most three digits before the suffix ("12.5K", "3.2M").</summary>
         public static string Compact(long value, long scale)
+        {
+            return Shorten(value, scale, 100000);
+        }
+
+        /// <summary>
+        /// One decimal below 100 of the shown unit, whole numbers above, and a suffix once the amount
+        /// in tenths reaches <paramref name="plainLimitTenths"/> (and every 1000 after that).
+        /// </summary>
+        private static string Shorten(long value, long scale, long plainLimitTenths)
         {
             bool negative = value < 0;
             if (negative) value = -value;
             // Work in tenths of a unit so one decimal can be shown without floating point.
             long tenths = value / scale * 10 + value % scale * 10 / scale;
             int tier = 0;
-            // Plain numbers up to 9999, then K/M/B/T with at most three digits before the suffix.
-            while (tier < SuffixKeys.Length - 1 && tenths >= (tier == 0 ? 100000 : 10000)) { tenths /= 1000; tier++; }
+            while (tier < SuffixKeys.Length - 1 && tenths >= (tier == 0 ? plainLimitTenths : 10000)) { tenths /= 1000; tier++; }
             // One decimal below 100 of the shown unit, whole numbers above: 12.5, 480, 9999, 12.5K, 150K, 3.2M.
             string text = (tenths / 10).ToString(Inv);
             if (tenths < 1000 && tenths % 10 != 0) text += "." + (tenths % 10).ToString(Inv);
