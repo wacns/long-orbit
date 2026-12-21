@@ -49,10 +49,12 @@ namespace LongOrbit.Client
             Check(missing.Count == 0, "no missing string keys on the waiting hauler's card" + (missing.Count > 0 ? " (" + string.Join(", ", missing) + ")" : ""));
             yield return Shot("08a_launch_ready");
 
-            // --- a quick tap on the hold control does not launch, and says why
-            Check(!hud.PressHoldFor("hauler-launch-1", 0.2f) && G.LaunchableHauler() != null, "a press shorter than the hold does not launch");
+            // --- a quick tap on the hold control does not launch, and says why (v0.29.1: a 0.1 s tap, and the hint names the tap alternative)
+            int routes0 = G.State.Routes.Count;
+            Check(!hud.PressHoldFor("hauler-launch-1", 0.1f) && G.LaunchableHauler() != null && G.State.Routes.Count == routes0,
+                  "a 0.1 s tap on the hold control does not launch: no route is added");
             yield return Frames(2);
-            Check(hud.KeepHoldingShown && hud.ShowsText(Strings.T("hud.launch.keep_holding")), "a press too short says to keep holding");
+            Check(hud.KeepHoldingShown && hud.ShowsText(Strings.T("hud.launch.keep_holding_tap")), "a press too short says to keep holding, or to tap Launch now");
 
             // --- hold to launch (the autopilot must not have done it meanwhile, or the hold proves nothing)
             Check(G.LaunchableHauler() != null && G.State.Routes.Count == 0, "the hauler still waits for the player after the shot");
@@ -107,10 +109,12 @@ namespace LongOrbit.Client
             if (Settings.StatusMarkers)
                 Check(hud.ShowsText(Strings.F("hud.buy.selected", Strings.T("hud.buy.x1"))), "the selected amount is marked in words, not by colour alone");
             int bp = G.NextFacilityBreakpoint(f.Type, from);
-            string line = hud.FacilityBreakpointText(colonyId, slot);
-            if (bp > 0)
-                Check(line != null && line.StartsWith(Strings.F("hud.breakpoint.next", Strings.BreakpointName(f.Type, bp), bp, Strings.BreakpointEffect(f.Type)).TrimEnd(')'))
-                      && hud.ShowsText(line), "the panel names the next breakpoint in one line (" + line + ")");
+            // v0.29.1: the ladder at the top of the card names the next breakpoint (the grey line under the button is gone).
+            string ladder = hud.FacilityLadderText(colonyId, slot);
+            string ladderWanted = bp <= 0 ? Strings.T("hud.ladder.top")
+                : bp - from == 1 ? Strings.F("hud.ladder.to_breakpoint_one", Strings.BreakpointName(f.Type, bp).ToUpperInvariant())
+                : Strings.F("hud.ladder.to_breakpoint", bp - from, Strings.BreakpointName(f.Type, bp).ToUpperInvariant());
+            Check(ladder == ladderWanted && hud.ShowsText(ladder), "the card's ladder names the next breakpoint (\"" + (ladder ?? "none") + "\", wanted \"" + ladderWanted + "\")");
             int gain = G.FacilityGainPercent(f.Type, f.Level, f.Level + 1);
             if (gain > 0 && f.Level < def.MaxLevel)
                 Check(hud.ShowsText(Strings.F("hud.slot.level_gain", f.Level + 1, gain)), "the next level's row says what it adds (+" + gain + "%)");
@@ -271,7 +275,11 @@ namespace LongOrbit.Client
                 Check(hud.Click("hauler-upgrade-1"), "the hauler upgrade buys its levels with Max");
                 yield return Frames(2);
                 Check(hauler.Level == hbp, "the hauler is at its breakpoint at once (level " + level0 + " -> " + hauler.Level + ")");
-                Check(hud.ShowsText(Strings.F("hud.breakpoint.hauler_reached", Strings.HaulerBreakpointName(hbp), 1)), "reaching a hauler breakpoint says so");
+                // v0.29.1: a hauler breakpoint gets the breakpoint banner (it was a toast).
+                for (float until = Time.realtimeSinceStartup + 3f; !hud.BreakpointBannerShown && Time.realtimeSinceStartup < until; ) yield return null;
+                string banner = hud.BreakpointBannerText;
+                string haulerName = Strings.HaulerBreakpointName(hbp).ToUpperInvariant();
+                Check(hud.BreakpointBannerShown && banner != null && banner.Contains(haulerName), "reaching a hauler breakpoint shows its banner (\"" + (banner ?? "none") + "\" has " + haulerName + ")");
                 Check(hud.Click("buy-amount-1"), "x1 is chosen again");
                 yield return Frames(2);
             }

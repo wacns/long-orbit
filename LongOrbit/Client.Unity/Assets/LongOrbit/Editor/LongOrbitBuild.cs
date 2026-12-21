@@ -253,6 +253,93 @@ namespace LongOrbit.EditorTools
         [MenuItem("LongOrbit/Build Android (APK)")]
         public static void BuildAndroid()
         {
+            BuildAndroidPlayer("LongOrbit.apk", false, null);
+        }
+
+        // ------------------------------------------------------------------ Android App Bundle, release-signed (v0.29.1)
+
+        // The only places the signing secrets come from. They are never logged, never written to a
+        // file and never kept: no keystore and no password enters the repository.
+        private const string KeystorePathVar = "LONGORBIT_KEYSTORE_PATH";
+        private const string KeystorePassVar = "LONGORBIT_KEYSTORE_PASS";
+        private const string KeyAliasVar = "LONGORBIT_KEY_ALIAS";
+        private const string KeyPassVar = "LONGORBIT_KEY_PASS";
+
+        /// <summary>
+        /// Builds a release-signed Android App Bundle (Build/Android/LongOrbit.aab) for the Play
+        /// Console's internal testing track. The keystore and its passwords are read only from the
+        /// environment variables LONGORBIT_KEYSTORE_PATH, LONGORBIT_KEYSTORE_PASS, LONGORBIT_KEY_ALIAS
+        /// and LONGORBIT_KEY_PASS; it refuses to start (naming the missing variables, never their
+        /// values) when any is unset or the keystore file does not exist. The tool paths, the
+        /// version and the backend are set up exactly as for the APK (BuildAndroid), and like the APK
+        /// it needs Unity launched with TEMP and TMP outside AppData\Local\Temp (the Gradle loopback
+        /// issue). A bundle for Google Play must be 64-bit, so it also refuses to build without an NDK
+        /// (IL2CPP ARM64).
+        ///
+        /// The signing settings and the bundle switch are set for this build only and every previous
+        /// value is put back afterwards, the passwords blanked, whatever happens. Nothing is saved to
+        /// disk while they are set (no AssetDatabase.SaveAssets here).
+        /// </summary>
+        [MenuItem("LongOrbit/Build Android AAB (signed)")]
+        public static void BuildAndroidAab()
+        {
+            var missing = new System.Collections.Generic.List<string>();
+            string keystore = SigningVariable(KeystorePathVar, missing);
+            string keystorePass = SigningVariable(KeystorePassVar, missing);
+            string alias = SigningVariable(KeyAliasVar, missing);
+            string keyPass = SigningVariable(KeyPassVar, missing);
+            if (missing.Count > 0)
+                throw new Exception("The signed Android bundle needs these environment variables, which are not set: " + string.Join(", ", missing.ToArray())
+                                    + ". Set all four (" + KeystorePathVar + ", " + KeystorePassVar + ", " + KeyAliasVar + ", " + KeyPassVar + ") and run it again.");
+            if (!File.Exists(keystore))
+                throw new Exception("The keystore file named by " + KeystorePathVar + " does not exist.");
+
+            BuildAndroidPlayer("LongOrbit.aab", true, restore =>
+            {
+                bool customBefore = PlayerSettings.Android.useCustomKeystore;
+                string keystoreBefore = PlayerSettings.Android.keystoreName;
+                string aliasBefore = PlayerSettings.Android.keyaliasName;
+                restore.Add(() =>
+                {
+                    PlayerSettings.Android.keystorePass = "";
+                    PlayerSettings.Android.keyaliasPass = "";
+                    PlayerSettings.Android.keystoreName = keystoreBefore;
+                    PlayerSettings.Android.keyaliasName = aliasBefore;
+                    PlayerSettings.Android.useCustomKeystore = customBefore;
+                });
+                PlayerSettings.Android.useCustomKeystore = true;
+                PlayerSettings.Android.keystoreName = keystore;
+                PlayerSettings.Android.keystorePass = keystorePass;
+                PlayerSettings.Android.keyaliasName = alias;
+                PlayerSettings.Android.keyaliasPass = keyPass;
+            });
+        }
+
+        /// <summary>An environment variable for the signed build, or null (and its name added to <paramref name="missing"/>) when it is unset or empty.</summary>
+        private static string SigningVariable(string name, System.Collections.Generic.List<string> missing)
+        {
+            string value = Environment.GetEnvironmentVariable(name);
+            if (!string.IsNullOrEmpty(value)) return value;
+            missing.Add(name);
+            return null;
+        }
+
+        /// <summary>
+        /// Builds an APK. Needs Unity's Android Build Support module. The SDK and JDK come from the
+        /// Unity install when present; otherwise set LONGORBIT_ANDROID_SDK (and optionally
+        /// LONGORBIT_ANDROID_NDK, LONGORBIT_JDK) to existing installs. Those paths are applied for
+        /// this build only and the editor's previous settings are restored afterwards.
+        ///
+        /// Without an NDK only the Mono scripting backend can be used, which Android supports for
+        /// 32-bit ARM only. That APK runs on most phones but not on 64-bit-only devices and is not
+        /// accepted by Google Play. With an NDK the build uses IL2CPP for ARM64.
+        ///
+        /// <paramref name="appBundle"/> builds an Android App Bundle instead (IL2CPP ARM64 only), with
+        /// the bundle switch put back afterwards; <paramref name="signing"/>, when given, sets the
+        /// signing for the build and adds the actions that undo it to the list it is handed.
+        /// </summary>
+        private static void BuildAndroidPlayer(string fileName, bool appBundle, Action<System.Collections.Generic.List<Action>> signing)
+        {
             if (!BuildPipeline.IsBuildTargetSupported(BuildTargetGroup.Android, BuildTarget.Android))
                 throw new Exception("Android Build Support is not installed for this editor.");
 
@@ -267,6 +354,14 @@ namespace LongOrbit.EditorTools
                 OverrideExternalTool("jdkRootPath", jdk, restore);
 
                 bool haveNdk = !string.IsNullOrEmpty(ReadExternalTool("ndkRootPath")) && Directory.Exists(ReadExternalTool("ndkRootPath"));
+                if (appBundle && !haveNdk)
+                    throw new Exception("An Android App Bundle for Google Play must be 64-bit (IL2CPP ARM64), which needs the NDK: install Unity's NDK module or set LONGORBIT_ANDROID_NDK.");
+                // Gradle's JDK cannot open its loopback socket in the virtualised AppData temp folder
+                // when Unity is started from some shells: start Unity with TEMP and TMP set elsewhere.
+                string temp = Path.GetTempPath();
+                if (temp.IndexOf("AppData" + Path.DirectorySeparatorChar + "Local" + Path.DirectorySeparatorChar + "Temp", StringComparison.OrdinalIgnoreCase) >= 0)
+                    Debug.LogWarning("[LongOrbit] Android build: TEMP is under AppData\\Local\\Temp. If Gradle fails with \"Unable to establish loopback connection\", start Unity with TEMP and TMP set to a folder outside AppData.");
+
                 var android = UnityEditor.Build.NamedBuildTarget.Android;
                 PlayerSettings.SetApplicationIdentifier(android, AndroidId);
                 ApplyVersion();
@@ -281,11 +376,18 @@ namespace LongOrbit.EditorTools
                     PlayerSettings.SetScriptingBackend(android, ScriptingImplementation.Mono2x);
                     PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARMv7;
                 }
-                EditorUserBuildSettings.buildAppBundle = false;
-                Debug.Log("[LongOrbit] Android build: backend=" + (haveNdk ? "IL2CPP arm64" : "Mono armv7 (no NDK found)")
-                          + ", sdk=" + ReadExternalTool("sdkRootPath") + ", jdk=" + ReadExternalTool("jdkRootPath"));
+                if (appBundle)
+                {
+                    bool bundleBefore = EditorUserBuildSettings.buildAppBundle;
+                    restore.Add(() => EditorUserBuildSettings.buildAppBundle = bundleBefore);
+                    EditorUserBuildSettings.buildAppBundle = true;
+                }
+                else EditorUserBuildSettings.buildAppBundle = false;
+                if (signing != null) signing(restore);
+                Debug.Log("[LongOrbit] Android build" + (appBundle ? " (App Bundle" + (signing != null ? ", release-signed" : "") + ")" : "") + ": backend="
+                          + (haveNdk ? "IL2CPP arm64" : "Mono armv7 (no NDK found)") + ", sdk=" + ReadExternalTool("sdkRootPath") + ", jdk=" + ReadExternalTool("jdkRootPath"));
 
-                string output = Path.GetFullPath(Path.Combine(Application.dataPath, "../../Build/Android/LongOrbit.apk"));
+                string output = Path.GetFullPath(Path.Combine(Application.dataPath, "../../Build/Android/" + fileName));
                 Directory.CreateDirectory(Path.GetDirectoryName(output));
                 var options = new BuildPlayerOptions
                 {
@@ -302,7 +404,8 @@ namespace LongOrbit.EditorTools
             }
             finally
             {
-                foreach (var undo in restore) undo();
+                // Last in, first out: the signing goes before the bundle switch and the tool paths.
+                for (int i = restore.Count - 1; i >= 0; i--) restore[i]();
             }
         }
 
@@ -409,6 +512,8 @@ namespace LongOrbit.EditorTools
         // so a release build leaves the working tree as it found it.
         public static void ReleaseWindows() { Batch(BuildWindows); }
         public static void ReleaseAndroid() { Batch(BuildAndroid); }
+        /// <summary>The signed App Bundle in batch mode (the four signing variables must be set in Unity's environment).</summary>
+        public static void ReleaseAndroidAab() { Batch(BuildAndroidAab); }
         public static void ReleaseIOS() { Batch(BuildIOS); }
 
         private static void Batch(Action build)

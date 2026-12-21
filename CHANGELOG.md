@@ -3,6 +3,31 @@
 Every release is listed here, newest first. The text under a version heading becomes that
 release's notes on GitHub.
 
+## v0.29.1 - 2026-12-21
+
+Hands on: breakpoints you feel, buying in one tap, and a steadier HUD. No change to the economy or to saves.
+
+### What's Changed
+
+- Breakpoints now land as a moment. Reaching one shows its own banner under the top bar ("TWIN DRILLS: x2 ore, x2 cargo", with the world it happened on), a short flash, your income under Credits rolling from the old rate to the new one, and a sound of its own. In the 3D view a gold ring goes out from the building in its colony's close-up, or round the world its haulers pick up from in the system view. The banner replaces the toast, so nothing is said twice. Hauler breakpoints get the same banner. In Calm mode the banner stays, with the softer reward sound and no flash or ring; with Reduced motion nothing moves.
+- An Upgrades list on the Colonies tab buys anything in one tap: every building in every colony and every hauler, the best return for your credits on top, the ones you can afford lit. The x1, Next and Max choice drives every row.
+- The next breakpoint is shown at the top of each building and hauler card: your level, a row of pips, and how many levels are left to it ("2 levels to TWIN DRILLS x2"). The Next button names the breakpoint it reaches ("To Twin Drills").
+- Sheets keep their scroll: a price changing while you read no longer throws the list back to the top.
+- The Ore slot in the top bar shows how fast you mine ("+12/s") while ore sells the moment it docks, instead of a 0. The same for alloy once a refinery runs.
+- A quick tap on Hold to launch now says "Keep holding, or tap Launch now" instead of doing nothing.
+- Building labels in a colony's close-up use the breakpoint's name once one is reached ("Twin Drills Lv 6").
+- Phones with less than 4 GB of memory or an older graphics chip start on Low graphics. If a phone on High still runs slowly a few seconds after you start, graphics switch to Low once and a note says so; you can switch back in Settings.
+
+### Before release (owner)
+
+- A release-signed Android App Bundle for the Play Console internal testing track (LongOrbit > Build Android AAB (signed); the keystore and passwords come only from environment variables).
+- A TestFlight build for iPhone.
+- The 15-minute device pass on one low-end Android and one iPhone (`LongOrbit/docs/DEVICE_PASS.md`), with the results recorded in these notes, before the playtest.
+
+### Checks
+
+The automated checks added or changed for this release are listed in `LongOrbit/docs/CHECKS.md` in the repository.
+
 ## v0.29.0 - 2026-12-21
 
 A quicker start, and levels worth working towards.

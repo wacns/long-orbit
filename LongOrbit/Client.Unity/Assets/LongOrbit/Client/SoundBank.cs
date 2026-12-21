@@ -5,9 +5,10 @@ namespace LongOrbit.Client
 {
     /// <summary>
     /// The short game sounds. Ambience is a separate loop, see <see cref="SoundBank.Ambience"/>.
-    /// The order is part of the contract: new sounds are only appended (Dock and Reveal, v0.28.0).
+    /// The order is part of the contract: new sounds are only appended (Dock and Reveal, v0.28.0;
+    /// Breakpoint, v0.29.1).
     /// </summary>
-    public enum Sfx { Tap, Confirm, Deny, Complete, Reward, Launch, Dock, Reveal }
+    public enum Sfx { Tap, Confirm, Deny, Complete, Reward, Launch, Dock, Reveal, Breakpoint }
 
     /// <summary>
     /// Every sound in the game, synthesised once at startup into mono AudioClips. The project ships
@@ -15,7 +16,7 @@ namespace LongOrbit.Client
     /// </summary>
     public static class SoundBank
     {
-        public const int SfxCount = (int)Sfx.Reveal + 1;
+        public const int SfxCount = (int)Sfx.Breakpoint + 1;
 
         /// <summary>
         /// Steps of the docking chime's ladder (v0.28.0): the major pentatonic from E5 up, one clip
@@ -142,6 +143,7 @@ namespace LongOrbit.Client
                 case Sfx.Reward: return Reward();
                 case Sfx.Dock: return Dock(0);
                 case Sfx.Reveal: return Reveal();
+                case Sfx.Breakpoint: return Breakpoint();
                 default: return Launch();
             }
         }
@@ -325,6 +327,63 @@ namespace LongOrbit.Client
             Bell(buf, 0.18, 880.00, 0.70, 0.40);
             Bell(buf, 0.36, 1318.51, 0.85, 0.55);
             return Finish(buf);
+        }
+
+        /// <summary>
+        /// Breakpoint reached (v0.29.1): a fifth that lands, E5 then B5 120 ms later, each a sine
+        /// with its octave (10 ms attack, 120 ms long with a short tail), and under the second note a
+        /// 60 Hz sub thump of 150 ms whose pitch drops to 45 Hz. Built to a peak of 0.6, then
+        /// normalised like every sound; about 0.5 s. Distinct from the Reward arpeggio: two notes and
+        /// weight, a power-up rather than a prize.
+        /// </summary>
+        public static float[] Breakpoint()
+        {
+            const double noteSeconds = 0.12, attack = 0.010, second = 0.12, thumpSeconds = 0.15;
+            var buf = Buffer(0.52);
+            BreakpointNote(buf, 0.0, 659.26, noteSeconds, attack);
+            BreakpointNote(buf, second, 987.77, noteSeconds, attack);
+            // The sub thump under the second note: 60 Hz falling to 45 Hz, a quick attack and a smooth fall.
+            int from = (int)(second * Rate), length = (int)(thumpSeconds * Rate);
+            double phase = 0;
+            for (int i = 0; i < length && from + i < buf.Length; i++)
+            {
+                double t = (double)i / Rate, u = t / thumpSeconds;
+                phase += TwoPi * (60.0 - 15.0 * u) / Rate;
+                double env = t < 0.006 ? Math.Sin(t / 0.006 * Math.PI * 0.5) : Math.Cos(u * Math.PI * 0.5);
+                buf[from + i] += (float)(0.55 * env * env * Math.Sin(phase));
+            }
+            ScalePeak(buf, 0.6f);
+            return Finish(buf);
+        }
+
+        /// <summary>
+        /// One breakpoint note: a sine and its octave at half strength, a sine-squared attack, held
+        /// for <paramref name="seconds"/> and then a 60 ms exponential tail so it never clicks.
+        /// </summary>
+        private static void BreakpointNote(float[] buf, double start, double freq, double seconds, double attack)
+        {
+            int from = (int)(start * Rate);
+            for (int i = from; i < buf.Length; i++)
+            {
+                double t = (double)(i - from) / Rate;
+                double env;
+                if (t < attack) { double s = Math.Sin(t / attack * Math.PI * 0.5); env = s * s; }
+                else if (t < seconds) env = 1.0 - 0.25 * (t - attack) / (seconds - attack);
+                else env = 0.75 * Math.Exp(-(t - seconds) / 0.06);
+                if (env < 1e-4 && t > seconds) break;
+                double ph = TwoPi * freq * t;
+                buf[i] += (float)(0.5 * env * (Math.Sin(ph) + 0.5 * Math.Sin(2 * ph)));
+            }
+        }
+
+        /// <summary>Scales a buffer so its loudest sample is <paramref name="peak"/>.</summary>
+        private static void ScalePeak(float[] buf, float peak)
+        {
+            float max = 0f;
+            for (int i = 0; i < buf.Length; i++) { float a = Math.Abs(buf[i]); if (a > max) max = a; }
+            if (max <= 0f) return;
+            float k = peak / max;
+            for (int i = 0; i < buf.Length; i++) buf[i] *= k;
         }
 
         // ------------------------------------------------------------------ building blocks
