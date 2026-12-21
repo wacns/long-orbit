@@ -203,6 +203,16 @@ namespace LongOrbit.Client
                 HoldLoadingScreen = true;
             }
 
+            // Device tiering (v0.29.1): on the very first launch, weak phones start on Low graphics.
+            // Never in a scripted run, where the quality stays the one the device already has.
+            if (!SmokeMode && Settings.ApplyFirstLaunchQuality())
+            {
+                // A player updating with a game in progress is told once the HUD is up (UpdateQualityTierNote).
+                _qualityTierNote = Settings.Quality == GraphicsQuality.Low;
+                Debug.Log("[LongOrbit] first launch: graphics " + Settings.Quality + " for this device (" + SystemInfo.systemMemorySize + " MB memory, "
+                          + SystemInfo.graphicsMemorySize + " MB graphics memory, " + SystemInfo.graphicsDeviceName + ")");
+            }
+
             // The look is set before the first frame is drawn, as it always was. Otherwise that frame
             // renders with the scene's own post-processing and render scale and compiles shaders for
             // them, only for both to change two frames later. This sets properties and copies a small
@@ -533,6 +543,7 @@ namespace LongOrbit.Client
 
         private void OnApplicationPause(bool paused)
         {
+            if (!paused) _qualityWatchSkipFrame = true;   // the first frame back is not a frame time
             if (!_started)
             {
                 // Still loading: nothing the player did can be lost, and a game that is only half
@@ -549,6 +560,13 @@ namespace LongOrbit.Client
         // Quitting while loading writes nothing: the save on disk is still exactly what was read.
         private void OnApplicationQuit() { if (_started) Save(); }
 
+        // The app keeps running unfocused on desktop (runInBackground): those frames are not timed.
+        private void OnApplicationFocus(bool focused)
+        {
+            _unfocused = !focused;
+            if (focused) _qualityWatchSkipFrame = true;
+        }
+
         // ------------------------------------------------------------------ loop
 
         private void Update()
@@ -557,6 +575,8 @@ namespace LongOrbit.Client
             if (Loading != null && !Loading.Removed) Loading.Tick(Time.unscaledDeltaTime);
             if (!_started) return;
             UpdatePostExposure();
+            UpdateQualityWatch();
+            UpdateQualityTierNote();
             _settleTimer += Time.unscaledDeltaTime;
             if (_settleTimer >= 0.25f)
             {
@@ -581,26 +601,144 @@ namespace LongOrbit.Client
             }
         }
 
+        /// <summary>Settlement reports with finished jobs announced so far (each one rebuilds the HUD). Used by the scripted smoke run.</summary>
+        public int AnnounceCount { get; private set; }
+
         /// <summary>
-        /// What a settlement finished, told to the player: reached milestones become one full-width
-        /// banner under the resource bar (Hud.MilestoneBanner), every other finished job a toast. One
-        /// sound however many finished together: the reward sound when a milestone or a breakpoint
-        /// is among them (a breakpoint also flares the resource bar).
+        /// What a settlement finished, told to the player. Facilities that reached a breakpoint get
+        /// the breakpoint banner (Hud.BreakpointBanner: banner, flash and income roll) and a ring
+        /// pulse at their site in the 3D view; reached milestones get one full-width milestone banner,
+        /// queued after the breakpoint's (v0.29.1, build plan: breakpoints before milestones). Every
+        /// other finished job is a toast; the breakpoint and milestone lines are not toasted too.
+        /// One sound however many finished together, by priority: a breakpoint (its own sound; in
+        /// Calm mode the reward sound at half volume), else a milestone (the reward sound), else the
+        /// completion chime. The breakpoint's sound plays when its banner shows (Hud.Banner), with
+        /// its flash and income roll, so a banner that waits is not heard before it is seen.
         /// Also used by the scripted smoke run to check the routing.
         /// </summary>
         public void Announce(SettleReport report)
         {
             if (report == null || report.Completed.Count == 0) return;
             StructureVersion++;
-            // The report announces each milestone as a line too ("Milestone reached: ..."): those lines go to the banner.
-            var bannerLines = new System.Collections.Generic.List<string>(report.Milestones.Count);
+            AnnounceCount++;
+            // The report announces each milestone and each breakpoint as a line too ("Milestone
+            // reached: ...", "Twin Drills! ..."): those lines go to the banners.
+            var bannerLines = new System.Collections.Generic.List<string>(report.Milestones.Count + report.Breakpoints.Count);
             foreach (int id in report.Milestones) bannerLines.Add(Strings.F("job.milestone_reached", Strings.MilestoneName(id)));
+            bannerLines.AddRange(report.Breakpoints);
             foreach (string line in report.Completed)
                 if (!bannerLines.Contains(line)) Hud.Toast(line);
-            if (report.Milestones.Count > 0) Hud.MilestoneBanner(report.Milestones);
-            // v0.29.0: a breakpoint reached is a reward too: the reward sound and a flare, not the routine chime.
-            if (report.Breakpoints.Count > 0) Hud.CelebrateBreakpoint();
-            AudioDirector.Fx(report.Milestones.Count > 0 || report.Breakpoints.Count > 0 ? Sfx.Reward : Sfx.Complete);
+            bool breakpoint = report.Breakpoints.Count > 0, milestone = report.Milestones.Count > 0;
+            if (breakpoint)
+            {
+                Hud.BreakpointBanner(report);
+                if (World != null)
+                    foreach (var site in BreakpointSites.Resolve(Game, report))
+                        if (site.Found) World.PulseBreakpoint(site.ColonyId, site.Slot);
+            }
+            if (milestone) Hud.MilestoneBanner(report.Milestones);
+            // The Next strip may show the same breakpoint as a goal reached: the banner's sound is its sound.
+            if (breakpoint) Hud.NoteActionSound();
+            else AudioDirector.Fx(milestone ? Sfx.Reward : Sfx.Complete);
+        }
+
+        // ------------------------------------------------------------------ device tiering: the note for a game in progress (v0.29.1)
+
+        private bool _qualityTierNote;
+
+        /// <summary>
+        /// The first-launch choice ran on a device that had never stored a graphics setting and
+        /// chose Low. A new player starts there and needs no note; a player whose game was loaded
+        /// (an update from an older version) sees the world look plainer than before, so a toast
+        /// says why and where to change it, once, when the HUD is up and no intro card covers it.
+        /// </summary>
+        private void UpdateQualityTierNote()
+        {
+            if (!_qualityTierNote || !Ready || Hud == null || Hud.IntroOpen) return;
+            _qualityTierNote = false;
+            if (LoadedFromSave && Settings.Quality == GraphicsQuality.Low) Hud.Toast(Strings.T("hud.quality.tier_low"));
+        }
+
+        // ------------------------------------------------------------------ device tiering: the frame-time fallback (v0.29.1)
+
+        /// <summary>Seconds after the intro card closes (or the HUD first shows, with no intro) before frames are timed.</summary>
+        public const float QualityWatchDelaySeconds = 2f;
+        /// <summary>Frames timed for the fallback's median.</summary>
+        public const int QualityWatchFrames = 120;
+        private readonly float[] _qualityWatchSamples = new float[QualityWatchFrames];
+        private int _qualityWatchCount;
+        private float _qualityWatchWait;
+        private bool _qualityWatchDone, _qualityWatchSkipFrame, _unfocused;
+
+        /// <summary>The median frame time this launch measured, in seconds; 0 until 120 frames were timed.</summary>
+        public float QualityWatchMedian { get; private set; }
+
+        /// <summary>
+        /// The device tiering's second half: on a phone that the first-launch choice left on High but
+        /// that cannot keep up, 2 s after the intro card closes (or after the HUD first shows when
+        /// there is no intro on this launch) 120 frames are timed, skipping frames while the app is
+        /// paused or in the background. If their median is above 40 ms, graphics go to Low once
+        /// (stored, with a flag so it never happens again) and a toast says so. Once per launch at
+        /// most; never in a scripted run, where the quality stays explicit.
+        /// </summary>
+        private void UpdateQualityWatch()
+        {
+            if (_qualityWatchDone) return;
+            if (SmokeMode || Settings.Quality != GraphicsQuality.High || Settings.QualityAutoLowDone)
+            {
+                _qualityWatchDone = true;
+                return;
+            }
+            if (!Ready || Hud == null) return;
+            // An intro card on screen (now or opening late) starts the wait again.
+            if (Hud.IntroOpen)
+            {
+                _qualityWatchWait = 0f;
+                _qualityWatchCount = 0;
+                return;
+            }
+            if (_unfocused) { _qualityWatchSkipFrame = true; return; }
+            if (_qualityWatchSkipFrame) { _qualityWatchSkipFrame = false; return; }
+            float dt = Time.unscaledDeltaTime;
+            if (_qualityWatchWait < QualityWatchDelaySeconds)
+            {
+                _qualityWatchWait += dt;
+                return;
+            }
+            _qualityWatchSamples[_qualityWatchCount++] = dt;
+            if (_qualityWatchCount < QualityWatchFrames) return;
+
+            _qualityWatchDone = true;
+            QualityWatchMedian = Settings.Median(_qualityWatchSamples, _qualityWatchCount);
+            Debug.Log("[LongOrbit] frame check: median " + (QualityWatchMedian * 1000f).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)
+                      + " ms over " + _qualityWatchCount + " frames at High graphics");
+            if (!Settings.ShouldAutoLow(QualityWatchMedian, Settings.Quality, Settings.QualityAutoLowDone)) return;
+            Settings.ApplyAutoLow();   // Settings.Changed applies it at once (ApplyQuality)
+            Hud.Toast(Strings.T("hud.quality.auto_low"));
+        }
+
+        // ------------------------------------------------------------------ scripted runs
+
+        /// <summary>
+        /// Scripted full run only (in memory): puts back a game the run set aside before a step that
+        /// changed the state, with the game clock it had then, so the checks and pinned screenshots
+        /// after that step see the game they always did. The view is rebuilt (ships bought since are
+        /// gone) and the selection cleared. Returns false outside the full run.
+        /// </summary>
+        public bool RestoreGameForSmoke(Game game, long debugOffsetMs)
+        {
+            if (Smoke != SmokePhase.Full || game == null) return false;
+            Game = game;
+            DebugOffsetMs = debugOffsetMs;
+            OfflineReport = null;
+            SelectedBody = -1; FocusedBody = -1; SelectedSlot = -1; StationSelected = false; SelectedAnomaly = -1; SelectedStar = -1;
+            StructureVersion++;
+            if (World != null)
+            {
+                World.Rebuild();
+                World.OnFocusChanged();
+            }
+            return true;
         }
 
         // ------------------------------------------------------------------ commands and selection

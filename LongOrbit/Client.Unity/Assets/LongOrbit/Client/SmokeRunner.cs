@@ -791,6 +791,7 @@ namespace LongOrbit.Client
             yield return RunTerraforming();
             yield return RunBuildQueue();
             yield return RunFeelRewards();  // SmokeRunner.Ui (v0.28.0): the milestone banner and Collect all
+            yield return RunHandsOn();      // SmokeRunner.HandsOn (v0.29.1): breakpoint banner, Upgrades view, sheet scroll; restores the game
             yield return RunArtShots();     // SmokeRunner.Art: the art tracks' high-resolution shots and the Credits screen
             yield return RunStoryCards();  // SmokeRunner.Story: last, so every pinned check above sees the screens it always did
 

@@ -172,6 +172,77 @@ namespace LongOrbit.Client
             e.style.scale = new Scale(new Vector2(PressScale, PressScale));
         }
 
+        // ------------------------------------------------------------------ shake
+
+        /// <summary>
+        /// A short sideways wobble (v0.29.1): the element swings up to <paramref name="pixels"/>
+        /// panel units left and right, dying away over <paramref name="seconds"/>, then rests where
+        /// it was. It moves the element's own left offset (relative position), which no transition
+        /// animates and the press squash (scale and translate) never touches, so the two can run at
+        /// once; the layout around it does not move. Nothing under Reduced motion or while
+        /// <see cref="InstantText"/>. A new shake on the same element replaces the running one.
+        /// <paramref name="swings"/> is the number of half swings (3: left, right, left).
+        /// </summary>
+        public static void Shake(VisualElement e, float pixels, float seconds, float swings = 3f)
+        {
+            if (e == null || Reduced || Snap || pixels <= 0f || seconds <= 0f || swings <= 0f) return;
+            Shaking running;
+            if (Shakes.TryGetValue(e, out running)) running.Stop();
+            var shake = new Shaking(e, pixels, seconds, swings);
+            Shakes.Add(e, shake);
+            shake.Start();
+        }
+
+        private static readonly ConditionalWeakTable<VisualElement, Shaking> Shakes = new ConditionalWeakTable<VisualElement, Shaking>();
+
+        private sealed class Shaking
+        {
+            private readonly VisualElement _e;
+            /// <summary>Half swings in one shake (3: left, right, left).</summary>
+            private readonly float _pixels, _seconds, _swings;
+            private float _t0 = -1f;
+            private bool _over;
+            private IVisualElementScheduledItem _tick;
+
+            public Shaking(VisualElement e, float pixels, float seconds, float swings)
+            {
+                _e = e;
+                _pixels = pixels;
+                _seconds = seconds;
+                _swings = swings;
+            }
+
+            public void Start()
+            {
+                _tick = _e.schedule.Execute(Tick).Every(16);
+                Tick();
+            }
+
+            private void Tick()
+            {
+                if (_over) return;
+                if (_t0 < 0f) _t0 = Time.unscaledTime;
+                float t = (Time.unscaledTime - _t0) / _seconds;
+                if (t >= 1f || Reduced || _e.panel == null)
+                {
+                    Stop();
+                    return;
+                }
+                _e.style.left = _pixels * Mathf.Sin(t * _swings * Mathf.PI) * (1f - t);
+            }
+
+            /// <summary>Back to rest (the inline offset cleared) and stopped.</summary>
+            public void Stop()
+            {
+                if (_over) return;
+                _over = true;
+                if (_tick != null) _tick.Pause();
+                _e.style.left = StyleKeyword.Null;
+                Shaking current;
+                if (Shakes.TryGetValue(_e, out current) && current == this) Shakes.Remove(_e);
+            }
+        }
+
         // ------------------------------------------------------------------ flare and shimmer
 
         /// <summary>

@@ -25,6 +25,8 @@ namespace LongOrbit.Client
         private const string KeyHighContrast = "longorbit.highContrast";
         private const string KeyStatusMarkers = "longorbit.statusMarkers";
         private const string KeyCalmMode = "longorbit.calmMode";
+        /// <summary>Set once slow frames have switched graphics to Low by themselves (v0.29.1), so it happens at most once per device.</summary>
+        public const string KeyQualityAutoLow = "longorbit.qualityAutoLow";
 
         public const bool DefaultSound = true;
         public const int DefaultEffectsVolume = 80;
@@ -100,6 +102,92 @@ namespace LongOrbit.Client
         public static float EffectsLevel { get { return _sound ? _effects / 100f : 0f; } }
         public static float AmbienceLevel { get { return _sound ? _ambience / 100f : 0f; } }
 
+        // ------------------------------------------------------------------ device tiering (v0.29.1)
+
+        /// <summary>
+        /// Below this much system memory (MB) a device starts on Low graphics. Phones report less
+        /// than their nominal memory (the kernel and firmware keep some): a 4 GB phone reports
+        /// about 3600-3800 MB and a 3 GB one about 2700-2900, so the line sits between them.
+        /// </summary>
+        public const int LowTierMemoryMb = 3500;
+        /// <summary>Below this much graphics memory (MB) a device starts on Low graphics.</summary>
+        public const int LowTierGraphicsMemoryMb = 1024;
+        /// <summary>A median frame time above this (seconds) while on High switches graphics to Low once.</summary>
+        public const float AutoLowMedianSeconds = 0.040f;
+        /// <summary>
+        /// GPUs that start on Low whatever their memory: older Mali (G51, G52 and the Midgard T
+        /// series), the Adreno 300 and 500 families and PowerVR GE8xxx. Matched as substrings of
+        /// SystemInfo.graphicsDeviceName, ignoring case.
+        /// </summary>
+        public static readonly string[] LowTierGpus = { "Mali-G52", "Mali-G51", "Mali-T", "Adreno (TM) 50", "Adreno (TM) 30", "PowerVR GE8" };
+
+        /// <summary>
+        /// The graphics quality a device starts on (first launch): Low with less than 3500 MB of
+        /// memory (3 GB phones and smaller), less than 1 GB of graphics memory, or a GPU on
+        /// <see cref="LowTierGpus"/>; otherwise High.
+        /// A size the platform does not report (0 or less) does not count as small. Pure: the
+        /// scripted run checks it with made-up devices.
+        /// </summary>
+        public static GraphicsQuality ChooseQuality(int systemMemoryMb, int graphicsMemoryMb, string graphicsDeviceName)
+        {
+            if (systemMemoryMb > 0 && systemMemoryMb < LowTierMemoryMb) return GraphicsQuality.Low;
+            if (graphicsMemoryMb > 0 && graphicsMemoryMb < LowTierGraphicsMemoryMb) return GraphicsQuality.Low;
+            if (!string.IsNullOrEmpty(graphicsDeviceName))
+                foreach (string gpu in LowTierGpus)
+                    if (graphicsDeviceName.IndexOf(gpu, StringComparison.OrdinalIgnoreCase) >= 0) return GraphicsQuality.Low;
+            return GraphicsQuality.High;
+        }
+
+        /// <summary>
+        /// First launch only: when no graphics quality has ever been stored on this device (under the
+        /// current key or the one from before v0.23.0), picks one from the device (ChooseQuality over
+        /// SystemInfo) and stores it, so the choice is made once and the player's own later choice
+        /// always wins. Returns true when it chose. Never called by the scripted runs.
+        /// </summary>
+        public static bool ApplyFirstLaunchQuality()
+        {
+            if (PlayerPrefs.HasKey(KeyQuality) || PlayerPrefs.HasKey(LegacyKey(KeyQuality))) return false;
+            // An iPhone shares one memory between CPU and GPU and Unity reports only an estimate of
+            // its graphics memory there: that figure does not count (the memory and GPU rules do).
+            int graphicsMemory = Application.platform == RuntimePlatform.IPhonePlayer ? 0 : SystemInfo.graphicsMemorySize;
+            var choice = ChooseQuality(SystemInfo.systemMemorySize, graphicsMemory, SystemInfo.graphicsDeviceName);
+            // Written directly: the setter skips a value equal to the current one (High), and the key must exist after this.
+            _quality = choice;
+            Store(KeyQuality, (int)choice);
+            return true;
+        }
+
+        /// <summary>True once slow frames have switched graphics to Low by themselves on this device.</summary>
+        public static bool QualityAutoLowDone { get { return PlayerPrefs.GetInt(KeyQualityAutoLow, 0) != 0; } }
+
+        /// <summary>
+        /// Whether the frame-time fallback switches graphics to Low: the median frame is slower than
+        /// <see cref="AutoLowMedianSeconds"/>, graphics are on High, and it has not happened before.
+        /// </summary>
+        public static bool ShouldAutoLow(float medianSeconds, GraphicsQuality quality, bool doneBefore)
+        {
+            return !doneBefore && quality == GraphicsQuality.High && medianSeconds > AutoLowMedianSeconds;
+        }
+
+        /// <summary>The frame-time fallback's switch: Low graphics, and the flag that it happened, both stored.</summary>
+        public static void ApplyAutoLow()
+        {
+            PlayerPrefs.SetInt(KeyQualityAutoLow, 1);
+            Quality = GraphicsQuality.Low;   // stores, saves and raises Changed
+            PlayerPrefs.Save();
+        }
+
+        /// <summary>The median of the first <paramref name="count"/> samples (sorts a copy); 0 for none.</summary>
+        public static float Median(float[] samples, int count)
+        {
+            if (samples == null || count <= 0) return 0f;
+            count = Math.Min(count, samples.Length);
+            var sorted = new float[count];
+            Array.Copy(samples, sorted, count);
+            Array.Sort(sorted);
+            return count % 2 == 1 ? sorted[count / 2] : 0.5f * (sorted[count / 2 - 1] + sorted[count / 2]);
+        }
+
         /// <summary>Reads the stored preferences. Safe to call more than once.</summary>
         public static void Load()
         {
@@ -123,9 +211,11 @@ namespace LongOrbit.Client
         private static int Read(string key, int fallback)
         {
             if (PlayerPrefs.HasKey(key)) return PlayerPrefs.GetInt(key, fallback);
-            string legacy = LegacyPrefix + key.Substring(key.IndexOf('.') + 1);
-            return PlayerPrefs.GetInt(legacy, fallback);
+            return PlayerPrefs.GetInt(LegacyKey(key), fallback);
         }
+
+        /// <summary>The key a preference had before v0.23.0 (the old prefix).</summary>
+        private static string LegacyKey(string key) { return LegacyPrefix + key.Substring(key.IndexOf('.') + 1); }
 
         private const string LegacyPrefix = "frontier.";
 

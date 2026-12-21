@@ -17,7 +17,9 @@ namespace LongOrbit.Client
     /// reached goal celebrates for about 1.2 s and the slot refills. The readouts show credits per
     /// second (IncomeView) in the top bar and in the peek bar, and alloy per minute under the
     /// alloy balance, rolling to each new value; a readout at 0 is hidden but keeps its place, so
-    /// nothing around it moves when income starts or stops.
+    /// nothing around it moves when income starts or stops. After a breakpoint (v0.29.1) the
+    /// credits readout shows the income roll for 2.5 s: the old rate struck through and the new
+    /// one (see StartIncomeRoll).
     ///
     /// The host elements belong to the HUD layout (Hud.cs, Hud.Peek.cs): Labels "income-rate",
     /// "alloy-rate" and "peek-income", and VisualElement "next-host". They are found by name, cached, and
@@ -78,6 +80,19 @@ namespace LongOrbit.Client
         private long _stripIncomeShown;
         private float _stripIncomeAt;
         private bool _stripIncomeStarted;
+
+        /// <summary>How long the income roll after a breakpoint lasts, and how long its new number counts up.</summary>
+        private const float IncomeRollSeconds = 2.5f, IncomeRollCountSeconds = 0.8f;
+        /// <summary>The roll's text is never drawn smaller than this share of the readout's own size to fit its slot.</summary>
+        private const float IncomeRollMinScale = 0.7f;
+        /// <summary>The credits per second the "income-rate" readout showed on the last frame (0 before it showed any).</summary>
+        private long _incomeShownLastFrame;
+        // The roll: old value, when it began and ends (0 when none), the new value last written.
+        private long _incomeRollOld, _incomeRollWritten = -1;
+        private float _incomeRollStart, _incomeRollUntil, _incomeRollBaseSize;
+
+        /// <summary>True during the income roll after a breakpoint (the readout under Credits shows the old rate struck through and the new one).</summary>
+        public bool IncomeRollShown { get { return _incomeRollUntil > 0f; } }
 
         /// <summary>The goals the strip was last filled from (null before the first fill). For checks and tools.</summary>
         public NextGoalSet StripGoals { get { return _stripGoals; } }
@@ -153,7 +168,11 @@ namespace LongOrbit.Client
             var rate = _root.Q<Label>("income-rate");
             if (rate != _stripIncomeRate)
             {
+                // A new readout (a rebuilt bar) during a roll: the roll ends on the old one.
+                if (_incomeRollUntil > 0f) EndIncomeRoll();
                 _stripIncomeRate = rate;
+                // The income roll strikes the old rate through (rich text).
+                if (rate != null) rate.enableRichText = true;
                 _stripIncomeRateRoll = rate != null ? HudMotion.Roll(rate, () => _stripIncomeShown, StripIncomeText) : null;
             }
             var alloy = _root.Q<Label>("alloy-rate");
@@ -481,7 +500,13 @@ namespace LongOrbit.Client
             _stripIncomeAt = t;
             _stripIncomeShown = (long)Math.Round(_stripIncomeSmooth);
 
-            ShowStripIncome(_stripIncomeRate, _stripIncomeRateRoll, _stripIncomeTarget > 0);
+            // During the income roll the credits readout is the roll's (UpdateIncomeRoll), not the roller's.
+            if (!UpdateIncomeRoll(t))
+            {
+                ShowStripIncome(_stripIncomeRate, _stripIncomeRateRoll, _stripIncomeTarget > 0);
+                // What the readout shows this frame: the "old" value of a roll that starts before the next one.
+                _incomeShownLastFrame = _stripIncomeRate != null && _stripIncomeTarget > 0 ? _stripIncomeShown : 0;
+            }
             ShowStripIncome(_stripPeekIncome, _stripPeekIncomeRoll, _stripIncomeTarget > 0);
             // Alloy kept at the station; before any reaches it, what the refineries make, so a new
             // refinery reads as a trade (credits for alloy) from the moment it works.
@@ -495,7 +520,8 @@ namespace LongOrbit.Client
             }
             _stripAlloyMade = showMade;
             _stripAlloyShown = showMade ? made : kept;
-            ShowStripIncome(_stripAlloyRate, _stripAlloyRateRoll, _stripAlloyShown > 0);
+            // Hidden (keeping its line) while the alloy slot itself shows the refined rate (Hud.cs FlowSlot).
+            ShowStripIncome(_stripAlloyRate, _stripAlloyRateRoll, _stripAlloyShown > 0 && !_alloySlotFlow);
         }
 
         private static void ShowStripIncome(Label label, Action roll, bool shown)
@@ -504,6 +530,108 @@ namespace LongOrbit.Client
             var visibility = shown ? Visibility.Visible : Visibility.Hidden;
             if (label.style.visibility != visibility) label.style.visibility = visibility;
             if (shown && roll != null) roll();
+        }
+
+        // ------------------------------------------------------------------ income roll (v0.29.1)
+
+        /// <summary>
+        /// A breakpoint banner call (Hud.Banner): for 2.5 s the readout under Credits shows the rate
+        /// it showed on the frame before, struck through, and the new rate ("<s>+1.2K</s>  +2.4K/s"),
+        /// the new number counting up from the old (static with Reduced motion, in Calm mode and in
+        /// the scripted run). The new rate is measured here, at once, so the roll is decided now:
+        /// none when the new rate is not higher (a breakpoint that adds no credits, or a game with
+        /// no income). A second call during a roll keeps its old value and starts the time again.
+        /// </summary>
+        private void StartIncomeRoll(long before)
+        {
+            if (G == null) return;
+            float t = Time.unscaledTime;
+            _stripRates = IncomeView.Measure(G);
+            _stripIncomeTarget = _stripRates.CreditsPerSecond;
+            _stripRatesAt = t + StripRatesSeconds;
+            _stripRefreshAt = 0f;   // the Next goals are picked again with the new rates
+            long old = _incomeRollUntil > 0f ? _incomeRollOld : before;
+            // No rise, or one too small to show (both read the same, "+1.2K"): no roll.
+            if (_stripIncomeTarget <= old
+                || string.Equals(Format.Compact(old, Units.Credits), Format.Compact(_stripIncomeTarget, Units.Credits), StringComparison.Ordinal)) return;
+            // The readouts jump to the new rate (the old one is kept in _incomeRollOld): the plain
+            // readout after the roll then starts at the new rate instead of easing up from below it,
+            // which would read as the income falling back at the moment of the payoff.
+            _stripIncomeSmooth = _stripIncomeTarget;
+            _stripIncomeShown = _stripIncomeTarget;
+            if (_incomeRollUntil <= 0f)
+            {
+                _incomeRollOld = old;
+                _incomeRollStart = t;
+                _incomeRollWritten = -1;
+                _incomeRollBaseSize = 0f;
+                // The line keeps its height while the roll runs, so the resource bar never moves.
+                if (_stripIncomeRate != null)
+                {
+                    float h = _stripIncomeRate.layout.height;
+                    if (!float.IsNaN(h) && h >= 1f) _stripIncomeRate.style.height = h;
+                }
+            }
+            _incomeRollUntil = t + IncomeRollSeconds;
+        }
+
+        /// <summary>Per frame while a roll runs: writes the roll's text. False when no roll runs (then the roller shows the readout).</summary>
+        private bool UpdateIncomeRoll(float t)
+        {
+            if (_incomeRollUntil <= 0f) return false;
+            var label = _stripIncomeRate;
+            // Over, or the rate fell back meanwhile: the plain readout again.
+            if (t >= _incomeRollUntil || label == null || _stripIncomeTarget <= _incomeRollOld)
+            {
+                EndIncomeRoll();
+                return false;
+            }
+            long target = _stripIncomeTarget, shown = target;
+            if (!Still && !Settings.ReducedMotion && !Settings.CalmMode)
+            {
+                float u = Mathf.Clamp01((t - _incomeRollStart) / IncomeRollCountSeconds);
+                u = 1f - (1f - u) * (1f - u) * (1f - u);   // ease out
+                shown = _incomeRollOld + (long)Math.Round((target - _incomeRollOld) * (double)u);
+            }
+            if (label.style.visibility != Visibility.Visible) label.style.visibility = Visibility.Visible;
+            if (shown == _incomeRollWritten && label.text != null && label.text.Length > 0) return true;
+            _incomeRollWritten = shown;
+            string text = Strings.F("hud.income.roll", Format.Compact(_incomeRollOld, Units.Credits), Format.Compact(shown, Units.Credits));
+            if (label.text != text) label.text = text;
+            FitIncomeRoll(label, text);
+            return true;
+        }
+
+        /// <summary>
+        /// The roll's text is about twice the plain readout's width: in a narrow slot (Larger text)
+        /// it is drawn smaller, down to 70% of the readout's size, so it never runs into the ore slot.
+        /// </summary>
+        private void FitIncomeRoll(Label label, string text)
+        {
+            var slot = label.parent != null ? label.parent.parent : null;
+            if (slot == null || label.panel == null) return;
+            float room = slot.worldBound.xMax - label.worldBound.xMin - 4f;
+            float size = label.resolvedStyle.fontSize;
+            if (float.IsNaN(room) || room <= 0f || float.IsNaN(size) || size <= 0f) return;
+            // The readout's own size (the USS one), taken before the roll draws anything smaller.
+            if (_incomeRollBaseSize <= 0f) _incomeRollBaseSize = size;
+            Vector2 measured = label.MeasureTextSize(text, 0f, VisualElement.MeasureMode.Undefined, 0f, VisualElement.MeasureMode.Undefined);
+            if (float.IsNaN(measured.x) || measured.x <= room) return;
+            float fitted = Mathf.Max(_incomeRollBaseSize * IncomeRollMinScale, Mathf.Floor(size * room / measured.x));
+            if (fitted < size) label.style.fontSize = fitted;
+        }
+
+        /// <summary>The roll is over: the plain readout again, at once, with a fresh roller (its first update shows the true value).</summary>
+        private void EndIncomeRoll()
+        {
+            _incomeRollUntil = 0f;
+            _incomeRollWritten = -1;
+            var label = _stripIncomeRate;
+            if (label == null) return;
+            label.style.fontSize = StyleKeyword.Null;
+            label.style.height = StyleKeyword.Null;
+            label.text = StripIncomeText(_stripIncomeShown);
+            _stripIncomeRateRoll = HudMotion.Roll(label, () => _stripIncomeShown, StripIncomeText);
         }
     }
 }

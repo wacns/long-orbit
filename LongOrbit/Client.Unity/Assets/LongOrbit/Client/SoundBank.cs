@@ -5,9 +5,10 @@ namespace LongOrbit.Client
 {
     /// <summary>
     /// The short game sounds. Ambience is a separate loop, see <see cref="SoundBank.Ambience"/>.
-    /// The order is part of the contract: new sounds are only appended (Dock and Reveal, v0.28.0).
+    /// The order is part of the contract: new sounds are only appended (Dock and Reveal, v0.28.0;
+    /// Breakpoint, v0.29.1).
     /// </summary>
-    public enum Sfx { Tap, Confirm, Deny, Complete, Reward, Launch, Dock, Reveal }
+    public enum Sfx { Tap, Confirm, Deny, Complete, Reward, Launch, Dock, Reveal, Breakpoint }
 
     /// <summary>
     /// Every sound in the game, synthesised once at startup into mono AudioClips. The project ships
@@ -15,7 +16,7 @@ namespace LongOrbit.Client
     /// </summary>
     public static class SoundBank
     {
-        public const int SfxCount = (int)Sfx.Reveal + 1;
+        public const int SfxCount = (int)Sfx.Breakpoint + 1;
 
         /// <summary>
         /// Steps of the docking chime's ladder (v0.28.0): the major pentatonic from E5 up, one clip
@@ -142,6 +143,7 @@ namespace LongOrbit.Client
                 case Sfx.Reward: return Reward();
                 case Sfx.Dock: return Dock(0);
                 case Sfx.Reveal: return Reveal();
+                case Sfx.Breakpoint: return Breakpoint();
                 default: return Launch();
             }
         }
@@ -325,6 +327,59 @@ namespace LongOrbit.Client
             Bell(buf, 0.18, 880.00, 0.70, 0.40);
             Bell(buf, 0.36, 1318.51, 0.85, 0.55);
             return Finish(buf);
+        }
+
+        /// <summary>
+        /// Breakpoint reached (v0.29.1): a fifth that lands, E5 then B5 120 ms later, each a sine
+        /// with its octave (10 ms attack). E5 is 120 ms with a short tail; B5 is held 220 ms and
+        /// rings out over a 250 ms tail, with a soft E6 lift 0.24 s in. Under the second note a
+        /// thump of 150 ms whose pitch drops by a quarter: a faint 60 Hz sub and its 120 and 180 Hz
+        /// partials, which a phone speaker (that plays little below 200-300 Hz) can carry, so the
+        /// weight is heard there too. Normalised like every sound; about 0.95 s. Distinct from the
+        /// Reward arpeggio (1.2 s): two notes and weight, a power-up rather than a prize, played at
+        /// a higher gain (AudioDirector 0.95 against 0.7) so that through a phone speaker it carries
+        /// at least the reward's energy and never reads as the lesser event.
+        /// </summary>
+        public static float[] Breakpoint()
+        {
+            const double attack = 0.010, second = 0.12, thumpSeconds = 0.15;
+            var buf = Buffer(0.95);
+            BreakpointNote(buf, 0.0, 659.26, 0.5, 0.12, 0.06, attack);
+            BreakpointNote(buf, second, 987.77, 0.5, 0.22, 0.25, attack);
+            BreakpointNote(buf, 0.24, 1318.51, 0.15, 0.15, 0.12, attack);
+            // The thump under the second note: 60, 120 and 180 Hz falling by a quarter, a quick attack and a smooth fall.
+            int from = (int)(second * Rate), length = (int)(thumpSeconds * Rate);
+            double phase = 0;
+            for (int i = 0; i < length && from + i < buf.Length; i++)
+            {
+                double t = (double)i / Rate, u = t / thumpSeconds;
+                phase += TwoPi * (60.0 - 15.0 * u) / Rate;
+                double env = t < 0.006 ? Math.Sin(t / 0.006 * Math.PI * 0.5) : Math.Cos(u * Math.PI * 0.5);
+                env *= env;
+                buf[from + i] += (float)(env * (0.20 * Math.Sin(phase) + 0.25 * Math.Sin(2 * phase) + 0.25 * Math.Sin(3 * phase)));
+            }
+            return Finish(buf);
+        }
+
+        /// <summary>
+        /// One breakpoint note: a sine and its octave at half strength, at <paramref name="amp"/>, a
+        /// sine-squared attack, held for <paramref name="seconds"/> (easing to three quarters) and
+        /// then an exponential tail of time constant <paramref name="tail"/>, so it never clicks.
+        /// </summary>
+        private static void BreakpointNote(float[] buf, double start, double freq, double amp, double seconds, double tail, double attack)
+        {
+            int from = (int)(start * Rate);
+            for (int i = from; i < buf.Length; i++)
+            {
+                double t = (double)(i - from) / Rate;
+                double env;
+                if (t < attack) { double s = Math.Sin(t / attack * Math.PI * 0.5); env = s * s; }
+                else if (t < seconds) env = 1.0 - 0.25 * (t - attack) / (seconds - attack);
+                else env = 0.75 * Math.Exp(-(t - seconds) / tail);
+                if (env < 1e-4 && t > seconds) break;
+                double ph = TwoPi * freq * t;
+                buf[i] += (float)(amp * env * (Math.Sin(ph) + 0.5 * Math.Sin(2 * ph)));
+            }
         }
 
         // ------------------------------------------------------------------ building blocks

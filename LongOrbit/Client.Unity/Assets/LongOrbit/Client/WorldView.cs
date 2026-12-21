@@ -935,12 +935,27 @@ namespace LongOrbit.Client
                 else if (f.Level == 0) { label.Title = Strings.F("world.site.building", Format.Duration(f.UpgradeEndMs - _app.NowMs)); label.Tone = 0; }
                 else
                 {
-                    label.Title = Strings.F("world.site.facility", Strings.FacilityName(f.Type), f.Level);
+                    label.Title = Strings.F("world.site.facility", SiteFacilityName(game, f), f.Level);
                     if (f.UpgradeEndMs > 0) { label.Sub = Strings.F("world.site.upgrading", Format.Duration(f.UpgradeEndMs - _app.NowMs)); }
                     label.Tone = site.Slot == _app.SelectedSlot ? 2 : 0;
                 }
                 Labels.Add(label);
             }
+        }
+
+        /// <summary>
+        /// The name on a built site's label (v0.29.1): the highest breakpoint the facility has
+        /// reached ("Twin Drills", so the label reads "Twin Drills Lv 6"), else its type's name.
+        /// </summary>
+        public static string SiteFacilityName(Game game, Facility f)
+        {
+            int reached = 0;
+            var breakpoints = game != null && game.Config != null ? game.Config.FacilityBreakpoints : null;
+            if (breakpoints != null && f != null)
+                foreach (int b in breakpoints)
+                    if (b <= f.Level && b > reached && game.IsFacilityBreakpoint(f.Type, b)) reached = b;
+            if (f == null) return "";
+            return reached > 0 ? Strings.BreakpointName(f.Type, reached) : Strings.FacilityName(f.Type);
         }
 
         public static string TierName(int tier) { return Strings.T("tier." + TierKey(tier)); }

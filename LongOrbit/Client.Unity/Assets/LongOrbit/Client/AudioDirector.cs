@@ -31,6 +31,7 @@ namespace LongOrbit.Client
             0.55f,   // Launch
             0.30f,   // Dock: light, it plays on every docking
             0.60f,   // Reveal
+            0.95f,   // Breakpoint (v0.29.1): a moment, at least as loud as the reward through a phone speaker (it has fewer notes)
         };
         /// <summary>
         /// A docking this soon after the previous one climbs the ladder; a longer gap starts again at
@@ -61,10 +62,29 @@ namespace LongOrbit.Client
         /// <summary>The ladder step of the last docking chime (0 is the base pitch), or -1 before the first. Used by the scripted smoke run.</summary>
         public static int LastDockStep { get { return I != null ? I._dockStep : -1; } }
 
+        /// <summary>
+        /// The last sound asked for through <see cref="Fx(Sfx)"/>, <see cref="Fx(Sfx, float)"/> or
+        /// <see cref="Play"/>, heard or not (also with sound off); null before the first. The docking
+        /// chime's own path (<see cref="Dock"/>) does not set it. Used by the scripted smoke run.
+        /// </summary>
+        public static Sfx? LastFx { get; private set; }
+
         /// <summary>Plays a sound if the director exists and sound is on. Safe to call from anywhere.</summary>
         public static void Fx(Sfx sfx)
         {
+            LastFx = sfx;
             if (I != null) I.Play(sfx);
+        }
+
+        /// <summary>
+        /// Plays a sound at <paramref name="volumeScale"/> times its usual level (Calm mode's softer
+        /// reward, v0.29.1). Same rules as <see cref="Fx(Sfx)"/>: counted, at most once a frame,
+        /// silent with sound off. Safe to call from anywhere.
+        /// </summary>
+        public static void Fx(Sfx sfx, float volumeScale)
+        {
+            LastFx = sfx;
+            if (I != null) I.Play(sfx, volumeScale);
         }
 
         /// <summary>The docking chime, one step up its ladder (see the class summary). Safe to call from anywhere.</summary>
@@ -109,9 +129,13 @@ namespace LongOrbit.Client
         }
 
         /// <summary>Plays a one-shot. The same sound is played at most once per frame.</summary>
-        public void Play(Sfx sfx)
+        public void Play(Sfx sfx) { Play(sfx, 1f); }
+
+        /// <summary>Plays a one-shot at <paramref name="volumeScale"/> times its mix level. The same sound is played at most once per frame.</summary>
+        public void Play(Sfx sfx, float volumeScale)
         {
             int i = (int)sfx;
+            LastFx = sfx;   // before every check below: it is the sound asked for, heard or not
             if (sfx == Sfx.Dock) { PlayDock(); return; }   // counts its own requests
             if (i >= 0 && i < Requests.Length) Requests[i]++;
             if (sfx == Sfx.Reveal && _background) return;
@@ -120,7 +144,7 @@ namespace LongOrbit.Client
             var clip = SoundBank.Get(sfx);
             if (clip == null) return;
             _lastFrame[i] = Time.frameCount;
-            _fx.PlayOneShot(clip, Gain[i]);
+            _fx.PlayOneShot(clip, Gain[i] * Mathf.Clamp01(volumeScale));
         }
 
         private void PlayDock()
