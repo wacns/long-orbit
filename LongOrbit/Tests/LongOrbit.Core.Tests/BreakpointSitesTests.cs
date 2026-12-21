@@ -159,6 +159,52 @@ namespace LongOrbit.Core.Tests
         }
 
         [Fact]
+        public void TheWorldNameTellsColoniesApart()
+        {
+            Colony colony; long now;
+            var g = Start(out colony, out now);
+            g.FindFacility(colony, 1).Level = 5;
+            int otherBody = -1;
+            foreach (var b in g.GetSystem(0).Layout.Bodies)
+                if (b.Id != colony.BodyId && g.BodyName(b.Id) != g.BodyName(colony.BodyId)) { otherBody = b.Id; break; }
+            Assert.NotEqual(-1, otherBody);
+            int otherId = 1;
+            foreach (var c in g.State.Colonies) if (c.Id >= otherId) otherId = c.Id + 1;
+            var other = new Colony { Id = otherId, BodyId = otherBody };
+            other.Facilities.Add(new Facility { Slot = 0, Type = FacilityType.Extractor, Level = 5 });
+            g.State.Colonies.Add(other);
+            var report = new SettleReport();
+            // The later colony's line first: each line goes to the Extractor on its own world.
+            report.Breakpoints.Add(Line(g, other, FacilityType.Extractor, 5));
+            report.Breakpoints.Add(Line(g, colony, FacilityType.Extractor, 5));
+
+            var sites = BreakpointSites.Resolve(g, report);
+            Assert.Equal(2, sites.Count);
+            AssertSite(sites[0], other, 0, FacilityType.Extractor, 5);
+            AssertSite(sites[1], colony, 1, FacilityType.Extractor, 5);
+        }
+
+        [Fact]
+        public void BothBreakpointsInOneSettlementResolveTheFirstOnly()
+        {
+            // Pinned as specified: a facility is used once per call, so when one Extractor passes
+            // Twin Drills and Deep Bore in one settlement the second line is not found. The client
+            // still has the line itself (banner text) and pulses the site once.
+            Colony colony; long now;
+            var g = Start(out colony, out now);
+            g.FindFacility(colony, 1).Level = 10;
+            var report = new SettleReport();
+            report.Breakpoints.Add(Line(g, colony, FacilityType.Extractor, 5));
+            report.Breakpoints.Add(Line(g, colony, FacilityType.Extractor, 10));
+
+            var sites = BreakpointSites.Resolve(g, report);
+            Assert.Equal(2, sites.Count);
+            AssertSite(sites[0], colony, 1, FacilityType.Extractor, 5);
+            Assert.False(sites[1].Found);
+            Assert.Equal(report.Breakpoints[1], sites[1].Line);
+        }
+
+        [Fact]
         public void ANullOrEmptyReportGivesAnEmptyList()
         {
             Colony colony; long now;
