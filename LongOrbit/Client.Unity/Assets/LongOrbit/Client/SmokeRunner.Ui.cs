@@ -374,7 +374,9 @@ namespace LongOrbit.Client
             {
                 // Test grant (in memory): the ore mined in total reaches the milestone's target.
                 G.State.Stats.OreExtracted = System.Math.Max(G.State.Stats.OreExtracted, pick.Target * Units.Ore);
-                for (float until = Time.realtimeSinceStartup + 2f; !hud.BannerShown && Time.realtimeSinceStartup < until; ) yield return null;
+                // v0.29.1: banners queue one at a time, so a breakpoint banner from a job finishing
+                // just now (3 s) may show first; the wait allows for it.
+                for (float until = Time.realtimeSinceStartup + 6f; !hud.BannerShown && Time.realtimeSinceStartup < until; ) yield return null;
                 yield return Frames(2);
                 string line = Strings.F("job.milestone_reached", Strings.MilestoneName(pick.Id));
                 Check(G.IsMilestoneUnlocked(pick.Id) && hud.BannerShown && hud.Has("milestone-banner"), "a milestone reached in play (" + Strings.MilestoneName(pick.Id) + ") shows the full-width banner");

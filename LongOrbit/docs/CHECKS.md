@@ -22,12 +22,14 @@ Checks changed on purpose:
 - SmokeRunner.Buy, RunTapLaunch: reaching a hauler breakpoint is checked through the breakpoint banner (shown, and its text has the hauler breakpoint's name in capitals) instead of the "hud.breakpoint.hauler_reached" toast.
 - The sound check counts 9 sounds (Sfx.Breakpoint is new): "all 9 sounds and the ambience loop were synthesised".
 - GameApp.Announce no longer toasts breakpoint lines and plays one sound by priority (breakpoint, then milestone, then completion). RunFeelRewards' routing check (a report with a milestone and a job line) is unchanged and still passes.
+- SmokeRunner.Ui, RunFeelRewards: the wait for the milestone banner reached in play is 6 s (was 2 s). Banners now queue one at a time, so a breakpoint banner (3 s) from a job that finishes at that moment may show first. What is checked is unchanged.
 
 Shots that may be re-baselined (any other changed pinned shot is a bug):
 - Every shot showing the top bar, since the Ore slot shows the mined rate: `01_start`, `10_colony_running`, `hud_start`, `17_command`, and the art shots that show the HUD.
 - `15_colonies` (the Colonies tab with its segmented control; it opens on Upgrades once an upgrade is affordable).
 - `11_facility_panel` and `09_fleet_running` (the ladder at the top of the card).
 - Colony close-ups that show site labels: a facility past a breakpoint is labelled by the breakpoint's name ("Twin Drills Lv 6"), and every label reads "Lv".
+- Opportunity labels in the world (minor 19: "Build here", "Survey ready", "Results ready", "Jump complete", "Reachable", "Sector gate" and the guide's world label) show a teal cross instead of the triangle, so galaxy and system-view shots with those labels change too. The design names no shot for minor 19; review these by eye.
 - New: `35a_breakpoint_banner`, `35b_upgrades_view`.
 
 No rules tests are added by this part: the device tiering, sound, world pulse and scripted checks live in the Unity client (Settings, AudioDirector, WorldView), which the rules test project does not compile. BreakpointSites, the strings and UpgradeValue have their own rules tests (BreakpointSitesTests, HandsOnStringsTests, UpgradeValueTests).
