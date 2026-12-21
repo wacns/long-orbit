@@ -253,13 +253,17 @@ namespace LongOrbit.Core.Tests.Pacing
             Line("Active station 10 (hours)", i => active[i].FirstHours("station", 10));
             Line("Active day-2 levels to max", i => active[i].DayStats[2].LevelsToMax);
             Line("Active catches in 30 days", i => active[i].Catches.Count);
+            // The PacingTests bands as they are for these rules (v0.31.0 moved them: station 10 in 36 h to
+            // 8 days and 300 levels left on day 2 with the ladders past 10; PacingTests.StationTenHours,
+            // DayTwoLevelsLeft).
             for (int i = 0; i < Seeds.Length; i++)
             {
                 var r = active[i];
                 Assert.True(r.DayStats[1].StationLevel <= 9, "seed " + r.Seed + ": station " + r.DayStats[1].StationLevel + " on day 1");
                 double station10 = r.FirstHours("station", 10);
-                Assert.InRange(station10, 48, 21 * 24);
-                Assert.True(r.DayStats[2].LevelsToMax >= 10, "seed " + r.Seed + ": " + r.DayStats[2].LevelsToMax + " levels to max on day 2");
+                var window = PacingTests.StationTenHours(r.Game.Config);
+                Assert.InRange(station10, window[0], window[1]);
+                Assert.True(r.DayStats[2].LevelsToMax >= PacingTests.DayTwoLevelsLeft(r.Game.Config), "seed " + r.Seed + ": " + r.DayStats[2].LevelsToMax + " levels to max on day 2");
                 Assert.True(r.Game.IsMilestoneUnlocked(41), "seed " + r.Seed + ": no Spotter");
                 Assert.True(r.Game.IsMilestoneUnlocked(42), "seed " + r.Seed + ": no Comet Chaser");
             }
