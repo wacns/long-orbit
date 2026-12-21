@@ -29,7 +29,11 @@ namespace LongOrbit.Client
     /// - Pitch variation: Tap, Buy, Dock and LevelDone repeated within a second play 1 +/- 0.03 in pitch,
     ///   so fast tapping does not machine-gun.
     /// - Calm mode: the stingers (Golden, Breakpoint, TierUp and v0.31.0's Ladder) play as Reward at half volume.
-    /// v0.31.0: <see cref="SetEra"/> takes the station era the HUD has shown, with the era swell when asked.
+    /// v0.31.0: <see cref="SetEra"/> takes the station era the HUD has shown, with the era swell
+    /// (<see cref="Sfx.Era"/>) when asked; a second loop, the era pad (SoundBank.EraPad), grows with
+    /// it under the ambience at <c>AmbienceLevel x {0, 0.30, 0.45, 0.60}</c> of its ceiling (3 dB
+    /// under the music bed's), fading over 4 s, and is muted in Calm mode. The ladder bells
+    /// (<see cref="Sfx.Ladder"/>) ring one and three steps above the docking chime's last step.
     /// Randomness here (bed notes and gaps, pitch) comes from a client-side System.Random, never from
     /// the rules' Rng: it is presentation only and must never touch the game's streams.
     /// </summary>
@@ -100,7 +104,15 @@ namespace LongOrbit.Client
         /// <summary>The level of a stinger (Golden, Breakpoint, TierUp, Ladder) played as Reward in Calm mode, relative to Reward's own.</summary>
         public const float CalmStingerScale = 0.5f;
 
-        private AudioSource _fx, _burn;
+        /// <summary>The era pad's ceiling at 100% ambience (v0.31.0): 3 dB under the music bed's (<see cref="BedMax"/>).</summary>
+        public static readonly float EraPadMax = BedMax * Mathf.Pow(10f, -3f / 20f);
+        /// <summary>The era pad's share of its ceiling in eras 1 to 4: silent in the Outpost era.</summary>
+        private static readonly float[] EraPadShares = { 0f, 0.30f, 0.45f, 0.60f };
+        /// <summary>Seconds the era pad takes to fade across its whole ceiling.</summary>
+        public const float EraPadFadeSeconds = 4f;
+
+        private AudioSource _fx, _burn, _eraPad;
+        private float _eraPadLevel;
         private AudioSource[] _ambience, _vary, _bed;
         private readonly int[] _lastFrame = new int[SoundBank.SfxCount];
         private readonly float[] _lastPlayAt = new float[SoundBank.SfxCount];
@@ -232,6 +244,22 @@ namespace LongOrbit.Client
         public static int Era { get; private set; } = 1;
 
         /// <summary>
+        /// The level the era pad is fading toward (v0.31.0): <c>AmbienceLevel x EraPadMax x</c> the
+        /// era's share (0, 0.30, 0.45, 0.60); 0 in Calm mode, with sound off or with no director.
+        /// </summary>
+        public static float EraPadTarget
+        {
+            get
+            {
+                if (I == null || !Settings.Sound || Settings.CalmMode) return 0f;
+                return Settings.AmbienceLevel * EraPadMax * EraPadShares[Mathf.Clamp(Era, 1, EraPadShares.Length) - 1];
+            }
+        }
+
+        /// <summary>The era pad's level now (fading toward <see cref="EraPadTarget"/>); 0 with no director.</summary>
+        public static float EraPadLevel { get { return I != null ? I._eraPadLevel : 0f; } }
+
+        /// <summary>
         /// The station era the HUD has shown (v0.31.0), with the era swell (<see cref="Sfx.Era"/>) when
         /// <paramref name="fanfare"/> is true. Only the HUD's era machine calls it; the director never
         /// reads the game itself. Safe to call from anywhere, also before the director exists.
@@ -280,6 +308,11 @@ namespace LongOrbit.Client
 
             _burn = NewSource(true, 160);
             _burn.volume = 0f;
+            // v0.31.0: the era pad, a loop under the ambience; silent until an era above the first.
+            _eraPad = NewSource(true, 195);
+            _eraPad.clip = SoundBank.EraPad;
+            _eraPad.volume = 0f;
+            _eraPadLevel = 0f;
             _bed = new AudioSource[2];
             for (int i = 0; i < _bed.Length; i++)
             {
@@ -356,7 +389,8 @@ namespace LongOrbit.Client
             LastPlayed = played;
             LastPitch = pitch;
             if (_background || !Settings.Sound || Settings.EffectsVolume <= 0) return;
-            var clip = SoundBank.Get(played);
+            // The ladder bells answer from the docking chime's step (v0.31.0): one clip per step.
+            var clip = played == Sfx.Ladder ? SoundBank.LadderStep(Mathf.Max(0, _dockStep)) : SoundBank.Get(played);
             if (clip == null) return;
             if (pitch != 1f) PlayVaried(clip, gain, pitch);
             else _fx.PlayOneShot(clip, gain);
@@ -427,6 +461,7 @@ namespace LongOrbit.Client
             foreach (var v in _vary) { v.volume = Settings.EffectsLevel; v.mute = mute; }
             _burn.mute = mute;
             foreach (var b in _bed) b.mute = mute;
+            _eraPad.mute = mute;
             _ambienceTarget = Settings.AmbienceLevel * AmbienceMax;
             if (_ambienceTarget > 0f && !_background)
             {
@@ -446,6 +481,18 @@ namespace LongOrbit.Client
             UpdateAmbience(dt);
             UpdateBurn(dt);
             UpdateBed(dt);
+            UpdateEraPad(dt);
+        }
+
+        /// <summary>The era pad (v0.31.0): fades toward its target over 4 s, starts when it is wanted, stops once silent.</summary>
+        private void UpdateEraPad(float dt)
+        {
+            float target = EraPadTarget;
+            if (_eraPad.clip == null) _eraPad.clip = SoundBank.EraPad;
+            _eraPadLevel = Mathf.MoveTowards(_eraPadLevel, target, EraPadMax / EraPadFadeSeconds * dt);
+            _eraPad.volume = _eraPadLevel;
+            if (_eraPadLevel > 0f && !_eraPad.isPlaying && _eraPad.clip != null) _eraPad.Play();
+            else if (_eraPadLevel <= 0f && target <= 0f && _eraPad.isPlaying) _eraPad.Stop();
         }
 
         private void UpdateAmbience(float dt)
@@ -541,12 +588,14 @@ namespace LongOrbit.Client
                 foreach (var a in _ambience) a.Pause();
                 _burn.Pause();
                 foreach (var b in _bed) b.Pause();
+                _eraPad.Pause();
             }
             else
             {
                 foreach (var a in _ambience) a.UnPause();
                 _burn.UnPause();
                 foreach (var b in _bed) b.UnPause();
+                _eraPad.UnPause();
                 // No backlog of bed notes after a long absence: the next one comes after a fresh gap.
                 _nextBedAt = Mathf.Max(_nextBedAt, Time.unscaledTime + BedGapMinSeconds);
                 Apply();   // starts the loops if they were never started or were stopped meanwhile
