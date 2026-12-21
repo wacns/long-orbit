@@ -1025,3 +1025,12 @@
 .root.hc .banner-icon, .root.hc .reveal-icon, .root.hc .peek-icon { opacity: 1; }
 .root.hc .sheet-toggle { color: rgb(255, 255, 255); }
 .root.hc .collect-all { border-color: rgb(255, 255, 255); }
+
+/* v0.29.1 "Hands on": the breakpoint banner (teal frame, gold title, distinct from the milestone gold) and the full-width flash. */
+.banner-breakpoint { border-color: rgb(110, 232, 214); }
+.banner-breakpoint .banner-eyebrow { color: rgb(120, 236, 218); }
+.banner-breakpoint .banner-title { color: rgb(255, 232, 170); }
+.breakpoint-flash { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background-color: rgb(255, 236, 178); opacity: 0; }
+.root.hc .banner-breakpoint { background-color: rgb(4, 14, 22); border-width: 3px; border-color: rgb(130, 255, 236); }
+.root.hc .banner-breakpoint .banner-eyebrow { color: rgb(130, 255, 236); }
+.root.hc .banner-breakpoint .banner-title { color: rgb(255, 255, 255); }

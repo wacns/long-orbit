@@ -60,7 +60,7 @@ namespace LongOrbit.Core
              .Add("tip.data", "Surveys bring back data, the Data number at the top. Research spends it, so every new world is worth a look.")
              .Add("tip.power", "Most buildings need power. A Generator makes it, and an Extractor uses it to mine ore.")
              .Add("tip.fleet", "Ore earns nothing while it sits at an outpost. A hauler on a route carries it to the station.")
-             .Add("tip.selling", "Ore is sold as soon as it reaches the station, so Ore stays at 0 while your credits rise.")
+             .Add("tip.selling", "Ore sells the moment it docks. The top bar shows how fast you mine it.")
              .Add("tip.alloy", "A Refinery turns 2 ore into 1 alloy. Alloy kept at the station pays for upgrades and research.")
              .Add("tip.research", "Research costs data and time, and runs one project at a time. Each finished project is a lasting improvement.");
 

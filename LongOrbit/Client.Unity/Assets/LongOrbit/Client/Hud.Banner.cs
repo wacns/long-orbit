@@ -120,5 +120,36 @@ namespace LongOrbit.Client
             if (Still || Settings.ReducedMotion) banner.RemoveFromHierarchy();
             else HudMotion.FadeOut(banner, 0.3f, () => banner.RemoveFromHierarchy());
         }
+
+        // ------------------------------------------------------------------ breakpoints (v0.29.1)
+
+        /// <summary>
+        /// Facilities reached breakpoints in this settlement (GameApp.Announce): a "breakpoint-banner"
+        /// through the banner queue, the flash and the income roll. For now it keeps the v0.29.0
+        /// moment: the gold flare on the resource bar.
+        /// </summary>
+        public void BreakpointBanner(SettleReport report)
+        {
+            if (report != null && report.Breakpoints.Count > 0) CelebrateBreakpoint();
+        }
+
+        /// <summary>A hauler bought up to a breakpoint level: its banner. For now the v0.29.0 toast and flare.</summary>
+        public void HaulerBreakpointBanner(int level, int haulerNumber)
+        {
+            Toast(Strings.F("hud.breakpoint.hauler_reached", Strings.HaulerBreakpointName(level), haulerNumber));
+            CelebrateBreakpoint();
+        }
+
+        /// <summary>True while the "breakpoint-banner" element is in the banner host.</summary>
+        public bool BreakpointBannerShown { get { return false; } }
+
+        /// <summary>The breakpoint banner's title and, on a second line, its sub line; null while it is not shown.</summary>
+        public string BreakpointBannerText { get { return null; } }
+
+        /// <summary>Breakpoint banner calls that flashed (not Calm mode, not Reduced motion); counted in SmokeMode too.</summary>
+        public int BreakpointFlashCount { get { return 0; } }
+
+        /// <summary>True during the income roll after a breakpoint.</summary>
+        public bool IncomeRollShown { get { return false; } }
     }
 }
