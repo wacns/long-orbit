@@ -315,7 +315,8 @@ the 22-26 of the v0.29 pace, so the factor compounds 30 times or more:
 factor off `TheMonthKeepsGrowing` (engaged day 29 at least 3x day 7) still passes at 6.5-9.7x.
 
 **Three designed band parts the shipped rules miss.** Each is its own test, asserted as designed and
-skipped with these numbers (v0.30.0's precedent for its verb bands); the rest of each band runs:
+skipped with these numbers; the rest of each band runs. These are rules that ship on, so whether to
+ship with them skipped is the lead's decision:
 - `TheBankStaysUnderTwelveHoursOfProductionPlusTheNextSink` (the bank band of
   `MegaprojectsAreTheLateGameCreditSink` and the build queue's): casual up to 2.48 (seed 99, 647M on day
   15) and daily up to 3.69 (seed 2026: 747M on day 19 while saving 2.2 hours for station 15 at 706M,
@@ -326,9 +327,10 @@ skipped with these numbers (v0.30.0's precedent for its verb bands); the rest of
   `GeneratorsAreBoughtBecauseTheyAreNeeded`): 3-4 colonies end some of days 0-3 short of power, where
   levels 1-10 are the v0.29 rules (as before v0.31.0); from day 4 on at most 2 engaged and casual, 3 daily.
 - `ADailyPlayerQueuesTerraformingStagesToo` (the terraforming half of the build queue's queue-use check,
-  v0.24.0): the daily player (seed 2026) queues 9 megaproject stages but 1 terraforming stage, because
-  terraforming stages cost x3 from station 10 (its fourth stage is 761M on day 19); it still terraforms
-  5 worlds by day 29, starting stages directly. Tried: `LadderGrowthPermille` 1450 (2 and 0), 1500 (1 and
+  v0.24.0, one run: daily seed 2026): it queues 9 megaproject stages but 1 terraforming stage. On most
+  visits the bot's queue note is "terraforming waits for it" (a megaproject stage it cannot yet afford
+  comes first), and its fourth terraforming stage costs 761M on day 19 (x3 from station 10); which of
+  the two holds it back was not separated. It still terraforms 5 worlds by day 29, starting stages directly. Tried: `LadderGrowthPermille` 1450 (2 and 0), 1500 (1 and
   2, fails the ladder and income bands), `SinkScaleFromStation` 0 (7 and 1), `SinkPricePermille` 2000
   (passes it, fails `IncomeClimbsAllMonth` at 1.36 day 29 / day 21 on seed 7).
 
