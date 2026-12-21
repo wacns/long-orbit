@@ -50,6 +50,7 @@ namespace LongOrbit.Client
             var saved = JsonUtility.FromJson<GameState>(json);
             string print0 = saved != null ? StateFingerprint.Of(saved) : "";
             bool segmentSwitched = false;
+            TakeSettings();   // Reduced motion is put back by Finish too, should the run stop in here
 
             try
             {
@@ -68,7 +69,7 @@ namespace LongOrbit.Client
             {
                 WorldView.FeelInSmoke = false;
                 Settings.CalmMode = calm0;
-                Settings.ReducedMotion = motion0;
+                RestoreSettings();
             }
             Check(Settings.CalmMode == calm0 && Settings.ReducedMotion == motion0, "Calm mode and Reduced motion are back as they were after the v0.29.1 checks");
 
