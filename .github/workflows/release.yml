@@ -592,7 +592,9 @@ jobs:
   source-feed:
     name: Source feed
     needs: [verify, publish]
-    if: needs.publish.result == 'success' && needs.verify.outputs.publish == 'true'
+    # always(): the optional Windows packaged run is often skipped, and a skipped job anywhere
+    # upstream would otherwise skip this one too.
+    if: ${{ !cancelled() && needs.publish.result == 'success' && needs.verify.outputs.publish == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     continue-on-error: true # the release is already public; a stale feed is fixed by hand
