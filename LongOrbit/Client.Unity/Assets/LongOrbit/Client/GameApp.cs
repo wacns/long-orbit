@@ -12,7 +12,7 @@ namespace LongOrbit.Client
     public enum Tab { Map, Colonies, Fleet, Research, Command }
 
     /// <summary>Which scripted check, if any, this launch is running.</summary>
-    public enum SmokePhase { None, Full, Save, Load, Recover }
+    public enum SmokePhase { None, Full, Save, Load, Recover, Refit }
 
     /// <summary>
     /// Application shell: owns the rules engine, the clock, saving, and the small amount of UI
@@ -80,6 +80,12 @@ namespace LongOrbit.Client
         public bool DebugTools { get; private set; }
         public long DebugOffsetMs;
         public SettleReport OfflineReport;
+        /// <summary>
+        /// v0.31.0: what the Refit of an older save changed (Game.CompleteRefit, at the end of the
+        /// settlement of its time away), for the Refit card (Hud.Refit); null when there is none or
+        /// once the card was continued. Never saved: a save written before the Refit refits again.
+        /// </summary>
+        public RefitReport PendingRefit;
 
         private const string SaveFile = "longorbit_save_v1.json";
         /// <summary>The save file's name before v0.23.0, when the game was still called by its working title.</summary>
@@ -179,13 +185,16 @@ namespace LongOrbit.Client
                 if (args[i] == "-smoke-save" && hasValue) { smokeDir = args[i + 1]; Smoke = SmokePhase.Save; }
                 if (args[i] == "-smoke-load" && hasValue) { smokeDir = args[i + 1]; Smoke = SmokePhase.Load; }
                 if (args[i] == "-smoke-recover" && hasValue) { smokeDir = args[i + 1]; Smoke = SmokePhase.Recover; }
+                // v0.31.0: an older save in that folder (longorbit_save_v1.json) is loaded and refitted (SmokeRunner.Ladders).
+                if (args[i] == "-smoke-refit" && hasValue) { smokeDir = args[i + 1]; Smoke = SmokePhase.Refit; }
                 if (args[i] == "-clockoffset" && hasValue) long.TryParse(args[i + 1], out clockOffset);
             }
             // Tester tools (pretend-away buttons) exist only inside the Unity editor, never in a build.
             DebugTools = Application.isEditor;
             // The clock offset and the save folder override exist only for the scripted checks.
             if (SmokeMode) DebugOffsetMs = clockOffset;
-            if (Smoke == SmokePhase.Save || Smoke == SmokePhase.Load || Smoke == SmokePhase.Recover)
+            // The refit phase reads and writes only its own folder, never the player's real save.
+            if (Smoke == SmokePhase.Save || Smoke == SmokePhase.Load || Smoke == SmokePhase.Recover || Smoke == SmokePhase.Refit)
             {
                 _saveDir = smokeDir;
                 Directory.CreateDirectory(_saveDir);
@@ -501,17 +510,28 @@ namespace LongOrbit.Client
             ViewSystem = 0; SelectedBody = -1; FocusedBody = -1; SelectedSlot = -1; StationSelected = false; SelectedAnomaly = -1; Tab = Tab.Map;
             GalaxyOpen = false; SelectedStar = -1;
             OfflineReport = null;
+            PendingRefit = null;
             _savedRevision = -1;
             StructureVersion++;
             if (_started) { World.Rebuild(); Save(); }
         }
 
-        /// <summary>Settles the time spent away without refilling the accrual budget first.</summary>
+        /// <summary>
+        /// Settles the time spent away without refilling the accrual budget first. v0.31.0: an older
+        /// save (Game.RefitDue) has its time away settled at the rules it was saved with, then the
+        /// Refit switches it to this build's rules once, and its report waits for the Refit card.
+        /// </summary>
         public void SettleAfterAbsence()
         {
             var report = Game.Settle(NowMs, false);
             Game.Settle(NowMs, true);
             if (report.ElapsedMs >= 60_000) OfflineReport = report;
+            if (Game.RefitDue)
+            {
+                PendingRefit = Game.CompleteRefit();
+                // The rules can not know the absence: the card says it was counted before the Refit when it was a minute or more.
+                if (PendingRefit != null) PendingRefit.AwayCountedBefore = report.ElapsedMs >= 60_000;
+            }
             StructureVersion++;
         }
 
@@ -528,9 +548,22 @@ namespace LongOrbit.Client
             ViewSystem = 0; SelectedBody = -1; FocusedBody = -1; SelectedSlot = -1; StationSelected = false; SelectedAnomaly = -1; Tab = Tab.Map;
             GalaxyOpen = false; SelectedStar = -1;
             OfflineReport = null;
+            PendingRefit = null;
             if (World != null) World.Rebuild();
             SettleAfterAbsence();
             StructureVersion++;
+        }
+
+        /// <summary>
+        /// Test hook (v0.31.0, the scripted Refit checks): takes over a saved state the way a launch
+        /// from a save does, through Game.FromState with this build's rules (so an older save is
+        /// refitted), then AdoptForCheck: the home overview, the world rebuilt, the time away
+        /// settled (with the Refit at its end) and the selection cleared. Touches no file.
+        /// </summary>
+        public void SmokeLoadState(GameState s)
+        {
+            if (s == null) return;
+            AdoptForCheck(Game.FromState(GameConfig.CreateDefault(), s));
         }
 
         public void Save()
@@ -735,6 +768,7 @@ namespace LongOrbit.Client
             Game = game;
             DebugOffsetMs = debugOffsetMs;
             OfflineReport = null;
+            PendingRefit = null;
             SelectedBody = -1; FocusedBody = -1; SelectedSlot = -1; StationSelected = false; SelectedAnomaly = -1; SelectedStar = -1;
             StructureVersion++;
             if (World != null)
@@ -755,8 +789,13 @@ namespace LongOrbit.Client
         /// breakpoint and milestone lines are not toasted too.
         ///
         /// Exactly ONE sound for everything that landed together, by priority (build plan): Golden,
-        /// then a breakpoint, then Reward (a milestone or a catch), TierUp (a station level or a colony
-        /// tier), Research, Jump, LevelDone (a facility or hauler level), and Complete for the rest.
+        /// then a ladder breakpoint (v0.31.0: Lv 15, 20 or 25, Sfx.Ladder), then a breakpoint, then
+        /// Reward (a milestone or a catch), TierUp (a station level or a colony tier), Research, Jump,
+        /// LevelDone (a facility or hauler level), and Complete for the rest.
+        /// v0.31.0: a ladder breakpoint (report.LadderBreakpoints) goes to Hud.LadderAnnounce (a
+        /// ladder banner the first time its name is reached, else one toast line; toasts only in Calm
+        /// mode) and its report line is neither toasted nor given the Lv 5/10 breakpoint banner. Its
+        /// sound comes with its banner, or at once with the toast.
         /// The breakpoint's sound (Sfx.Breakpoint; in Calm mode the reward sound at half volume) plays
         /// when its banner shows (Hud.Banner), with its flash and income roll, so a banner that waits
         /// is not heard before it is seen; under a golden catch the banner comes without it. A catch
@@ -772,7 +811,7 @@ namespace LongOrbit.Client
             bool golden = false;
             if (caught)
                 foreach (var c in catches) if (c != null && c.Kind == TransientKind.GoldenDerelict) golden = true;
-            bool milestone = false, breakpoint = false;
+            bool milestone = false, breakpoint = false, ladder = false;
             if (jobs)
             {
                 AnnounceCount++;
@@ -783,31 +822,63 @@ namespace LongOrbit.Client
                 bannerLines.AddRange(report.Breakpoints);
                 foreach (string line in report.Completed)
                     if (!bannerLines.Contains(line)) Hud.Toast(line);
-                breakpoint = report.Breakpoints.Count > 0;
+                // v0.31.0: the ladder breakpoints (Lv 15 and up) are the ladder path's; the rest (Lv 5 and 10) keep v0.29.1's banner.
+                ladder = report.LadderBreakpoints != null && report.LadderBreakpoints.Count > 0;
+                var early = ladder ? WithoutLadderLines(report) : report;
+                breakpoint = early.Breakpoints.Count > 0;
                 milestone = report.Milestones.Count > 0;
+                if (ladder) Hud.LadderAnnounce(report.LadderBreakpoints, !golden);
                 if (breakpoint)
                 {
-                    Hud.BreakpointBanner(report, !golden);
+                    // Under a ladder breakpoint (or a golden catch) the Lv 5/10 banners come without their own sound.
+                    Hud.BreakpointBanner(early, !golden && !ladder);
                     if (World != null)
-                        foreach (var site in BreakpointSites.Resolve(Game, report))
+                        foreach (var site in BreakpointSites.Resolve(Game, early))
                             if (site.Found) World.PulseBreakpoint(site.ColonyId, site.Slot);
                 }
+                if (ladder && World != null)
+                    foreach (var n in report.LadderBreakpoints)
+                        if (n != null && n.ColonyId >= 0) World.PulseBreakpoint(n.ColonyId, n.Slot);
                 if (milestone) Hud.MilestoneBanner(report.Milestones);
             }
             if (caught) Hud.ShowCatches(catches);
-            var sound = AnnounceSound(report, jobs, golden, breakpoint, milestone || caught);
-            // The breakpoint banner brings its own sound; the Next strip may show the same breakpoint as a goal reached.
-            if (sound == Sfx.Breakpoint) Hud.NoteActionSound();
+            var sound = AnnounceSound(report, jobs, golden, ladder, breakpoint, milestone || caught);
+            // The breakpoint and ladder banners bring their own sound (a ladder toast plays it at once,
+            // Hud.LadderAnnounce); the Next strip may show the same breakpoint as a goal reached.
+            if (sound == Sfx.Breakpoint || sound == Sfx.Ladder) Hud.NoteActionSound();
             else AudioDirector.Fx(sound);
-            // One firm vibration for what landed together: a breakpoint banner with its sound brings its
-            // own when it shows (Hud.Banner), so a catch with it adds none.
-            if (caught && !(breakpoint && !golden)) Haptics.Strong();
+            // One firm vibration for what landed together: a breakpoint or ladder banner with its sound
+            // brings its own when it shows (Hud.Banner), so a catch with it adds none.
+            if (caught && !((breakpoint || ladder) && !golden)) Haptics.Strong();
         }
 
-        /// <summary>The one sound of an announcement, by the priority given at Announce (Sfx.Breakpoint: the banner plays it).</summary>
-        private static Sfx AnnounceSound(SettleReport report, bool jobs, bool golden, bool breakpoint, bool reward)
+        /// <summary>
+        /// A copy of the report's breakpoint lines without the ones a ladder notice owns (v0.31.0):
+        /// what the Lv 5/10 breakpoint banner and its ring pulses are given. One line is taken out per
+        /// notice, so two facilities that reached the same name on one world keep their counts.
+        /// </summary>
+        private SettleReport WithoutLadderLines(SettleReport report)
+        {
+            var early = new SettleReport();
+            early.Breakpoints.AddRange(report.Breakpoints);
+            foreach (var n in report.LadderBreakpoints)
+            {
+                if (n == null || n.ColonyId < 0) continue;
+                var colony = Game.FindColony(n.ColonyId);
+                if (colony == null) continue;
+                early.Breakpoints.Remove(Strings.BreakpointReached(n.Type, n.Level, Game.BodyName(colony.BodyId)));
+            }
+            return early;
+        }
+
+        /// <summary>
+        /// The one sound of an announcement, by the priority given at Announce (Sfx.Breakpoint and
+        /// Sfx.Ladder: the banner, or the ladder toast, plays it).
+        /// </summary>
+        private static Sfx AnnounceSound(SettleReport report, bool jobs, bool golden, bool ladder, bool breakpoint, bool reward)
         {
             if (golden) return Sfx.Golden;
+            if (ladder) return Sfx.Ladder;
             if (breakpoint) return Sfx.Breakpoint;
             if (reward) return Sfx.Reward;
             bool tier = false, research = false, jump = false, level = false;

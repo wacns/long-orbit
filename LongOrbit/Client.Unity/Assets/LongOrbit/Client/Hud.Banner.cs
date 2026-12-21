@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using LongOrbit.Core;
 using UnityEngine;
@@ -40,6 +41,14 @@ namespace LongOrbit.Client
     /// v0.30.0: other banners (a Golden Derelict) queue through <see cref="QueueBanner(string, string, string)"/>
     /// ("verb-banner", with the milestone banner's look and an extra class such as "banner--golden").
     /// They show for the milestone banner's time, a tap closes them, and milestones never join one.
+    ///
+    /// v0.31.0: one typed queue (build plan), kinds in this order: Catch (the queued banners above),
+    /// Breakpoint (Lv 5 and 10, as in v0.29.1), Ladder ("ladder-banner", class banner-ladder: Lv 15,
+    /// 20 and 25 and the hauler's Lv 12, 3.2 s, Hud.Ladder), Milestones (4.2 s), Era ("era-banner",
+    /// class banner-era, 4.2 s, Hud.Era) and Sector ("sector-banner", class banner-sector: deep-space
+    /// trade, audit 7). An arrival of the same kind joins the banner of its kind, waiting or up:
+    /// ladder notices add up ("World Engine and 3 more breakpoints"), a later era or sector replaces
+    /// the earlier one. Ladder, era and sector banners use the banner slot's element (BannerShown).
     /// </summary>
     public sealed partial class Hud
     {
@@ -58,10 +67,18 @@ namespace LongOrbit.Client
         /// <summary>The star's accent: a deep teal cut into the gold body.</summary>
         private static readonly Color BreakpointIconAccent = new Color32(14, 82, 92, 255);
 
-        /// <summary>One waiting banner: a milestone group, or one breakpoint (with the ones joined to it).</summary>
+        /// <summary>What a banner is, in queue order (build plan): catches, breakpoints (Lv 5 and 10), ladder breakpoints, milestones, eras, sectors.</summary>
+        public enum BannerKind { Catch = 0, Breakpoint = 1, Ladder = 2, Milestones = 3, Era = 4, Sector = 5 }
+
+        /// <summary>A ladder banner's time on screen (v0.31.0).</summary>
+        private const float LadderBannerSeconds = 3.2f;
+
+        /// <summary>One waiting banner: a milestone group, one breakpoint (with the ones joined to it), a queued banner, ladder notices, an era or a sector.</summary>
         private sealed class BannerEntry
         {
-            public bool Milestone;
+            public BannerKind Kind;
+            /// <summary>A milestone group (kept for the code that reads it; the kind says it).</summary>
+            public bool Milestone { get { return Kind == BannerKind.Milestones; } }
             public readonly List<int> Ids = new List<int>();
             public string Title, Sub;
             /// <summary>Breakpoints joined to this one.</summary>
@@ -70,12 +87,22 @@ namespace LongOrbit.Client
             public bool Sound;
             /// <summary>A breakpoint: the income readout when it was reached, where the roll starts.</summary>
             public long IncomeBefore;
+            /// <summary>A ladder banner (v0.31.0): the income measured after the settlement that reached it (the banner's gain).</summary>
+            public long IncomeAfter;
             /// <summary>A queued banner (v0.30.0, QueueBanner): neither a milestone nor a breakpoint.</summary>
             public bool Queued;
+            /// <summary>A ladder, era or sector entry on screen that was joined since it was drawn: drawn again on the next frame.</summary>
+            public bool Joined;
             /// <summary>A queued banner's extra class ("banner--golden"), or null.</summary>
             public string Css;
-            /// <summary>Where it stands in the queue: <see cref="BannerOrder"/>, or <see cref="BannerMilestones"/> for a milestone group.</summary>
-            public int Order;
+            /// <summary>Where it stands in the queue: the kind's number.</summary>
+            public int Order { get { return (int)Kind; } }
+            /// <summary>A ladder banner's notices (v0.31.0), the first names it.</summary>
+            public readonly List<BreakpointNotice> Notices = new List<BreakpointNotice>();
+            /// <summary>An era banner's era (v0.31.0).</summary>
+            public int Era;
+            /// <summary>Called when it shows, when it is tapped (then it closes) and when it ends by itself; any may be null.</summary>
+            public Action OnShown, OnTapped, OnExpired;
 
             /// <summary>The second line: the place, and the breakpoints joined to it ("On Kepra, 2 more breakpoints"); never in the title, which stays one line.</summary>
             public string ShownSub
@@ -90,6 +117,8 @@ namespace LongOrbit.Client
         }
 
         private VisualElement _bannerHost, _banner, _breakpointBanner, _flash;
+        /// <summary>The ladder, era or sector entry on screen (v0.31.0), or null.</summary>
+        private BannerEntry _bannerEntry;
         /// <summary>The milestones on the banner that is up.</summary>
         private readonly List<int> _bannerIds = new List<int>();
         /// <summary>Milestones that arrived while the milestone banner was up: they join it on the next frame.</summary>
@@ -101,9 +130,9 @@ namespace LongOrbit.Client
         /// <summary>The extra class of the queued banner on screen ("" for none), or null while a milestone banner (or none) is up.</summary>
         private string _bannerCss;
 
-        /// <summary>Where a banner stands in the queue (build plan): catches first, then breakpoints, then milestones (BannerMilestones).</summary>
+        /// <summary>Where a queued banner stands (v0.30.0): with the catches, or with the breakpoints.</summary>
         public enum BannerOrder { Catch = 0, Breakpoint = 1 }
-        private const int BannerMilestones = 2;
+        private const int BannerMilestones = (int)BannerKind.Milestones;
 
         /// <summary>
         /// Queues a banner that is not a milestone or a breakpoint (v0.30.0): a title, a line under it
@@ -120,10 +149,17 @@ namespace LongOrbit.Client
         public void QueueBanner(string title, string sub, string cssClass, BannerOrder order)
         {
             if (string.IsNullOrEmpty(title)) return;
-            Enqueue(new BannerEntry { Queued = true, Title = title, Sub = sub, Css = cssClass, Order = (int)order });
+            Enqueue(new BannerEntry { Queued = true, Title = title, Sub = sub, Css = cssClass, Kind = order == BannerOrder.Breakpoint ? BannerKind.Breakpoint : BannerKind.Catch });
         }
 
-        /// <summary>Adds a waiting banner behind every one of its own kind or an earlier one (catches, breakpoints, milestones).</summary>
+        /// <summary>The waiting entry of a kind (the first), or null.</summary>
+        private BannerEntry WaitingOfKind(BannerKind kind)
+        {
+            foreach (var e in _bannerQueue) if (e.Kind == kind && !e.Queued) return e;
+            return null;
+        }
+
+        /// <summary>Adds a waiting banner behind every one of its own kind or an earlier one (catches, breakpoints, ladders, milestones, eras, sectors).</summary>
         private void Enqueue(BannerEntry entry)
         {
             int at = _bannerQueue.Count;
@@ -131,8 +167,29 @@ namespace LongOrbit.Client
             _bannerQueue.Insert(at, entry);
         }
 
-        /// <summary>True while a milestone banner (not a queued one) is up: only then do milestones join it.</summary>
-        private bool MilestoneBannerUp { get { return BannerShown && _bannerCss == null; } }
+        /// <summary>True while a milestone banner (not a queued, ladder, era or sector one) is up: only then do milestones join it.</summary>
+        private bool MilestoneBannerUp { get { return BannerShown && _bannerCss == null && _bannerEntry == null; } }
+
+        /// <summary>True while a ladder banner (v0.31.0) is up.</summary>
+        public bool LadderBannerShown { get { return BannerShown && _bannerEntry != null && _bannerEntry.Kind == BannerKind.Ladder; } }
+
+        /// <summary>True while an era banner (v0.31.0) is up.</summary>
+        public bool EraBannerShown { get { return BannerShown && _bannerEntry != null && _bannerEntry.Kind == BannerKind.Era; } }
+
+        /// <summary>True while a deep-space trade banner (v0.31.0, audit 7) is up.</summary>
+        public bool SectorBannerShown { get { return BannerShown && _bannerEntry != null && _bannerEntry.Kind == BannerKind.Sector; } }
+
+        /// <summary>The ladder, era or sector banner's title and, on a second line, its sub line; null while none is up. Used by the scripted smoke run.</summary>
+        public string KindBannerText { get { return BannerShown && _bannerEntry != null ? _kindBannerText : null; } }
+        private string _kindBannerText;
+
+        /// <summary>Banners of a kind waiting in the queue (not the one up). Used by the scripted smoke run.</summary>
+        public int BannersWaiting(BannerKind kind)
+        {
+            int n = 0;
+            foreach (var e in _bannerQueue) if (e.Kind == kind) n++;
+            return n;
+        }
 
         /// <summary>True while the milestone banner is in the HUD. Used by the scripted smoke run.</summary>
         public bool BannerShown { get { return _banner != null && _banner.parent == _bannerHost; } }
@@ -161,14 +218,15 @@ namespace LongOrbit.Client
                     _bannerPending.Add(id);
                     continue;
                 }
-                // Behind a breakpoint, or under an overlay: with the milestone group at the end of the queue, or a new one.
-                var last = _bannerQueue.Count > 0 ? _bannerQueue[_bannerQueue.Count - 1] : null;
-                if (last == null || !last.Milestone)
+                // Behind a breakpoint, or under an overlay: with the milestone group waiting, or a new one
+                // (v0.31.0: era and sector banners may wait after it, so the group is looked for, not taken as the last).
+                var group = WaitingOfKind(BannerKind.Milestones);
+                if (group == null)
                 {
-                    last = new BannerEntry { Milestone = true, Order = BannerMilestones };
-                    Enqueue(last);
+                    group = new BannerEntry { Kind = BannerKind.Milestones };
+                    Enqueue(group);
                 }
-                last.Ids.Add(id);
+                group.Ids.Add(id);
             }
         }
 
@@ -207,19 +265,32 @@ namespace LongOrbit.Client
                 }
                 else
                 {
-                    // The banner they were joining went (a tap) before they could: they show next.
-                    var group = new BannerEntry { Milestone = true, Order = BannerMilestones };
-                    group.Ids.AddRange(_bannerPending);
+                    // The banner they were joining went (a tap) before they could: they show next among
+                    // the milestones, still after any catch, breakpoint or ladder banner waiting.
+                    var group = WaitingOfKind(BannerKind.Milestones);
+                    if (group != null) group.Ids.InsertRange(0, _bannerPending);
+                    else
+                    {
+                        group = new BannerEntry { Kind = BannerKind.Milestones };
+                        group.Ids.AddRange(_bannerPending);
+                        Enqueue(group);
+                    }
                     _bannerPending.Clear();
-                    int at = 0;   // first among the milestones, still after any catch or breakpoint waiting
-                    while (at < _bannerQueue.Count && _bannerQueue[at].Order < BannerMilestones) at++;
-                    _bannerQueue.Insert(at, group);
                 }
+            }
+            // v0.31.0: ladder notices, an era or a sector that arrived while their kind is up join it.
+            if (shown && _bannerEntry != null && _bannerEntry.Joined)
+            {
+                _bannerEntry.Joined = false;
+                BuildKindBanner(_bannerEntry, false);
+                _bannerUntil = now + _bannerLength;
             }
             if (shown && now >= _bannerUntil)
             {
+                var ended = _bannerEntry;
                 CloseBanner();
                 shown = false;
+                if (ended != null && ended.OnExpired != null) ended.OnExpired();
             }
             if (shown || _bannerQueue.Count == 0 || !BannerSlotFree(now)) return;
 
@@ -237,14 +308,98 @@ namespace LongOrbit.Client
                 BuildQueuedBanner(next);
                 _bannerLength = BannerSeconds;
             }
-            else
+            else if (next.Kind == BannerKind.Breakpoint)
             {
                 BuildBreakpointBanner(next);
                 _bannerLength = BreakpointBannerSeconds;
                 BreakpointMoment(next);
             }
+            else
+            {
+                BuildKindBanner(next, true);
+                _bannerLength = next.Kind == BannerKind.Ladder ? LadderBannerSeconds : BannerSeconds;
+                if (next.Kind == BannerKind.Ladder) LadderMoment(next);   // Hud.Ladder: its sound, vibration and income roll
+                if (next.OnShown != null) next.OnShown();
+            }
             _bannerUntil = now + _bannerLength;
         }
+
+        /// <summary>
+        /// Adds a ladder, era or sector entry (v0.31.0): it joins the one of its kind that is up
+        /// (rebuilt on the next frame) or waiting, else it queues. Ladder notices add up; a later era
+        /// or sector replaces the earlier one (the era machine keeps one era banner at a time).
+        /// </summary>
+        private void QueueKind(BannerEntry entry)
+        {
+            BannerEntry into = _bannerEntry != null && BannerShown && _bannerEntry.Kind == entry.Kind ? _bannerEntry : WaitingOfKind(entry.Kind);
+            if (into == null || into == entry)
+            {
+                if (into == null) Enqueue(entry);
+                return;
+            }
+            into.Notices.AddRange(entry.Notices);
+            if (entry.Kind == BannerKind.Ladder) into.IncomeAfter = Math.Max(into.IncomeAfter, entry.IncomeAfter);
+            else
+            {
+                into.Title = entry.Title;
+                into.Sub = entry.Sub;
+                into.Era = Math.Max(into.Era, entry.Era);
+                if (entry.OnShown != null) into.OnShown = entry.OnShown;
+                if (entry.OnTapped != null) into.OnTapped = entry.OnTapped;
+                if (entry.OnExpired != null) into.OnExpired = entry.OnExpired;
+            }
+            if (entry.Sound) into.Sound = true;
+            if (into == _bannerEntry) into.Joined = true;
+        }
+
+        /// <summary>
+        /// A ladder, era or sector banner (v0.31.0) in the banner slot: the teal star (ladder), the
+        /// station (era) or the star map (sector), its eyebrow, title and line. A tap runs the entry's
+        /// OnTapped and closes it. Static with Reduced motion, in Calm mode and in the scripted run.
+        /// </summary>
+        private void BuildKindBanner(BannerEntry entry, bool enter)
+        {
+            if (_banner != null) _banner.RemoveFromHierarchy();
+            string name, css, eyebrow;
+            IconId iconId;
+            switch (entry.Kind)
+            {
+                case BannerKind.Ladder: name = "ladder-banner"; css = "banner-ladder"; eyebrow = Strings.T("hud.banner.ladder_eyebrow"); iconId = IconId.Ready; break;
+                case BannerKind.Era: name = "era-banner"; css = "banner-era"; eyebrow = Strings.T("hud.era.eyebrow"); iconId = IconId.Station; break;
+                default: name = "sector-banner"; css = "banner-sector"; eyebrow = null; iconId = IconId.Map; break;
+            }
+            if (entry.Kind == BannerKind.Ladder) LadderBannerWords(entry);   // Hud.Ladder: the title and line of its notices
+            var banner = new VisualElement { name = name };
+            banner.AddToClassList("milestone-banner");
+            banner.AddToClassList(css);
+            HudSkin.Decorate(banner, SkinPart.Frame, BreakpointFrameTint);
+            HudSkin.Decorate(banner, SkinPart.GradientSurface, BreakpointSheen);
+            banner.AddManipulator(new Clickable(() =>
+            {
+                if (_banner != banner) return;
+                AudioDirector.Fx(Sfx.Tap);
+                var tapped = _bannerEntry;
+                CloseBanner();
+                if (tapped != null && tapped.OnTapped != null) tapped.OnTapped();
+            }));
+            var icon = HudIcons.Make(iconId, 56f, LadderTeal, BreakpointIconAccent);
+            icon.AddToClassList("banner-icon");
+            banner.Add(icon);
+            var words = Add(banner, "banner-words");
+            words.pickingMode = PickingMode.Ignore;
+            if (!string.IsNullOrEmpty(eyebrow)) Text(words, eyebrow, "eyebrow banner-eyebrow");
+            Text(words, entry.Title ?? "", "h2 banner-title");
+            if (!string.IsNullOrEmpty(entry.Sub)) Text(words, entry.Sub, "sub banner-sub");
+            _bannerHost.Add(banner);
+            _banner = banner;
+            _bannerCss = css;
+            _bannerEntry = entry;
+            _kindBannerText = string.IsNullOrEmpty(entry.Sub) ? entry.Title : entry.Title + "\n" + entry.Sub;
+            if (enter && !Still && !Settings.ReducedMotion && !Settings.CalmMode) HudMotion.Enter(banner);
+        }
+
+        /// <summary>The teal of the ladder banner and toast (#3FD0C8).</summary>
+        private static readonly Color LadderTeal = new Color32(63, 208, 200, 255);
 
         /// <summary>True when no banner is in the slot. One still fading out after the time it needs is removed.</summary>
         private bool BannerSlotFree(float now)
@@ -332,6 +487,8 @@ namespace LongOrbit.Client
         {
             _bannerIds.Clear();
             _bannerCss = null;
+            _bannerEntry = null;
+            _kindBannerText = null;
             var banner = _banner ?? _breakpointBanner;
             _banner = null;
             _breakpointBanner = null;
@@ -416,7 +573,7 @@ namespace LongOrbit.Client
             BannerEntry last = null;
             foreach (var e in _bannerQueue)
             {
-                if (e.Milestone || e.Queued) continue;
+                if (e.Kind != BannerKind.Breakpoint || e.Queued) continue;
                 waiting++;
                 last = e;
             }
@@ -430,7 +587,7 @@ namespace LongOrbit.Client
             }
             // The readout now: the roll starts from it when the banner shows (by then it may have moved on).
             long before = _incomeRollUntil > 0f ? _incomeRollOld : _incomeShownLastFrame;
-            Enqueue(new BannerEntry { Title = title, Sub = sub, Sound = sound, IncomeBefore = before, Order = (int)BannerOrder.Breakpoint });
+            Enqueue(new BannerEntry { Title = title, Sub = sub, Sound = sound, IncomeBefore = before, Kind = BannerKind.Breakpoint });
         }
 
         private void BuildBreakpointBanner(BannerEntry entry)

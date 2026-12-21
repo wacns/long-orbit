@@ -1693,15 +1693,9 @@ namespace LongOrbit.Client
 
             var fdef = G.Config.Facilities[f.Type];
             Text(sheet, f.Level > 0 ? Strings.F("hud.slot.title_level", Strings.FacilityName(f.Type), f.Level) : Strings.FacilityName(f.Type), "h2");
-            // v0.29.1: the ladder to the next breakpoint, at the top of the card (Hud.Upgrades).
-            Ladder ladder;
-            if (FacilityLadder(colonyId, slot, out ladder))
-            {
-                // The title already gives the level, so the ladder shows only the pips and the line.
-                var ladderRow = BuildLadder(sheet, ladder, false);
-                ladderRow.name = "facility-ladder";
-                BuildFacilityLadderCost(ladderRow, colonyId, slot, _buyAmount);
-            }
+            // v0.31.0: the ladder bar (Hud.Ladder) where v0.29.1 drew its ladder, at the top of the card,
+            // also at the top of the ladder: every level to the ceiling, the next breakpoint and its tier's gain.
+            if (f.Level > 0 || f.UpgradeEndMs > 0) FacilityLadderBar(sheet, colonyId, slot, f.Type);
             Text(sheet, Strings.FacilityBlurb(f.Type), "sub");
 
             if (f.UpgradeEndMs > 0)
@@ -2063,14 +2057,8 @@ namespace LongOrbit.Client
                     BuildLaunchControl(card, ship, haulerNumber);   // Hud.Buy: the launch alone, no route editor, upgrade or warning
                     continue;
                 }
-                // v0.29.1: the ladder to the hauler's next breakpoint, at the top of the card (Hud.Upgrades).
-                Ladder ladder;
-                if (HaulerLadder(shipId, out ladder))
-                {
-                    var ladderRow = BuildLadder(card, ladder, false);
-                    ladderRow.name = "hauler-ladder-" + haulerNumber;
-                    BuildHaulerLadderCost(ladderRow, shipId, _buyAmount);
-                }
+                // v0.31.0: the ladder bar (Hud.Ladder) where v0.29.1 drew its ladder, at the top of the card.
+                if (ship.Level > 0) HaulerLadderBar(card, shipId, haulerNumber);
                 if (route == null) Text(card, Strings.T("hud.fleet.no_route"), "sub warn");
                 else
                 {
