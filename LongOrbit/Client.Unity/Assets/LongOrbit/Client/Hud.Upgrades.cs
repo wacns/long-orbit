@@ -29,9 +29,13 @@ namespace LongOrbit.Client
     /// sheet, or the Fleet tab for a hauler. Rows that can be paid now are lit (.row-affordable), the
     /// rest dimmed (.row-dim) but still tappable; the padlock and red price chips say why too.
     ///
-    /// The Colonies tab's badge counts the rows whose next single level can be paid now (hidden at
-    /// 0), with the same gates as the Fleet card: no hauler upgrade before the first colony, and
-    /// none for the hauler that waits for its first launch.
+    /// The Colonies tab's badge counts the rows whose next single level can be paid now and adds
+    /// credits now (UpgradeValue.EarnsCredits), with the same gates as the Fleet card: no hauler
+    /// upgrade before the first colony, and none for the hauler that waits for its first launch.
+    /// It is a nudge, not a to-do list: hidden at 0 and while a guide step is up, cleared when
+    /// the Colonies tab is opened, and shown again only once the count rises above the last one
+    /// seen there. Rows worth nothing now (a Generator in a colony with power enough) stay dimmed
+    /// even when they can be paid, though their button still buys.
     ///
     /// The ladder ("Lv 3", five pips, "2 levels to TWIN DRILLS x2") sits at the top of the facility
     /// and hauler cards and in each row. Its pips are VisualElements (.ladder-pip, .ladder-pip-on):
@@ -90,8 +94,26 @@ namespace LongOrbit.Client
             return r.Hauler ? "h:" + r.ShipId.ToString(inv) : "f:" + r.ColonyId.ToString(inv) + ":" + r.Slot.ToString(inv);
         }
 
-        /// <summary>Rows whose x1 upgrade is affordable now (the Colonies tab badge); 0 while the tab is staged-hidden.</summary>
-        public int UpgradeBadgeCount { get { return _app == null || G == null || ColoniesTabHidden() ? 0 : CountAffordableUpgrades(); } }
+        /// <summary>The number on the Colonies tab badge (affordable x1 upgrades that add credits, past the last count seen); 0 when it is hidden.</summary>
+        public int UpgradeBadgeCount { get { return _app == null || G == null ? 0 : ColoniesBadgeCount(); } }
+
+        /// <summary>The badge count the player last saw with the Colonies tab open.</summary>
+        private int _upgradeBadgeSeen;
+
+        /// <summary>
+        /// The Colonies tab badge: affordable x1 upgrades that add credits now, while that count is
+        /// above the one seen when the tab was last open; 0 while the tab is hidden or a guide step
+        /// is up (the guide points somewhere, the badge must not compete with it).
+        /// </summary>
+        private int ColoniesBadgeCount()
+        {
+            if (ColoniesTabHidden()) return 0;
+            int count = CountAffordableUpgrades(true);
+            if (_app.Tab == Tab.Colonies || count < _upgradeBadgeSeen) _upgradeBadgeSeen = count;
+            var guide = GuideNow;
+            if (guide != null && guide.Kind != GuideKind.None) return 0;
+            return count > _upgradeBadgeSeen ? count : 0;
+        }
 
         /// <summary>The ladder line of a facility card ("2 levels to TWIN DRILLS x2", "Top of the ladder"); null without a ladder.</summary>
         public string FacilityLadderText(int colonyId, int slot)
@@ -233,7 +255,7 @@ namespace LongOrbit.Client
             if (_coloniesSegmentChosen) return;
             var guide = GuideNow;
             bool guided = guide != null && guide.Kind != GuideKind.None;
-            _coloniesSegment = !guided && CountAffordableUpgrades() > 0 ? ColoniesSegment.Upgrades : ColoniesSegment.List;
+            _coloniesSegment = !guided && CountAffordableUpgrades(false) > 0 ? ColoniesSegment.Upgrades : ColoniesSegment.List;
         }
 
         /// <summary>The two segment buttons at the top of the Colonies tab, the open one marked in words with Status markers.</summary>
@@ -439,8 +461,10 @@ namespace LongOrbit.Client
             ShowQuote(buy, title, q);
             bool ok = UpgradeGate(r) && q.Affordable;
             buy.Button.SetEnabled(ok);
-            row.EnableInClassList("row-affordable", ok);
-            row.EnableInClassList("row-dim", !ok);
+            // Lit only when it can be paid and is worth something now; the button follows the price alone.
+            bool worth = r.Value > 0;
+            row.EnableInClassList("row-affordable", ok && worth);
+            row.EnableInClassList("row-dim", !(ok && worth));
             bool lit = ok, kindChanged = false;
             _live.Add(() =>
             {
@@ -460,8 +484,8 @@ namespace LongOrbit.Client
                 UpdateQuoteShort(buy);
                 if (can == lit) return;
                 lit = can;
-                row.EnableInClassList("row-affordable", can);
-                row.EnableInClassList("row-dim", !can);
+                row.EnableInClassList("row-affordable", can && worth);
+                row.EnableInClassList("row-dim", !(can && worth));
             });
         }
 
@@ -470,19 +494,23 @@ namespace LongOrbit.Client
 
         // ------------------------------------------------------------------ badge and per frame
 
-        /// <summary>Rows whose next single level can be paid now, with the Fleet card's gates for haulers. Allocates nothing.</summary>
-        private int CountAffordableUpgrades()
+        /// <summary>
+        /// Rows whose next single level can be paid now, with the Fleet card's gates for haulers;
+        /// with <paramref name="earning"/> only those that add credits now. Allocates nothing.
+        /// </summary>
+        private int CountAffordableUpgrades(bool earning)
         {
             int n = 0;
             foreach (var c in G.State.Colonies)
                 foreach (var f in c.Facilities)
-                    if (f.Level >= 1 && G.QuoteFacilityUpgrade(c.Id, f.Slot, 1).Affordable) n++;
+                    if (f.Level >= 1 && G.QuoteFacilityUpgrade(c.Id, f.Slot, 1).Affordable
+                        && (!earning || UpgradeValue.EarnsCredits(UpgradeValue.PerCredit(G, c.Id, f.Slot, 1)))) n++;
             if (!HasColony()) return n;
             var waiting = G.LaunchableHauler();
             foreach (var s in G.State.Ships)
             {
                 if (s.Role != ShipRole.Hauler || (waiting != null && waiting.Id == s.Id)) continue;
-                if (G.QuoteHaulerUpgrade(s.Id, 1).Affordable) n++;
+                if (G.QuoteHaulerUpgrade(s.Id, 1).Affordable && (!earning || UpgradeValue.EarnsCredits(UpgradeValue.PerCreditHauler(G, s.Id, 1)))) n++;
             }
             return n;
         }

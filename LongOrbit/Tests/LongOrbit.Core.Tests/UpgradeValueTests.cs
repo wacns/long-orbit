@@ -6,7 +6,10 @@ namespace LongOrbit.Core.Tests
     /// Return per credit (v0.29.1 "Hands on", Core/UpgradeValue.cs), the order of the Upgrades view
     /// on the Colonies tab: a breakpoint outranks a plain level of the same price, a hauler with no
     /// route is worth 0 and sorts last, nothing is left at the top level, a late level never rounds
-    /// to 0, power is worth something only where it is short, and the figure is deterministic.
+    /// to 0, power is worth something only where it is short, and the figure is deterministic. It
+    /// ranks by the credits an upgrade adds now (the supply line and the power the colony really
+    /// has): ore the haulers cannot carry, cargo room with no ore for it, and a level the colony
+    /// cannot power add no credits, so they rank below an upgrade that does.
     /// </summary>
     public class UpgradeValueTests
     {
@@ -52,7 +55,11 @@ namespace LongOrbit.Core.Tests
             Assert.Equal(Err.Ok, g.Build(colony.Id, 2, FacilityType.Extractor, now));
             SetLevel(g.FindFacility(colony, 1), 4);   // the next level is Twin Drills (5)
             SetLevel(g.FindFacility(colony, 2), 2);   // the next level is a plain one (3)
+            // Power enough for both and a level more: a level that the colony cannot power adds nothing.
+            SetLevel(g.FindFacility(colony, 0), 8);
             g = Reloaded(g, out colony, colony.Id);
+            var plan = g.Plan.FindColony(colony.Id);
+            Assert.Equal(1000, plan.PowerPermille);
 
             var bp = g.QuoteFacilityUpgrade(colony.Id, 1, 1);
             var plain = g.QuoteFacilityUpgrade(colony.Id, 2, 1);
@@ -138,6 +145,7 @@ namespace LongOrbit.Core.Tests
             g.State.Credits = 1_000_000_000L * Units.Credits;
             g.State.Station.Alloy = 1_000_000L * Units.Alloy;
             SetLevel(g.FindFacility(colony, 1), 8);
+            SetLevel(g.FindFacility(colony, 0), 8);   // power enough for it
             g = Reloaded(g, out colony, colony.Id);
             // Level 9 costs thousands of credits and adds a few ore a minute: still well above the 0 of "nothing to gain".
             long late = UpgradeValue.PerCredit(g, colony.Id, 1, 1);
@@ -163,6 +171,80 @@ namespace LongOrbit.Core.Tests
             plan = g.Plan.FindColony(colony.Id);
             Assert.True(plan.PowerSupply < plan.PowerDemand, "short of power now");
             Assert.True(UpgradeValue.PerCredit(g, colony.Id, 0, 1) > 0, "a Generator level is worth something while power is short");
+        }
+
+        /// <summary>Ore per tick the colony's Extractors make beyond its Refineries, less what its ore routes carry.</summary>
+        private static long OreSurplus(Game g, Colony colony)
+        {
+            var plan = g.Plan.FindColony(colony.Id);
+            long carried = 0;
+            foreach (var r in g.State.Routes)
+            {
+                if (r.FromLoc != colony.Id || r.Resource != Res.Ore) continue;
+                var rp = g.Plan.FindRouteByShip(r.ShipId);
+                if (rp != null) carried += rp.Rate;
+            }
+            return plan.ExtractRate - plan.RefineOreRate - carried;
+        }
+
+        [Fact]
+        public void AHaulerBoundColonyRanksTheHaulerAboveTheExtractor()
+        {
+            long now; Colony colony;
+            var g = Opening(null, true, out now, out colony);
+            g.State.Credits = 1_000_000L * Units.Credits;
+            SetLevel(g.FindFacility(colony, 0), 8);   // power is not what holds it back
+            SetLevel(g.FindFacility(colony, 1), 3);   // the next level (4) is a plain one
+            g = Reloaded(g, out colony, colony.Id);
+            Assert.Equal(1000, g.Plan.FindColony(colony.Id).PowerPermille);
+            Assert.True(OreSurplus(g, colony) > 0, "the Extractor makes more ore than the hauler carries (" + OreSurplus(g, colony) + ")");
+            Assert.False(g.IsFacilityBreakpoint(FacilityType.Extractor, g.QuoteFacilityUpgrade(colony.Id, 1, 1).TargetLevel));
+
+            var hauler = V029.Hauler(g);
+            long extractor = UpgradeValue.PerCredit(g, colony.Id, 1, 1), haul = UpgradeValue.PerCreditHauler(g, hauler.Id, 1);
+            Assert.True(UpgradeValue.EarnsCredits(haul), "a hauler level carries ore that is waiting, so it adds credits now");
+            Assert.False(UpgradeValue.EarnsCredits(extractor), "more ore that no hauler can carry adds no credits now");
+            Assert.True(extractor > 0, "it still makes ore (" + extractor + ")");
+            Assert.True(haul > extractor, "the hauler (" + haul + ") ranks above the Extractor (" + extractor + ")");
+        }
+
+        [Fact]
+        public void AnExtractorWithRoomOnItsHaulersEarnsCredits()
+        {
+            long now; Colony colony;
+            var g = Opening(null, true, out now, out colony);
+            g.State.Credits = 1_000_000L * Units.Credits;
+            SetLevel(g.FindFacility(colony, 0), 8);
+            var hauler = V029.Hauler(g);
+            hauler.Level = 6;   // far more room than one Extractor at level 1 fills
+            g = Reloaded(g, out colony, colony.Id);
+            hauler = V029.Hauler(g);
+            Assert.True(OreSurplus(g, colony) < 0, "the hauler has room to spare (" + OreSurplus(g, colony) + ")");
+            long extractor = UpgradeValue.PerCredit(g, colony.Id, 1, 1), haul = UpgradeValue.PerCreditHauler(g, hauler.Id, 1);
+            Assert.True(UpgradeValue.EarnsCredits(extractor), "ore the hauler has room for adds credits");
+            Assert.False(UpgradeValue.EarnsCredits(haul), "more room with no ore to fill it adds no credits now");
+            Assert.True(extractor > haul);
+        }
+
+        [Fact]
+        public void ALevelTheColonyCannotPowerAddsNothingAndTheGeneratorThatUnblocksItRanksFirst()
+        {
+            long now; Colony colony;
+            var g = Opening(null, true, out now, out colony);
+            g.State.Credits = 1_000_000L * Units.Credits;
+            var hauler = V029.Hauler(g);
+            hauler.Level = 6;   // the haulers are not what holds it back
+            Assert.Equal(Err.Ok, g.Build(colony.Id, 2, FacilityType.Extractor, now));
+            SetLevel(g.FindFacility(colony, 1), 5);
+            SetLevel(g.FindFacility(colony, 2), 3);
+            g = Reloaded(g, out colony, colony.Id);
+            var plan = g.Plan.FindColony(colony.Id);
+            Assert.True(plan.PowerPermille < 1000, "short of power (" + plan.PowerPermille + ")");
+
+            long extractor = UpgradeValue.PerCredit(g, colony.Id, 2, 1), generator = UpgradeValue.PerCredit(g, colony.Id, 0, 1);
+            Assert.False(UpgradeValue.EarnsCredits(extractor), "an Extractor level that only draws more of the power the colony lacks adds no credits (" + extractor + ")");
+            Assert.True(UpgradeValue.EarnsCredits(generator), "the Generator's power runs the machines faster, so it adds credits");
+            Assert.True(generator > extractor);
         }
 
         [Fact]

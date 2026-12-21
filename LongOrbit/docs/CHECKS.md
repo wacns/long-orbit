@@ -32,6 +32,8 @@ Shots that may be re-baselined (any other changed pinned shot is a bug):
 - Colony close-ups that show site labels: a facility past a breakpoint is labelled by the breakpoint's name ("Twin Drills Lv 6"), and every label reads "Lv".
 - New: `35a_breakpoint_banner`, `35b_upgrades_view`.
 
+Review fixes (UpgradeValue): the Upgrades order is the credits an upgrade adds now per credit spent, through the colony's supply line (ore beyond what its Refineries take, carried only as far as its routes carry it, sold at the route price) and at the power the colony really has (a level that draws power the colony lacks slows every machine there). Upgrades that add no credits now (data, power that unblocks nothing sold, ore no route carries, cargo room with no ore for it) rank below every one that does. UpgradeValueTests changed on purpose: the breakpoint and late-level tests give the colony power enough (a level it cannot power is worth nothing now); new tests: a hauler-bound colony ranks the hauler level above the Extractor level, an Extractor with room on its haulers ranks above a hauler with nothing to carry, and in a colony short of power an Extractor level adds no credits while the Generator does and ranks above it.
+
 No rules tests are added by this part: the device tiering, sound, world pulse and scripted checks live in the Unity client (Settings, AudioDirector, WorldView), which the rules test project does not compile. BreakpointSites, the strings and UpgradeValue have their own rules tests (BreakpointSitesTests, HandsOnStringsTests, UpgradeValueTests).
 
 ## v0.29.0

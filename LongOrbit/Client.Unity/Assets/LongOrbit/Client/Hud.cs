@@ -1116,8 +1116,8 @@ namespace LongOrbit.Client
             foreach (var a in G.State.Anomalies) if (a.Status == AnomalyStatus.Ready) fleet++;
             ShowBadge(Tab.Fleet, fleet);
             ShowBadge(Tab.Command, CommandClaimables());
-            // v0.29.1: upgrades affordable at x1 (Hud.Upgrades), on the Colonies tab and its Upgrades view.
-            ShowBadge(Tab.Colonies, ColoniesTabHidden() ? 0 : CountAffordableUpgrades());
+            // v0.29.1: upgrades affordable at x1 that add credits, past the count last seen there (Hud.Upgrades).
+            ShowBadge(Tab.Colonies, ColoniesBadgeCount());
         }
 
         /// <summary>
