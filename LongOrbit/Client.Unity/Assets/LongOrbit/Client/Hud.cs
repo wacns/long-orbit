@@ -2419,7 +2419,8 @@ namespace LongOrbit.Client
             if (Application.platform == RuntimePlatform.Android)
             {
                 haptics = Btn(card, "set-haptics", "", "btn-small", () => { Settings.Haptics = !Settings.Haptics; refresh(); });
-                // The note names catches only while the player can have them (v0.30.0 ships Transients off).
+                // The note names catches only while the player can have them: always since v0.30.1 (v0.30.0
+                // shipped Transients off); not in a scripted run, which plays the verbs off.
                 bool catches = VerbsShown && G != null && G.Config.TransientsEnabled;
                 Text(card, Strings.T(catches ? "hud.settings.haptics_note" : "hud.settings.haptics_note_plain"), "sub");
                 var hapticsButton = haptics;

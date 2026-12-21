@@ -270,8 +270,9 @@ namespace LongOrbit.Client
         // ------------------------------------------------------------------ RunVerbs
 
         /// <summary>
-        /// The rules' config with both verbs switched on. v0.30.0 ships them switched off
-        /// (GameConfig.CreateDefault, docs/BALANCE.md): RunVerbs checks them as they play when on.
+        /// The rules' config with both verbs switched on: GameConfig.CreateDefault since v0.30.1. A
+        /// scripted run plays them off (GameApp.RulesForThisRun), so the checks that load a save to
+        /// see the verbs (the migrated v0.29 save) say so here.
         /// </summary>
         private static GameConfig VerbConfig()
         {
@@ -286,8 +287,9 @@ namespace LongOrbit.Client
             var hud = _app.Hud;
             TakeSettings();
             var sheet0 = hud.SheetNow;
-            // The verbs ship switched off: switch them on in this game's rules for the section (they
-            // unlock at the next settlement) and back off at the end, for every game it used.
+            // A scripted run plays the verbs switched off (GameApp.RulesForThisRun): switch them on in
+            // this game's rules for the section (they unlock at the next settlement) and back off at the
+            // end, for every game it used.
             var game0 = G;
             bool overdrive0 = game0.Config.OverdriveEnabled, transients0 = game0.Config.TransientsEnabled;
             game0.Config.OverdriveEnabled = true;
@@ -332,7 +334,7 @@ namespace LongOrbit.Client
                 }
                 RestoreSettings();
             }
-            Check(!Hud.VerbsInSmoke && !WorldView.TransientsInSmoke && Settings.CalmMode == _calm0 && Settings.OverdriveAutoFire == _autoFire0
+            Check(!Hud.VerbsInSmoke && !WorldView.TransientsInSmoke && !G.Config.OverdriveEnabled && !G.Config.TransientsEnabled && Settings.CalmMode == _calm0 && Settings.OverdriveAutoFire == _autoFire0
                   && Settings.MusicVolume == _music0 && Settings.TextSize == _textSize0, "the verbs are switched off again and the settings are back as they were");
             VerbsHome();
             hud.SetSheetState(sheet0);
@@ -354,8 +356,8 @@ namespace LongOrbit.Client
             hud.SetSheetState(Hud.SheetState.Half);
             yield return new WaitForSecondsRealtime(0.6f);
 
-            // The verbs ship switched off; RunVerbs switched them on in this game's rules, and the next
-            // settlement unlocks them (two haulers and a breakpoint are long since there).
+            // The scripted run plays the verbs off; RunVerbs switched them on in this game's rules, and the
+            // next settlement unlocks them (two haulers and a breakpoint are long since there).
             if (!G.TransientsUnlocked || !G.OverdriveUnlocked) Advance(1000);
             string granted = "";
             if (!G.TransientsUnlocked || !G.OverdriveUnlocked)
@@ -899,7 +901,7 @@ namespace LongOrbit.Client
         {
             var hud = _app.Hud;
             var world = _app.World;
-            _app.AdoptForCheck(Game.NewGame(GameConfig.CreateDefault(), 12345, _app.NowMs));
+            _app.AdoptForCheck(Game.NewGame(_app.RulesForThisRun(), 12345, _app.NowMs));
             VerbsHome();
             yield return Frames(3);
             Check(G.State.Routes.Count == 0 && G.State.Colonies.Count == 0, "scene launch: a fresh game is in hand");

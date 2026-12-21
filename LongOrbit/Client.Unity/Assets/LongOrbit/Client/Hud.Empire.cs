@@ -105,7 +105,8 @@ namespace LongOrbit.Client
         /// The catch milestones (v0.30.0, kind TransientsCaught) are left out of the list and its count
         /// in a scripted run that does not show the verbs, so the pinned Empire shot is unchanged, and
         /// while Transients are switched off in the rules (GameConfig.TransientsEnabled), when nothing
-        /// can be caught and they could never be reached.
+        /// can be caught and they could never be reached. Since v0.30.1 Transients are on, so a player
+        /// sees all four from the start (v0.30.0 shipped them off and hid them).
         /// </summary>
         private bool MilestoneHidden(MilestoneDef def)
         {

@@ -479,13 +479,13 @@ namespace LongOrbit.Client
             }
         }
 
-        private static Game TryLoad(string path)
+        private Game TryLoad(string path)
         {
             try
             {
                 if (!File.Exists(path)) return null;
                 var state = JsonUtility.FromJson<GameState>(File.ReadAllText(path));
-                return Game.FromState(GameConfig.CreateDefault(), state);
+                return Game.FromState(RulesForThisRun(), state);
             }
             catch (Exception e)
             {
@@ -494,10 +494,29 @@ namespace LongOrbit.Client
             }
         }
 
+        /// <summary>
+        /// The rules every game of this app plays (v0.30.1): GameConfig.CreateDefault, Transients and
+        /// Overdrive on. A scripted run (SmokeMode) plays them switched off, as every scripted check saw
+        /// the game before v0.30.1: nothing then unlocks, banks a cache or charges the gauge on its own,
+        /// so the credits, state fingerprints and pinned shots of the Full, Save, Load and Recover runs
+        /// do not depend on the verbs. RunVerbs switches them on in the live game's rules for its own
+        /// section and off again (SmokeRunner.Verbs.cs).
+        /// </summary>
+        public GameConfig RulesForThisRun()
+        {
+            var c = GameConfig.CreateDefault();
+            if (SmokeMode)
+            {
+                c.OverdriveEnabled = false;
+                c.TransientsEnabled = false;
+            }
+            return c;
+        }
+
         public void StartNewGame()
         {
             long seed = DateTime.UtcNow.Ticks ^ (long)UnityEngine.Random.Range(1, int.MaxValue);
-            Game = Game.NewGame(GameConfig.CreateDefault(), seed, NowMs);
+            Game = Game.NewGame(RulesForThisRun(), seed, NowMs);
             ViewSystem = 0; SelectedBody = -1; FocusedBody = -1; SelectedSlot = -1; StationSelected = false; SelectedAnomaly = -1; Tab = Tab.Map;
             GalaxyOpen = false; SelectedStar = -1;
             OfflineReport = null;

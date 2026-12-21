@@ -5,7 +5,8 @@ using UnityEngine;
 namespace LongOrbit.Client
 {
     /// <summary>
-    /// v0.30.0 review: the audio that ships with the verbs switched off, checked without them.
+    /// v0.30.0 review: the audio without the verbs, checked with them off (a scripted run plays them
+    /// off outside RunVerbs, GameApp.RulesForThisRun; v0.30.1 switched them on for players).
     /// RunAudioRouting, last in the full run (after RunSceneLaunch, on its throwaway fresh game, so
     /// no pinned shot follows):
     ///   1. one sound per settlement report, by priority (GameApp.Announce): TierUp (a station level

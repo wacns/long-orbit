@@ -88,7 +88,7 @@ namespace LongOrbit.Client
             yield return Frames(2);
 
             var state = JsonUtility.FromJson<GameState>(json);
-            var game = state != null ? Game.FromState(GameConfig.CreateDefault(), state) : null;
+            var game = state != null ? Game.FromState(_app.RulesForThisRun(), state) : null;
             string print1 = game != null ? StateFingerprint.Of(game.State) : "";
             // The clock goes back to the moment of the snapshot: the checks above take no game time.
             bool restored = game != null && _app.RestoreGameForSmoke(game, offset0 - (HandsOnWallMs() - wall0));
