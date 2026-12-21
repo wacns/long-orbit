@@ -31,7 +31,7 @@ namespace LongOrbit.Client
         public bool EraPullBackRunning;
 
         /// <summary>True when the world draws the eras (station tiers 4 and 5, the wider camera, the sky elements and the pull-back).</summary>
-        public static bool EraLookSupported => false;
+        public static bool EraLookSupported => true;
 
         /// <summary>The camera's home distance and limits per era, relative to era 1.</summary>
         private static readonly float[] EraCameraScales = { 1.00f, 1.10f, 1.25f, 1.40f };
