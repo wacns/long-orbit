@@ -20,8 +20,8 @@ namespace LongOrbit.Client
     ///   5. caught by tapping the object: the hauler's detour, the payout and its pop;
     ///   6. caught from the chip; 7. from the peek strip with a Full sheet, and at Larger text;
     ///   8. Reduced motion holding it still;
-    ///   9. Overdrive: the ring, its coach mark once the screen is quiet, fired by a hold and by the
-    ///      Fire button, sale prices x5 for exactly the burn, amber trails, the station ring, the
+    ///   9. Overdrive: the ring, its coach mark once the screen is quiet (and out of the way of a
+    ///      Transient that arrives under it), fired by a hold and by the Fire button, sale prices x5 for exactly the burn, amber trails, the station ring, the
     ///      vignette, the music, the scene budget with a Transient on screen, banked charges stacking;
     ///  10. Calm mode: auto-fire with no glow, a quiet chip, no object, the bed at half;
     ///  11. the Golden Derelict; 12. the Settings rows and auto-fire; 13. the Handbook's odds;
@@ -630,6 +630,18 @@ namespace LongOrbit.Client
             Check(_polled, "once the Transient has gone the coach mark explains Overdrive (" + (hud.CoachShown ?? "none") + ")");
             CheckNoMissingKeys("with the Overdrive coach mark");
             yield return Shot("37_overdrive_ready");
+
+            // --- v0.30.1: a Transient arriving while the coach mark is up closes it unseen (the card sits
+            // where the dock puts the catch chip), and it opens again once the Transient has gone
+            Check(ToLiveTransient(1000, true), "a Transient arrives while the Overdrive coach mark is up");
+            yield return PollFrames(() => hud.CoachShown != "overdrive", 10);
+            Check(_polled && !Settings.IntroSeen("overdrive"), "a Transient arriving under the Overdrive coach mark closes it, not marked seen");
+            yield return PollFrames(() => hud.CatchChipTakesTaps, 10);
+            Check(_polled, "with that coach mark closed a tap on the catch chip reaches the chip");
+            live = G.CurrentTransient();
+            if (live.Live && !live.FromCache) AdvanceTo(live.LeaveMs + 1000);
+            yield return PollSeconds(() => hud.CoachShown == "overdrive", 8f);
+            Check(_polled, "once that Transient has gone the Overdrive coach mark opens again (" + (hud.CoachShown ?? "none") + ")");
 
             // --- hold to fire
             var route = SoldRoute();

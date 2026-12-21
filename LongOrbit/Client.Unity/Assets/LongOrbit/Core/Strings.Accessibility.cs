@@ -20,7 +20,7 @@ namespace LongOrbit.Core
              .Add("hud.settings.markers_note", "Adds \u00BB before labels that need you, * before good news, and high or low after coloured values.")
              // Calm mode (v0.28.0 groundwork): softer celebrations.
              .Add("hud.settings.calm", "Calm mode: {0}")
-             .Add("hud.settings.calm_note", "A flat chime, smaller pops and name plates, quiet Transients with no countdown, and Overdrive fires by itself without the glow.")
+             .Add("hud.settings.calm_note", "A flat chime, smaller pops and name plates, quiet Transients with no countdown, and Overdrive fires by itself, without the glow or a sound.")
              // The note while Transients and Overdrive are switched off in the rules (v0.30.0 shipped them off;
              // on since v0.30.1, so a player sees calm_note; a scripted run plays them off): the v0.29 text.
              .Add("hud.settings.calm_note_plain", "Softer celebrations: one steady docking chime, plain pops and a shorter new-world plate.");

@@ -65,6 +65,23 @@ namespace LongOrbit.Client
         /// <summary>The catch chip is in its Calm mode look (no slide, no countdown).</summary>
         public bool CatchChipCalm { get { return Displayed(_catchChip) && _catchChip.ClassListContains("catch-chip--calm"); } }
 
+        /// <summary>
+        /// The catch chip offers a catch and a tap at its centre reaches it: nothing pickable (a coach
+        /// mark, a card) is drawn over it. Used by the scripted smoke run (v0.30.1).
+        /// </summary>
+        public bool CatchChipTakesTaps
+        {
+            get
+            {
+                if (!CatchChipShown || _catchChip.panel == null) return false;
+                Rect b = _catchChip.worldBound;
+                if (float.IsNaN(b.width) || b.width < 1f) return false;
+                for (var e = _catchChip.panel.Pick(b.center); e != null; e = e.parent)
+                    if (e == _catchChip) return true;
+                return false;
+            }
+        }
+
         /// <summary>A Golden Derelict banner is on screen.</summary>
         public bool GoldenBannerShown { get { return BannerShown && _bannerCss != null && _bannerCss.Contains("banner--golden"); } }
 
@@ -755,6 +772,9 @@ namespace LongOrbit.Client
                     return false;
                 }
                 _app.StructureVersion++;
+                // Calm mode fires by itself and quietly (design 4.5, Overdrive feedback): no sound and no
+                // message, only the income readout's multiplier (v0.30.1).
+                if (Settings.CalmMode) return true;
                 AudioDirector.Fx(Sfx.Overdrive);
                 NoteActionSound();
             }
@@ -900,7 +920,14 @@ namespace LongOrbit.Client
                 if (g.State.Stats.TransientsCaught > _coachBaseCatches || g.CatchInFlight) CloseCoach(true);
                 else if (!liveSlot || _tNow.Slot != _coachSlot) CloseCoach(false);
             }
-            else if (_coachId == "overdrive" && g.State.Stats.OverdrivesFired > _coachBaseFires) CloseCoach(true);
+            else if (_coachId == "overdrive")
+            {
+                if (g.State.Stats.OverdrivesFired > _coachBaseFires) CloseCoach(true);
+                // v0.30.1: a Transient arriving while it is up closes it unseen (it opens again once the
+                // Transient has gone). The card sits above the ring, where the dock puts the catch chip,
+                // and would take the taps meant for the chip.
+                else if (liveSlot) CloseCoach(false);
+            }
 
             if (_coachId == null && !overlay)
             {

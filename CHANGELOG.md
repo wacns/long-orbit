@@ -9,19 +9,19 @@ Something to catch: comets, derelicts and Overdrive are switched on.
 
 ### What's Changed
 
-- Transients. Once you have a second hauler, something drifts through your home system every 3 to 5 minutes and stays for 20 seconds: an ice comet, a pulsar echo, a trade convoy or a derelict. Tap it, or the Catch chip, and a hauler flies out to fetch it without leaving its route; it docks a few seconds later with the reward.
-  - Comets bring credits, pulsar echoes bring research data, derelicts bring alloy, and a trade convoy doubles what every sale pays for a few minutes.
+- Transients. Once you have a second hauler, something drifts through your home system every 3 to 5 minutes and stays for 20 seconds: an ice comet, a pulsar echo, a trade convoy or a derelict. Tap it, or its chip in the corner, and a hauler flies out to fetch it without leaving its route; it docks a few seconds later with the reward. On Android a catch gives a firm vibration (not in Calm mode), and the Haptics note in Settings now says so.
+  - Comets bring credits, pulsar echoes bring research data, derelicts bring alloy, and a trade convoy doubles what every sale pays for one to four minutes.
   - Most Transients are ordinary, a quarter are a Rich find worth three times as much, and one in twenty is a Motherlode worth ten times as much. You see which when the hauler docks.
   - Your first catch is always a comet, and the first catch after half an hour pays double.
   - Your 8th catch is a Golden Derelict, worth about ten minutes of income, and then every 40th. The chip counts down to it.
   - The odds are in the Handbook.
 - Drift caches. A Transient you miss leaves a drift cache with part of its reward. Up to three wait for you, while you play or while you are away. Open them with one tap, or, after half an hour without a catch, send a hauler for the oldest one and get all of it.
 - Overdrive. From your first breakpoint, a ring fills while your haulers deliver. When a charge is ready, hold the ring or tap Fire, and every sale pays five times as much for 30 seconds. Charges bank, up to three, and never run down; firing several at once adds 30 seconds each. Inside a trade convoy's window, Overdrive pays ten times as much. Overdrive auto-fire in Settings spends charges as soon as they are ready.
-- Four catch milestones on the Empire card: Spotter, Comet Chaser, Salvager and Long Watch. Transients stay longer, catches pay more and Overdrive lasts longer as you reach them.
+- Four catch milestones on the Empire card: Spotter, Comet Chaser, Salvager and Star Catcher. Transients stay longer, catches pay more and Overdrive lasts longer as you reach them.
 - Overdrive plays its own music while it runs. Your income readout shows the multiplier while it runs; the times on the Next strip do not jump.
 - Welcome back tells you about drift caches waiting and Overdrive charges banked.
-- Calm mode keeps Transients, quiet and still with no countdown, and lets Overdrive fire by itself without the glow. On Android a catch gives a short vibration. The Calm mode and Haptics notes in Settings now say so.
-- Orbital Platforms research now takes 5 minutes 40 seconds (was 15 minutes). In the first hour it no longer leaves a long stretch where nothing new happens, and your first gas giant comes sooner.
+- Calm mode keeps Transients, quiet and still with no countdown, and lets Overdrive fire by itself, without the glow, the sound or the message; the auto-fire row in Settings reads On while Calm mode is on. The Calm mode and auto-fire notes in Settings now say so.
+- Orbital Platforms research now takes 5 minutes 40 seconds (was 15 minutes). In the first hour it no longer leaves a long stretch where nothing new happens, and your first gas giant comes sooner. A project already under way keeps the time it started with, and its progress bar fills as it counts down.
 - Saves from earlier versions load as before. If your game already has two haulers and a breakpoint, both features are ready when you open it, with drift caches waiting for the time you were away.
 
 ### Checks

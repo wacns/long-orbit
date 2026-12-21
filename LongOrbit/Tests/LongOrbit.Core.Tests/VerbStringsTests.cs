@@ -100,7 +100,7 @@ namespace LongOrbit.Core.Tests
             Assert.Equal("milestone.goal.catches", Strings.MilestoneGoalKey(MilestoneKind.TransientsCaught));
             foreach (int id in new[] { 41, 42, 43, 44 }) Assert.False(StringTable.IsMissing(Strings.MilestoneName(id)));
             Assert.Equal("Comet Chaser", Strings.MilestoneName(42));
-            Assert.Equal("Long Watch", Strings.MilestoneName(44));
+            Assert.Equal("Star Catcher", Strings.MilestoneName(44));
         }
 
         [Fact]
