@@ -49,6 +49,12 @@ namespace LongOrbit.Core
         public FacilityType Type;
         public int Level;          // 0 while the first construction is still running
         public long UpgradeEndMs;  // 0 when no build/upgrade is in progress
+        /// <summary>
+        /// Levels already paid for that follow the one being built (v0.29.0, Game.Buy.cs): each
+        /// starts the moment the one before it finishes. 0 in older saves. The level being built is
+        /// still Level + 1 and still ends at UpgradeEndMs.
+        /// </summary>
+        public int QueuedLevels;
     }
 
     [Serializable]
@@ -388,6 +394,21 @@ namespace LongOrbit.Core
         public List<int> StoryShown = new List<int>();
         /// <summary>Briefing notes already read or no longer needed: bit (1 &lt;&lt; note id).</summary>
         public int TipsSeen;
+
+        /// <summary>
+        /// True from the start of a game begun on the v0.29.0 rules until any hauler is given a
+        /// route: the starting hauler waits for the player to launch it (Game.Opening.cs). False
+        /// in older saves (SaveMigration sets it so), which never wait and never get an Autopilot.
+        /// </summary>
+        public bool LaunchPending;
+        /// <summary>When the Autopilot launches the waiting hauler (epoch ms); 0 when nothing is pending.</summary>
+        public long AutopilotAtMs;
+        /// <summary>
+        /// True in a save brought up from version 1 that had built something, until the player has
+        /// seen the one note on the v0.29.0 levels (breakpoints at 5 and 10; levels 2 to 4 give less).
+        /// Deliberately no initializer, like StoryVersion. Set only by SaveMigration; a new game never has it.
+        /// </summary>
+        public bool RulesNoteDue;
     }
 
     /// <summary>What a settlement produced, for the return summary screen.</summary>
@@ -406,5 +427,10 @@ namespace LongOrbit.Core
         public List<string> Completed = new List<string>();
         /// <summary>Ids of the milestones announced in Completed ("Milestone reached: ..."), in the order announced.</summary>
         public List<int> Milestones = new List<int>();
+        /// <summary>
+        /// The lines in Completed that announce a facility reaching a breakpoint (v0.29.0), in order:
+        /// the HUD plays the reward sound and a flare for them.
+        /// </summary>
+        public List<string> Breakpoints = new List<string>();
     }
 }

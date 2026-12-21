@@ -44,9 +44,11 @@ versions.
 - **Explore:** scouts survey worlds of six types, each with its own trade-offs. Jump drives open
   neighbouring stars, and sector gates lead to new sectors without end.
 - **Build:** colonies grow from outpost to developed world on fixed building sites. Gas giants
-  carry orbital platforms. Every facility upgrades through ten levels.
-- **Haul and trade:** haulers run routes between colonies and the station. The station sells what
-  you don't keep and grows through ten levels.
+  carry orbital platforms. Every facility upgrades through ten levels, one, ten or as many as you
+  can pay for at a time, and levels 5 and 10 each double what most buildings make.
+- **Haul and trade:** your first hauler waits on the pad for you to launch it. Haulers run routes
+  between colonies and the station, and levels 4 and 8 each double what one carries. The station
+  sells what you don't keep and grows through ten levels.
 - **Research:** a 24-project tree across propulsion, industry and development.
 - **Goals:** sixteen contracts teach the game, endless commissions follow, and 40 milestones mark
   the way. Weekly events set goals scaled to your own empire.

@@ -222,7 +222,10 @@ namespace LongOrbit.Core.Tests
         [Fact]
         public void StorageFillsAndStopsWithoutDiscardingStock()
         {
-            var g = Game.NewGame(GameConfig.CreateDefault(), 5, T0);
+            // No Autopilot (v0.29.0): this colony has no route, so nothing hauls its ore away.
+            var config = GameConfig.CreateDefault();
+            config.AutopilotDelaySeconds = 0;
+            var g = Game.NewGame(config, 5, T0);
             g.State.Credits = 5000 * Units.Credits;
             g.State.ContractIndex = g.Config.StarterOnlyUntilContract;
             long now = Survey(g, BodyOfType(g, BodyType.Rocky), T0);

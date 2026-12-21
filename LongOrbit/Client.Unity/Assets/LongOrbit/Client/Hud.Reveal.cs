@@ -26,10 +26,15 @@ namespace LongOrbit.Client
     /// on load, after a new game or Start over, after time away (a welcome-back summary or a long
     /// gap between frames) or in the scripted checks (unless a check asks for it, RevealsInSmoke).
     /// It waits while the introduction, a story card, the Handbook or any other overlay is up.
+    ///
+    /// v0.29.0 uses the same card once for a save brought up from before v0.29.0 that had built
+    /// something (Game.RulesNoteDue, saved): it says that levels 5 and 10 are breakpoints and that
+    /// levels 2 to 4 give a little less, so a lower income after the update is explained. It
+    /// shows on load too (after any welcome-back summary), and closing it clears the flag for good.
     /// </summary>
     public sealed partial class Hud
     {
-        private const int RevealResearch = 0, RevealMega = 1;
+        private const int RevealResearch = 0, RevealMega = 1, RevealRules = 2;
         /// <summary>A gap between frames longer than this (seconds) is time away: the rules are read again without a card.</summary>
         private const float RevealAwayGap = 1.5f;
         /// <summary>Frames a queued reveal waits, so a survey name plate started by the same claim is up first.</summary>
@@ -133,6 +138,8 @@ namespace LongOrbit.Client
             _revealWas[RevealMega] = mega;
             _revealBaseline = true;
             _revealGame = _app.Game;
+            // The note on the v0.29.0 levels for an older save: on load as well, never in the scripted checks unless asked.
+            if (_app.Game.RulesNoteDue && (!_app.SmokeMode || RevealsInSmoke)) QueueReveal(RevealRules);
 
             // The Command tab gains or loses its Megaprojects card.
             if (mega != _megaShownBuilt && _app.Tab == Tab.Command) _app.StructureVersion++;
@@ -172,7 +179,7 @@ namespace LongOrbit.Client
             int kind = _revealQueue[0];
             _revealQueue.RemoveAt(0);
             // A rule that turned false again meanwhile (Start over) has nothing to show.
-            if (!(kind == RevealResearch ? ResearchTabShown() : MegaCardShown())) return;
+            if (!(kind == RevealResearch ? ResearchTabShown() : kind == RevealMega ? MegaCardShown() : _app.Game.RulesNoteDue)) return;
             _revealShowing = kind;
             _app.StructureVersion++;
         }
@@ -198,22 +205,24 @@ namespace LongOrbit.Client
             card.name = "reveal-card";
             ShadowUnder(bg, card);
             HudSkin.Decorate(card, SkinPart.GradientSurface, ModalSheen);
-            bool first = _revealEntered != kind;
+            bool first = _revealEntered != kind, rules = kind == RevealRules;
             _revealEntered = kind;
             if (first)
             {
                 if (!Still) HudMotion.Enter(card);
-                AudioDirector.Fx(Sfx.Reward);
+                // The note on the new levels is news, not a reward: a plain sound.
+                AudioDirector.Fx(rules ? Sfx.Confirm : Sfx.Reward);
             }
-            var glyph = HudIcons.Make(kind == RevealResearch ? IconId.Research : IconId.Megaproject, 96f, HudSkin.Teal, IconTealAccent);
+            var glyph = HudIcons.Make(kind == RevealResearch ? IconId.Research : rules ? IconId.Info : IconId.Megaproject, 96f, HudSkin.Teal, IconTealAccent);
             glyph.AddToClassList("reveal-icon");
             card.Add(glyph);
-            Text(card, Strings.T("hud.reveal.eyebrow"), "eyebrow reveal-eyebrow");
-            string key = kind == RevealResearch ? "hud.reveal.research" : "hud.reveal.mega";
+            if (!rules) Text(card, Strings.T("hud.reveal.eyebrow"), "eyebrow reveal-eyebrow");
+            string key = kind == RevealResearch ? "hud.reveal.research" : rules ? "hud.rules_note" : "hud.reveal.mega";
             Text(card, Strings.T(key + ".title"), "h1 reveal-title");
             Text(card, Strings.T(key + ".text"), "body reveal-text");
-            Btn(card, "reveal-ok", Strings.T("hud.reveal.ok"), "btn-primary reveal-ok", () =>
+            Btn(card, "reveal-ok", Strings.T(rules ? "hud.rules_note.ok" : "hud.reveal.ok"), "btn-primary reveal-ok", () =>
             {
+                if (rules) _app.Game.DismissRulesNote();
                 _revealShowing = -1;
                 _revealEntered = -1;
                 _app.StructureVersion++;

@@ -10,25 +10,37 @@ namespace LongOrbit.Core.Tests
     {
         private const long T0 = 1_800_000_000_000;
 
+        /// <summary>
+        /// Facility prices grow by the facility's own factor per level, and from level 6 on by
+        /// UpgradeSteepGrowthPermille as well (v0.14.0). Since v0.29.0 levels 2-5 cost less (cost
+        /// growth 1300, no alloy before level 6) so the first breakpoint comes in the first minutes,
+        /// and levels 6-10 more (5000, was 3000) so the last one still takes days. The promise that
+        /// the first levels keep their v0.14.0 prices is retired with the first hour's (BALANCE.md).
+        /// </summary>
         [Fact]
-        public void FacilityPricesUpToLevelFiveAreUnchangedAndTripleEachLevelAfter()
+        public void LevelsUpToFiveAreCheapAndEachLevelAfterCostsFiveTimesMoreAgain()
         {
             var c = GameConfig.CreateDefault();
+            Assert.Equal(5000, c.UpgradeSteepGrowthPermille);
             foreach (var def in c.Facilities.Values)
             {
                 for (int level = 1; level <= 10; level++)
                 {
                     long before = GameConfig.GrowCeil(def.BaseCostCredits, def.CostGrowthPermille, level - 1);
-                    long expected = level <= 5 ? before : GameConfig.GrowCeil(before, 3000, level - 5);
+                    long expected = level <= 5 ? before : GameConfig.GrowCeil(before, 5000, level - 5);
                     Assert.Equal(expected, c.CostCredits(def, level));
                 }
+                if (def.Type != FacilityType.Harvester) Assert.Equal(0, c.CostAlloy(def, 5));
             }
             var refinery = c.Facilities[FacilityType.Refinery];
-            Assert.Equal(1837, c.CostCredits(refinery, 5));
-            Assert.Equal(8820, c.CostCredits(refinery, 6));
-            Assert.Equal(4_682_853, c.CostCredits(refinery, 10));
-            // Alloy prices and build times are not part of the change.
+            Assert.Equal(803, c.CostCredits(refinery, 5));          // 1,837 in v0.27
+            Assert.Equal(5220, c.CostCredits(refinery, 6));         // 8,820
+            Assert.Equal(9_328_125, c.CostCredits(refinery, 10));   // 4,682,853
+            // The Generator keeps its v0.27 cost growth (1500): a level 2 costs what it did.
+            Assert.Equal(90, c.CostCredits(c.Facilities[FacilityType.Generator], 2));
+            // Alloy from level 6 on, then growing as before; build times are not part of the change.
             Assert.Equal(GameConfig.GrowCeil(refinery.BaseAlloyCost, 1600, 10 - refinery.AlloyFromLevel), c.CostAlloy(refinery, 10));
+            Assert.Equal(10, c.CostAlloy(refinery, 6));
             Assert.Equal(GameConfig.GrowCeil(refinery.BuildSeconds, 1400, 9) * 1000, c.BuildMs(refinery, 10));
         }
 

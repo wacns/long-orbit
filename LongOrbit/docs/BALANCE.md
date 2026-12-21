@@ -3,6 +3,11 @@
 What the pacing simulator found when it played 30 days of Long Orbit, what was changed,
 and what is still open. All numbers are prototype tuning (spec section 2).
 
+- **v0.29.0 (rules version 14): the opening that grabs.** A 5-second first survey, the first
+  hauler's launch with an Autopilot fallback, breakpoints (facility levels 5 and 10, hauler levels
+  4 and 8), x1 / Next / Max buying, a written target curve that the simulator asserts, and save
+  version 2. **The promise that the first hour stays unchanged is retired** (owner sign-off). See
+  the next section.
 - **v0.26.0 (no rules change): the opening's three stalls.** HUD and guide only; prices,
   rewards and the rules version are unchanged. See the next section.
 - **v0.24.0 (rules version 13): the build queue.** Megaproject and terraforming stages can be
@@ -18,6 +23,249 @@ and what is still open. All numbers are prototype tuning (spec section 2).
   Autonomous Operations moved deeper. See "The late game, v0.16.0" below.
 - **v0.14.0 (rules version 8): the balance pass.** Long-term ladders priced for a built-up
   economy. See "Balance pass, v0.14.0" below.
+
+# The opening that grabs, v0.29.0
+
+The owner and colleagues found the game "simple and bad, nothing grabs attention". The research
+behind this release (roadmap release v0.29, proposal 4) traced most of it to the economy's shape:
+a flat first hour (one level 1 hauler moving 48 ore a minute, the first upgrades often adding
+nothing because the hauler was the limit, alloy needed from level 3) and growth that levels off
+on purpose. This release rebuilds the opening around breakpoints and writes down the curve it
+must follow, as tests.
+
+**The first hour is no longer unchanged.** Every balance pass since v0.14.0 promised that the
+first hour plays as it did, and the first-hour pacing bands held it. The owner signed off on
+retiring that promise for v0.29.0; the written target curve below replaces it.
+
+## What changed (rules version 14)
+
+- **The first survey takes 5 seconds** (`FirstSurveySeconds`, before research): the very first
+  survey of a home world, while `Stats.Surveys` is 0. Later home surveys take 20 s as before.
+- **The first launch, with an Autopilot.** A new game's starting hauler waits for the player
+  (`GameState.LaunchPending`): the Fleet tab offers a hold-to-launch control and a one-tap
+  alternative (`Game.LaunchFirstHauler`); the route editor works once it has flown. If the player does
+  neither, the Autopilot launches it `AutopilotDelaySeconds` (30) after the first Extractor
+  finishes (`GameState.AutopilotAtMs`). It is a settlement job like a finished facility, so a
+  player who closes the app right after building still earns while away. Any route given to any
+  hauler ends the wait. Supply Line's goal reads "Send your hauler out and deliver 100 ore to the
+  station." (true for a launch, the Autopilot and an older save's route editor); its progress rule
+  is unchanged.
+- **Breakpoints.** At facility levels 5 and 10 every producer's output doubles (Generator,
+  Extractor, Refinery, Laboratory, Gas Harvester; never the Depot), and an Extractor (ore) or
+  Refinery (alloy) there also doubles the cargo of the routes from its colony carrying that resource
+  (`Game.RouteCargoPermille`: 1000, 2000 or 4000), so both links of the supply line grow together.
+  Hauler levels 4 and 8 double a hauler's capacity. All inside the existing caps (levels 10 and 8).
+  They live in `GameConfig.Output`, `HaulerCapacity` and `Game.RouteRate`, so every display, the
+  economy plan and the simulator see them with no other change. Names: Twin Drills and Deep Bore
+  (Extractor), Twin Cores and Star Furnace, Twin Crucibles and Blast Forge, Twin Arrays and Quantum
+  Stack, Twin Scoops and Storm Siphon, Twin Holds and Bulk Freighter (haulers).
+- **x1 / Next / Max.** `Game.UpgradeLevels` and `UpgradeHaulerLevels` buy several levels at once
+  (a count, all or nothing, or `BuyMax`: as many as the credits and alloy pay for); the simulator
+  uses these. The HUD quotes by `BuyAmount` (`QuoteFacilityBuy`, `QuoteHaulerBuy`): Next is every
+  level to the next breakpoint, all or nothing, and Max as many as can be paid but never past the
+  next breakpoint, so a tap never spends on levels 6-9 that the player did not see coming; it buys
+  exactly the level it showed (`UpgradeFacilityTo`, `UpgradeHaulerTo`). A facility still builds one
+  level at a time: levels paid ahead wait in `Facility.QueuedLevels` and each starts at the exact
+  end of the one before, so `Level` and `UpgradeEndMs` mean what they always did. Hauler levels
+  apply at once.
+- **Save version 2.** The loader accepts versions 1 to `SaveMigration.CurrentVersion` and migrates
+  up step by step; anything else is refused. The v1 -> v2 step sets `LaunchPending` false and
+  `AutopilotAtMs` 0 (an older game never waits and never gets an Autopilot), clamps
+  `QueuedLevels` to 0 or more, and sets `RulesNoteDue` when the game had built something. Fixtures: `save_v0.27.1.json` (written by the unchanged v0.27.1
+  rules) and `migration/v1_opening_no_route.json` (mid-opening, no route).
+
+## The numbers (`Definitions.cs`; `PacingReport.UndoV029Tuning` lists the v0.27.1 values)
+
+| | v0.27.1 | v0.29.0 | Why |
+|---|---|---|---|
+| Output growth per level: Generator, Extractor, Refinery, Laboratory, Harvester | 500, 350, 350, 400, 450 | 250, 160, 160, 200, 225 | the breakpoints carry the growth |
+| Share of that growth kept past the first breakpoint (`GrowthAfterFirstBreakpointPermille`, new) | (all) | 170 (17%) | levels 6-9 are steps towards Deep Bore; level 10 is 7.1x level 1, not 10x |
+| Facility cost growth (Generator) | 1550-1600 (1500) | 1300 (1500) | levels 2-5 cheap: the first breakpoint in minutes |
+| First level that costs alloy | 3 | 6 | the first breakpoint needs no refinery |
+| `UpgradeSteepGrowthPermille` (levels 6-10) | 3000 | 5000 | the last breakpoint stays a goal for days |
+| Hauler capacity growth, upgrade base price | 300, 200 | 250, 120 | Twin Holds in the first ten minutes |
+| Megaproject stage 1 (`MegaBaseCredits`) | 4M | 8M | a built-up economy earns about twice as much |
+| Lane Plotting, Standard Parts, Trade Exchange; Deep-Core Drills; Orbital Platforms | 10, 10, 10; 15; 30 min | 5, 5, 5; 7.5; 15 min | the first hour's longest stretches without news |
+
+- **Output against v0.27, per level** (Extractor, from the formula): level 2 1.16x (was 1.35x),
+  4 1.48x (2.05x), 5 3.28x (2.4x), 6 3.33x (2.75x), 8 3.44x (3.45x), 9 3.50x (3.8x), 10 7.10x
+  (4.15x). Haulers: level 3 1.5x (1.6x), 4 3.5x (1.9x), 8 7.7x (3.1x). Old saves keep their levels
+  and get these rates: a facility at level 2-4 produces up to 30% less (Generator 30%, Harvester
+  29%, Extractor and Refinery 28%, Laboratory 27% at level 4); at level 8 the Generator 5% and the
+  Harvester 3% less (the others the same); at level 9 the Generator 13%, the Harvester 11% and the
+  others 8% less; at 5-7 and 10 more. A colony at levels 2-4 (or a Generator at 8-9) may also run
+  short of power. Such a save is told once
+  (`GameState.RulesNoteDue`, set by the v1 -> v2 step when it had built something). Not measured on a real mid-game save. The `save_v0.27.1.json` colony is held back by its
+  hauler, so its income does not change. Queued megaproject stages keep the price they were paid
+  (a reprice only ever lowers it).
+- **The Generator keeps its cost growth (1500).** Its level 2 costs 90 as before, which keeps the
+  v0.1.0 golden save playing exactly as before (`OrbitalTests.OldSaveLoadsAndPlaysExactlyAsBefore`).
+- **Why not more.** Every sweep that took the first hour past these numbers sent the 30-day
+  economy to 7-10M an hour by day 29 (v0.27: 1.5-2.1M), finished the station on day 1, banked
+  2.4-4.7B and broke five 30-day bands. One growth rate sets both ends (level 5 is 2(1 + 4g), level
+  10 is 4(1 + 9g)), which is why the growth past the first breakpoint has its own knob.
+
+## The written target curve
+
+R0 is the first sale rate. Measures, fixed in `TargetCurveTests` before the tuning:
+
+- **R0**: `Game.SalesPerTick()` at the first check-in where it is above zero, read right after the
+  settlement: sold-route deliveries at the market price plus gas; no relief, no rewards.
+- **The multiple at minute M**: the mean `SalesPerTick` of the check-ins in the half minute (minutes
+  1 and 10) or five minutes (minute 60) ending at M, over R0. **On day D**: production income
+  (`Stats.CreditsIncome`) per second over the six hours around 24 * D hours, over R0.
+- **A purchase**: a check-in in which the player invested credits or started a research project;
+  the median of the gaps between them, for gaps ending in the window.
+- **A big moment**: a breakpoint, a world revealed, a star system opened, a colony founded, a
+  research project done, a command station level.
+
+Two definitions changed after the first numbers were seen, both recorded here: `SalesPerTick` at
+first counted a delivery kept to fill the sell reserve as nothing (10-minute multiple 2.4x, the
+60-minute one 0-22x, noise), now at its market value (6.7x on the untuned rules); and the opening
+player first saved for goals up to three hours of income away, as the 30-day player does.
+
+| Target | Written | v0.27 rules | v0.29 rules, v0.27 numbers | v0.29.0 | Asserted |
+|---|---|---|---|---|---|
+| First sale | | 31-35 s | 17-21 s | **17-21 s** | within 30 s, R0 = 1.6/s |
+| 1 minute | about 1x | 1.0x | 1.0x | **1.0-1.3x** | 0.8-1.5x |
+| 10 minutes | 10-15x | 7.0-12.1x | 6.7-12.0x | **11.6-15.4x** | 10-16x (missed by 0.4x on two seeds) |
+| 60 minutes | about 100x | 47-73x | 152-195x | **96-122x** | 70-140x |
+| Day 1 | about 1,000x | 128-173x | 374-586x | **161-195x** | 140-240x (not reachable, below) |
+| Day 7 | 2,000-5,000x before tuning; replaced by the measured band | 174-239x | 1,286-1,599x | **280-383x** | 250-450x, and at least 1.4x day 1 |
+| Seconds between purchases, minutes 3-10 | 10-20 s | 24-34 s | 27.5-33.5 s | **18-22 s** | 10-25 s (missed by 2 s on two seeds) |
+| ... in hour 1 | under 60 s | 19-27.5 s | 20-24 s | **17.5-23 s** | under 60 s |
+| Longest stretch without a big moment, minutes 1-60 | 5 min | 5.4-13.4 min | 5.3-10.4 min | **4.5-5.7 min** | 6 min (missed by up to 0.7 min) |
+| First breakpoint | | | | **minute 7-10** | within 10 minutes |
+
+Five seeds (2026, 7, 12345, 99, 31337), the opening player throughout (below). The 30-day runs of
+the v0.29 rules with the v0.27 numbers fail five bands (station 10 on day 1, 2.4-4.7B banked).
+
+- **Day 1 at about 1,000x is not reachable without breaking the 30-day design.** 1,000x is 5.8M
+  credits an hour, more than any v0.27 economy earns on day 29 (1.5-2.1M), and the station,
+  megaprojects, terraforming and commissions are priced for that (currency values stay as they
+  are). Every variant that came near it finished the station on day 1 and every megaproject in the
+  first week. The day-1 test asserts the measured 161-195x; the research's 1,000x assumed a
+  relaunch loop, which this release does not have.
+- **The three near misses** (10 minutes, the purchase gap, the moment gap) are listed as misses,
+  not as new targets. The quiet stretches all fall between minutes 43 and 60, when research
+  projects take 10-90 minutes and the player saves for station level 6 or 7; Transients (v0.30+)
+  are meant to fill that part.
+
+## The opening player (`PacingSim.RunOpening`)
+
+The 30-day player with a new player's first hour, for the target curve. Its first-hour habits
+apply to the "before" runs too (with one level per command and nothing queued there, as v0.27 had
+no multi-level buys), so both columns are the same person:
+
+- Looks every 1-5 seconds for ten minutes, then every 5-15 seconds to the hour, then every ten
+  minutes to two hours, then as an engaged player.
+- Holds Launch the moment the hauler is ready, and buys upgrades several levels at a time, queued
+  behind a level under construction.
+- Reads the facility card: while a route is held back by its hauler, it levels the Extractor or
+  Refinery there towards its next breakpoint ("Next: Twin Drills at Lv 5 (x2 ore, x2 ore cargo)"),
+  as the guide's breakpoint step after the launch also asks. It buys with a level count or
+  `BuyMax` (which may pass a breakpoint), not the HUD's Max (which stops at one); the bands were
+  tuned with this player and are unchanged.
+- Keeps 50 alloy for upgrades and sells the rest (with 150 the smallest reserve on the button was
+  500, and alloy worth over half its income piled up unsold through minutes 3-10: credits came in
+  at 4/s against 10/s of deliveries), saves only for goals within five minutes of income, and
+  takes a side jump when it costs at most half its credits.
+
+The 30-day runs use the unchanged player (a look every 15 seconds for 20 minutes, one level per
+command), so their first hour earns 38-88K an hour (v0.27: 47-134K): the v0.29 opening only pays
+a player who follows its breakpoints.
+
+## Minutes 0-60, from the trace
+
+`OpeningTrace` (`LONGORBIT_OPENING_TRACE`, seed 2026, the opening player). Times are real.
+
+- **0:00-0:20.** The 5-second first survey reveals a world before 0:10, and its outpost, Generator
+  and Extractor are bought at once. By 0:20 the Extractor is done and the hauler launched (hold to
+  launch), and a Refinery is building: the first sale, 1.6 credits a second (R0), shows at 0:21
+  (v0.27: 0:31-0:35, through the route editor).
+- **0:30-2:30.** Two more home worlds revealed by 0:50; Efficient Drills done at 1:20, Cargo Pods at
+  2:20. A second hauler takes alloy home from 2:10, contracts 3-8 pay out by 2:30, and the second
+  colony (science) is founded at 2:30.
+- **3:00-10:00.** A purchase every 22 seconds (median). **Twin Drills at 7:00** (the Extractor at
+  level 5: x2 ore and x2 cargo on its route; 4.4x -> 8.6x within 20 seconds), the Jump Drive under
+  way at 7:50, Twin Cores (Generator 5) at 8:20 and 9:20, **Twin Holds** (hauler level 4) at 9:20.
+  **14.8x R0 at 10:00** (23.6 a second).
+- **10:00-20:00.** The first jump at 12:00, station level 2 at 12:10 and 3 at 16:30, the second
+  system and the third colony at 18:30, four more worlds revealed and colonies 4 and 5 by 20:00.
+  12-14x, then rising as the new colonies reach their breakpoints.
+- **20:00-35:00.** Breakpoints in every colony: Twin Crucibles at 20:30, Twin Drills at 20:50 and
+  25:20, more Twin Holds at 24:50, station level 4 at 27:00, a third and fourth system by 33:40,
+  a Bulk Freighter (hauler level 8) at 33:30 and station level 5 at 33:50. 24x at 21:00, 38x at
+  27:00, **89x at 32:50**.
+- **35:00-60:00.** Twin Arrays (Laboratory 5) at 35:40, the fifth system at 37:40, research 13 at
+  43:00, station level 6 at 44:10, research 14 at 48:00, systems six to eight at 49:00, 52:50 and
+  58:00. Income settles at 135-155 a second: **96x at minute 60**. The longest quiet stretch, 4.5
+  minutes, comes at 53:30.
+
+## Pacing before and after (30 days)
+
+Five seeds × three profiles × 30 days, the unchanged 30-day player. Before is `PacingReport.V027Config`.
+
+| | Engaged | Casual | Daily |
+|---|---|---|---|
+| All 16 contracts | 60-70 → 60-80 min | 60-70 → 60-80 min | 60-70 → 60-80 min |
+| Production per hour, day 1 | 0.84-1.1M → 0.92-1.1M | 0.34-0.63M → 0.57-0.79M | 0.17-0.31M → 0.24-0.34M |
+| Production per hour, day 7 | 1.0-1.4M → **1.7-2.7M** | 1.1-1.4M → **1.6-2.2M** | 1.0-1.3M → 1.3-1.5M |
+| Production per hour, day 29 | 1.5-1.9M → **3.2-4.4M** | 1.5-2.1M → **3.2-4.5M** | 1.5-2.1M → **3.3-4.4M** |
+| Station 10 | day 5.6-11.4 → 4.2-10.4 | day 3.6-6.6 → 4.0-4.6 | day 5.5-6.5 → 6.5-7.5 |
+| First level 10 | day 0.3-2.0 → 0.9-1.9 | day 2.0-3.5 → 2.0-2.5 | day 3.5-5.5 → 3.5-4.5 |
+| **First megaproject stage** | **day 1.0-1.1 → 4.6-10.6** | day 1.0-2.0 → 1.6-5.0 | day 1.5-3.5 → 2.5-2.6 |
+| Megaproject stages by day 29 | 14-24 → 13-19 | 20-30 → 27-30 | 27-30 → 27-30 |
+| First project complete | day 11.6-19.6 → 15.0-23.4 | day 8.4-11.4 → 10.4-13.0 | day 8.9-9.9 → 10.9-13.9 |
+| First terraforming stage | day 6.1-11.6 → 4.4-10.6 | day 4.7-7.1 → 4.7-5.1 | day 8.6 → 8.6-9.6 |
+| First world terraformed | day 9.6-15.1 → 7.1-12.6 | day 7.2-9.6 → 7.2 | day 12.1-12.2 → 12.1-13.2 |
+| Every milestone | day 17-21 → 17 | day 17-18 → 17-18 | day 23-28 → 21-26 |
+| Credits banked, day 29 | 3-16M → 11-15M | 10-279M → 22-753M | 26-242M → 14-554M |
+
+- The breakpoints about double a built-up economy (day 29). Megaproject stages cost twice as
+  much, so the projects last the month for an engaged player again (13-19 stages, v0.27 14-24);
+  without that the four test runs finished all 30 stages by day 14-20 and banked 0.7-4.7B.
+- An engaged player now finishes the station before its first megaproject stage (day 4.6-10.6;
+  it was day 1, while the station was still building): the station's later levels cost what they
+  did, the first stage twice as much.
+- Casual and daily players who build everything bank again at the end (casual seed 99 753M, daily
+  seed 99 554M): with all six projects and every world done there is nothing left to buy.
+
+## Pacing tests changed
+
+- `TheFirstDiscoveryAndContractComeInTheFirstMinutes`: the first world surveyed within half a
+  minute (was a minute): the first survey takes 5 s. Its other lines are unchanged; they did not
+  get tighter, because the 30-day player (one level per command, a look every 15 s) does not chase
+  breakpoints: its minutes 30-60 earn 38-88K an hour (v0.27: 47-134K) and station 5 comes up to 20
+  minutes later in three seeds. The opening pays a player who follows the facility card.
+- `MegaprojectsAreTheLateGameCreditSink`: the first stage within twelve days (was seven): with
+  stages at twice the price the engaged player finishes the station first (day 4.6-10.6 across five
+  seeds, was 1.0-1.1).
+- `MegaprojectsAreTheLateGameCreditSink`: the casual player's 250M on day 29 holds unless everything
+  is built, as the build queue band already allowed: casual players now finish all six projects.
+- New: `TargetCurveTests` (the curve above, 11 tests on five opening runs), `OpeningTests`,
+  `BreakpointTests`, `BuyTests`, `SaveMigrationTests`.
+- Not a band but a pinned number, each with its reason in the test: `BalanceTests` (renamed: levels
+  2-5 cheap, each level after five times dearer again), the harvester's level 2 (+22.5%, was
+  +45%), Orbital Platforms' 15 minutes, megaproject prices, the first survey's 5 s
+  (`MegaprojectTests`, `ResearchTreeTests`), rules version 14.
+- **Test time:** the suite took 7-8 s before and after (the opening runs take about a second, in parallel).
+
+## Remaining concerns (v0.29.0)
+
+- **The playtest gate.** These are a simulated player's numbers. The roadmap's gate stands: the
+  owner and 3-5 colleagues or idle-game players each play a fresh save for 15 minutes on a real
+  phone, once on v0.27.1 and once on v0.29.0, before any store promotion.
+- **Minutes 43-60 are still the quietest** (up to 5.7 minutes without news). No Transients,
+  Overdrive or Long sweep yet (v0.30+); they are meant to fill exactly this part.
+- **Day 1 and day 7 grow less than the research asked** (161-195x and 280-383x against 1,000x and
+  the 2,000-5,000x first written for day 7): without a relaunch loop the finite sinks set the ceiling.
+- **The 30-day player's first hour is slower than v0.27's** (above): the curve depends on the
+  facility card's "next breakpoint" line (`hud.breakpoint.next`) reaching the player.
+- **Old saves lose some output** at levels 2-4 and 6-9 (up to 30% at level 4) and gain at 5 and
+  10. A game in the middle of its first week may earn less for a while after updating.
+- **The late game runs out sooner for players who look in rarely**: casual and daily players
+  finish the megaprojects and every world by day 21-29 (v0.24.0 already listed "the ladders end").
 
 # The opening's stalls, v0.26.0
 

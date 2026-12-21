@@ -33,10 +33,17 @@ namespace LongOrbit.Core.Tests
             return -1;
         }
 
-        /// <summary>The opening through the rules: an outpost with a Generator and an Extractor, built, and no route yet.</summary>
+        /// <summary>
+        /// The opening through the rules: an outpost with a Generator and an Extractor, built, and no route yet.
+        /// v0.29.0: the game is made with no first launch (AutopilotDelaySeconds = 0), so the minute
+        /// waited here does not let the Autopilot put the starting hauler on a route; the waiting
+        /// hauler and its Autopilot have their own fixtures (OpeningTests, BuyAmountTests).
+        /// </summary>
         internal static Game WithExtractor(out long now, out Colony colony)
         {
-            var g = Game.NewGame(GameConfig.CreateDefault(), 12345, T0);
+            var config = GameConfig.CreateDefault();
+            config.AutopilotDelaySeconds = 0;
+            var g = Game.NewGame(config, 12345, T0);
             int rocky = BodyOfType(g, BodyType.Rocky);
             now = Survey(g, rocky, T0);
             Assert.Equal(Err.Ok, g.ClaimContract(now));

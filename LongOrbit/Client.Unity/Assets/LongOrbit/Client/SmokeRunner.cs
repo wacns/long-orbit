@@ -408,10 +408,10 @@ namespace LongOrbit.Client
             yield return Shot("02_unsurveyed_world");
             Check(hud.Click("act-survey"), "Send scout button starts a survey");
             Check(G.FindMissionForBody(rocky) != null, "survey mission exists");
-            Advance(9000);
+            Advance(2500);   // v0.29.0: the first survey takes 5 s, so the scout is still on its way here
             yield return new WaitForSecondsRealtime(0.4f);
             yield return Shot("03_scout_en_route");
-            Advance(13000);
+            Advance(4000);
             yield return Frames(3);
             Check(hud.Click("act-claim-survey"), "Collect survey button works");
             Check(G.FindBody(rocky).Surveyed, "world is surveyed");
@@ -476,16 +476,10 @@ namespace LongOrbit.Client
             // --- transport
             Check(hud.Click("tab-fleet"), "Fleet tab opens");
             yield return Frames(2);
-            Check(hud.Click("route-edit-1"), "route editor opens");
-            yield return Shot("08_route_editor");
-            Check(hud.Click("route-assign"), "route assigned from the HUD");
-            Check(G.State.Routes.Count == 1, "route exists");
-            Advance(150_000);
-            yield return Shot("09_fleet_running");
-            Check(G.State.Stats.OreDelivered > 0, "ore reached the station");
-            Check(G.State.Credits > 0, "delivered ore was sold");
-            yield return CheckIncomeShown();   // v0.28.0: the income readouts once ore sells
+            yield return RunLaunch();             // SmokeRunner.Buy (v0.29.0): hold to launch, the route editor, the first deliveries
+            yield return CheckIncomeShown();      // v0.28.0: the income readouts once ore sells
             yield return CheckResearchReveal();   // v0.28.0: Supply Line's data opens the Research tab, with its card
+            yield return RunBuyAmounts(rocky);    // SmokeRunner.Buy (v0.29.0): x1 / Next / Max
 
             Check(hud.Click("tab-map"), "Map tab opens");
             yield return new WaitForSecondsRealtime(0.6f);
@@ -810,6 +804,7 @@ namespace LongOrbit.Client
             Check(missingKeys.Count == 0, "no missing string keys on the final screen" + (missingKeys.Count > 0 ? " (" + string.Join(", ", missingKeys) + ")" : ""));
 
             yield return RunStoryOpening();   // SmokeRunner.Story: Start over and the introduction, on a new game
+            yield return RunTapLaunch();      // SmokeRunner.Buy (v0.29.0 review): "Launch now" on that new game
             _summary = "loop finished in " + Format.Duration(loopMs) + " of game time";
         }
 
@@ -1881,11 +1876,16 @@ namespace LongOrbit.Client
             Check(G.Build(colony.Id, 0, FacilityType.Generator, now) == Err.Ok, "generator ordered");
             Check(G.Build(colony.Id, 1, FacilityType.Extractor, now) == Err.Ok, "extractor ordered");
             Advance(12000);
-            int hauler = 0;
-            foreach (var s in G.State.Ships) if (s.Role == ShipRole.Hauler) hauler = s.Id;
-            Check(G.AssignRoute(hauler, colony.Id, 0, Res.Ore, _app.NowMs) == Err.Ok, "route assigned");
-            Advance(120_000);
-            G.ClaimContract(_app.NowMs);
+            // v0.29.0 review: the hauler is left waiting for its first launch, so the Autopilot launches
+            // it while the game is closed (checked after the relaunch). Nothing has sold yet, so the
+            // extractor upgrade below may need a TEST GRANT of credits.
+            var extractorNow = G.FindFacility(colony, 1);
+            if (extractorNow != null && extractorNow.UpgradeEndMs > _app.NowMs) Advance(extractorNow.UpgradeEndMs - _app.NowMs + 1000);
+            Check(G.LaunchableHauler() != null && G.AutopilotAtMs > _app.NowMs, "the hauler is left waiting, with the Autopilot due ("
+                  + Format.Duration(G.AutopilotAtMs - _app.NowMs) + ")");
+            bool granted = false;
+            long upgradeCost = G.QuoteFacilityUpgrade(colony.Id, 1, 1).Credits * Units.Credits;
+            if (G.State.Credits < upgradeCost) { G.State.Credits = upgradeCost; granted = true; }
 
             // Story state away from its defaults, so the save and load fingerprints cover it through JsonUtility.
             G.MarkStory(Story.Outpost);
@@ -1899,7 +1899,11 @@ namespace LongOrbit.Client
             _hudEnd = hud.Diagnostics();
             yield return MeasureText();
             Check(_textPixels > 110, "HUD text is legible (" + _textPixels + " bright pixels in the resource bar)");
-            _summary = "quitting with " + Format.Amount(G.State.Credits, Res.Credits) + " credits, 1 outpost, 1 route, 2 jobs in flight";
+            // Last: the Autopilot must not have fired before the quit, or the load phase checks nothing.
+            Check(G.LaunchableHauler() != null && G.AutopilotAtMs > _app.NowMs, "the hauler still waits at the quit ("
+                  + Format.Duration(G.AutopilotAtMs - _app.NowMs) + " before the Autopilot)");
+            _summary = "quitting with " + Format.Amount(G.State.Credits, Res.Credits) + " credits, 1 outpost, a hauler waiting for the Autopilot, 2 jobs in flight"
+                       + (granted ? " (credits granted for the upgrade)" : "");
             // Finish() quits through Application.Quit, so OnApplicationQuit performs the real save.
         }
 
@@ -1935,7 +1939,11 @@ namespace LongOrbit.Client
             }
             var mission = G.FindMissionForBody(desert);
             Check(mission != null && mission.State == MissionState.Arrived, "survey arrived while away and is still claimable");
-            Check(G.State.Routes.Count == 1, "route survived the save");
+            // v0.29.0 review: the hauler left waiting was launched by the Autopilot while away: one ore route, and the line says so.
+            Check(G.State.Routes.Count == 1 && G.State.Routes[0].Resource == Res.Ore && G.LaunchableHauler() == null && G.AutopilotAtMs == 0,
+                  "the Autopilot launched the waiting hauler while away (" + G.State.Routes.Count + " route)");
+            if (report != null && colony != null)
+                Check(report.Completed.Contains(Strings.F("job.autopilot_launched", G.BodyName(colony.BodyId))), "the welcome-back summary says the Autopilot launched it");
 
             yield return Shot("load_welcome_back");
             Check(hud.Click("offline-ok"), "return summary dismissed");

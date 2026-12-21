@@ -33,6 +33,7 @@ namespace LongOrbit.Core
         {
             var s = new GameState
             {
+                SaveVersion = SaveMigration.CurrentVersion,
                 RulesVersion = config.RulesVersion,
                 UniverseSeed = seed,
                 GalaxyVersion = GalaxyGenerator.CurrentVersion,
@@ -42,6 +43,8 @@ namespace LongOrbit.Core
                 StationLevel = 1,
                 // The introduction and story beats apply to this game from its start (Story.cs).
                 StoryVersion = Story.CurrentVersion,
+                // The starting hauler waits for the player's launch, with the Autopilot as the fallback (Game.Opening.cs).
+                LaunchPending = config.AutopilotDelaySeconds > 0,
             };
             s.Ships.Add(new Ship { Id = s.NextId++, Role = ShipRole.Scout });
             s.Ships.Add(new Ship { Id = s.NextId++, Role = ShipRole.Hauler });
@@ -58,7 +61,8 @@ namespace LongOrbit.Core
         /// <summary>Wraps a loaded state. Returns null when the save cannot be used.</summary>
         public static Game FromState(GameConfig config, GameState state)
         {
-            if (state == null || state.SaveVersion != 1 || state.Systems == null || state.Systems.Count == 0) return null;
+            // Older save versions are brought up to date first; unknown ones are refused (SaveMigration).
+            if (!SaveMigration.Migrate(state) || state.Systems == null || state.Systems.Count == 0) return null;
             if (state.Station == null) state.Station = new Inventory();
             if (state.Stats == null) state.Stats = new Stats();
             // Saves keep loading across rules versions; record which rules now apply to this game.
@@ -562,9 +566,15 @@ namespace LongOrbit.Core
             slot = WorldGenerator.SlotOf(c.BodyId);
         }
 
+        /// <summary>
+        /// Internal units a hauler of this level moves per tick on a route: its capacity (with the
+        /// research bonus) times the source's route cargo (v0.29.0: breakpoints of the Extractor or
+        /// Refinery there), over the round trip.
+        /// </summary>
         public long RouteRate(int shipLevel, Res res, int fromLoc, int toLoc)
         {
             long capacity = Config.HaulerCapacity(shipLevel) * (1000 + Bonus(EffectKind.HaulPermille)) / 1000;
+            capacity = checked(capacity * RouteCargoPermille(fromLoc, res) / 1000);
             return checked(capacity * Units.Scale(res) / TravelSeconds(fromLoc, toLoc));
         }
 
@@ -956,6 +966,8 @@ namespace LongOrbit.Core
             // A week's end is handled like a job: the settlement stops on its first tick.
             long week = NextEventEndMs();
             if (week < next) next = week;
+            // The Autopilot launch of the first hauler (v0.29.0) is a job too.
+            if (State.AutopilotAtMs > 0 && State.AutopilotAtMs < next) next = State.AutopilotAtMs;
             return next;
         }
 
@@ -969,7 +981,7 @@ namespace LongOrbit.Core
         {
             long h = 17;
             foreach (var c in State.Colonies)
-                foreach (var f in c.Facilities) h = Mix(Mix(h, f.Level), f.UpgradeEndMs);
+                foreach (var f in c.Facilities) h = Mix(Mix(Mix(h, f.Level), f.UpgradeEndMs), f.QueuedLevels);
             foreach (var r in State.Research) h = Mix(h, (long)r.Status);
             h = Mix(h, State.Missions.Count);
             foreach (var m in State.Missions) h = Mix(h, (long)m.State);
@@ -979,6 +991,7 @@ namespace LongOrbit.Core
             h = Mix(h, State.BuildQueue != null ? State.BuildQueue.Count : 0);
             foreach (var a in State.Anomalies) h = Mix(h, (long)a.Status);
             h = Mix(h, State.EventNow != null ? State.EventNow.WeekPlus1 : 0);
+            h = Mix(Mix(h, State.LaunchPending ? 1 : 0), State.AutopilotAtMs);
             return Mix(h, State.MilestonesUnlocked.Count);
         }
 
@@ -992,13 +1005,20 @@ namespace LongOrbit.Core
             {
                 foreach (var f in c.Facilities)
                 {
-                    if (f.UpgradeEndMs > 0 && f.UpgradeEndMs <= timeMs)
+                    // A loop: levels bought ahead (QueuedLevels, v0.29.0) start at the exact end of the
+                    // one before, so after a long absence several can be due at once.
+                    while (f.UpgradeEndMs > 0 && f.UpgradeEndMs <= timeMs)
                     {
+                        long endMs = f.UpgradeEndMs;
                         f.Level++;
                         f.UpgradeEndMs = 0;
                         NoteFacilityReady(f);
                         changed = true;
-                        report.Completed.Add(Strings.F("job.facility_ready", Strings.FacilityName(f.Type), f.Level, BodyName(c.BodyId)));
+                        // A breakpoint level gets its own line instead (NoteOpeningFacility).
+                        if (!IsFacilityBreakpoint(f.Type, f.Level))
+                            report.Completed.Add(Strings.F("job.facility_ready", Strings.FacilityName(f.Type), f.Level, BodyName(c.BodyId)));
+                        NoteOpeningFacility(c, f, endMs, report);
+                        StartQueuedLevel(f, endMs);
                     }
                 }
             }
@@ -1035,6 +1055,8 @@ namespace LongOrbit.Core
             // Megaproject and terraforming stages, and the queued stages that follow them (BuildQueue.cs).
             if (ApplyDueLongBuilds(timeMs, report)) changed = true;
             ApplyDueAnomalies(timeMs, report);   // no rate changes: results are chosen by a command
+            // The Autopilot launch of the first hauler (v0.29.0, Game.Opening.cs).
+            if (ApplyDueAutopilot(timeMs, report)) changed = true;
             return changed;
         }
 
@@ -1091,9 +1113,15 @@ namespace LongOrbit.Core
         }
 
         /// <summary>Survey flight time in seconds, after research. Never below MinJobSeconds.</summary>
+        /// <remarks>
+        /// The very first survey of a game, of a home world, takes FirstSurveySeconds (v0.29.0) when
+        /// that is set, so the first discovery comes within seconds of starting.
+        /// </remarks>
         public int SurveySeconds(int bodyId)
         {
-            int seconds = WorldGenerator.SystemOf(bodyId) == 0 ? Config.SurveySecondsHome : Config.SurveySecondsFar;
+            bool home = WorldGenerator.SystemOf(bodyId) == 0;
+            int seconds = home ? Config.SurveySecondsHome : Config.SurveySecondsFar;
+            if (home && Config.FirstSurveySeconds > 0 && State.Stats.Surveys == 0) seconds = Config.FirstSurveySeconds;
             return (int)Reduce(seconds, EffectKind.SurveyTimePermille, Config.MinJobSeconds);
         }
 
@@ -1474,10 +1502,22 @@ namespace LongOrbit.Core
             if (fromLoc == toLoc) return Err.InvalidArgument;
             if (!LocExists(fromLoc) || !LocExists(toLoc)) return Err.UnknownTarget;
 
+            SetRoute(shipId, fromLoc, toLoc, resource, nowMs);
+            return Done();
+        }
+
+        /// <summary>
+        /// Gives a hauler its route (replacing any it had), with no settlement and no checks: the
+        /// caller validated. Any hauler's route ends the wait for the first launch (v0.29.0), so the
+        /// route editor stays a valid way to launch and the Autopilot never fires after it.
+        /// </summary>
+        private void SetRoute(int shipId, int fromLoc, int toLoc, Res resource, long startedMs)
+        {
             var existing = FindRouteByShip(shipId);
             if (existing != null) State.Routes.Remove(existing);
-            State.Routes.Add(new Route { Id = State.NextId++, ShipId = shipId, FromLoc = fromLoc, ToLoc = toLoc, Resource = resource, StartedMs = nowMs });
-            return Done();
+            State.Routes.Add(new Route { Id = State.NextId++, ShipId = shipId, FromLoc = fromLoc, ToLoc = toLoc, Resource = resource, StartedMs = startedMs });
+            State.LaunchPending = false;
+            State.AutopilotAtMs = 0;
         }
 
         public Err ClearRoute(int shipId, long nowMs)

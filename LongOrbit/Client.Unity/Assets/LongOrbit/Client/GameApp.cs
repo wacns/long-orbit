@@ -584,7 +584,8 @@ namespace LongOrbit.Client
         /// <summary>
         /// What a settlement finished, told to the player: reached milestones become one full-width
         /// banner under the resource bar (Hud.MilestoneBanner), every other finished job a toast. One
-        /// sound however many finished together: the reward sound when a milestone is among them.
+        /// sound however many finished together: the reward sound when a milestone or a breakpoint
+        /// is among them (a breakpoint also flares the resource bar).
         /// Also used by the scripted smoke run to check the routing.
         /// </summary>
         public void Announce(SettleReport report)
@@ -597,7 +598,9 @@ namespace LongOrbit.Client
             foreach (string line in report.Completed)
                 if (!bannerLines.Contains(line)) Hud.Toast(line);
             if (report.Milestones.Count > 0) Hud.MilestoneBanner(report.Milestones);
-            AudioDirector.Fx(report.Milestones.Count > 0 ? Sfx.Reward : Sfx.Complete);
+            // v0.29.0: a breakpoint reached is a reward too: the reward sound and a flare, not the routine chime.
+            if (report.Breakpoints.Count > 0) Hud.CelebrateBreakpoint();
+            AudioDirector.Fx(report.Milestones.Count > 0 || report.Breakpoints.Count > 0 ? Sfx.Reward : Sfx.Complete);
         }
 
         // ------------------------------------------------------------------ commands and selection

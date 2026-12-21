@@ -46,14 +46,91 @@ namespace LongOrbit.Core.Tests
             colony = g.FindColonyOnBody(rocky);
             Assert.Equal(Err.Ok, g.Build(colony.Id, 0, FacilityType.Generator, now));
             Assert.Equal(Err.Ok, g.Build(colony.Id, 1, FacilityType.Extractor, now));
-            now += 60_000; g.Settle(now, true);
+            // 20 s: both built, and the player launches the waiting hauler before the Autopilot would (v0.29.0).
+            now += 20_000; g.Settle(now, true);
             Assert.Equal(Err.Ok, g.ClaimContract(now));
-            int hauler = 0;
-            foreach (var s in g.State.Ships) if (s.Role == ShipRole.Hauler) hauler = s.Id;
-            Assert.Equal(Err.Ok, g.AssignRoute(hauler, colony.Id, 0, Res.Ore, now));
+            Assert.Equal(Err.Ok, g.LaunchFirstHauler(now));
             for (int i = 0; i < 60 && g.State.ContractIndex < 4; i++) { now += 30_000; g.Settle(now, true); g.ClaimContract(now); }
             Assert.Equal(4, g.State.ContractIndex);
             return g;
+        }
+
+        /// <summary>
+        /// Supply Line (v0.29.0): while the starting hauler waits for its first launch, the guide
+        /// opens the Fleet tab and points at the hauler's launch control; once it is launched, it waits
+        /// for the ore. Without a waiting hauler (an older game) it uses the route editor as before.
+        /// </summary>
+        [Fact]
+        public void SupplyLinePointsAtTheLaunchWhileTheHaulerWaits()
+        {
+            long now, extractorEnd; Colony colony;
+            var g = V029.ToPowerUp(null, out now, out colony, out extractorEnd);
+            now = extractorEnd + 1000;
+            g.Settle(now, true);
+            Assert.Equal(Err.Ok, g.ClaimContract(now));   // Power Up
+            Assert.Equal(3, g.State.ContractIndex);
+            Assert.NotNull(g.LaunchableHauler());
+
+            var t = Guide.Next(g, Ui());
+            Assert.Equal("tab-fleet", t.Button);
+            Assert.Equal(Strings.T("guide.launch.open_fleet"), t.Hint);
+            t = Guide.Next(g, Ui(GuideTab.Fleet));
+            Assert.Equal("hauler-launch-1", t.Button);
+            Assert.Equal(Strings.T("guide.launch.hold"), t.Hint);
+
+            Assert.Equal(Err.Ok, g.LaunchFirstHauler(now));
+            // v0.29.0 review: once the hauler flies, the guide works towards Twin Drills (the Extractor
+            // feeding the route at level 5) instead of only waiting. With nothing to pay, it says what to save for.
+            long credits = g.State.Credits;
+            g.State.Credits = 0;
+            t = Guide.Next(g, Ui(GuideTab.Fleet));
+            Assert.Equal(GuideKind.None, t.Kind);
+            Assert.StartsWith("Save up for Twin Drills: an Extractor at Lv 5", t.Hint);
+            // With the next level affordable: to the outpost, its Extractor's site, then the upgrade
+            // button, every hop naming Twin Drills and what is left to pay.
+            g.State.Credits = 100_000L * Units.Credits;
+            string hint = Strings.F("guide.breakpoint.extractor", 5, "Twin Drills", 4, Strings.F("hud.cost.credits", Format.Compact(g.QuoteFacilityUpgrade(colony.Id, 1, 4).Credits, 1)));
+            Assert.StartsWith("Upgrade your Extractor to Lv 5 for Twin Drills: x2 ore and x2 cargo on its route (4 levels, ", hint);
+            t = Guide.Next(g, Ui(GuideTab.Fleet));
+            Assert.Equal("tab-map", t.Button);
+            Assert.Equal(hint, t.Hint);
+            t = Guide.Next(g, Ui());
+            Assert.Equal(GuideKind.Body, t.Kind);
+            Assert.Equal(colony.BodyId, t.Id);
+            Assert.Equal(hint, t.Hint);
+            var close = Ui();
+            close.FocusedBody = colony.BodyId;
+            close.SelectedBody = colony.BodyId;
+            t = Guide.Next(g, close);
+            Assert.Equal(GuideKind.Site, t.Kind);
+            Assert.Equal(1, t.Slot);
+            Assert.Equal(hint, t.Hint);
+            Assert.Equal(Strings.T("guide.breakpoint.label"), t.LabelHint);
+            close.SelectedSlot = 1;
+            t = Guide.Next(g, close);
+            Assert.Equal("act-upgrade", t.Button);
+            Assert.Equal(hint, t.Hint);
+            // One level from Twin Drills, the hint drops the count.
+            Assert.Equal(Err.Ok, g.UpgradeFacilityTo(colony.Id, 1, 4, now));
+            Assert.Equal(Strings.F("guide.breakpoint.extractor_one", 5, "Twin Drills"), Guide.Next(g, close).Hint);
+            // Levels paid ahead count: with Twin Drills paid for, the guide waits for the ore again.
+            Assert.Equal(Err.Ok, g.UpgradeFacilityTo(colony.Id, 1, 5, now));
+            t = Guide.Next(g, Ui(GuideTab.Fleet));
+            Assert.Equal(GuideKind.None, t.Kind);
+            Assert.Equal(Strings.T("guide.supply.wait"), t.Hint);
+            g.State.Credits = credits;
+
+            // The same moment in a game with no launch to wait for: the route editor.
+            var config = GameConfig.CreateDefault();
+            config.AutopilotDelaySeconds = 0;
+            var old = V029.ToPowerUp(config, out now, out colony, out extractorEnd);
+            now = extractorEnd + 1000;
+            old.Settle(now, true);
+            Assert.Equal(Err.Ok, old.ClaimContract(now));
+            Assert.Null(old.LaunchableHauler());
+            Assert.Equal("tab-fleet", Guide.Next(old, Ui()).Button);
+            Assert.Equal(Strings.T("guide.route.open_fleet"), Guide.Next(old, Ui()).Hint);
+            Assert.Equal("route-edit-1", Guide.Next(old, Ui(GuideTab.Fleet)).Button);
         }
 
         [Fact]

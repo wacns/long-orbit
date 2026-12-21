@@ -83,6 +83,7 @@ namespace LongOrbit.Client
             // The body face for everything; Text and Btn put the display face on titles, values and buttons.
             HudFonts.ApplyBody(_root);
             _root.pickingMode = PickingMode.Ignore;
+            HookLaunchHold(_root);   // Hud.Buy: a lifted finger anywhere ends a launch hold
 
             _worldInput = Add(_root, "fill");
             _worldInput.pickingMode = PickingMode.Position;
@@ -1209,6 +1210,7 @@ namespace LongOrbit.Client
                     Text(sheet, Strings.T("hud.body.unknown_text"), "sub");
                     var send = Btn(sheet, "act-survey", Strings.F("hud.body.send_scout", G.SurveySeconds(bodyId)), "btn-primary", () => _app.Run(G.StartSurvey(bodyId, Now), Sfx.Launch));
                     EnableWhen(send, () => G.IdleScout() != null);
+                    if (G.State.Stats.Surveys == 0) Text(sheet, Strings.T("hud.survey.first_quick"), "sub good");   // v0.29.0: the first survey is quick
                     var busy = Text(sheet, "", "sub warn");
                     Live(busy, () => G.IdleScout() == null ? Strings.T("hud.common.scouts_busy") : "");
                 }
@@ -1480,16 +1482,16 @@ namespace LongOrbit.Client
             {
                 var stats = Add(sheet, "inner");
                 StatRow(stats, Strings.T("hud.slot.now"), Strings.F("hud.stat.line", FacilityStat(f.Type, f.Level, body), PowerNeed(f.Type, f.Level, body)));
-                if (f.Level < fdef.MaxLevel) StatRow(stats, Strings.F("hud.slot.level", f.Level + 1), Strings.F("hud.stat.line", FacilityStat(f.Type, f.Level + 1, body), PowerNeed(f.Type, f.Level + 1, body)), "good");
+                if (f.Level < fdef.MaxLevel)
+                {
+                    // v0.29.0: the gain in percent, and "good" only for a breakpoint or a gain worth having (5% or more).
+                    int gain = G.FacilityGainPercent(f.Type, f.Level, f.Level + 1);
+                    bool worth = G.IsFacilityBreakpoint(f.Type, f.Level + 1) || gain >= 5;
+                    StatRow(stats, gain > 0 ? Strings.F("hud.slot.level_gain", f.Level + 1, gain) : Strings.F("hud.slot.level", f.Level + 1),
+                            Strings.F("hud.stat.line", FacilityStat(f.Type, f.Level + 1, body), PowerNeed(f.Type, f.Level + 1, body)), worth ? "good" : null);
+                }
             }
-            if (f.UpgradeEndMs == 0 && f.Level < fdef.MaxLevel)
-            {
-                int target = f.Level + 1;
-                long credits = G.FacilityCostCredits(fdef, target), alloy = G.Config.CostAlloy(fdef, target);
-                var up = CostButton(sheet, "act-upgrade", Strings.F("hud.slot.upgrade_title", target), credits, alloy, 0, G.BuildMs(fdef, target), "btn-amber", () => _app.Run(G.Upgrade(colonyId, slot, Now)));
-                EnableWhen(up, () => CanPay(credits, alloy, 0));
-                PayReason(sheet, credits, alloy, 0);
-            }
+            if (f.Level < fdef.MaxLevel) BuildFacilityBuy(sheet, colonyId, slot, f, fdef);   // Hud.Buy: x1 / Next / Max, queued behind a running upgrade
             else if (f.Level >= fdef.MaxLevel) Text(sheet, Strings.T("hud.slot.max_level"), "sub good");
 
             if (_confirmDemolishSlot == slot)
@@ -1773,6 +1775,10 @@ namespace LongOrbit.Client
         private void BuildFleet(VisualElement sheet)
         {
             Text(sheet, Strings.T("hud.fleet.title"), "h1");
+            // v0.29.0: while the starting hauler waits for its first launch, its card shows only the
+            // launch, and the buy amounts wait too (nothing else on the tab buys levels yet).
+            var launchable = G.LaunchableHauler();
+            if (launchable == null) BuildBuyAmount(sheet);   // Hud.Buy
             int haulerNumber = 0, scoutNumber = 0, vesselNumber = 0;
             foreach (var ship in G.State.Ships)
             {
@@ -1811,6 +1817,11 @@ namespace LongOrbit.Client
                 Text(head, Strings.F("hud.fleet.hauler", haulerNumber), "h2");
                 Text(head, Strings.F("hud.fleet.hauler_level", ship.Level, Format.Compact(G.Config.HaulerCapacity(ship.Level) * (1000 + G.Bonus(EffectKind.HaulPermille)) / 1000, 1)), "sub");
                 var route = G.FindRouteByShip(shipId);
+                if (launchable != null && launchable.Id == shipId)
+                {
+                    BuildLaunchControl(card, ship, haulerNumber);   // Hud.Buy: the launch alone, no route editor, upgrade or warning
+                    continue;
+                }
                 if (route == null) Text(card, Strings.T("hud.fleet.no_route"), "sub warn");
                 else
                 {
@@ -1819,6 +1830,7 @@ namespace LongOrbit.Client
                     Text(card, Strings.F("hud.fleet.route", G.LocName(route.FromLoc), G.LocName(route.ToLoc), Strings.T(res == Res.Ore ? "cargo.ore" : "cargo.alloy"), G.TravelSeconds(route.FromLoc, route.ToLoc)), "body");
                     var status = Text(card, "", "sub");
                     LiveTone(status, () => RouteStatus(shipId, routeNow, res), () => RouteStalled(shipId));
+                    BuildRouteBonus(card, shipId);   // Hud.Buy: the pick-up's breakpoint cargo, at any hauler level
                 }
 
                 if (_routeShip == shipId) BuildRouteEditor(card, ship);
@@ -1837,10 +1849,7 @@ namespace LongOrbit.Client
                     });
                     if (ship.Level < G.Config.HaulerMaxLevel)
                     {
-                        long credits = G.Config.HaulerUpgradeCredits(ship.Level + 1), alloy = G.Config.HaulerUpgradeAlloy(ship.Level + 1);
-                        var up = CostButton(buttons, "hauler-upgrade-" + haulerNumber, Strings.F("hud.fleet.upgrade_title", ship.Level + 1), credits, alloy, 0, 0, "btn-amber btn-small btn-flex", () => _app.Run(G.UpgradeHauler(shipId, Now)));
-                        EnableWhen(up, () => HasColony() && CanPay(credits, alloy, 0));
-                        PayReason(card, credits, alloy, 0);
+                        BuildHaulerBuy(buttons, card, ship, haulerNumber);   // Hud.Buy
                     }
                 }
             }

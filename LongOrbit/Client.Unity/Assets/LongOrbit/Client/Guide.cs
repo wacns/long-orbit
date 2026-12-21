@@ -255,26 +255,88 @@ namespace LongOrbit.Client
         /// <summary>Contract 4: a hauler route carrying ore from the outpost to the station.</summary>
         private static GuideTarget SupplyLineStep(Game g, GuideUi ui)
         {
-            if (HasRouteHome(g, Res.Ore)) return GuideTarget.Wait(Strings.T("guide.supply.wait"));
+            if (HasRouteHome(g, Res.Ore)) return BreakpointStep(g, ui, GuideTarget.Wait(Strings.T("guide.supply.wait")));
+            // A new game's hauler waits for its first launch (v0.29.0): the Fleet tab's launch control.
+            var waiting = g.LaunchableHauler();
+            if (waiting != null)
+            {
+                if (ui.Tab != GuideTab.Fleet) return GuideTarget.Tap("tab-fleet", Strings.T("guide.launch.open_fleet"));
+                return GuideTarget.Tap("hauler-launch-" + ShipNumber(g, waiting.Id, ShipRole.Hauler), Strings.T("guide.launch.hold"));
+            }
             var colony = ColonyWith(g, FacilityType.Extractor);
             if (colony == null) return GuideTarget.Nothing;
             return RouteStep(g, ui, Res.Ore, colony.Id);
+        }
+
+        /// <summary>
+        /// The opening's first breakpoint (v0.29.0), in place of a wait: while the Extractor feeding
+        /// the first ore route home is paid up to below its first breakpoint (Twin Drills, level 5),
+        /// the guide leads to its upgrade button, one level per tap, and says what the breakpoint
+        /// gives and what is left to pay. While the next level cannot be paid, it says so instead of
+        /// pointing at a greyed-out button. Past the breakpoint (or with no such Extractor) the wait.
+        /// </summary>
+        private static GuideTarget BreakpointStep(Game g, GuideUi ui, GuideTarget wait)
+        {
+            Colony colony = null;
+            Facility extractor = null;
+            foreach (var c in g.State.Colonies)
+            {
+                if (!HasRouteFrom(g, c.Id, Res.Ore)) continue;
+                foreach (var f in c.Facilities)
+                    if (f.Type == FacilityType.Extractor && f.Level > 0 && (extractor == null || f.Level > extractor.Level)) extractor = f;
+                if (extractor != null) { colony = c; break; }
+            }
+            if (extractor == null) return wait;
+            int paid = g.FacilityLevelPaid(colony.Id, extractor.Slot);
+            int first = GameConfig.FirstBreakpoint(g.Config.FacilityBreakpoints);
+            if (first <= 0 || paid < 1 || paid >= first || g.NextFacilityBreakpoint(FacilityType.Extractor, paid) != first) return wait;
+
+            string name = Strings.BreakpointName(FacilityType.Extractor, first);
+            var all = g.QuoteFacilityUpgrade(colony.Id, extractor.Slot, first - paid);
+            string total = CostText(all.Credits, all.Alloy);
+            if (!g.QuoteFacilityUpgrade(colony.Id, extractor.Slot, 1).Affordable)
+                return GuideTarget.Wait(Strings.F("guide.breakpoint.save", name, first, total));
+            string hint = first - paid > 1 ? Strings.F("guide.breakpoint.extractor", first, name, first - paid, total)
+                                           : Strings.F("guide.breakpoint.extractor_one", first, name);
+            var nav = ToColony(g, ui, colony);
+            if (nav != null)
+            {
+                // Every hop on the way says what it is for: the highlight shows where to tap.
+                nav.Hint = hint;
+                return nav;
+            }
+            if (ui.SelectedSlot == extractor.Slot) return GuideTarget.Tap("act-upgrade", hint);
+            return GuideTarget.World(GuideKind.Site, colony.BodyId, extractor.Slot, hint, Strings.T("guide.breakpoint.label"));
+        }
+
+        /// <summary>A price in the HUD's words ("610 cr", "1,685 cr + 8 alloy").</summary>
+        private static string CostText(long credits, long alloy)
+        {
+            string c = Strings.F("hud.cost.credits", Format.Compact(credits, 1));
+            return alloy > 0 ? c + Strings.T("hud.cost.join") + Strings.F("hud.cost.alloy", Format.Compact(alloy, 1)) : c;
+        }
+
+        /// <summary>True when a hauler carries this cargo from the colony to the station.</summary>
+        private static bool HasRouteFrom(Game g, int colonyId, Res cargo)
+        {
+            foreach (var r in g.State.Routes) if (r.FromLoc == colonyId && r.ToLoc == 0 && r.Resource == cargo) return true;
+            return false;
         }
 
         /// <summary>Contract 5: build a Refinery, then wait for the alloy.</summary>
         private static GuideTarget RefineryStep(Game g, GuideUi ui)
         {
             if (HasFacility(g, FacilityType.Refinery))
-                return GuideTarget.Wait(g.CountBuiltKinds(FacilityType.Refinery) > 0
+                return BreakpointStep(g, ui, GuideTarget.Wait(g.CountBuiltKinds(FacilityType.Refinery) > 0
                     ? Strings.T("guide.refinery.working")
-                    : Strings.T("guide.refinery.building"));
+                    : Strings.T("guide.refinery.building")));
             return BuildStep(g, ui, FacilityType.Refinery);
         }
 
         /// <summary>Contract 6: alloy has to reach the station, usually with a second hauler.</summary>
         private static GuideTarget AlloyRouteStep(Game g, GuideUi ui)
         {
-            if (HasRouteHome(g, Res.Alloy)) return GuideTarget.Wait(Strings.T("guide.alloy.wait"));
+            if (HasRouteHome(g, Res.Alloy)) return BreakpointStep(g, ui, GuideTarget.Wait(Strings.T("guide.alloy.wait")));
             var colony = ColonyWith(g, FacilityType.Refinery);
             if (colony == null) return GuideTarget.Nothing;
             return RouteStep(g, ui, Res.Alloy, colony.Id);
