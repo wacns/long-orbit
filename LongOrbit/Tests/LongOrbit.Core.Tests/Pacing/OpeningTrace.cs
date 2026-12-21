@@ -11,7 +11,9 @@ namespace LongOrbit.Core.Tests.Pacing
     /// opening player (PacingSim.RunOpening) every 10 seconds of minutes 0-60, with credits, the sales
     /// rate, the income multiple over the first sale rate, purchases and big moments, for the current
     /// rules and for the v0.27 rules (PacingReport.V027Config), then the target curve's numbers for
-    /// five seeds. Off by default; run it with LONGORBIT_OPENING_TRACE set to an output file:
+    /// five seeds. Since v0.30.0 it also traces the Active verb player (Transients and Overdrive switched
+    /// on, V030.Config), with every catch (kind, tier, reward) and Overdrive fire of minutes 0-60.
+    /// Off by default; run it with LONGORBIT_OPENING_TRACE set to an output file:
     ///   $env:LONGORBIT_OPENING_TRACE = "$PWD\opening.txt"; dotnet test Tests\LongOrbit.Core.Tests --filter OpeningTrace
     /// LONGORBIT_OPENING_DAYS (default 8) sets how long each run goes on for the day 1 and day 7 multiples.
     /// </summary>
@@ -49,7 +51,40 @@ namespace LongOrbit.Core.Tests.Pacing
                     }
                     w.WriteLine();
                 }
+
+                // v0.30.0: the Active player with the verbs on (they ship off, docs/BALANCE.md).
+                w.WriteLine("######## AFTER (v0.30.0, Transients and Overdrive switched on, Active player)");
+                string activeSeed = Environment.GetEnvironmentVariable("LONGORBIT_OPENING_SEED");
+                var active = PacingSim.RunOpening(string.IsNullOrEmpty(activeSeed) ? 2026 : long.Parse(activeSeed, Ci), 1, PlayerProfile.Engaged, V030.Config(), false, VerbPlay.Active);
+                w.WriteLine(Trace(active));
+                w.WriteLine(Verbs(active, 60));
             }
+        }
+
+        /// <summary>The catches (kind, tier, reward) and Overdrive fires of a verb run, up to a minute.</summary>
+        public static string Verbs(PacingResult r, double toMinutes)
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine("catches (seen at the check-in after the hauler docked):");
+            foreach (var c in r.Catches)
+            {
+                if (c.AtMs > toMinutes * 60_000) break;
+                string reward = c.Credits > 0 ? Format.Amount(c.Credits, Res.Credits) + " credits"
+                              : c.Data > 0 ? Format.Amount(c.Data, Res.Data) + " data"
+                              : c.Alloy > 0 ? Format.Amount(c.Alloy, Res.Alloy) + " alloy"
+                              : "sales x2 for " + c.TradeSeconds + " s";
+                double minutes = c.BasePerSecond > 0 && c.Credits > 0 ? c.Credits / (double)(c.BasePerSecond * 60) : 0;
+                sb.AppendLine(string.Format(Ci, "  {0,2}:{1:00}  {2,-15} tier {3}{4}{5}  {6}{7}",
+                    c.AtMs / 60_000, c.AtMs / 1000 % 60, c.Kind, c.Tier, c.FromCache ? " cache" : "", c.Welcome ? " welcome" : "", reward,
+                    minutes > 0 ? string.Format(Ci, " ({0:0.0} min of base income)", minutes) : ""));
+            }
+            sb.Append("Overdrive fires:");
+            foreach (var f in r.OverdriveFires)
+                if (f[0] <= toMinutes * 60_000) sb.Append(string.Format(Ci, " {0}:{1:00} x{2}", f[0] / 60_000, f[0] / 1000 % 60, f[1]));
+            sb.AppendLine();
+            sb.AppendLine(string.Format(Ci, "edge 0-60 {0:0.000}, unlocks: Transients {1:0.0} min, Overdrive {2:0.0} min",
+                r.Edge(0, 60), r.TransientsFromMs / 60_000.0, r.OverdriveFromMs / 60_000.0));
+            return sb.ToString();
         }
 
         public static string Summary(PacingResult r)

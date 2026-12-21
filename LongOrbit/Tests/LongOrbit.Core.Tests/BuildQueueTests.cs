@@ -440,8 +440,8 @@ namespace LongOrbit.Core.Tests
             var loaded = Game.FromState(GameConfig.CreateDefault(), old);
             Assert.NotNull(loaded.State.BuildQueue);
             Assert.Empty(loaded.State.BuildQueue);
-            // 14 since v0.29.0 (the opening): an older save records the rules that now apply.
-            Assert.Equal(14, loaded.State.RulesVersion);
+            // 15 since v0.30.0 (Transients and Overdrive): an older save records the rules that now apply.
+            Assert.Equal(15, loaded.State.RulesVersion);
         }
 
         [Fact]

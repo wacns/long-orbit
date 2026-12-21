@@ -254,9 +254,9 @@ namespace LongOrbit.Core
                 changed = true;
                 var def = Config.FindMegaproject(ms.Id);
                 int stages = def != null ? def.StageCount : ms.Stages;
-                report.Completed.Add(ms.Stages >= stages
+                report.Add(ms.Stages >= stages
                     ? Strings.F("job.mega_complete", Strings.MegaprojectName(ms.Id))
-                    : Strings.F("job.mega_stage", Strings.MegaprojectName(ms.Id), ms.Stages, stages));
+                    : Strings.F("job.mega_stage", Strings.MegaprojectName(ms.Id), ms.Stages, stages), CompletionKind.Megaproject);
             }
             return changed;
         }

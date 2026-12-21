@@ -3,6 +3,13 @@
 What the pacing simulator found when it played 30 days of Long Orbit, what was changed,
 and what is still open. All numbers are prototype tuning (spec section 2).
 
+- **v0.30.0 (rules version 15): Transients and Overdrive, shipped switched off.** The rules of
+  both verbs (Transients, Drift Caches, Overdrive, the Trade Window, catch milestones 41-44) and
+  save version 3 are complete and tested, but `GameConfig.CreateDefault` sets `OverdriveEnabled`
+  and `TransientsEnabled` to false: the design's month band fails at every value tried of every
+  listed retune lever (it sits under the simulated player's noise floor), and the first-hour
+  Active/Idle band fails with it; the design's rule for that case is to ship the verbs off. See the
+  next section.
 - **v0.29.0 (rules version 14): the opening that grabs.** A 5-second first survey, the first
   hauler's launch with an Autopilot fallback, breakpoints (facility levels 5 and 10, hauler levels
   4 and 8), x1 / Next / Max buying, a written target curve that the simulator asserts, and save
@@ -23,6 +30,170 @@ and what is still open. All numbers are prototype tuning (spec section 2).
   Autonomous Operations moved deeper. See "The late game, v0.16.0" below.
 - **v0.14.0 (rules version 8): the balance pass.** Long-term ladders priced for a built-up
   economy. See "Balance pass, v0.14.0" below.
+
+# Transients and Overdrive, v0.30.0 (rules version 15)
+
+Release v0.30.0 "Something to catch" adds the game's first active verbs (design `v0.30.md`):
+Transients that drift through the home system every 3 to 5 minutes for a hauler to catch, Drift
+Caches for the ones missed, and Overdrive, a gauge that charges while haulers deliver and fires
+x5 sales for 30 seconds. Everything is seeded and integer, and offline settlement gives exactly
+what live play gives (TransientTests, OverdriveTests: split, mid-load and live-versus-offline).
+
+**Shipped switched off.** The rules are complete, but `GameConfig.CreateDefault` sets
+`OverdriveEnabled = false` and `TransientsEnabled = false`. Measured with both on, two of the nine
+bands of design 5.2 fail. "The month moves little" (band 8) fails at every value tried of every
+listed retune lever, and cannot pass: its per-seed band sits under the simulated player's own noise
+floor. The per-seed Active/Idle edge of the first hour (band 2) fails at every value tried that keeps
+the other bands (with the design's own Edge formula one setting passes it, but that setting fails
+bands 8 and 9; see the walk). The design's rule for a band no lever can pass is to ship the verb
+off, and never to widen a band (the 1.50 ceiling is the owner's). Turning both
+switches to true in `CreateDefault` is the whole change to switch them on; every v0.30.0 test
+already plays them on (`V030.Config`), and the two failing bands are skipped with the reason.
+With the switches off a game plays exactly as v0.29.0 (VerbBandTests 1, ConfigSwitchesLockEverything),
+and the pacing report is byte-identical to the one before this release apart from its timings.
+
+## What is in the rules (rules version 15, save version 3)
+
+- `Core/Game.Verbs.cs`: Overdrive unlocks at the first breakpoint (a facility at level 5 or a hauler
+  at level 4) half charged (6 of 12 notches); it charges one per productive tick with a route home,
+  600 to a charge, 3 charges at most, never decays. Firing spends up to 3 charges at once and adds
+  30 s each to a burn of at most 90 s. The Trade Window (from a Trade convoy) is x2 and multiplies
+  with Overdrive (x10). `SaleBoostPermille` reaches the economy through `RebuildPlan` only: route
+  `Price` and colony `HarvestRate` are boosted, `BasePrice` and `HarvestBase` keep the base.
+- `Core/Game.Transients.cs`: the schedule (unlock at the second hauler, slot 0 thirty seconds
+  later, then one slot every 240 s with 0-40 s of seeded jitter, 20 s stay), the tutorial comet, the
+  golden countdown (catch 8, then every 40th), the reward rule `Game.CatchRewardFor` (design 2.6),
+  Drift Caches with the full-bank fast path (a month away settles in a few milliseconds), the catch
+  payout as a settlement job, and the client-pulled catch reports.
+- `EconomyPlan.VStatCreditsBoost = 10` (`VColonyBase` 11): the boost's share of every sale, in
+  `Stats.CreditsBoostExtra`. Plans built by hand leave `BasePrice`/`HarvestBase` at 0, which reads as
+  unboosted.
+- **Every measurement reads the base economy** (design 3.5): `MeasureRates` (rewards, weekly goals),
+  `IncomeView` (the readout's rate and every ETA), `NextGoals` gains (both Harvester reads, lines
+  997 and 1045), and `Game.SalesPerTick` (the target curve). Only `IncomeView.Boosted` shows the x5.
+- Catch milestones 41 Spotter (3), 42 Comet Chaser (15: stay 25 s), 43 Salvager (60: x1.5), 44 Long
+  Watch (250: Overdrive 40 s a charge). `SaveMigration.V2ToV3`; the fixture
+  `migration/v2_v029_breakpoint.json` was written by the v0.29.0 Core (main 68afa8d).
+- `GameConfig.ValidateVerbs` checks the numbers of design 2.1; `TradeWindowStacksAdditive` (default
+  false) is retune lever 1 kept as a switch.
+
+## The numbers (`Definitions.cs`, unchanged from the design)
+
+No retune was adopted (see the walk below), so every constant is the design's: Overdrive 12 notches
+of 50 s, 3 charges, first fill 6, 30 s per charge at x5; Trade Window x2, cap 360 s, tiers 60/120/240 s;
+Transients 30 s after the unlock, slots of 240 s, jitter 40 s, stay 20 s, flight 6 s; kind odds
+420/250/200/130, tier odds 700/250/50, tier multipliers 1/3/10, tutorial tier 2; comet 60 s of income
+(floor 30), pulsar 150 s of lab output (floor 15), derelict 90 s of alloy deliveries (floor 10), golden
+600 s of income (floor 500) at catch 8 then every 40th; welcome x2 after 30 minutes; mastery x1.5;
+stay bonus 5 s; Overdrive bonus 10 s; Drift Caches 3 at 30%.
+
+## The bands, measured with both verbs on (seeds 2026, 7, 12345, 99, 31337)
+
+The opening player (`PacingSim.RunOpening`, engaged) plays each `VerbPlay`: None (leaves the verbs
+alone), Idle (opens caches, fires every charge), Active (catches everything, fires all but one charge
+outside a Trade Window, everything inside one) and Distracted (Active, but looks away from 30% of the
+live Transients, a seeded choice per slot).
+
+| Band (design 5.2) | Measured | Result |
+|---|---|---|
+| 1. Unused verbs leave the v0.29 economy exactly | identical sample for sample | pass |
+| 2. Active/Idle edge, minutes 0-60, per seed, in [1.15, 1.50] | 1.27, 1.35, 1.42, **1.80**, 1.43 | **fail** (seed 99) |
+| 3. Idle edge in [1.05, 1.50] | 1.14, 1.37, 1.28, 1.31, 1.14 | pass |
+| 4. Distracted mean gap between moments, minutes 2-62, at most 4.0 | 0.64-0.74 min | pass |
+| 5. First catch is the tutorial comet | every seed: tier 2, welcome, 6-21 s after it appeared | pass |
+| 6. Idle first fire in minutes 9-20 | 11.0, 12.0, 14.1, 12.1, 11.6 | pass |
+| 7. DataAt(60) Active/Idle at most 1.8 | 1.33, 1.42, 1.59, 1.27, 1.14 (with claim rewards counted; 1.19-1.87 with only the verbs' data) | pass |
+| 8. Month: production on days 1, 7, 29 vs None in [0.97, 1.12] per seed | 0.94 to 1.18 | **fail** (noise floor) |
+| 9. Active month keeps the 30-day bands, reaches 41 and 42 | station day 1: 9; station 10 at 123-192 h; day-2 levels to max 28-32; 229-232 catches; day-7 mean catch 1.1-7.2 min of base income | pass |
+
+Unlocks: Transients at minute 1.95-2.17 (design 2:10), Overdrive at 3.4-3.75 (the design guessed 7:00;
+Twin Drills now comes earlier). The Idle player fires 5 charges in the first hour, as the design's
+budget assumed.
+
+**Compounded (reported, not asserted).** Credits earned in total by minute 60: Active/Idle 1.22-1.68,
+Idle/None 1.14-1.34, Active/None 1.40-2.10.
+
+**The budget of design 2.9, measured.** Idle edge 1.14-1.37 (design about 1.31); Active edge 1.44-2.37
+(design about 1.78); Active/Idle 1.27-1.80 (design about 1.36). The design expected the measured edge
+to come out below its estimate because early rewards weigh little against the hour's sales; Idle does,
+Active does not on every seed: a Golden Derelict at minute 31 is 10 minutes of the income of that
+moment, and two tier-3 Derelicts late in the hour (seed 99) are worth more than a third of the hour's
+sales. A Derelict is worth far more than the design's "about 40% of income": its alloy is measured from
+every alloy delivery to the station, and the opening player sells its spare alloy. `DerelictAlloySeconds`
+is not a listed lever, so it was not tuned.
+
+**How the edge is measured (a change from design 5.2).** `PacingResult.Edge` is (sales + catch credits) /
+(sales - the boost's extra), as designed, except that the base also leaves out the market value of the
+alloy the verbs paid (Derelicts and their caches), up to what the player sold by hand in the window. The
+opening player sells its spare station alloy by hand, so without this a Derelict's alloy counted as base
+economy on both sides of the ratio. `EdgeWithHandSales` is the uncorrected measure (the design's
+formula as written): Active/Idle 1.27, 1.28, 0.99, 0.95, 1.15 with the design numbers, so band 2 fails
+either way. Alloy a reward cannot fit in the station is paid as credits (`RewardAlloy`, counted in
+CreditsRewarded, not CreditsCaught), so the corrected Edge still leaves that part of a Derelict out.
+
+**DataAt** is data produced plus data rewards: what the verbs paid and what the claims paid (missions,
+contracts, milestones, events, anomaly results).
+
+## The retune walk (design 5.2 order, one lever at a time from the design numbers)
+
+Pass counts out of 5 seeds (band 8: out of 30 seed-day pairs); "comet=90" means CometIncomeSeconds 90.
+Band 2 is given with the corrected Edge and, after "raw", with the design's formula as written.
+Measured with `VerbBandTests.SweepVerbs` (LONGORBIT_VERB_SWEEP; LONGORBIT_VERB_MONTH=1 for band 8).
+
+| Variant | Band 2 (Active/Idle) | Band 3 (Idle) | Band 7 | Band 8 (range) |
+|---|---|---|---|---|
+| design numbers | 4/5 (1.27-1.80); raw 2/5 (0.95-1.28) | 5/5 | 5/5 | 23/30 (0.94-1.18) |
+| 1. additive stack (x6) | 4/5 (1.24-1.80); raw 2/5 | 5/5 | 5/5 | 22/30 (0.94-1.18) |
+| 2. comet 30 / 90 / 120 | 3/5 / 4/5 / 4/5; raw 2/5 each | 5/5 / 5/5 / 2/5 | 5/5 | 22 / 20 / 17 of 30 |
+| 3. golden 300 / 900 | 4/5 (1.17-1.75) / 2/5; raw 2/5 / 3/5 | 5/5 | 5/5 | 22/30 |
+| 3. tutorial tier 1 / 3 | 4/5 / 3/5; raw 2/5 each | 5/5 | 5/5 | 22/30 |
+| 4. Trade Window 30-60-120 / 90-180-360 | 4/5 / 4/5; raw 2/5 each | 5/5 | 5/5 | 22/30 |
+| 5. caches 15% / 40% / 50% | 2/5 / 4/5 / 4/5; raw 3/5 / 2/5 / 2/5 | 5/5 / 5/5 / 4/5 | 5/5 | 23 / 19 / 17 of 30 |
+| 6. Overdrive x3 / x4, notch 75 s | 4/5 each; raw 2/5 each | 5/5 | 5/5 | 24 / 26 / 26 of 30 |
+| comet 90 + caches 40% | 5/5 (1.18-1.46); raw 2/5 | 2/5 (Idle up to 1.59) | 5/5 | 17/30 |
+| comet 30 + golden 1200 + caches 20% | 1/5 (1.38-2.32); raw 5/5 (1.19-1.50) | 5/5 (1.05-1.15) | 5/5 | 23/30 (0.85-1.16) |
+
+With the design's formula as written, comet 30 s, golden 1200 s and caches at 20% pass bands 2, 3 and 7
+(at their edges: 1.498 against the 1.50 ceiling, 1.052 against the 1.05 floor), but fail band 8 and band
+9 (seed 31337's mean day-7 catch is 0.57 minutes of income, under 1). With the corrected Edge the only
+setting that passes band 2 on every seed breaks band 3, and nothing passes band 8. The spread between
+seeds is the problem, not the level: with about 15 catches in the hour, the variable sizes (5%
+Motherlodes at x10, a golden at catch 8) and the kind rolls move one seed's edge by more than the band
+is wide.
+
+**Band 8 is under the noise floor.** The 30-day player that leaves the verbs alone, against itself with
+1% more starting credits (404 instead of 400), already leaves the band: seed 31337 produces x1.129 on
+day 1 and x1.071 on day 7; with 5% more (420), seed 99 produces x0.949 on day 7 (`VerbBandTests.NoiseFloor`,
+LONGORBIT_VERB_NOISE). Any change that touches the economy at all moves a day's production by more than
+the band allows, so no constant can pass it. The means across seeds are as the design hoped: Idle +4.5%,
+Active +6.6% over the month.
+
+## Quiet stretches (the minutes 43-60 problem), measured
+
+The Distracted player (missing 30% of the live Transients): longest gap between big moments in minutes
+2-62, catches counted: 4.4, 3.2, 6.1, 4.5 and 7.3 minutes, starting at minutes 50.6, 39.7, 48.1, 31.2 and
+54.7. Without the catches its longest gap in minutes 1-60 is 9.4, 5.0, 6.1, 5.3, 5.3 (the None player:
+4.5-5.7). Catches shorten most quiet stretches; the late-hour one is still there on two seeds, and a
+distracted player can buy its way into a longer one. Reported as measured, not declared fixed.
+
+## What every ETA and the target curve read
+
+The target curve (`Game.SalesPerTick`), every ETA and gain on the Next strip, the income readout's
+rate, weekly goals and catch rewards all read the base price (`RoutePlan.BasePrice`) and base harvest
+(`ColonyPlan.HarvestBase`): a running Overdrive or Trade Window never makes a goal jump back or a
+reward grow. `MeasureRates` counts every station delivery as sold, including alloy kept for upgrades,
+so "1 minute of income" can exceed a minute of the per-second readout while a reserve fills (design 2.6,
+intended: it values the economy's output).
+
+## Remaining concerns (v0.30.0)
+
+- **The switches.** Turning the verbs on needs an owner decision on bands 2 and 8 as written: per-seed
+  bands on a one-hour variable-reward schedule and on single days of a chaotic 30-day run. Band 2
+  passes 4 of 5 seeds with the design numbers; band 8's means pass.
+- A tier-3 Derelict pays far more than the design's estimate (above). If the verbs go on, the Derelict
+  is the first thing to look at (not a listed lever).
+- The client parts (HUD, world view, scripted checks) need the switches on to show anything; the
+  scripted run has to play with a config that turns them on.
 
 # The opening that grabs, v0.29.0
 

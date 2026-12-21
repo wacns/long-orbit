@@ -20,7 +20,7 @@ namespace LongOrbit.Core
              .Add("hud.settings.markers_note", "Adds \u00BB before labels that need you, * before good news, and high or low after coloured values.")
              // Calm mode (v0.28.0 groundwork): softer celebrations.
              .Add("hud.settings.calm", "Calm mode: {0}")
-             .Add("hud.settings.calm_note", "Softer celebrations: one steady docking chime, plain pops and a shorter new-world plate.");
+             .Add("hud.settings.calm_note", "A flat chime, smaller pops and name plates, quiet Transients with no countdown, and Overdrive fires by itself without the glow.");
 
             // Marks before a world label. Only Latin-1 characters: the default UI font has no check
             // mark or triangle glyphs. A right-to-left table would use "\u00AB " for the action mark.

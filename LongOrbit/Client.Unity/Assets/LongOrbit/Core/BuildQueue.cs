@@ -402,13 +402,13 @@ namespace LongOrbit.Core
                 if (kind == BuildKind.Megaproject)
                 {
                     BeginMegaStage(q.Target, atMs);
-                    report.Completed.Add(Strings.F("job.queue_mega_started", Strings.MegaprojectName(q.Target), MegaNextStage(q.Target)));
+                    report.Add(Strings.F("job.queue_mega_started", Strings.MegaprojectName(q.Target), MegaNextStage(q.Target)), CompletionKind.Other);
                 }
                 else
                 {
                     int bodyId = FindColony(q.Target).BodyId;
                     BeginTerraformStage(bodyId, atMs);
-                    report.Completed.Add(Strings.F("job.queue_terraform_started", BodyName(bodyId), TerraformNextStage(bodyId)));
+                    report.Add(Strings.F("job.queue_terraform_started", BodyName(bodyId), TerraformNextStage(bodyId)), CompletionKind.Other);
                 }
                 NoteInvested(q.Credits);
                 return;

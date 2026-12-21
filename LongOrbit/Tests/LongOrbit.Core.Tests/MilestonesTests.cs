@@ -119,6 +119,7 @@ namespace LongOrbit.Core.Tests
                 case MilestoneKind.Commendations: s.Stats.Commendations = d.Target; break;
                 case MilestoneKind.TerraformStages: s.Stats.TerraformStages = d.Target; break;
                 case MilestoneKind.WorldsTerraformed: s.Stats.WorldsTerraformed = d.Target; break;
+                case MilestoneKind.TransientsCaught: s.Stats.TransientsCaught = d.Target; break;
                 default: throw new InvalidOperationException("no way to satisfy " + d.Kind);
             }
         }
@@ -129,7 +130,8 @@ namespace LongOrbit.Core.Tests
         public void CatalogueIsValidWithUniqueIdsAndResolvingText()
         {
             Assert.Null(Milestones.Validate());
-            Assert.InRange(Milestones.All.Count, 30, 40);
+            // 44 since v0.30.0: the catch milestones 41-44 (Spotter, Comet Chaser, Salvager, Long Watch).
+            Assert.InRange(Milestones.All.Count, 30, 44);
             var ids = new HashSet<int>();
             var names = new HashSet<string>();
             foreach (var d in Milestones.All)

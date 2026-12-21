@@ -210,7 +210,9 @@ namespace LongOrbit.Core
         // 14: the opening that grabs (v0.29.0): a quick first survey, the first hauler's launch with an
         //     Autopilot fallback, breakpoints at facility levels 5 and 10 and hauler levels 4 and 8,
         //     and several levels bought at once (docs/BALANCE.md).
-        public int RulesVersion = 14;
+        // 15: Transients and Overdrive (v0.30.0): things drifting through the home system to catch,
+        //     Drift Caches, Overdrive and the Trade Window, and the catch milestones (docs/BALANCE.md).
+        public int RulesVersion = 15;
         public int GenVersion = 1;
 
         public long StartCredits = 400;
@@ -521,6 +523,8 @@ namespace LongOrbit.Core
         // Trade Window (from a Trade convoy catch or a convoy cache)
         public int TradeWindowMaxSeconds = 360;       // remaining time never exceeds this
         public int TradeWindowSalePermille = 2000;    // x2; multiplies with Overdrive: x10
+        /// <summary>The first retune lever of the design (5.2): true adds the two boosts (x5 + x2 = x6) instead of multiplying them (x10).</summary>
+        public bool TradeWindowStacksAdditive = false;
         // Transients
         public bool TransientsEnabled = true;         // false: never unlocks
         public int TransientHaulersToUnlock = 2;
@@ -570,6 +574,16 @@ namespace LongOrbit.Core
         public static GameConfig CreateDefault()
         {
             var c = new GameConfig();
+
+            // v0.30.0 (rules version 15, docs/BALANCE.md "Transients and Overdrive"): the rules of both
+            // verbs are complete, but they ship switched off. "The month moves little" fails at every
+            // value tried of every listed retune lever: its per-seed band sits under the simulated
+            // player's own noise floor (a 1% change in the starting credits alone leaves it). The
+            // per-seed Active/Idle edge of the first hour fails too, at every value tried that keeps the
+            // other bands. The design's rule for that case is to ship the verbs off. Turning both to
+            // true is the whole switch.
+            c.OverdriveEnabled = false;
+            c.TransientsEnabled = false;
 
             // v0.29.0 (rules version 14, docs/BALANCE.md): the breakpoints at levels 5 and 10 carry
             // most of the growth (output growth per level halved, 350-500 -> 160-250 permille, and
@@ -763,6 +777,48 @@ namespace LongOrbit.Core
                 if (cycle != null) return cycle;
             }
             return null;
+        }
+
+        /// <summary>
+        /// Checks the Transient and Overdrive numbers (v0.30.0) the rules rely on: both odds tables
+        /// sum to 1000 with the right number of entries, a Transient never overlaps the next slot, the
+        /// Trade Window cap holds every tier's window, the boosts are whole multiples (so a boosted
+        /// price stays a whole multiple of the base), and the tutorial comet comes before the first
+        /// Golden Derelict. Returns null when valid, otherwise the first problem.
+        /// </summary>
+        public string ValidateVerbs()
+        {
+            if (TransientTablePermille == null || TransientTablePermille.Length != 4) return "the Transient kind table needs 4 entries";
+            if (Sum(TransientTablePermille) != 1000) return "the Transient kind table does not sum to 1000";
+            if (TransientTierPermille == null || TransientTierPermille.Length != 3) return "the Transient tier table needs 3 entries";
+            if (Sum(TransientTierPermille) != 1000) return "the Transient tier table does not sum to 1000";
+            if (TransientTierMultiplier == null || TransientTierMultiplier.Length != 3) return "the tier multipliers need 3 entries";
+            if (TradeWindowTierSeconds == null || TradeWindowTierSeconds.Length != 3) return "the Trade Window tier seconds need 3 entries";
+            foreach (int v in TransientTablePermille) if (v < 0) return "a Transient kind has negative odds";
+            foreach (int v in TransientTierPermille) if (v < 0) return "a Transient tier has negative odds";
+            foreach (int v in TransientTierMultiplier) if (v < 1) return "a tier multiplier is below 1";
+            if (TransientSlotSeconds < 1 || TransientStaySeconds < 1 || TransientJitterSeconds < 0 || StayBonusSeconds < 0) return "a Transient time is out of range";
+            if (TransientJitterSeconds + TransientStaySeconds + StayBonusSeconds >= TransientSlotSeconds) return "a Transient can overlap the next slot";
+            int longest = 0;
+            foreach (int s in TradeWindowTierSeconds) { if (s < 0) return "a Trade Window is negative"; longest = Math.Max(longest, s); }
+            if (TradeWindowMaxSeconds < longest) return "the Trade Window cap is below a tier's window";
+            if (OverdriveSalePermille < 1000 || OverdriveSalePermille % 1000 != 0) return "the Overdrive boost is not a whole multiple";
+            if (TradeWindowSalePermille < 1000 || TradeWindowSalePermille % 1000 != 0) return "the Trade Window boost is not a whole multiple";
+            if (GoldenFirstCatch < 2) return "the first Golden Derelict would come before the tutorial comet";
+            if (GoldenEveryCatches < 2) return "Golden Derelicts would come every catch";
+            if (OverdriveNotches < 1 || OverdriveNotchSeconds < 1 || OverdriveMaxCharges < 1 || OverdriveSeconds < 1) return "an Overdrive number is below 1";
+            if (OverdriveFirstFillNotches < 0 || OverdriveFirstFillNotches > OverdriveNotches) return "the first fill is outside the gauge";
+            if (TutorialCometTier < 1 || TutorialCometTier > 3) return "the tutorial comet tier is not 1 to 3";
+            if (DriftCacheMax < 0 || DriftCachePermille < 0 || DriftCachePermille > 1000) return "the Drift Cache numbers are out of range";
+            if (CatchFlightSeconds < 1) return "a catch flight takes no time";
+            return null;
+        }
+
+        private static int Sum(int[] values)
+        {
+            int sum = 0;
+            foreach (int v in values) sum += v;
+            return sum;
         }
 
         private string VisitResearch(ResearchDef def, Dictionary<int, int> state)

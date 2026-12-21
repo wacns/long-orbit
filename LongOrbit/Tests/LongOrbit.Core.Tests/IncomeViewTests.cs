@@ -324,5 +324,70 @@ namespace LongOrbit.Core.Tests
             Assert.Equal(settled, g.State.LastSettledMs);
             Assert.Equal(moved, g.Plan.FindRouteByShip(FirstHauler(g)).LastMoved);
         }
+
+        // ------------------------------------------------------------------ v0.30.0: honest ETAs during a burn
+
+        /// <summary>Every rate is measured at the base economy: the same inside an Overdrive, a Trade Window or both.</summary>
+        [Fact]
+        public void MeasureIsTheSameInsideAndOutsideOverdrive()
+        {
+            long now; Colony colony;
+            var g = V030.Boostable(out now, out colony);
+            var outside = IncomeView.Measure(g);
+            Assert.True(outside.CreditsPerSecond > 0);
+            long eta = IncomeView.SecondsToAfford(g, 1_000_000, 0, 0);
+            g.State.OverdriveCharge = 600;
+            Assert.Equal(Err.Ok, g.FireOverdrive(now));
+            Assert.Equal(5000, g.SaleBoostPermille());
+            var inside = IncomeView.Measure(g);
+            Assert.Equal(outside.CreditsPerSecond, inside.CreditsPerSecond);
+            Assert.Equal(outside.AlloyPerSecond, inside.AlloyPerSecond);
+            Assert.Equal(outside.OrePerSecond, inside.OrePerSecond);
+            Assert.Equal(outside.DataPerSecond, inside.DataPerSecond);
+            Assert.Equal(eta, IncomeView.SecondsToAfford(g, 1_000_000, 0, 0));
+            // A Trade Window on top (x10 in all).
+            g.State.TradeEndMs = now + 60_000;
+            Assert.Equal(Err.Ok, g.SetAutoSell(Res.Ore, true, now));   // a command rebuilds the plan
+            Assert.Equal(10_000, g.SaleBoostPermille());
+            Assert.Equal(10 * g.Plan.FindRouteByShip(FirstHauler(g)).BasePrice, g.Plan.FindRouteByShip(FirstHauler(g)).Price);
+            Assert.Equal(outside.CreditsPerSecond, IncomeView.Measure(g).CreditsPerSecond);
+            Assert.Equal(eta, IncomeView.SecondsToAfford(g, 1_000_000, 0, 0));
+        }
+
+        [Fact]
+        public void BoostedMultipliesOnlyTheDisplay()
+        {
+            long now; Colony colony;
+            var g = V030.Boostable(out now, out colony);
+            long rate = IncomeView.CreditsPerSecond(g);
+            Assert.Equal(rate, IncomeView.Boosted(rate, g));
+            Assert.Equal(rate, IncomeView.Boosted(rate, null));
+            g.State.OverdriveCharge = 600;
+            Assert.Equal(Err.Ok, g.FireOverdrive(now));
+            Assert.Equal(5 * rate, IncomeView.Boosted(rate, g));
+            Assert.Equal(-5 * rate, IncomeView.Boosted(-rate, g));
+            Assert.Equal(0, IncomeView.Boosted(0, g));
+            Assert.Equal(long.MaxValue, IncomeView.Boosted(long.MaxValue / 2, g));
+            Assert.Equal(rate, IncomeView.CreditsPerSecond(g));   // the measure itself is unchanged
+        }
+
+        /// <summary>Balances near the limit of a long fall back to the plan's last tick: at the base price, too.</summary>
+        [Fact]
+        public void TheOverflowFallbackReadsBasePrices()
+        {
+            long now; Colony colony;
+            var g = V030.Boostable(out now, out colony);
+            long plain = IncomeView.CreditsPerSecond(g);
+            g.State.OverdriveCharge = 600;
+            Assert.Equal(Err.Ok, g.FireOverdrive(now));
+            g.Settle(now + 2000, true);
+            g.State.Credits = long.MaxValue - 1000;
+            long expect = 0;
+            foreach (var rp in g.Plan.Routes) if (rp.Sold && rp.DeliveredStatIdx >= 0) expect += rp.LastMoved * rp.BasePrice;
+            foreach (var cp in g.Plan.Colonies) expect += cp.HarvestBase;
+            Assert.True(expect > 0);
+            Assert.Equal(expect * (1000 / Units.TickMs), IncomeView.CreditsPerSecond(g));
+            Assert.Equal(plain, IncomeView.CreditsPerSecond(g));
+        }
     }
 }
