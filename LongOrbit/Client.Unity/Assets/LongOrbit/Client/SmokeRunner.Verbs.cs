@@ -81,6 +81,24 @@ namespace LongOrbit.Client
             while (!_polled && Time.realtimeSinceStartup < until) { yield return null; _polled = cond(); }
         }
 
+        private float _bedStable;
+
+        /// <summary>
+        /// Waits until the music bed plays at a settled level: two readings half a second apart
+        /// agree within 2% (BedLevel may be fading). The level is in _bedStable, 0 when it never settled.
+        /// </summary>
+        private IEnumerator StableBedLevel(int tries)
+        {
+            _bedStable = 0f;
+            for (int i = 0; i < tries; i++)
+            {
+                float a = AudioDirector.BedPlaying ? AudioDirector.BedLevel : 0f;
+                yield return new WaitForSecondsRealtime(0.5f);
+                float b = AudioDirector.BedPlaying ? AudioDirector.BedLevel : 0f;
+                if (a > 0f && b > 0f && Mathf.Abs(a - b) <= 0.02f * Mathf.Max(a, b)) { _bedStable = b; yield break; }
+            }
+        }
+
         /// <summary>
         /// Brings the clock to a live Transient (a slot, not a cache offer) <paramref name="leadMs"/>
         /// after it appears, and says whether one is live then. Unless <paramref name="fresh"/>, a slot
@@ -388,7 +406,10 @@ namespace LongOrbit.Client
             {
                 yield return PollFrames(() => AudioDirector.BedPlaying && AudioDirector.BedLevel > 0f, 300);
                 Check(_polled, "the music bed plays within 300 frames of the first catch (level " + AudioDirector.BedLevel.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture) + ")");
-                _bedLevelNormal = AudioDirector.BedLevel;
+                // Its settled level, with no burn running, for the Calm mode check.
+                yield return StableBedLevel(8);
+                _bedLevelNormal = _bedStable;
+                Check(_bedLevelNormal > 0f, "the music bed settles at a steady level (" + _bedLevelNormal.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture) + ")");
             }
             else Check(true, "the music bed is not checked: music is at 0 on this device");
 
@@ -593,7 +614,8 @@ namespace LongOrbit.Client
             Check(hud.OverdriveVignetteShown, "the amber vignette shows during the burn");
             Check(world.HaulerTrailsAmber, "the hauler trails burn amber");
             Check(world.OverdriveLookOn, "the ring turns round the station");
-            Check(ReadoutShowsBoost(od), "the income readout shows " + BoostText(od) + " (\"" + VerbText("income-rate").Trim() + "\")");
+            yield return PollFrames(() => ReadoutShowsBoost(od), 30);
+            Check(_polled, "the income readout shows " + BoostText(od) + " (\"" + VerbText("income-rate").Trim() + "\")");
             if (Settings.MusicLevel > 0f)
             {
                 yield return PollFrames(() => SoundBank.MusicBurn != null && AudioDirector.BurnTarget > 0f, 120);
@@ -614,9 +636,8 @@ namespace LongOrbit.Client
             // --- banked charges stack: Fire x2 spends both at once, up to the 90 s cap
             G.State.OverdriveCharge = 2L * G.OverdriveChargePerCharge;
             yield return Frames(3);
-            var fire = _app.Document.rootVisualElement.Q<Button>("od-tap");
-            string two = Strings.F("verb.overdrive.tap_all", 2);
-            Check(fire != null && fire.text.Contains(two), "with two charges banked during a burn the button reads \"" + two + "\" (\"" + (fire != null ? fire.text : "none") + "\")");
+            string two = Strings.F("verb.overdrive.tap_all", 2), fireText = VerbText("od-tap");
+            Check(fireText.Contains(two), "with two charges banked during a burn the button reads \"" + two + "\" (\"" + fireText.Trim() + "\")");
             Check(hud.Click("od-tap"), "Fire x2 can be pressed");
             long left = G.OverdriveEndsMs - G.State.LastSettledMs;
             Check(left <= G.Config.OverdriveMaxCharges * (long)burnMs && left > 2L * burnMs && G.OverdriveCharges() == 0,
@@ -649,7 +670,8 @@ namespace LongOrbit.Client
             yield return Frames(3);
             Check(!hud.OverdriveVignetteShown && !world.OverdriveLookOn && !world.HaulerTrailsAmber && AudioDirector.BurnTarget == 0f,
                   "in Calm mode the burn has no vignette, station ring, amber trails or music");
-            Check(ReadoutShowsBoost(od), "in Calm mode the income readout still shows " + BoostText(od));
+            yield return PollFrames(() => ReadoutShowsBoost(od), 30);
+            Check(_polled, "in Calm mode the income readout still shows " + BoostText(od));
 
             int bells0 = AudioDirector.RequestCount(Sfx.Transient);
             Check(ToLiveTransient(1000, true), "a Transient is live in Calm mode");
@@ -663,9 +685,9 @@ namespace LongOrbit.Client
             if (Settings.MusicLevel > 0f && _bedLevelNormal > 0f)
             {
                 float half = _bedLevelNormal * 0.5f;
-                yield return PollFrames(() => AudioDirector.BedPlaying && Mathf.Abs(AudioDirector.BedLevel - half) <= half * 0.15f, 300);
-                Check(_polled, "in Calm mode the music bed keeps playing at half its level (" + AudioDirector.BedLevel.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture)
-                      + " against " + _bedLevelNormal.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture) + ")");
+                yield return StableBedLevel(10);
+                Check(AudioDirector.BedPlaying && Mathf.Abs(_bedStable - half) <= half * 0.15f, "in Calm mode the music bed keeps playing at half its level ("
+                      + _bedStable.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture) + " against " + _bedLevelNormal.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture) + ")");
             }
             Settings.CalmMode = false;
             EndBoosts();
@@ -706,9 +728,15 @@ namespace LongOrbit.Client
             EndBoosts();
             _app.SetTab(Tab.Command);
             yield return Frames(2);
-            hud.ScrollTo("set-music");
+            if (!hud.ScrollTo("set-music")) hud.ScrollTo("settings-card");
             yield return Frames(2);
-            Check(hud.Has("set-music"), "the Settings card has the Music volume row");
+            Check(hud.Has("set-music") || (hud.Has("set-music-up") && hud.Has("set-music-down")), "the Settings card has the Music volume row");
+            int music0 = Settings.MusicVolume;
+            Check(music0 < 100 ? hud.Click("set-music-up") && Settings.MusicVolume > music0 : hud.Click("set-music-down") && Settings.MusicVolume < music0,
+                  "the music volume buttons change the music volume");
+            Settings.MusicVolume = music0;
+            _app.StructureVersion++;
+            yield return Frames(2);
             Check(hud.Has("set-autofire"), "the Settings card has Overdrive auto-fire once Overdrive is unlocked");
             CheckNoMissingKeys("on the Settings card with the music and auto-fire rows");
             yield return Shot("37d_settings_music");
@@ -794,19 +822,25 @@ namespace LongOrbit.Client
             if (live.Live && !live.FromCache) AdvanceTo(live.LeaveMs + 1000);
 
             // Once the screen is quiet the save explains itself: Overdrive (and the catch chip, if it is offering a cache), each once.
+            // Each coach mark that opens (at most the two) is noted and closed with Got it.
             var seen = new List<string>();
+            bool recorded = true;
             yield return new WaitForSecondsRealtime(3.2f);
-            yield return PollSeconds(() => hud.CoachShown != null, 5f);
-            if (hud.CoachShown == "transients")
+            for (int round = 0; round < 2; round++)
             {
-                seen.Add("transients");
+                yield return PollSeconds(() => hud.CoachShown != null, round == 0 ? 5f : 6f);
+                string coach = hud.CoachShown;
+                if (coach == null) break;
+                seen.Add(coach);
                 hud.Click("coach-ok");
-                yield return PollSeconds(() => hud.CoachShown == "overdrive", 6f);
+                yield return PollFrames(() => hud.CoachShown != coach, 30);
+                if (!Settings.IntroSeen(coach)) recorded = false;
+                if (coach == "overdrive") break;
             }
-            Check(hud.CoachShown == "overdrive", "after the welcome-back card the migrated save explains Overdrive (" + (hud.CoachShown ?? "none") + ")");
-            if (hud.CoachShown == "overdrive") seen.Add("overdrive");
-            Check(hud.CoachesShownTotal - coaches0 == seen.Count, "each coach mark opened once (" + (hud.CoachesShownTotal - coaches0) + " shown: " + string.Join(", ", seen) + ")");
-            Check(hud.Click("coach-ok") && Settings.IntroSeen("overdrive"), "Got it closes the coach mark and records it");
+            Check(seen.Contains("overdrive"), "after the welcome-back card the migrated save explains Overdrive (" + string.Join(", ", seen) + ")");
+            Check(hud.CoachesShownTotal - coaches0 == seen.Count && seen.Count == new HashSet<string>(seen).Count,
+                  "each coach mark opened once (" + (hud.CoachesShownTotal - coaches0) + " shown: " + string.Join(", ", seen) + ")");
+            Check(recorded, "Got it closes each coach mark and records it as seen");
             yield return Frames(2);
             Check(hud.CoachShown == null, "no coach mark is left on screen");
 
@@ -836,6 +870,7 @@ namespace LongOrbit.Client
             var hud = _app.Hud;
             var world = _app.World;
             _app.AdoptForCheck(Game.NewGame(GameConfig.CreateDefault(), 12345, _app.NowMs));
+            VerbsHome();
             yield return Frames(3);
             Check(G.State.Routes.Count == 0 && G.State.Colonies.Count == 0, "scene launch: a fresh game is in hand");
 
@@ -858,8 +893,12 @@ namespace LongOrbit.Client
             if (colony == null) yield break;
             if (G.FindFacility(colony, 0) == null) G.Build(colony.Id, 0, FacilityType.Generator, now);
             if (G.FindFacility(colony, 1) == null) G.Build(colony.Id, 1, FacilityType.Extractor, now);
-            var extractor = G.FindFacility(colony, 1);
-            if (extractor != null && extractor.UpgradeEndMs > _app.NowMs) Advance(extractor.UpgradeEndMs - _app.NowMs + 1000);
+            long built = 0;
+            foreach (var f in colony.Facilities) if (f.UpgradeEndMs > built) built = f.UpgradeEndMs;
+            if (built > _app.NowMs) Advance(built - _app.NowMs + 1000);
+            // A ready contract would take the guide (it points at the claim first): claim what is ready.
+            for (int i = 0; i < 4 && G.ContractReady(); i++) G.ClaimContract(_app.NowMs);
+            _app.StructureVersion++;
 
             Hud.LaunchRingInSmoke = true;
             try

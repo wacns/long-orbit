@@ -435,7 +435,9 @@ namespace LongOrbit.Client
                     view.Trail.Trail.colorGradient = on ? _burnGradient : _haulerGradient;
                 }
                 if (!on) { all = false; continue; }
-                // TickTrail sets the length and width each frame from the ship's own; the burn draws them longer and wider.
+                // TickTrail sets the length and width each frame from the ship's own, for a shown ship only;
+                // the burn draws them longer and wider. Only where TickTrail set them this frame, or the factors would compound.
+                if (view.Trail.LastFrame != Time.frameCount || !view.Trail.Shown) continue;
                 var tr = view.Trail.Trail;
                 tr.time = Mathf.Min(tr.time * BurnTrailLength, TrailMaxTime);
                 tr.widthMultiplier *= BurnTrailWidth;
