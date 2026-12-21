@@ -78,26 +78,7 @@ namespace LongOrbit.Core.Tests
             Assert.Equal("hauler-launch-1", t.Button);
             Assert.Equal(Strings.T("guide.launch.hold"), t.Hint);
 
-            // v0.30.0: while the HUD shows the ring over the waiting hauler in the scene, the guide points
-            // at the ship itself (from any tab) and names the Fleet tab as the other way.
-            var scene = Ui();
-            scene.LaunchRingShown = true;
-            t = Guide.Next(g, scene);
-            Assert.Equal(GuideKind.Button, t.Kind);
-            Assert.Equal("launch-ring", t.Button);
-            Assert.Equal(Strings.T("guide.launch.scene"), t.Hint);
-            Assert.Contains("Fleet tab", t.Hint);
-            scene.Tab = GuideTab.Fleet;
-            Assert.Equal("launch-ring", Guide.Next(g, scene).Button);
-            // A modal over the HUD still silences the guide, ring or not.
-            scene.ModalOpen = true;
-            Assert.Equal(GuideKind.None, Guide.Next(g, scene).Kind);
-
             Assert.Equal(Err.Ok, g.LaunchFirstHauler(now));
-            // Once launched there is no launch step: the ring flag changes nothing.
-            var after = Ui(GuideTab.Fleet);
-            after.LaunchRingShown = true;
-            Assert.NotEqual("launch-ring", Guide.Next(g, after).Button);
             // v0.29.0 review: once the hauler flies, the guide works towards Twin Drills (the Extractor
             // feeding the route at level 5) instead of only waiting. With nothing to pay, it says what to save for.
             long credits = g.State.Credits;
@@ -150,7 +131,54 @@ namespace LongOrbit.Core.Tests
             Assert.Equal("tab-fleet", Guide.Next(old, Ui()).Button);
             Assert.Equal(Strings.T("guide.route.open_fleet"), Guide.Next(old, Ui()).Hint);
             Assert.Equal("route-edit-1", Guide.Next(old, Ui(GuideTab.Fleet)).Button);
-            // No waiting hauler, no scene launch: a stray ring flag leaves the route editor in place.
+        }
+
+        /// <summary>
+        /// The scene launch ring (v0.30.0, audit 17): while the HUD shows the ring over the waiting
+        /// hauler (GuideUi.LaunchRingShown), the launch step points at the ship itself, from any tab,
+        /// and names the Fleet tab as the other way. Without the ring, or with no hauler waiting, the
+        /// steps are exactly those of v0.29.0.
+        /// </summary>
+        [Fact]
+        public void TheFirstLaunchPointsAtTheSceneRingWhileItIsShown()
+        {
+            long now, extractorEnd; Colony colony;
+            var g = V029.ToPowerUp(null, out now, out colony, out extractorEnd);
+            now = extractorEnd + 1000;
+            g.Settle(now, true);
+            Assert.Equal(Err.Ok, g.ClaimContract(now));   // Power Up
+            Assert.NotNull(g.LaunchableHauler());
+
+            var scene = Ui();
+            scene.LaunchRingShown = true;
+            var t = Guide.Next(g, scene);
+            Assert.Equal(GuideKind.Button, t.Kind);
+            Assert.Equal("launch-ring", t.Button);
+            Assert.Equal(Strings.T("guide.launch.scene"), t.Hint);
+            Assert.Contains("Fleet tab", t.Hint);
+            scene.Tab = GuideTab.Fleet;
+            Assert.Equal("launch-ring", Guide.Next(g, scene).Button);
+            // A modal over the HUD still silences the guide, ring or not.
+            scene.ModalOpen = true;
+            Assert.Equal(GuideKind.None, Guide.Next(g, scene).Kind);
+            // Without the ring: the v0.29.0 steps, unchanged.
+            Assert.Equal("tab-fleet", Guide.Next(g, Ui()).Button);
+            Assert.Equal("hauler-launch-1", Guide.Next(g, Ui(GuideTab.Fleet)).Button);
+
+            // Once launched there is no launch step: a stray ring flag changes nothing.
+            Assert.Equal(Err.Ok, g.LaunchFirstHauler(now));
+            var after = Ui(GuideTab.Fleet);
+            after.LaunchRingShown = true;
+            Assert.Equal(Guide.Next(g, Ui(GuideTab.Fleet)).ToString(), Guide.Next(g, after).ToString());
+
+            // An older game with no launch to wait for keeps the route editor, ring flag or not.
+            var config = GameConfig.CreateDefault();
+            config.AutopilotDelaySeconds = 0;
+            var old = V029.ToPowerUp(config, out now, out colony, out extractorEnd);
+            now = extractorEnd + 1000;
+            old.Settle(now, true);
+            Assert.Equal(Err.Ok, old.ClaimContract(now));
+            Assert.Null(old.LaunchableHauler());
             var flagged = Ui(GuideTab.Fleet);
             flagged.LaunchRingShown = true;
             Assert.Equal("route-edit-1", Guide.Next(old, flagged).Button);
