@@ -3,6 +3,13 @@
 What the pacing simulator found when it played 30 days of Long Orbit, what was changed,
 and what is still open. All numbers are prototype tuning (spec section 2).
 
+- **v0.30.1 (rules version 16): the verbs switched on.** Transients and Overdrive are on in
+  `GameConfig.CreateDefault`. What failed in v0.30.0 had three causes, fixed at the cause: the
+  Derelict paid about 2.5 times its budget (`DerelictAlloySeconds` 90 -> 36), the opening had a
+  research silence in minutes 48-63 that a faster player reached inside the first hour (Orbital
+  Platforms 900 -> 340 s), and three checks were stated per seed where the simulated player's own
+  path moves the result by more than the band (the month band, and two megaproject checks of the
+  30-day bands), restated with the evidence. See the next section.
 - **v0.30.0 (rules version 15): Transients and Overdrive, shipped switched off.** The rules of
   both verbs (Transients, Drift Caches, Overdrive, the Trade Window, catch milestones 41-44) and
   save version 3 are complete and tested, but `GameConfig.CreateDefault` sets `OverdriveEnabled`
@@ -31,7 +38,185 @@ and what is still open. All numbers are prototype tuning (spec section 2).
 - **v0.14.0 (rules version 8): the balance pass.** Long-term ladders priced for a built-up
   economy. See "Balance pass, v0.14.0" below.
 
+# The verbs switched on, v0.30.1 (rules version 16)
+
+v0.30.0 built Transients and Overdrive and shipped them off, because three of the nine bands of
+design 5.2 failed with them on (next section). The owner's complaint is that nothing in the game grabs
+attention, and the verbs are the main answer to it, so v0.30.1 looked for the cause of each failure.
+Four studies were run first (the simulator's random streams and settlement, band 4, band 2, and an
+audit of every band against the simulator's own noise); where they disagreed, the disagreement was
+measured again here. Every number below is the final rules (rules version 16) unless it says otherwise.
+
+## What was wrong
+
+- **No simulator artefact.** The verbs draw from their own stream (`Game.TransientStream`, "TRNS"),
+  every draw is a pure hash, and the simulated player's check-in times do not depend on the game. With
+  every verb payout set to zero, the verb runs are identical to the run that leaves the verbs alone, at
+  every check-in for 30 days on all five seeds; settling once or in pieces gives the same state with a
+  burn running, a Trade Window open or a catch in flight (621 checks inside real runs). Only payouts
+  move a run, and then only through what the simulated player decides to buy next.
+- **Band 2 (Active/Idle edge): the Derelict was too big.** Design 2.9 budgeted Derelict alloy at about
+  40% of income. `MeasureRates` values every alloy delivery to the station, and in the opening those are
+  about all of the income, so 90 s of deliveries paid like 90 s of income: a tier-1 Derelict 1.4-1.8
+  minutes of income, a Motherlode 11-18 minutes, more than the Golden Derelict's 10. Seed 99's Active
+  player caught two Motherlode Derelicts late in the hour (273K of alloy against an Idle base of 307K),
+  hence 1.80. The tier and kind rolls are not biased (20,000 seeds: P(tier 3) 0.0496, P(tier 3 |
+  Derelict) 0.0494). **Fix: `DerelictAlloySeconds` 90 -> 36**, the design's own 90 x 0.4: a tier-1
+  Derelict pays 0.5-0.7 minutes of income, a Motherlode 5-7.
+- **Band 4 (the opening's other moments): a research silence in the v0.29 opening.** Research finishes
+  at the same minutes for every player: 35, 43, 48 (Lane Plotting), then Orbital Platforms, 900 s, at
+  63-66. From minute 48 the only moments left are the ones that wait on credits (jumps, surveys), and
+  once the jumps towards the exit star are done, a side trip needs twice its cost in hand. The player who
+  leaves the verbs alone sits in that stretch too, just after minute 60, where the band does not look:
+  on 100 seeds it failed the 6-minute bound on 27, and on the five band seeds it failed at 16 of 21
+  starting-credit values between 380 and 420. The verbs do not thin the opening (non-catch moments in
+  minutes 1-60 against the None player: Idle 0.93-1.23, median 1.04, over 100 seeds); they bring the
+  credit-bound moments 6-10 minutes earlier, into the silence. **Fix: Orbital Platforms 900 -> 340 s.**
+- **Band 8 (the month moves little): a per-seed, per-day band where the simulated player's path is
+  wider than the band.** The verbs only add credits, data and alloy, yet single days of single seeds
+  came out 6% below the run without them. The 30-day player's purchases depend on its path: one early
+  payout moves which world it settles seventh, when it reaches station 10 and when it starts on the big
+  sinks, and a day's production follows that plan. See the band change below.
+
+## What changed (rules version 16, save version 3)
+
+- `GameConfig.CreateDefault`: `OverdriveEnabled = true`, `TransientsEnabled = true`.
+- `DerelictAlloySeconds` 36 (was 90).
+- Orbital Platforms (research 22) 340 s (was 900). 340 is a narrow choice: it is the longest value that
+  keeps the band seeds' longest gap at 6 minutes or less (350 s: Active 6.05 on seed 2026) and the
+  shortest that keeps the income multiple at minute 60 inside 70-140 (330 s: seed 99 at 140.2). Any
+  later change to the opening may move either; the 100-seed numbers below say how much room there is.
+- Saves: no new field and no migration. A v0.30.0 save (save version 3, rules 15, the verbs off) gets
+  both verbs on load if it has earned them, anchored at its last settlement, and the time away banks
+  Drift Caches as usual (OverdriveTests.AV030SaveWithTheVerbsOffGetsThemOnLoad). A research project
+  under way keeps the end time it was started with.
+- Every other constant is the design's (next section).
+
+## The bands with the verbs on (seeds 2026, 7, 12345, 99, 31337)
+
+| Band (design 5.2) | Measured | Result |
+|---|---|---|
+| 1. Unused verbs leave the economy without them exactly | identical sample for sample | pass |
+| 2. Active/Idle edge, minutes 0-60, per seed, in [1.15, 1.50] | 1.294, 1.378, 1.268, 1.347, 1.293 (raw formula, report only: 1.294, 1.343, 1.071, 0.995, 1.173) | pass |
+| 3. Idle edge in [1.05, 1.50] | 1.155, 1.426, 1.299, 1.365, 1.155 | pass |
+| 4. Longest gap in minutes 1-60 without catches, at most 6, every player | None 3.98, 5.22, 4.50, 5.02, 4.88; Idle 5.05, 5.03, 5.77, 4.42, 5.75; Active 5.72, 4.73, 4.48, 4.15, 5.75; Distracted 3.88, 4.15, 5.70, 5.30, 4.03; Distracted mean gap 2-62 0.60-0.69 | pass |
+| 5. First catch is the tutorial comet | every seed; Transients unlock at minute 1.95-2.17 | pass |
+| 6. Idle first fire in minutes 9-20 | 11.0, 12.0, 14.1, 12.1, 11.6; 5 fires in the hour | pass |
+| 7. DataAt(60) Active/Idle at most 1.8 | 1.319, 1.353, 1.608, 1.253, 1.132 | pass |
+| 8. Month, Idle and Active against None, days 1, 7, 29, mean over 30 seeds in [0.97, 1.12] (restated, below) | Idle 1.027, 1.049, 1.028; Active 1.030, 1.044, 1.019 | pass |
+| 9. Active month keeps the 30-day bands | station 9 on day 1; station 10 at 144, 226, 123, 125, 192 h; day-2 levels to max 29-33; 229-232 catches, 41 and 42 reached; day-7 mean catch 2.23, 7.20, 4.70, 3.11, 1.13 minutes of income | pass |
+
+Compounded (reported, not asserted): credits earned by minute 60, Active/Idle 1.25-1.39, Idle/None
+1.17-1.34, Active/None 1.46-1.86. The income multiple at minute 60 (TargetCurveTests, the None player):
+114.8, 127.2, 124.2, 138.8, 123.9 (was 96-122 with Orbital Platforms at 900 s).
+
+**On 100 other seeds** (1000 + 7919 i; the band seeds are not among them), share outside each band:
+
+| | v0.30.0 numbers (Derelict 90, Orbital Platforms 900) | Derelict 36, Orbital Platforms 900 | v0.30.1 |
+|---|---|---|---|
+| 2. Active/Idle | 11 (median 1.33) | 4 (median 1.29) | 13: 5 low (1.08-1.15), 8 high (1.51-1.58); median 1.32 |
+| 3. Idle edge | 0 | 0 | 0 (1.11-1.42) |
+| 4. longest gap over 6: None / Idle / Active / Distracted | 27 / 63 / 50 / 52 | 27 / 63 / 53 / 53 | 5 / 1 / 2 / 5 (medians 5.02, 5.02, 5.10, 5.02) |
+| 6. first fire outside 9-20 | 4 | 4 | 4 (earliest 8.7) |
+| 7. data over 1.8 | 2 | 3 | 2 (max 2.32) |
+| income multiple at 60 above 140 (None) | 0 (max 136.7) | 0 | 4 (max 149.6) |
+
+So the shorter Orbital Platforms closes the opening's silence on almost every seed, and costs some
+margin elsewhere: band 2's tail goes from 4 to 13 seeds in 100 (its median from 1.29 to 1.32, the
+design's estimate being 1.36), and 4 seeds in 100 pass 140 at minute 60. Band 2 per seed is mostly the
+luck of the size rolls (with every size at its expectation, 60 of 60 other seeds passed, measured with
+the v0.30.0 numbers); the measured
+lever for its tail is the Motherlode multiplier: x6 instead of x10 leaves 3 of 100 outside (median
+1.33, Idle edge 1.11-1.31), at the cost of every Motherlode, the Idle player's comet caches included.
+It was not adopted: the band seeds pass with room, and the Motherlode is the jackpot.
+
+## Bands restated, with the evidence
+
+**Band 8, the month (VerbBandTests.TheMonthMovesLittle).** Was: on each of the five seeds, Idle/None and
+Active/None production on days 1, 7 and 29 in [0.97, 1.12], and the mean over seeds and days at least
+1.00. Now: each day's ratio as the mean over 30 seeds (the five band seeds first, then 1000 + 7919 i) in
+[0.97, 1.12], and for each play the mean of its three day means at least 1.00; the per-seed tail is
+printed. Why:
+
+- With no verbs and no rule changed, redrawing only the times of the simulated player's sessions
+  (`PacingNoise.SessionSalt`) puts 7 of 30 seeds outside [0.97, 1.12] on day 1 and 11 of 30 on day 7
+  (day 29: 2 of 30, standard deviation 0.020, lowest 0.940). A single day of a single seed cannot tell
+  a rules change from the player's path, and on days 1 and 7 the band fails for the run that leaves the
+  verbs alone.
+- The verbs can only add, and still a seed can end below None: with every payout zeroed the verb runs
+  are identical to None. Active seed 16838 is at 0.829 on day 29, and at 1.013 when its Transient
+  schedule starts one second later (`TransientFirstDelaySeconds` 31). Re-rolling only the Transient
+  schedule (measured with the v0.30.0 numbers) moved seed 2026's Idle day 29 from 1.022 to 0.87-0.88 and
+  seed 7's from 0.944 to 1.01-1.02.
+- The old noise check (1% and 5% more starting credits) said nothing: the first purchases round the
+  difference away, and three of five seeds came out identical. `NoiseFloor` now uses session redraws and
+  a one-off gift of 1 or 5 minutes of income at hour 30.
+
+Measured (30 seeds): Idle/None mean 1.027 (day 1), 1.049 (day 7), 1.028 (day 29), 1.041 over days
+1-29; Active/None 1.030, 1.044, 1.019, and 1.033. Outside [0.97, 1.12]: Idle 3, 7 and 2 seeds; Active
+2, 6 and 6. **What is not explained away:** on day 29 the verbs scatter more than the session redraws
+(standard deviation 0.044 Idle and 0.060 Active against 0.020), the lowest seeds are Active 0.829
+(16838), 0.942 (183137) and 0.956 (seed 7), and the highest Idle 1.207 (40595). In the traces the low
+ones come with the simulated player leaving hauler slots empty with millions banked, or settling a
+different seventh world; that is its greedy buying, not a rule, but a real player could take the same
+path. Over days 1-29 no seed loses more than 16% (Active 0.842) and the mean gains 3-4%, as the design
+hoped.
+
+**The megaproject checks of the 30-day bands (PacingTests.MegaprojectsAreTheLateGameCreditSink).** The
+shorter Orbital Platforms finishes before the 30-day player's first session ends (from 600 s down, the
+whole 30-day research chain moves about one check-in earlier), and the 30-day runs take other paths:
+seed 2026's engaged player builds 9 megaproject stages instead of 14, seed 99 banks up to 80M after day
+10 instead of 36M. Both checks were per run, and both are inside the simulated player's own noise
+under the v0.30.0 rules:
+
+- *At least ten stages.* With the v0.30.0 rules seed 2026 builds 14, but 9 when it is given one minute
+  of income at hour 30 or hour 100, and 10 on two of eight session redraws. Now: the median of the run
+  and four session redraws (salts 1-4) is at least ten. v0.30.1: seed 2026 9, 14, 14, 13, 14 (median
+  14); seed 99 19, 22, 19, 19, 14 (19). The v0.30.0 rules pass it too (14, 14, 10, 14, 10; 19 on every one).
+  At least one whole project per run is unchanged.
+- *At most 50M banked after day 10.* The 50M was set in v0.16.0, when a stage cost half as much. Since
+  v0.29.0 the stages cost 8M to 52M, and 25% more for every project already complete, so the stage a
+  player saves for in the third week costs 49-91M. With the v0.30.0 rules seed 99 banked 34-60M across
+  eight session redraws, and in every probe run, before and after (session redraws and gifts, 60 runs),
+  every day above 50M was at most 1.2 times the stage being saved for (seed 99 v0.30.1: 80M on day 23
+  with a 78M stage next). Now: on every day from day 10,
+  at most 50M or 1.2 times the next stage's price (`PacingDay.NextMegaCredits`), whichever is more: the
+  stage and about a visit's income. Credits sitting for days with nothing to buy would still fail it.
+
+**Band 4 and band 2 are unchanged.** Band 4 passes as written once the opening's silence is gone. The
+edge of band 2 is `PacingResult.Edge`, which leaves the market value of the verbs' alloy sold by hand
+out of the base (the v0.30.0 measurement note, next section): the design's formula as written
+(`EdgeWithHandSales`, kept as a report line) counts a Derelict's alloy as base economy on both sides and
+reads 0.995 on seed 99, which would make a player who catches everything earn a smaller edge than one
+who catches nothing (seed 99's corrected Active base is 302.8K against Idle's 306.8K; the raw one is
+576K). The cap at the alloy sold by hand never binds.
+
+## The 30-day player with the new rules
+
+The shorter Orbital Platforms changes the 30-day runs, not only the opening (they read one check-in
+earlier from about hour 2). The 30-day bands (PacingTests) pass with the two restatements above; station
+10 for the engaged player without the verbs comes at 192 -> 240 h (seed 2026) and stays at 123 h (seed
+99); megaproject stages by day 30 go 14 -> 9 (2026) and 19 -> 19 (99). Seed 2026's 9 is inside what the
+v0.30.0 rules already give under session redraws and one-minute gifts (9-14).
+
+## Remaining concerns (v0.30.1)
+
+- The day-29 tail of the month (above): about one seed in five ends the month outside [0.97, 1.12] with
+  the verbs, mostly through the simulated player's purchases. Watch real players' month-one curves.
+- Orbital Platforms at 340 s sits between two failures on the band seeds; 4 of 100 other seeds pass the
+  minute-60 multiple of 140, and band 2's tail on other seeds grew to 13 in 100 (Motherlode x6 is the
+  measured lever).
+- The Idle player only ever gets comet caches: before the first catch every slot is a comet
+  (`TransientKindOf`), and a missed slot banks as its kind. A player who never catches never meets a
+  pulsar, convoy or Derelict cache. Intended for the tutorial comet; worth a look for caches.
+- The catch milestones' rewards (Spotter 400 credits and 15 data at the third catch) are an edge of their
+  own: alone they move Active's day 29 by up to -12% on a seed. Counted in the bands as measured.
+- A scripted run plays with the verbs off outside RunVerbs (`GameApp.RulesForThisRun`), so the scripted
+  checks see the verbs only in that section.
+
 # Transients and Overdrive, v0.30.0 (rules version 15)
+
+*Superseded by v0.30.1 above: the verbs are now on, with the Derelict at 36 s and Orbital Platforms at 340 s. Kept as the record of v0.30.0.*
 
 Release v0.30.0 "Something to catch" adds the game's first active verbs (design `v0.30.md`):
 Transients that drift through the home system every 3 to 5 minutes for a hauler to catch, Drift
