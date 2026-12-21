@@ -915,7 +915,7 @@ namespace LongOrbit.Core
             // A lifetime statistic: saturates (v0.31.0, Game.SatAdd) instead of overflowing later.
             State.Stats.CreditsIncome = StatClamp(v[EconomyPlan.VStatCreditsIncome]);
             State.Stats.DataProduced = v[EconomyPlan.VStatDataProduced];
-            State.Stats.CreditsBoostExtra = v[EconomyPlan.VStatCreditsBoost];
+            State.Stats.CreditsBoostExtra = StatClamp(v[EconomyPlan.VStatCreditsBoost]);
             foreach (var cp in Plan.Colonies)
             {
                 var c = FindColony(cp.ColonyId);

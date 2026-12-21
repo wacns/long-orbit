@@ -533,7 +533,7 @@ namespace LongOrbit.Core
         /// <summary>Counts credits paid for something that grows the empire (Colony Development scores it).</summary>
         private void NoteInvested(long credits)
         {
-            if (credits > 0) State.Stats.CreditsInvested = checked(State.Stats.CreditsInvested + credits * Units.Credits);
+            if (credits > 0) State.Stats.CreditsInvested = SatAdd(State.Stats.CreditsInvested, checked(credits * Units.Credits));   // v0.31.0: saturates
         }
 
         /// <summary>

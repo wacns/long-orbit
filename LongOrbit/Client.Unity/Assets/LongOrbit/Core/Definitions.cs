@@ -220,7 +220,7 @@ namespace LongOrbit.Core
         /// <summary>
         /// The rules version of "Climb past 10" (v0.31.0). A save with progress whose RulesVersion is
         /// below it, read before FromState records the current rules, is refitted once (Game.Refit.cs).
-        /// RulesVersion takes this value when the v0.31.0 rules are switched on.
+        /// It equals RulesVersion (16); a config with an older RulesVersion never refits.
         /// </summary>
         public const int LadderRulesVersion = 16;
         public int GenVersion = 1;
