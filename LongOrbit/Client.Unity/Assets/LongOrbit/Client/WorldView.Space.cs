@@ -416,5 +416,119 @@ namespace LongOrbit.Client
                 Debug.LogWarning("[LongOrbit] space warm-up skipped: " + e.Message);
             }
         }
+
+        // ------------------------------------------------------------------ era sky (v0.31.0)
+        //
+        // The traffic lanes the eras reveal (WorldView.Era): rings round the star drawn with NewLine
+        // and the orbit lines' own material (SpaceOrbitMaterial), not BuildOrbitLine, so they are not
+        // comet tails and add no SetPass call. They lie outside the era-1 home framing, so the wider
+        // camera of the new era is what brings them into view.
+        //   era 2 (Harbour): a dashed lane at 1.6x the station's orbit, alpha 0.18
+        //   era 3 (Citadel): a second, solid lane at 2.2x, alpha 0.22, with three hauler silhouettes
+        //                    on it (the far hauler mesh in the shared ship material)
+        // Era 4's beacon is part of the station's tier 5 mesh, and its ring is on the galaxy map.
+        // Each fades in through its line alpha or its scale during a pull-back (EraElementAlpha).
+
+        private const float EraLaneHarbour = 1.6f, EraLaneCitadel = 2.2f;
+        private const float EraLaneHarbourAlpha = 0.18f, EraLaneCitadelAlpha = 0.22f;
+        private const int EraLaneDashes = 28, EraLanePoints = 96;
+        private const float EraLaneWidth = 0.03f, EraLaneHeight = 0.25f;
+        /// <summary>Seconds a lane silhouette takes round the Citadel lane.</summary>
+        private const double EraLaneLapSeconds = 260.0;
+        private static readonly Color EraLaneColor = new Color(0.35f, 0.95f, 0.9f, 1f);
+
+        private Transform _eraSky;
+        private readonly List<LineRenderer> _eraHarbourDashes = new List<LineRenderer>();
+        private LineRenderer _eraCitadelLane;
+        private readonly Transform[] _eraLaneShips = new Transform[3];
+        private float _eraHarbourShown = -1f, _eraCitadelShown = -1f;
+
+        /// <summary>For the scripted checks: the alpha the Harbour lane and the Citadel lane are drawn at now (0 hidden).</summary>
+        public Vector2 EraLaneAlphas { get { return new Vector2(Mathf.Max(0f, _eraHarbourShown), Mathf.Max(0f, _eraCitadelShown)); } }
+
+        /// <summary>Builds the era lanes under the system root (Rebuild, home system only); they start hidden.</summary>
+        private void BuildEraSky()
+        {
+            _eraHarbourDashes.Clear();
+            _eraHarbourShown = -1f;
+            _eraCitadelShown = -1f;
+            _eraSky = new GameObject("Era lanes").transform;
+            _eraSky.SetParent(_root, false);
+            var mat = SpaceOrbitMaterial();
+
+            float r2 = StationOrbit * EraLaneHarbour;
+            for (int d = 0; d < EraLaneDashes; d++)
+            {
+                var dash = NewLine("Harbour lane", _eraSky, EraLaneWidth, EraLaneColor, false);
+                dash.useWorldSpace = false;
+                if (mat != null) dash.sharedMaterial = mat;
+                const int points = 4;
+                dash.positionCount = points;
+                float a0 = Mathf.PI * 2f * d / EraLaneDashes, span = Mathf.PI * 2f / EraLaneDashes * 0.55f;
+                for (int i = 0; i < points; i++)
+                {
+                    float a = a0 + span * i / (points - 1);
+                    dash.SetPosition(i, new Vector3(Mathf.Cos(a) * r2, EraLaneHeight, Mathf.Sin(a) * r2));
+                }
+                _eraHarbourDashes.Add(dash);
+            }
+
+            float r3 = StationOrbit * EraLaneCitadel;
+            _eraCitadelLane = NewLine("Citadel lane", _eraSky, EraLaneWidth * 1.15f, EraLaneColor, true);
+            _eraCitadelLane.useWorldSpace = false;
+            if (mat != null) _eraCitadelLane.sharedMaterial = mat;
+            _eraCitadelLane.positionCount = EraLanePoints;
+            for (int i = 0; i < EraLanePoints; i++)
+            {
+                float a = Mathf.PI * 2f * i / EraLanePoints;
+                _eraCitadelLane.SetPosition(i, new Vector3(Mathf.Cos(a) * r3, EraLaneHeight, Mathf.Sin(a) * r3));
+            }
+            for (int k = 0; k < _eraLaneShips.Length; k++)
+                _eraLaneShips[k] = NewObject("Lane hauler", _eraSky, MeshFactory.Ship(ShipRole.Hauler, true), _shipMat).transform;
+            UpdateEraSky(SystemSeconds());
+        }
+
+        /// <summary>Per frame in the system view: each lane's alpha (or the silhouettes' scale) from the era drawn, the silhouettes' places.</summary>
+        private void UpdateEraSky(double seconds)
+        {
+            if (_eraSky == null) return;
+            bool overview = _app.FocusedBody < 0;
+            float harbour = overview ? EraElementAlpha(2) * EraLaneHarbourAlpha : 0f;
+            float citadel = overview ? EraElementAlpha(3) : 0f;
+            if (harbour != _eraHarbourShown)
+            {
+                _eraHarbourShown = harbour;
+                var c = new Color(EraLaneColor.r, EraLaneColor.g, EraLaneColor.b, harbour);
+                foreach (var dash in _eraHarbourDashes)
+                {
+                    dash.enabled = harbour > 0f;
+                    dash.startColor = c;
+                    dash.endColor = c;
+                }
+            }
+            float citadelAlpha = citadel * EraLaneCitadelAlpha;
+            if (citadelAlpha != _eraCitadelShown)
+            {
+                _eraCitadelShown = citadelAlpha;
+                var c = new Color(EraLaneColor.r, EraLaneColor.g, EraLaneColor.b, citadelAlpha);
+                _eraCitadelLane.enabled = citadelAlpha > 0f;
+                _eraCitadelLane.startColor = c;
+                _eraCitadelLane.endColor = c;
+            }
+            float r3 = StationOrbit * EraLaneCitadel;
+            for (int k = 0; k < _eraLaneShips.Length; k++)
+            {
+                var ship = _eraLaneShips[k];
+                bool shown = citadel > 0f;
+                if (ship.gameObject.activeSelf != shown) ship.gameObject.SetActive(shown);
+                if (!shown) continue;
+                double turns = seconds / EraLaneLapSeconds + k / 3.0;
+                float a = (float)((turns - System.Math.Floor(turns)) * System.Math.PI * 2.0);
+                var p = new Vector3(Mathf.Cos(a) * r3, EraLaneHeight, Mathf.Sin(a) * r3);
+                ship.position = p;
+                ship.rotation = Quaternion.LookRotation(new Vector3(-Mathf.Sin(a), 0f, Mathf.Cos(a)), Vector3.up);
+                ship.localScale = Vector3.one * (0.52f * citadel);
+            }
+        }
     }
 }

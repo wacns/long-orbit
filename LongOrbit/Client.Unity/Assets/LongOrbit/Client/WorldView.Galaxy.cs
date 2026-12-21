@@ -52,6 +52,8 @@ namespace LongOrbit.Client
         public const float GalaxyScale = 1f / 1000f;   // map units per milli-unit
 
         private Transform _galaxyRoot, _galaxySelection, _galaxyScout;
+        /// <summary>v0.31.0, the Beacon era: one more ring on the home star's marker (the selection ring's mesh and material, a second ring).</summary>
+        private Transform _galaxyHomeRing;
         private readonly List<StarView> _starViews = new List<StarView>();
         private readonly List<LaneView> _laneViews = new List<LaneView>();
         private readonly List<Transform> _jumpShips = new List<Transform>();
@@ -160,6 +162,27 @@ namespace LongOrbit.Client
             selMat.SetFloat("_Cull", 0f);
             _galaxySelection = NewObject("Selection", _galaxyRoot, MeshFactory.Ring(1.0f, 1.08f, Color.white, Color.white), selMat).transform;
             _galaxySelection.gameObject.SetActive(false);
+            // v0.31.0: the Beacon era's ring round the home star, in the same material (no SetPass call of its own).
+            _galaxyHomeRing = NewObject("Home beacon ring", _galaxyRoot, MeshFactory.Ring(1.0f, 1.05f, Color.white, Color.white), selMat).transform;
+            _galaxyHomeRing.gameObject.SetActive(false);
+        }
+
+        /// <summary>For the scripted checks: true while the galaxy map draws the Beacon era's ring on the home star.</summary>
+        public bool GalaxyHomeRingShown { get { return _galaxyHomeRing != null && _galaxyHomeRing.gameObject.activeInHierarchy; } }
+
+        /// <summary>The Beacon era's ring on the home star (v0.31.0): from era 4 drawn, round the home star's marker, facing the camera.</summary>
+        private void UpdateGalaxyHomeRing(Camera cam)
+        {
+            if (_galaxyHomeRing == null) return;
+            bool show = EraLook >= 4 && _starViews.Count > 0;
+            if (_galaxyHomeRing.gameObject.activeSelf != show) _galaxyHomeRing.gameObject.SetActive(show);
+            if (!show) return;
+            StarView home = _starViews[0];
+            foreach (var sv in _starViews) if (sv.Node.Index == 0) home = sv;
+            _galaxyHomeRing.position = home.Root.position;
+            // Outside the selection ring (body x 1.6 + 0.4), so both read when home is selected.
+            _galaxyHomeRing.localScale = Vector3.one * (home.Body.localScale.x * 2.3f + 0.7f);
+            _galaxyHomeRing.rotation = Quaternion.FromToRotation(Vector3.up, (cam.transform.position - home.Root.position).normalized);
         }
 
         private Transform JumpShip(int i)
@@ -276,6 +299,7 @@ namespace LongOrbit.Client
             AddSectorLabels(game);
             UpdateJumpShips(game);
             UpdateGalaxySelection(cam);
+            UpdateGalaxyHomeRing(cam);   // v0.31.0
             UpdateGuideRing(cam);
         }
 

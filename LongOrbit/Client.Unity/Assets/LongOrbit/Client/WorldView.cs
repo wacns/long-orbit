@@ -121,6 +121,7 @@ namespace LongOrbit.Client
             public List<EngineFx> Engines;
             public float Speed;            // smoothed world units per second, for the plume length
             public bool Amber;             // the trail wears the Overdrive burn's colours (WorldView.Transients)
+            public int LaneBucket = -1;    // the route line's width bucket drawn (WorldView.Growth, v0.31.0); 0 without a route
         }
 
         public const float StationOrbit = 2.5f;
@@ -266,8 +267,12 @@ namespace LongOrbit.Client
             foreach (var p in _pulses) Destroy(p.Mat);
             _pulses.Clear();
             ResetTransientViews();     // WorldView.Transients: the Transient and the station ring went with the old root
+            ResetGrowth();             // WorldView.Growth: the crate stacks and convoy blips went with the old root
 
             var game = _app.Game;
+            // v0.31.0: startup, a load, a new game or another system: the era shown, with no animation.
+            StopEraPullBack();
+            EraDrawn = ShownEra(game);
             _builtSystem = _app.ViewSystem;
             _builtSeed = game.State.UniverseSeed;
             var system = game.GetSystem(_builtSystem);
@@ -319,11 +324,12 @@ namespace LongOrbit.Client
                 var stationObject = NewObject("Station", _root, MeshFactory.Station(_stationTier), stationMat);
                 _station = stationObject.transform;
                 _stationFilter = stationObject.GetComponent<MeshFilter>();
-                _station.localScale = Vector3.one * 0.42f;
+                _station.localScale = Vector3.one * StationScaleNow();   // WorldView.Era: 0.42 x the era's scale
                 _stationScaffold = NewObject("Scaffold", _station, MeshFactory.StationScaffold(), stationMat);
                 _stationScaffold.SetActive(game.StationUpgrading());
                 ApplyStationBlocks();   // WorldView.Hardware: the station's paint
                 BuildOrbitLine("Orbit Station", 0.03f, new Color(0.35f, 0.95f, 0.9f, 0.14f), 64, StationOrbit);   // WorldView.Space
+                BuildEraSky();   // WorldView.Space (v0.31.0): the traffic lanes the eras reveal
             }
 
             var selMat = Glow(Additive(new Color(0.37f, 0.94f, 0.9f, 1f), 1.6f, 0f));   // with the other glows (WorldView.Hardware)
@@ -416,7 +422,8 @@ namespace LongOrbit.Client
             if (_app == null || _app.Game == null) return;
             if (_systemHeld) return;   // startup only, one frame: see HoldSystem
             PrebakeHullMeshes();       // WorldView.Hardware: one hull mesh per frame after Ready
-            if (UpdateViewMode()) { UpdateGalaxy(); return; }
+            WarmNextLooks(_app.Game);  // WorldView.Warmup (v0.31.0): the next station and facility looks while they are built
+            if (UpdateViewMode()) { StopEraPullBack(); UpdateGalaxy(); return; }
             if (_builtSystem != _app.ViewSystem || _builtSeed != _app.Game.State.UniverseSeed) Rebuild();
             else UpdateWorld(false);
         }
@@ -517,6 +524,9 @@ namespace LongOrbit.Client
             UpdateSelection(cam);
             UpdateGuideRing(cam);
             UpdateCamera(seconds);
+            AdvanceEraPullBack();               // WorldView.Era (v0.31.0): after the camera update
+            UpdateEraSky(seconds);              // WorldView.Space (v0.31.0): the traffic lanes
+            UpdateGrowth(game, seconds);        // WorldView.Growth (v0.31.0): crate stacks, convoy blips
             FeelEndFrame();   // WorldView.Feel: snap after a skip in a close-up, the Fleet framing, reveals
         }
 
@@ -532,14 +542,22 @@ namespace LongOrbit.Client
                 _stationTier = tier;
                 _stationFilter.sharedMesh = MeshFactory.Station(tier);
             }
+            // v0.31.0: the era's scale (a transform only, no property block), with the swap's overshoot.
+            float scale = StationScaleNow();
+            if (_station != null && !Mathf.Approximately(_station.localScale.x, scale)) _station.localScale = Vector3.one * scale;
             bool upgrading = game.StationUpgrading();
             if (_stationScaffold != null && _stationScaffold.activeSelf != upgrading) _stationScaffold.SetActive(upgrading);
         }
 
-        /// <summary>The station tier drawn: its level's, unless a scripted art shot asked for another (ShowStationTier).</summary>
+        /// <summary>
+        /// The station tier drawn: 5 in the Beacon era and 4 in the Citadel era (v0.31.0, from the era
+        /// drawn, never the level), else its level's (1-3); a scripted art shot's tier (ShowStationTier) wins.
+        /// </summary>
         private int StationTierShown(Game game)
         {
-            return _stationTierOverride > 0 ? _stationTierOverride : MeshFactory.StationTier(game.StationLevel());
+            if (_stationTierOverride > 0) return _stationTierOverride;
+            int era = EraLook;
+            return era >= 4 ? 5 : era >= 3 ? 4 : MeshFactory.StationTier(game.StationLevel());
         }
 
         /// <summary>World position of the command station, or zero when the home system is not shown.</summary>
@@ -563,7 +581,7 @@ namespace LongOrbit.Client
                 {
                     var f = game.FindFacility(colony, s);
                     // Rebuild only when the type, visual tier or upgrading state of a site changes.
-                    signature += f == null ? "|-" : "|" + (int)f.Type + (f.Level == 0 ? "c" : "b" + MeshFactory.FacilityTier(f.Level) + (f.UpgradeEndMs > 0 ? "u" : ""));
+                    signature += f == null ? "|-" : "|" + (int)f.Type + (f.Level == 0 ? "c" : "b" + FacilityTierShown(f.Level) + (f.UpgradeEndMs > 0 ? "u" : ""));
                 }
             }
             if (signature == bv.SiteSignature) return;
@@ -1011,6 +1029,7 @@ namespace LongOrbit.Client
 
         private void UpdateShips(Game game, double seconds)
         {
+            PlanLanes(game);   // WorldView.Growth (v0.31.0): lane widths, and the haulers past the drawn limit
             int haulerIndex = 0, vesselIndex = 0;
             foreach (var ship in game.State.Ships)
             {
@@ -1090,6 +1109,13 @@ namespace LongOrbit.Client
                         view.Line.SetPosition(0, from);
                         view.Line.SetPosition(1, to);
                     }
+                    ApplyLaneWidth(view);   // WorldView.Growth (v0.31.0): the lane's width bucket
+                    // WorldView.Growth (v0.31.0): past the drawn limit a hauler travels as its lane's convoy.
+                    if (ShipInConvoy(ship.Id))
+                    {
+                        visible = false;
+                        if (route != null && !LaneLineOwner(ship.Id)) view.Line.enabled = false;
+                    }
                     // WorldView.Transients: the hauler sent to catch a Transient swings out to it and back.
                     pos = TransientDetour(ship, pos);
                     if (_detourShip == ship.Id) { visible = true; engines = true; }
@@ -1168,6 +1194,7 @@ namespace LongOrbit.Client
             // the introduction and the scripted shots write them directly).
             _app.Rig.Surface = false;
             _surfaceBody = -1;
+            StopEraPullBack();    // WorldView.Era (v0.31.0): a view change ends a pull-back in its end state
             FeelFocusChanged();   // WorldView.Feel: the Fleet framing starts again from this one
             if (_app.GalaxyOpen)
             {
@@ -1182,9 +1209,11 @@ namespace LongOrbit.Client
                 rig.AllowPan = true;
                 rig.FrameYaw = 0f;
                 rig.Target = Vector3.zero;
-                rig.MinDistance = 10f; rig.MaxDistance = 66f; rig.PanLimit = 13f;
+                // v0.31.0: the home framing widens with the era drawn (x1.00-1.40, WorldView.Era); the near limit stays.
+                float s = EraCameraScale(EraLook);
+                rig.MinDistance = 10f; rig.MaxDistance = HomeMaxDistance * s; rig.PanLimit = HomePanLimit * s;
                 rig.MinPitch = 18f; rig.MaxPitch = 82f;
-                rig.Distance = 37f; rig.Pitch = 46f; rig.Yaw = 20f;
+                rig.Distance = HomeDistance * s; rig.Pitch = 46f; rig.Yaw = 20f;
                 rig.Lift = 0.06f;
                 return;
             }
@@ -1284,7 +1313,7 @@ namespace LongOrbit.Client
             foreach (var bv in _bodies)
             {
                 float d = ScreenDistance(cam, bv.Root.position, screen);
-                float reach = Mathf.Max(minPixels, PixelRadius(cam, bv.Root.position, ViewRadius(bv.Layout)) * 1.2f);
+                float reach = BodyTapReach(cam, bv, minPixels);
                 if (d < reach && d < best) { best = d; bestBody = bv.Layout.Id; station = false; }
             }
             if (_station != null)
@@ -1304,6 +1333,55 @@ namespace LongOrbit.Client
                 else _app.SelectBody(bestBody);
             }
             else if (_app.SelectedBody >= 0 || _app.StationSelected || _app.SelectedAnomaly >= 0) _app.ClearSelection();
+        }
+
+        /// <summary>
+        /// How far from a world's centre (screen pixels) a tap still picks it in the system view: the
+        /// world's drawn radius x1.2, never under <paramref name="minPixels"/>. v0.31.0: should that
+        /// floor ever come to under 44 points across (points as on a 375-point-wide portrait phone)
+        /// it grows with the era's camera scale, so a wider era never shrinks a target below that.
+        /// </summary>
+        private float BodyTapReach(Camera cam, BodyView bv, float minPixels)
+        {
+            float floor = minPixels;
+            if (2f * floor * TapPointsPerPixel() < TapMinPoints) floor *= EraCameraScale(EraLook);
+            return Mathf.Max(floor, PixelRadius(cam, bv.Root.position, ViewRadius(bv.Layout)) * 1.2f);
+        }
+
+        /// <summary>The smallest tap target, in points (v0.31.0; Apple's and Google's 44 / 48 guidance, the smaller).</summary>
+        public const float TapMinPoints = 44f;
+
+        /// <summary>Points per screen pixel on a portrait phone 375 points wide (the reference the tap checks use).</summary>
+        public static float TapPointsPerPixel() { return 375f / Mathf.Max(1, Mathf.Min(Screen.width, Screen.height)); }
+
+        /// <summary>
+        /// For the scripted checks (v0.31.0): the tap reach of a world in the system view in screen
+        /// pixels, as <see cref="HandleTap"/> measures it, or 0 when it is not drawn here.
+        /// </summary>
+        public float BodyTapReachPixels(int bodyId)
+        {
+            var bv = FindView(bodyId);
+            if (bv == null || _app.Cam == null || _app.FocusedBody >= 0) return 0f;
+            return BodyTapReach(_app.Cam, bv, Mathf.Max(44f, Screen.width * 0.06f));
+        }
+
+        /// <summary>
+        /// For the scripted checks (v0.31.0): the world a tap at <paramref name="screen"/> would pick in
+        /// the system view, through the same ScreenDistance hit test as <see cref="HandleTap"/> (worlds
+        /// only, no side effects), or -1.
+        /// </summary>
+        public int BodyAtScreen(Vector2 screen)
+        {
+            var cam = _app.Cam;
+            if (cam == null || _app.FocusedBody >= 0 || _app.GalaxyOpen) return -1;
+            float minPixels = Mathf.Max(44f, Screen.width * 0.06f), best = float.MaxValue;
+            int bestBody = -1;
+            foreach (var bv in _bodies)
+            {
+                float d = ScreenDistance(cam, bv.Root.position, screen);
+                if (d < BodyTapReach(cam, bv, minPixels) && d < best) { best = d; bestBody = bv.Layout.Id; }
+            }
+            return bestBody;
         }
 
         private static float ScreenDistance(Camera cam, Vector3 world, Vector2 screen)

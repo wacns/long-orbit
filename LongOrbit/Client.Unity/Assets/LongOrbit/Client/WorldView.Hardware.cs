@@ -164,6 +164,7 @@ namespace LongOrbit.Client
         private readonly Dictionary<BodyType, Material> _apronMats = new Dictionary<BodyType, Material>();
         private int _hullProfile = -1;   // 1 hull path values on the materials, 0 fallback values, -1 not yet set
         private int _stationTierOverride;   // scripted art shots only: show this station tier (0 = the real one)
+        private int _facilityTierOverride;  // scripted art shots only (v0.31.0): show every built facility at this tier (0 = its own)
         private Color _stationPaintA, _stationPaintB;
         private Color _hullSkyShown = Color.clear;
 
@@ -602,11 +603,13 @@ namespace LongOrbit.Client
         private void AddSiteModel(BodyView bv, SiteView site, Game game, Facility f)
         {
             bool building = f.Level == 0;
-            var mesh = MeshFactory.Facility(f.Type, building ? 1 : MeshFactory.FacilityTier(f.Level), SiteFar(bv));
+            int tier = building ? 1 : FacilityTierShown(f.Level);
+            var mesh = MeshFactory.Facility(f.Type, tier, SiteFar(bv));
             // A building going up draws with LongOrbit/ToonCut (the reveal); the rest never clip.
             var model = NewObject("Model", site.Root, mesh, building && _siteCutMat != null ? _siteCutMat : SiteMat(bv));
             model.transform.localPosition = new Vector3(0f, DeckTop, 0f);
-            model.transform.localScale = Vector3.one * 0.82f;
+            // v0.31.0: tiers 4-6 stand a little larger (1.05, 1.10, 1.15 of the tier 3 model).
+            model.transform.localScale = Vector3.one * (0.82f * MeshFactory.FacilityTierScale(tier));
             var renderer = model.GetComponent<MeshRenderer>();
             var part = new HullPart { Renderer = renderer };
             if (building)
@@ -890,12 +893,28 @@ namespace LongOrbit.Client
             return false;
         }
 
-        /// <summary>Scripted art shots only: show the station at this tier (1-3), or 0 for its real tier.</summary>
+        /// <summary>Scripted art shots only: show the station at this tier (1-5), or 0 for its real tier.</summary>
         public void ShowStationTier(int tier)
         {
-            _stationTierOverride = Mathf.Clamp(tier, 0, 3);
+            _stationTierOverride = Mathf.Clamp(tier, 0, MeshFactory.StationTierMax);
             if (_stationFilter == null) return;
             _stationTier = 0;   // the next UpdateStationLook puts the right mesh on
+        }
+
+        /// <summary>
+        /// Scripted art shots only (v0.31.0): show every built facility at this tier (1-6), or 0 for
+        /// its own. The site signature carries it, so the sites are re-seated at once.
+        /// </summary>
+        public void ShowFacilityTier(int tier)
+        {
+            _facilityTierOverride = Mathf.Clamp(tier, 0, MeshFactory.FacilityTierMax);
+            foreach (var bv in _bodies) bv.SiteSignature = null;
+        }
+
+        /// <summary>The visual tier a built facility at <paramref name="level"/> is drawn at: its level's, unless an art shot asked for another.</summary>
+        private int FacilityTierShown(int level)
+        {
+            return _facilityTierOverride > 0 ? _facilityTierOverride : MeshFactory.FacilityTier(level);
         }
 
         /// <summary>The headlights at the front of a rover (camera-facing sprites, turned in PlaceRover).</summary>
