@@ -148,7 +148,11 @@ From station 10, megaproject and terraforming stages cost x3 credits (`SinkPrice
 queued stages keep the price they paid. Once all six megaprojects are complete, Expansions open: each
 takes 6 hours, one at a time, costs 2.0B grown x1.3 per Expansion done (2.0B, 2.6B, 3.4B, 4.4B, 5.7B;
 the 10th 21.2B, the 25th 1.6T) and adds 4% (`ExpansionPermille` 40) to every ore and alloy sale and to
-gas, up to 25 (x2.0).
+gas, up to 25 (x2.0). Review: fewer, bigger steps (`ExpansionPermille` 100, `ExpansionMax` 10,
+`ExpansionGrowthPermille` 1600, the same x2.0 ceiling) fail `IncomeRaisingEventsKeepComing` (casual
+seed 99: 71.9 h between income-raising events after hour 72, band 60 h), so 40/25/1300 stay and the
+toast of a finished Expansion says the income it added ("Expansion 2 complete: every sale +4%, income
++4.8M/h", the readout before against the rules after).
 
 ### Deep-space trade (audit 7)
 
@@ -165,7 +169,9 @@ its jump goal is affordable, as before; `PacingDay.DeepestSector` records the de
 
 The commission board holds the terms of the current commission and the next three, fixed by the
 command that opened each. Targets are 180 minutes of the kind's output (`CommissionTargetMinutes`),
-never under the table's, nor under 75% of the rate last used for that kind; rewards are 25-35 minutes
+never under the table's, nor under 75% of the highest rate measured for that kind (review: a floor
+of 75% of the last rate compounded when the alloy routes were cleared around each Alloy claim, down to
+the table target; the high-water mark is what is kept, so the floor is one step at most); rewards are 25-35 minutes
 of income (ceiling 250M), data half the table. Progress carries into the next commission from hour 6,
 so up to four can be ready. Milestone rewards are fixed at the first command after the unlock: 30
 minutes of income for tier 2, 90 for tier 3, never under the table (ceiling 500M); the ramp starts at
@@ -176,7 +182,11 @@ and 47 Apex (level 25, tier 3, 120).
 ### Climb all (design 2.10)
 
 One command buys every affordable Next segment (to the next breakpoint), cheapest first, Generators
-only where power is short. The bot does not use it: it buys level by level, a lower bound on the pace.
+only where power is short; then, where those buys would leave a colony short (the draw doubles at a
+breakpoint), that colony's cheapest Generator segment if it can still be paid. It opens once a
+producer is paid to Lv 10 (`Game.ClimbAllOpen`), so the opening never shows it, and it leaves the
+hauler waiting for its first launch alone. The bot does not use it: it buys level by level, a lower
+bound on the pace.
 
 ## The multiplier budget (design 2.11, `MultiplierBudget.Rows`)
 
@@ -314,25 +324,64 @@ the 22-26 of the v0.29 pace, so the factor compounds 30 times or more:
 `ExpansionPermille` 50 changes nothing in the month (the first Expansion comes on day 19-28). With the
 factor off `TheMonthKeepsGrowing` (engaged day 29 at least 3x day 7) still passes at 6.5-9.7x.
 
-**Three designed band parts the shipped rules miss.** Each is its own test, asserted as designed and
-skipped with these numbers; the rest of each band runs. These are rules that ship on, so whether to
-ship with them skipped is the lead's decision:
+**Three designed band parts the shipped rules miss, and two v0.29 limits dropped with them.** Each
+missed part is its own test, asserted as designed and skipped with these numbers; the rest of each band
+runs, and since the review every part that passes is asserted. These are rules that ship on, so
+whether to ship with them skipped is the lead's decision (an explicit sign-off, or a hold):
 - `TheBankStaysUnderTwelveHoursOfProductionPlusTheNextSink` (the bank band of
-  `MegaprojectsAreTheLateGameCreditSink` and the build queue's): casual up to 2.48 (seed 99, 647M on day
-  15) and daily up to 3.69 (seed 2026: 747M on day 19 while saving 2.2 hours for station 15 at 706M,
-  with a 4.5M megaproject stage the cheapest sink; then 0.7-2.1B on days 27-29). The probe never measured
-  the sink term (its bank / 12 h was up to 5.8 for daily players). `LadderGrowthPermille` 1500 gets casual
-  to 1.40 and fails `TheLadderLastsTheMonth` and `IncomeClimbsAllMonth`.
+  `MegaprojectsAreTheLateGameCreditSink` and the build queue's), now casual and daily runs only: the
+  engaged runs pass it (0.42-0.78) and are asserted in `MegaprojectsAreTheLateGameCreditSink`. Casual
+  up to 2.48, daily up to 3.69. The worst cases are no-sink windows: with the last megaproject running
+  and every stage paid, the station at 15 and Expansions not yet open (they need every project
+  complete), `NextSinkPrice` is 0, so the design's premise "Expansions mean NextSinkPrice always
+  exists" (5.2) is false there: casual seed 7 day 21 (2.4B, 2.48), daily seed 99 day 25 (4.2B, 3.69),
+  casual seed 12345 day 23 (794M, 1.02). Counting the first Expansion (2.0B) as the sink on those days
+  gives 0.89, 2.64 and 0.56. Failing with a sink: casual seed 99 day 15 (647M, 1.32), daily seed 2026
+  day 19 (747M, 2.44, saving 2.2 hours for station 15 at 706M with a 4.5M stage the cheapest sink), daily
+  seed 31337 day 10 (182M, 2.48) and daily seed 7 day 27 (1.8B, 1.62). The probe never measured the
+  sink term. Design call for the lead: open Expansions once every megaproject stage is paid (started
+  or queued), or let `NextSinkPrice` count the first Expansion while the last project runs.
+- **Dropped with it (v0.29 absolute limits, switched off for the v0.31.0 rules):** engaged at most 50M
+  after day 10 (`MegaprojectsV029`), daily at most 100M on day 29 and after day 10, casual at most 100M
+  on day 29 (`BuildQueue`) and casual at most 250M on day 29 (`MegaprojectsV029`). With incomes of
+  50-150M an hour by day 29 they cannot hold; the bank band replaces them, and for casual and daily
+  runs it is the skipped part above. Measured on day 29: casual 0.84-4.4B, daily 0.58-4.2B.
 - `NoRunEndsADayWithMoreThanTwoColoniesShortOfPower` (the every-day half of
-  `GeneratorsAreBoughtBecauseTheyAreNeeded`): 3-4 colonies end some of days 0-3 short of power, where
-  levels 1-10 are the v0.29 rules (as before v0.31.0); from day 4 on at most 2 engaged and casual, 3 daily.
-- `ADailyPlayerQueuesTerraformingStagesToo` (the terraforming half of the build queue's queue-use check,
-  v0.24.0, one run: daily seed 2026): it queues 9 megaproject stages but 1 terraforming stage. On most
-  visits the bot's queue note is "terraforming waits for it" (a megaproject stage it cannot yet afford
-  comes first), and its fourth terraforming stage costs 761M on day 19 (x3 from station 10); which of
-  the two holds it back was not separated. It still terraforms 5 worlds by day 29, starting stages directly. Tried: `LadderGrowthPermille` 1450 (2 and 0), 1500 (1 and
-  2, fails the ladder and income bands), `SinkScaleFromStation` 0 (7 and 1), `SinkPricePermille` 2000
-  (passes it, fails `IncomeClimbsAllMonth` at 1.36 day 29 / day 21 on seed 7).
+  `GeneratorsAreBoughtBecauseTheyAreNeeded`), now the opening (days 0-3) and the daily profile only:
+  3-4 colonies end some of days 0-3 short of power, where levels 1-10 are the v0.29 rules (as before
+  v0.31.0); from day 4 on daily runs reach 3 (seed 7, day 15). Engaged and casual runs from day 4
+  (0-2) are asserted in `GeneratorsAreBoughtBecauseTheyAreNeeded`, so power past 10 stays checked.
+- `ADailyPlayerQueuesTerraformingStagesToo` (the terraforming half of the build queue's queue-use
+  check, v0.24.0): one seed. Terraforming stages queued in the month by the daily player: seed 2026: 1
+  (fails), 99: 8, 7: 2, 12345: 6, 31337: 3; the four passing seeds are asserted in
+  `TheBuildQueueStopsADailyPlayerBankingHundredsOfMillions`. Seed 2026 queues 9 megaproject stages; on
+  most visits the bot's queue note is "terraforming waits for it" (a megaproject stage it cannot yet
+  afford comes first), and its fourth terraforming stage costs 761M on day 19 (x3 from station 10);
+  which of the two holds it back was not separated. It still terraforms 5 worlds by day 29, starting
+  stages directly. Tried: `LadderGrowthPermille` 1450 (2 and 0), 1500 (1 and 2, fails the ladder and
+  income bands), `SinkScaleFromStation` 0 (7 and 1), `SinkPricePermille` 2000 (passes it, fails
+  `IncomeClimbsAllMonth` at 1.36 day 29 / day 21 on seed 7).
+
+**The late-month numbers come from a bot that sells the alloy of its levels (review).** `PacingSim`'s
+alloy reserve adds research, station, jump, megaproject and terraform alloy, never the alloy of the
+facility levels it buys. Once the station is settled and the stages are covered, the reserve falls to
+the 500 step and auto-sell sells the rest, so levels that cost alloy (Gas Harvester 1,420+ from Lv 10,
+Refinery Lv 18+, Extractor Lv 19+) are seldom affordable and credits pile up instead. The fix is in the
+bot as `PacingSim.KeepLevelAlloy` (`LONGORBIT_PACING_LEVEL_ALLOY=1`: once settled, also keep the largest
+next-level alloy over its producers and Generators), off by default, because with it:
+- `TheLadderLastsTheMonth` fails: engaged seed 99 buys out the ladder on day 26 (0 levels left on day
+  29, band 30-150) and reaches its first Lv 25 on day 19.0 (band from day 20). Every other band passes.
+- The tuning order's lever does not rescue it: `LadderGrowthPermille` 1450 fails five bands (the day-1
+  multiple, seed 99 at 243 against 140-240; `TheLadderLastsTheMonth`; day 29 / day 21 at 1.38 on seed
+  2026; the daily player's queue use; the engaged cadence at 50-58 h), and 1500 fails five
+  (`TheLadderLastsTheMonth`, seed 31337 with 153 levels left; Generators, 82 left on a daily run; day
+  14 / day 7 at 2.09; the queue use; the engaged cadence at 55 h).
+- Measured with it (1400): engaged levels left on day 29 0-89, first Lv 25 day 19.0-29.0 (one never),
+  day 29 at 48-202M/h; casual levels left 9-65; bank / (12 h + sink) highest engaged 0.19-0.69, casual
+  0.26-1.32, daily 0.53-2.48.
+So the skipped bank numbers above, `TheLadderLastsTheMonth`'s pass and the day-29 ceiling describe a
+player who cannot spend alloy on levels. A lead decision: ship on these bands with the bot as it is
+(stated here), or hold the release for a ladder retune measured with the corrected bot.
 
 Station first (reported): engaged first level 25 on day 18.1-28.9, bank / (12 h + sink) 0.29-0.79.
 
@@ -346,9 +395,9 @@ check nothing there. The v0.31.0 forms read all five seeds of each profile.
 |---|---|---|
 | TheStationIsALongTermGoal | station 10: engaged 36 h to 8 days, casual from day 2, daily from day 3.5; level 14+ on day 29; level 15 not before day 14; kept: level 5 by day 13, at most 9 on day 1 | 48-53 h; 2.6-3.6 d; 4.5-5.5 d; 14-15; 16.2+ |
 | TheLadderLastsTheMonth (was FacilityLevelsLastDaysNotHours) | engaged: 300+ levels left on day 2, 30-150 on day 29, some left on day 20 (audit 8), first level 15 from day 2.5; first level 25 from day 20; kept: first level 10 from hour 6, casual 10+ left on day 6 | 352-376; 64-98; 3.6-4.6 d; 25.5+ d |
-| MegaprojectsAreTheLateGameCreditSink | engaged first stage at 12 h to 7 days, 20+ stages by day 29; casual 3+ projects, daily 1+; the bank band on every run | 24-30 stages |
+| MegaprojectsAreTheLateGameCreditSink | engaged first stage at 12 h to 7 days, 20+ stages by day 29; casual 3+ projects, daily 1+; the bank band on every engaged run (casual and daily: the skipped part) | 24-30 stages |
 | Bank band (both bands above and the build queue's) | from day 10, credits at most 12 h of production plus the next sink's price; no `EverythingBuilt()` escape | bank / 12 h: 1.1-3.6 engaged, 2.5-5.9 casual, 0.6-5.8 daily (sink not probed) |
-| TheBuildQueueStopsADailyPlayerBankingHundredsOfMillions | the bank band instead of 100M; queue use and stage counts kept | |
+| TheBuildQueueStopsADailyPlayerBankingHundredsOfMillions | the bank band instead of 100M (casual 100M and 250M dropped too); queue use and stage counts kept; 2+ terraforming stages queued on the four daily seeds other than 2026 | |
 | TerraformingIsALongProjectFromTheThirdDay (was ...ForTheSecondWeekOn) | first stage from day 2 (was 3); the rest kept | 53-80 h |
 | CommissionsKeepComingWithoutOutgrowingIncome | engaged 50+ by day 7, +80 in the second half, last 8 within 12 h; casual 40+ by day 7; daily 100+ by day 29, last 8 within 30 h | 67-71; +117-121; 9.3 h; 53-56; 125-127; 24.5 h |
 | EveryMilestoneIsReachableByAnEngagedPlayer | Apex (47, `MilestonesBeyondTheMonth`) skipped | |
@@ -357,7 +406,7 @@ check nothing there. The v0.31.0 forms read all five seeds of each profile.
 | IncomeRaisingEventsKeepComing (new) | after hour 72, longest gap at most 48 h engaged, 60 h others | 36-43; 28-53 |
 | RewardsStayInsideTheirBudget (new) | rows 10-12 as in the table; engaged commission share at most 3x the daily one, seed by seed | 2.2 |
 | MultipliersStayInsideTheBudget (new) | every rate row at most its maximum, every reach window | |
-| GeneratorsAreBoughtBecauseTheyAreNeeded (new) | at most 80 Generator levels left on day 29; at most 2 colonies short of power at the end of any day | 23-57; 0-1 (day 29 only) |
+| GeneratorsAreBoughtBecauseTheyAreNeeded (new) | at most 80 Generator levels left on day 29; at most 2 colonies short of power at the end of every day from day 4, engaged and casual (days 0-3 and daily: the skipped part) | 23-57; 0-1 (day 29 only) |
 | TargetCurveTests.IncomeKeepsGrowingInTheFirstWeek | day-7 multiple 1,100-2,300x (was 250-450x); at least 1.4x day 1 kept | 1,351-1,808x |
 
 Every first-hour and day-1 band of `TargetCurveTests` is unchanged.
@@ -421,8 +470,21 @@ numbers, every band's measures (min-max per profile) and which bands pass.
 - **Deep-space trade ships off.** Engaged players reach sector 34-36 by day 29; at 1040-1080 the day-7
   multiple and the day-29 ceiling fail (measured above). An uncapped axis that fits these bands needs a
   different shape (a smaller step, a later start or a taper), which is a design decision, not a lever.
-- **Three skipped band parts** (measured above): the bank band, colonies short of power in the opening,
-  and the daily player's terraforming queue. The lead decides whether to ship with them reported.
+- **Three skipped band parts** (measured above): the bank band for casual and daily runs (with the
+  v0.29 casual 100M and 250M limits dropped), colonies short of power in the opening and for daily
+  runs, and the daily player's terraforming queue on seed 2026. The lead decides whether to ship with
+  them reported (an explicit sign-off) or hold.
+- **The bot sells the alloy of its levels** (measured above): with the corrected bot the ladder is
+  bought out on one engaged seed by day 26, which `TheLadderLastsTheMonth` refuses, and neither
+  `LadderGrowthPermille` 1450 nor 1500 passes every band. A lead decision.
+- **Past day 30 only Expansions grow income** (deep-space trade is off). 60-day runs on the shipped
+  rules with the bot as it is: engaged production per hour on days 29 / 45 / 59 is 55 / 131 / 163M
+  (seed 2026), 155 / 245 / 267M (99), 91 / 148 / 203M (7), 79 / 133 / 184M (12345) and 69 / 118 / 163M
+  (31337); every engaged run has bought out the ladder by day 59 (0 levels left) with 5.1-16.4B banked
+  and 9-13 Expansions done. The longest gap between income-raising events after hour 72 grows from
+  29-46 h by day 29 to 79-144 h by day 59 (casual seed 7: 111 h; daily seed 2026: 138 h), against the
+  in-month 48 / 60 h band. No exception or overflow. This is the baseline for a later shape of
+  deep-space trade (a smaller step, a later start or a taper); no band covers past day 30.
 - **Little slack in day 29 / day 21** (probe minimum 1.48 against 1.4): the first lever is
   `ExpansionPermille` 50.
 - **Two engaged seeds reach level 25 only in month two** (probe), intended; Apex is outside the
