@@ -509,6 +509,50 @@ namespace LongOrbit.Core
         /// <summary>Most stages waiting behind each of the two lines (megaprojects, terraforming). 0 turns the queue off (the v0.23.0 rules, for the pacing report).</summary>
         public int BuildQueueLimit = 3;
 
+        // Transients and Overdrive (v0.30.0, Game.Transients.cs, Game.Verbs.cs). See docs/BALANCE.md.
+        // Overdrive
+        public bool OverdriveEnabled = true;          // false: never unlocks (the v0.29 rules, for PacingReport)
+        public int OverdriveNotches = 12;
+        public int OverdriveNotchSeconds = 50;        // 12 x 50 = 600 productive ticks per charge
+        public int OverdriveMaxCharges = 3;           // the gauge stops at 3 x 600 = 1800
+        public int OverdriveFirstFillNotches = 6;     // the gauge appears half full at unlock (300)
+        public int OverdriveSeconds = 30;             // per charge; a running burn can hold at most MaxCharges x this
+        public int OverdriveSalePermille = 5000;      // x5
+        // Trade Window (from a Trade convoy catch or a convoy cache)
+        public int TradeWindowMaxSeconds = 360;       // remaining time never exceeds this
+        public int TradeWindowSalePermille = 2000;    // x2; multiplies with Overdrive: x10
+        // Transients
+        public bool TransientsEnabled = true;         // false: never unlocks
+        public int TransientHaulersToUnlock = 2;
+        public int TransientFirstDelaySeconds = 30;   // slot 0 appears exactly this long after the unlock
+        public int TransientSlotSeconds = 240;        // one Transient per slot
+        public int TransientJitterSeconds = 40;       // slot k >= 1 appears 0..40 s into its slot
+        public int TransientStaySeconds = 20;         // 25 with milestone 42
+        public int CatchFlightSeconds = 6;            // from the catch to the payout
+        /// <summary>Random kinds in TransientKind order (comet, pulsar, convoy, derelict), permille. Sums to 1000.</summary>
+        public int[] TransientTablePermille = { 420, 250, 200, 130 };
+        /// <summary>Size tiers 1-3 (ordinary, Rich find, Motherlode), permille. Sums to 1000.</summary>
+        public int[] TransientTierPermille = { 700, 250, 50 };
+        /// <summary>Reward multiplier per tier for credits, data and alloy.</summary>
+        public int[] TransientTierMultiplier = { 1, 3, 10 };
+        /// <summary>Trade Window seconds per tier.</summary>
+        public int[] TradeWindowTierSeconds = { 60, 120, 240 };
+        public int TutorialCometTier = 2;             // the first catch ever: a Rich find
+        public int CometIncomeSeconds = 60;    public long CometFloorCredits = 30;    // per tier-1 comet
+        public int PulsarLabSeconds = 150;     public long PulsarFloorData = 15;
+        public int DerelictAlloySeconds = 90;  public long DerelictFloorAlloy = 10;
+        public int GoldenFirstCatch = 8;              // the 8th catch is a Golden Derelict
+        public int GoldenEveryCatches = 40;           // then every 40th catch
+        public int GoldenIncomeSeconds = 600;  public long GoldenFloorCredits = 500;
+        public int WelcomeCatchPermille = 2000;       // x2 on the first catch after a gap
+        public int WelcomeGapSeconds = 1800;          // 30 min since the last catch (or never caught)
+        public int CatchMasteryPermille = 1500;       // x1.5 on catches and caches with milestone 43
+        public int StayBonusSeconds = 5;              // milestone 42
+        public int OverdriveBonusSeconds = 10;        // milestone 44
+        // Drift Caches
+        public int DriftCacheMax = 3;
+        public int DriftCachePermille = 300;          // a cache holds 30% of its slot's reward
+
         public readonly Dictionary<FacilityType, FacilityDef> Facilities = new Dictionary<FacilityType, FacilityDef>();
         public readonly List<ResearchDef> Research = new List<ResearchDef>();
         public readonly List<ContractDef> Contracts = new List<ContractDef>();

@@ -249,6 +249,24 @@ namespace LongOrbit.Core
         public long TerraformStages;
         /// <summary>Worlds whose terraforming is complete.</summary>
         public long WorldsTerraformed;
+
+        // Added in v0.30.0 for Transients and Overdrive (Game.Transients.cs, Game.Verbs.cs). Older saves start at 0.
+        /// <summary>Transients caught, live ones and Drift Caches caught from the chip alike.</summary>
+        public long TransientsCaught;
+        public long CometsCaught;
+        public long PulsarsCaught;
+        public long ConvoysCaught;
+        public long DerelictsCaught;
+        public long GoldenDerelicts;
+        /// <summary>Drift Caches caught one at a time from the catch chip.</summary>
+        public long CachesCaught;
+        /// <summary>Drift Caches opened together with Open.</summary>
+        public long DriftCachesOpened;
+        public long OverdrivesFired;
+        /// <summary>Credits paid by catches and caches (internal units), also counted in CreditsRewarded.</summary>
+        public long CreditsCaught;
+        /// <summary>The extra sales from Overdrive and Trade Windows (internal units), also counted in CreditsIncome.</summary>
+        public long CreditsBoostExtra;
     }
 
     /// <summary>
@@ -409,7 +427,68 @@ namespace LongOrbit.Core
         /// Deliberately no initializer, like StoryVersion. Set only by SaveMigration; a new game never has it.
         /// </summary>
         public bool RulesNoteDue;
+
+        // v0.30.0 (save version 3): Overdrive, Transients and Drift Caches. 0 or empty in older saves.
+        // No initializers except Catch and DriftCaches: the empty values are correct for an older save
+        // (the precedent is EventNow), and Game.LoadVerbs replaces a null with an empty one.
+        /// <summary>When Overdrive unlocked (the first breakpoint); 0 while locked.</summary>
+        public long OverdriveFromMs;
+        /// <summary>Productive ticks charged, 0 to OverdriveMaxCharges * 600.</summary>
+        public long OverdriveCharge;
+        /// <summary>When the running Overdrive ends (tick grid); 0 when none runs.</summary>
+        public long OverdriveEndMs;
+        /// <summary>When the running Trade Window ends (tick grid); 0 when none runs.</summary>
+        public long TradeEndMs;
+        /// <summary>When Transients unlocked (two haulers); 0 while locked. Anchors the schedule.</summary>
+        public long TransientsFromMs;
+        /// <summary>Slots whose fate is settled (caught, banked or lost): the next slot to decide.</summary>
+        public long TransientsDecided;
+        /// <summary>The last caught slot + 1; 0 for none.</summary>
+        public long TransientCaughtPlus1;
+        /// <summary>Drift Caches banked, oldest first, at most DriftCacheMax.</summary>
+        public List<DriftCacheState> DriftCaches = new List<DriftCacheState>();
+        /// <summary>When the last catch was made; 0 for never. Decides the welcome catch.</summary>
+        public long LastCatchMs;
+        /// <summary>Catches until the next Golden Derelict; 1 means the next live Transient is golden. 0 while locked.</summary>
+        public int CatchesToGolden;
+        /// <summary>The catch in flight (ReturnMs 0: none).</summary>
+        public TransientCatchState Catch = new TransientCatchState();
     }
+
+    /// <summary>
+    /// A catch on its way home (v0.30.0, Game.Transients.cs): what it will pay, fixed at the catch,
+    /// and when the hauler docks with it. ReturnMs 0 means nothing is in flight.
+    /// </summary>
+    [Serializable]
+    public class TransientCatchState
+    {
+        public long Slot;
+        public TransientKind Kind;
+        public int Tier;
+        public int ShipId;
+        /// <summary>Internal units, fixed at the catch.</summary>
+        public long Credits, Data, Alloy;
+        public int TradeSeconds;
+        public bool Welcome;
+        public bool FromCache;
+        /// <summary>When the hauler docks with it (on the tick grid); 0 when nothing is in flight.</summary>
+        public long ReturnMs;
+    }
+
+    /// <summary>A missed Transient banked as a Drift Cache (v0.30.0): part of its slot's reward waits here.</summary>
+    [Serializable]
+    public class DriftCacheState
+    {
+        public long Slot;
+        public TransientKind Kind;
+        public int Tier;
+    }
+
+    /// <summary>
+    /// What kind of job finished, for each line of SettleReport.Completed (v0.30.0): the HUD picks
+    /// one sound per report from it. Display only, never saved.
+    /// </summary>
+    public enum CompletionKind { Facility, Hauler, Research, Station, Tier, Megaproject, Jump, Other }
 
     /// <summary>What a settlement produced, for the return summary screen.</summary>
     public sealed class SettleReport
@@ -432,5 +511,23 @@ namespace LongOrbit.Core
         /// the HUD plays the reward sound and a flare for them.
         /// </summary>
         public List<string> Breakpoints = new List<string>();
+        /// <summary>
+        /// The kind of each line in Completed (v0.30.0), same order; filled through <see cref="Add"/>.
+        /// Display only: the HUD routes the report's one sound by it.
+        /// </summary>
+        public List<CompletionKind> CompletedKinds = new List<CompletionKind>();
+
+        /// <summary>The kind of line i of Completed; Other when out of range (or never recorded).</summary>
+        public CompletionKind KindAt(int i)
+        {
+            return i >= 0 && i < CompletedKinds.Count ? CompletedKinds[i] : CompletionKind.Other;
+        }
+
+        /// <summary>Adds a finished-job line and its kind, keeping Completed and CompletedKinds in step.</summary>
+        public void Add(string line, CompletionKind kind)
+        {
+            Completed.Add(line);
+            CompletedKinds.Add(kind);
+        }
     }
 }

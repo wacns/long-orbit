@@ -510,6 +510,16 @@ namespace LongOrbit.Client
             StructureVersion++;
         }
 
+        /// <summary>
+        /// Test hook (v0.30.0, the scripted run's migrated-save step): takes over a game read from a
+        /// save the way a launch from that save does (sets Game, rebuilds the world, settles the time
+        /// away, bumps StructureVersion) without touching a file. Interface stage: Part B (HUD and
+        /// app) fills in the body; until then it changes nothing.
+        /// </summary>
+        public void AdoptForCheck(Game loaded)
+        {
+        }
+
         public void Save()
         {
             // The full scripted run plays in memory and must never touch a save file.

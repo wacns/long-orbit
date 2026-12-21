@@ -38,6 +38,8 @@ namespace LongOrbit.Core
         TerraformStages = 20,
         /// <summary>Worlds whose terraforming is complete (v0.21.0).</summary>
         WorldsTerraformed = 21,
+        /// <summary>Transients caught, Drift Caches caught from the chip included (v0.30.0).</summary>
+        TransientsCaught = 22,
     }
 
     /// <summary>A permanent achievement: reached once, its reward claimed once.</summary>
@@ -267,6 +269,7 @@ namespace LongOrbit.Core
                 case MilestoneKind.Commendations: value = st.Commendations; break;
                 case MilestoneKind.TerraformStages: value = Math.Max(st.TerraformStages, TerraformStagesTotal()); break;
                 case MilestoneKind.WorldsTerraformed: value = Math.Max(st.WorldsTerraformed, WorldsTerraformed()); break;
+                case MilestoneKind.TransientsCaught: value = st.TransientsCaught; break;
                 default: value = 0; break;
             }
             return new[] { value, target };

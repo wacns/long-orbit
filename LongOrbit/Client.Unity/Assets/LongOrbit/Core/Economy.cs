@@ -26,6 +26,11 @@ namespace LongOrbit.Core
         public long LabRate;
         /// <summary>Credits per tick from Gas Harvesters, sold on the spot (v0.12.0). A constant, like LabRate, so the fast-forward stays exact.</summary>
         public long HarvestRate;
+        /// <summary>
+        /// The unboosted harvest income per tick (v0.30.0): HarvestRate is what the tick pays, with any
+        /// Overdrive or Trade Window boost; measurements read this. 0 in plans built by hand.
+        /// </summary>
+        public long HarvestBase;
         public long OreCap;
         public long AlloyCap;
 
@@ -57,6 +62,11 @@ namespace LongOrbit.Core
         /// </summary>
         public long Reserve;
         public long Price;
+        /// <summary>
+        /// The unboosted market price (v0.30.0): Price is what the tick multiplies, with any Overdrive
+        /// or Trade Window boost; measurements read this. 0 in plans built by hand.
+        /// </summary>
+        public long BasePrice;
         public long Rate;
         public long DstCap;
         public int DeliveredStatIdx = -1;
