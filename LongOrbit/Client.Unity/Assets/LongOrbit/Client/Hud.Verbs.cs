@@ -71,6 +71,17 @@ namespace LongOrbit.Client
         /// <summary>The scene launch ring ("launch-ring") is on screen.</summary>
         public bool LaunchRingShown { get { return _launchRingShown; } }
 
+        /// <summary>
+        /// The ring as the guide sees it: <see cref="LaunchRingShown"/>, except that a ring hidden only
+        /// because the ship left the free band still counts for <see cref="LaunchRingGuideGraceSeconds"/>,
+        /// so the guide's line cannot flip between the ring and the Fleet tab frame by frame. A ring
+        /// that shows counts at once, and one gone with its hauler (launched) is gone at once.
+        /// </summary>
+        public bool GuideLaunchRingShown { get { return _launchRingShown || _launchRingGrace; } }
+
+        /// <summary>The scene launch ring can show in this app: in play, or in a scripted run that asks for it.</summary>
+        public bool LaunchRingAvailable { get { return _app != null && (!_app.SmokeMode || LaunchRingInSmoke); } }
+
         /// <summary>Every line of text on the catch chip, joined with " | "; "" when it is not shown.</summary>
         public string CatchChipText
         {
@@ -1002,6 +1013,13 @@ namespace LongOrbit.Client
         private int _ringHoldShip = -1;
         private Vector2 _launchAt = new Vector2(float.NaN, float.NaN);
         private float _launchSize = -1f, _launchWobbleStart = -1f, _launchFillDrawn = -1f;
+        private bool _launchRingGrace;
+        private float _launchRingLastShown = -1000f;
+
+        /// <summary>How long a ring hidden by the free band alone still counts for the guide.</summary>
+        private const float LaunchRingGuideGraceSeconds = 0.5f;
+        /// <summary>Screen pixels a shown ring may drift past the band's edge before it hides.</summary>
+        private const float LaunchRingBandSlackPixels = 24f;
 
         /// <summary>
         /// The ring over the waiting hauler in the scene: a layer under the panels, and in it a holder
@@ -1039,17 +1057,40 @@ namespace LongOrbit.Client
         }
 
         /// <summary>
+        /// The band the launch ring may stand in, in screen pixels from the top: from the bottom of the
+        /// contract card to the top of the bottom HUD. Unlike FreeBandPixels it leaves out the toasts and
+        /// the guide hint, which come and go (a toast lands just as the ring appears, and the hint's own
+        /// text depends on the ring), so neither can hide the ring or make it flicker.
+        /// </summary>
+        private Vector2 LaunchRingBandPixels()
+        {
+            float screenHeight = Screen.height;
+            Rect root = _root.worldBound;
+            if (float.IsNaN(root.height) || root.height <= 1f) return new Vector2(0f, screenHeight);
+            float topEnd = _contractHost.worldBound.yMax;
+            float bottom = BottomHudTop();
+            if (float.IsNaN(topEnd) || float.IsNaN(bottom)) return new Vector2(0f, screenHeight);
+            float toPixels = screenHeight / root.height;
+            float top = Mathf.Clamp((topEnd - root.yMin) * toPixels, 0f, screenHeight);
+            float end = Mathf.Clamp((bottom - root.yMin) * toPixels, top, screenHeight);
+            return new Vector2(top, end);
+        }
+
+        /// <summary>
         /// Shown while the first hauler waits for its launch, on the Map tab in the home system's
-        /// overview with no overlay or card up, wherever the view can place the ship; in a scripted
-        /// run only when a check asks. Held 0.8 s it launches, through the Fleet control's path.
+        /// overview with no overlay or card up, wherever the view can place the ship in the band
+        /// between the contract card and the bottom HUD; in a scripted run only when a check asks.
+        /// Held as long as the Fleet tab's control (LaunchHoldSeconds) it launches, through the same
+        /// path. A press under way keeps the ring up whatever the band does.
         /// </summary>
         private void UpdateLaunchRing(float now)
         {
             if (_launchHost == null) return;
             var waiting = G.LaunchableHauler();
-            bool want = waiting != null && (!_app.SmokeMode || LaunchRingInSmoke) && _app.Tab == Tab.Map && _app.ViewSystem == 0
+            bool want = waiting != null && LaunchRingAvailable && _app.Tab == Tab.Map && _app.ViewSystem == 0
                         && _app.FocusedBody < 0 && !_app.GalaxyOpen && !OverlayOpen && !IntroOpen && !RevealOpen
                         && _app.World != null && _root.panel != null;
+            bool bandOnly = false;
             Vector2 local = Vector2.zero;
             float size = LaunchRingSize;
             if (want)
@@ -1063,8 +1104,13 @@ namespace LongOrbit.Client
                     // root's own ratio, as FreeBandPixels and the safe area work it out: the root fills
                     // the screen, also when a scripted run draws the panel off-screen.
                     float screenFromTop = Screen.height - p.y;
-                    Vector2 band = FreeBandPixels();
-                    want = screenFromTop >= band.x && screenFromTop <= band.y;
+                    Vector2 band = LaunchRingBandPixels();
+                    float slack = _launchRingShown ? LaunchRingBandSlackPixels : 0f;
+                    bool inBand = screenFromTop >= band.x - slack && screenFromTop <= band.y + slack;
+                    bool holding = _ringHold != null && !_ringHold.Done && _ringHold.StartedAt >= 0f
+                                   && _ringHoldShip == waiting.Id && ReferenceEquals(_ringHoldGame, G);
+                    want = inBand || holding;
+                    bandOnly = !want;
                     Rect root = _root.worldBound;
                     float kx = Screen.width > 0 && !float.IsNaN(root.width) ? root.width / Screen.width : 1f;
                     float ky = Screen.height > 0 && !float.IsNaN(root.height) ? root.height / Screen.height : 1f;
@@ -1074,6 +1120,8 @@ namespace LongOrbit.Client
                 }
             }
             _launchRingShown = want;
+            if (want) _launchRingLastShown = now;
+            _launchRingGrace = !want && bandOnly && now - _launchRingLastShown < LaunchRingGuideGraceSeconds;
             SetShown(_launchHost, want);
             if (!want)
             {
@@ -1084,7 +1132,8 @@ namespace LongOrbit.Client
 
             if (_ringHold == null || _ringHold.Done || _ringHoldShip != waiting.Id || !ReferenceEquals(_ringHoldGame, G))
             {
-                var state = new HoldState { Seconds = OverdriveHoldSeconds };
+                // The same hold as the Fleet tab's launch control (0.6 s), which the player may know already.
+                var state = new HoldState { Seconds = LaunchHoldSeconds };
                 state.ShortPress = () =>
                 {
                     _keepHoldingUntil = Time.unscaledTime + KeepHoldingSeconds;
@@ -1123,8 +1172,8 @@ namespace LongOrbit.Client
                 _launchHost.style.translate = new Translate(to.x, to.y);
             }
 
+            // Linear, so the last part of the hold does not crawl.
             float fill = _ringHold.Fill();
-            fill = Settings.ReducedMotion ? fill : 1f - (1f - fill) * (1f - fill);
             float quant = Mathf.Round(fill * 32f) / 32f;
             if (quant != _launchFillDrawn)
             {
@@ -1136,7 +1185,7 @@ namespace LongOrbit.Client
             if (keep != _launchHintKeep || _launchHint.text.Length == 0)
             {
                 _launchHintKeep = keep;
-                SetLabel(_launchHint, Strings.T(keep ? "hud.launch.keep_holding" : "hud.launch.hold"));
+                SetLabel(_launchHint, Strings.T(keep ? "hud.launch.keep_holding_scene" : "hud.launch.hold"));
                 _launchHint.EnableInClassList("launch-ring-hint--keep", keep);
             }
 
@@ -1153,7 +1202,10 @@ namespace LongOrbit.Client
             }
         }
 
-        /// <summary>The launch ring: a dark disc, a thin rim and the hold's radial fill in teal (white in high contrast).</summary>
+        /// <summary>
+        /// The launch ring: a faint disc (so the hauler and its crates stay in view; a dark one in high
+        /// contrast), a thin rim and the hold's radial fill in teal (white in high contrast).
+        /// </summary>
         private void DrawLaunchRing(MeshGenerationContext ctx)
         {
             Rect r = ctx.visualElement.contentRect;
@@ -1164,7 +1216,7 @@ namespace LongOrbit.Client
             bool hc = Settings.HighContrast;
             float width = Mathf.Max(8f, size * 0.07f);
             float radius = size * 0.5f - width;
-            p.fillColor = hc ? new Color(0.02f, 0.03f, 0.1f, 0.85f) : new Color(0.03f, 0.05f, 0.16f, 0.45f);
+            p.fillColor = hc ? new Color(0.02f, 0.03f, 0.1f, 0.85f) : new Color(0.03f, 0.05f, 0.16f, 0.12f);
             p.BeginPath();
             p.Arc(c, radius, Angle.Degrees(0f), Angle.Degrees(360f), ArcDirection.Clockwise);
             p.Fill();

@@ -102,6 +102,13 @@ namespace LongOrbit.Client
         /// False, the default, keeps the Fleet tab's launch control as before.
         /// </summary>
         public bool LaunchRingShown;
+        /// <summary>
+        /// The scene launch ring can show in this app (v0.30.0 review): true in play, false in a
+        /// scripted run that does not ask for it. While the first hauler waits and the player is in a
+        /// colony close-up, the guide then leads back to the system view, where the ring shows, instead
+        /// of to the Fleet tab. False, the default, keeps the v0.29.0 steps.
+        /// </summary>
+        public bool LaunchRingAvailable;
 
         /// <summary>True when the bottom tab is shown, so the guide may point at it.</summary>
         public bool TabShown(GuideTab tab) { return (HiddenTabs & TabBit(tab)) == 0; }
@@ -268,6 +275,10 @@ namespace LongOrbit.Client
             if (waiting != null)
             {
                 if (ui.LaunchRingShown) return GuideTarget.Tap("launch-ring", Strings.T("guide.launch.scene"));
+                // The Extractor is built in the colony close-up, so that is where a new player is when
+                // the hauler starts to wait: back to the system view, where the ring stands on the ship.
+                if (ui.LaunchRingAvailable && ui.Tab == GuideTab.Map && ui.FocusedBody >= 0 && ui.ViewSystem == 0 && !ui.GalaxyOpen)
+                    return GuideTarget.Tap("act-back", Strings.T("guide.launch.back"));
                 if (ui.Tab != GuideTab.Fleet) return GuideTarget.Tap("tab-fleet", Strings.T("guide.launch.open_fleet"));
                 return GuideTarget.Tap("hauler-launch-" + ShipNumber(g, waiting.Id, ShipRole.Hauler), Strings.T("guide.launch.hold"));
             }

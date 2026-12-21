@@ -208,6 +208,7 @@ namespace LongOrbit.Client
             yield return HandsOnBannersGone(10f);
             Settings.CalmMode = true;
             int flash1 = hud.BreakpointFlashCount, pulse1 = world.BreakpointPulseCount, reward1 = AudioDirector.RequestCount(Sfx.Reward);
+            int haptics1 = Haptics.Requests;
             var report = new SettleReport();
             report.Completed.Add(line);
             report.Breakpoints.Add(line);
@@ -229,6 +230,9 @@ namespace LongOrbit.Client
             Check(world.BreakpointPulseCount == pulse1, "in Calm mode no ring pulse goes out in the world");
             Check(calmSound == Sfx.Reward && AudioDirector.RequestCount(Sfx.Reward) > reward1,
                   "in Calm mode the breakpoint plays the reward sound (at half volume) instead of its own (last sound " + (calmSound.HasValue ? calmSound.Value.ToString() : "none") + ")");
+            // v0.30.0 review: the breakpoint's firm vibration comes with its banner and sound (counted;
+            // Calm mode and the scripted run keep the phone still).
+            Check(Haptics.Requests > haptics1, "the breakpoint banner asks for a firm vibration as it shows (" + (Haptics.Requests - haptics1) + ")");
             yield return Frames(2);
             Check(!hud.ToastShows(line), "in Calm mode the breakpoint is not a toast line either");
             Settings.CalmMode = false;

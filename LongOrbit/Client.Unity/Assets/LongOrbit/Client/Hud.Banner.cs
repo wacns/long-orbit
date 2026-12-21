@@ -464,12 +464,18 @@ namespace LongOrbit.Client
         }
 
         /// <summary>
-        /// What a breakpoint banner brings as it shows: its sound (once per settlement or buy), one
-        /// flash and the income roll from the rate shown when the breakpoint was reached.
+        /// What a breakpoint banner brings as it shows: its sound and a firm vibration (once per
+        /// settlement or buy; v0.30.0 review: felt when it is seen and heard, not when it was reached),
+        /// one flash and the income roll from the rate shown when the breakpoint was reached. Under a
+        /// golden catch the banner comes silent, and the catch's own vibration is the one.
         /// </summary>
         private void BreakpointMoment(BannerEntry entry)
         {
-            if (entry.Sound) PlayBreakpointSound();
+            if (entry.Sound)
+            {
+                PlayBreakpointSound();
+                Haptics.Strong();
+            }
             BreakpointFlash();
             StartIncomeRoll(entry.IncomeBefore);   // Hud.Next
         }

@@ -75,7 +75,7 @@ namespace LongOrbit.Client
             // A tab that appears or hides (v0.28.0 reveals) changes where the guide may point.
             int hidden = GuideHiddenTabs();
             // v0.30.0: the scene launch ring coming and going moves the launch step between it and the Fleet tab.
-            bool ring = LaunchRingShown;
+            bool ring = GuideLaunchRingShown;
             if (_guideVersion != _builtVersion || _guideContract != contract || _guideReady != ready || _guideOn != on || _guideEnabled != enabled
                 || _guideHiddenTabs != hidden || _guideLaunchRing != ring)
             {
@@ -155,7 +155,8 @@ namespace LongOrbit.Client
                 RouteTo = _routeTo,
                 RouteRes = _routeRes,
                 HiddenTabs = GuideHiddenTabs(),
-                LaunchRingShown = LaunchRingShown,
+                LaunchRingShown = GuideLaunchRingShown,
+                LaunchRingAvailable = LaunchRingAvailable,
             };
         }
 

@@ -6,10 +6,10 @@ and what is still open. All numbers are prototype tuning (spec section 2).
 - **v0.30.0 (rules version 15): Transients and Overdrive, shipped switched off.** The rules of
   both verbs (Transients, Drift Caches, Overdrive, the Trade Window, catch milestones 41-44) and
   save version 3 are complete and tested, but `GameConfig.CreateDefault` sets `OverdriveEnabled`
-  and `TransientsEnabled` to false: the design's month band fails at every value tried of every
-  listed retune lever (it sits under the simulated player's noise floor), and the first-hour
-  Active/Idle band fails with it; the design's rule for that case is to ship the verbs off. See the
-  next section.
+  and `TransientsEnabled` to false: three of the design's nine bands fail with them on (the
+  first-hour Active/Idle edge, the opening's moment gaps for players who have the verbs, and the
+  month), and the design's rule for that case is to ship the verbs off. One unlisted lever
+  (`DerelictAlloySeconds`) passes the first of them and needs the owner. See the next section.
 - **v0.29.0 (rules version 14): the opening that grabs.** A 5-second first survey, the first
   hauler's launch with an Autopilot fallback, breakpoints (facility levels 5 and 10, hauler levels
   4 and 8), x1 / Next / Max buying, a written target curve that the simulator asserts, and save
@@ -40,15 +40,24 @@ x5 sales for 30 seconds. Everything is seeded and integer, and offline settlemen
 what live play gives (TransientTests, OverdriveTests: split, mid-load and live-versus-offline).
 
 **Shipped switched off.** The rules are complete, but `GameConfig.CreateDefault` sets
-`OverdriveEnabled = false` and `TransientsEnabled = false`. Measured with both on, two of the nine
-bands of design 5.2 fail. "The month moves little" (band 8) fails at every value tried of every
-listed retune lever, and cannot pass: its per-seed band sits under the simulated player's own noise
-floor. The per-seed Active/Idle edge of the first hour (band 2) fails at every value tried that keeps
-the other bands (with the design's own Edge formula one setting passes it, but that setting fails
-bands 8 and 9; see the walk). The design's rule for a band no lever can pass is to ship the verb
-off, and never to widen a band (the 1.50 ceiling is the owner's). Turning both
+`OverdriveEnabled = false` and `TransientsEnabled = false`. Measured with both on, three of the nine
+bands of design 5.2 fail:
+- The per-seed Active/Idle edge of the first hour (band 2) fails at every value tried of the listed
+  retune levers that keeps the other bands (with the design's own Edge formula one setting passes it,
+  but that setting fails bands 8 and 9; see the walk). `DerelictAlloySeconds` 36 (the design has 90)
+  passes it on every seed with Edge as implemented, and keeps bands 3, 7 and 9; it is not a listed
+  lever, so it needs the owner's approval, and on the design's raw formula band 2 still fails there.
+- The opening's longest gap between big moments without catches (band 4, the v0.29 bound of 6
+  minutes) fails for the players who have the verbs: up to 11.5 minutes (Idle, seed 31337). Before
+  this review the band was asserted only on the player who leaves the verbs alone, so it could not fail.
+- "The month moves little" (band 8) fails on single days of several seeds. Part of that is the
+  simulated player's own noise (seeds 31337 and 99), but seeds 7 and 12345 do not move at all when the
+  starting credits change, so their failures are real verb effects (see below).
+
+The design's rule for a band no listed lever can pass is to ship the verb off, and never to widen a
+band (the 1.50 ceiling is the owner's). Turning both
 switches to true in `CreateDefault` is the whole change to switch them on; every v0.30.0 test
-already plays them on (`V030.Config`), and the two failing bands are skipped with the reason.
+already plays them on (`V030.Config`), and the three failing bands are skipped with the reason.
 With the switches off a game plays exactly as v0.29.0 (VerbBandTests 1, ConfigSwitchesLockEverything),
 and the pacing report is byte-identical to the one before this release apart from its timings.
 
@@ -99,11 +108,11 @@ live Transients, a seeded choice per slot).
 | 1. Unused verbs leave the v0.29 economy exactly | identical sample for sample | pass |
 | 2. Active/Idle edge, minutes 0-60, per seed, in [1.15, 1.50] | 1.27, 1.35, 1.42, **1.80**, 1.43 | **fail** (seed 99) |
 | 3. Idle edge in [1.05, 1.50] | 1.14, 1.37, 1.28, 1.31, 1.14 | pass |
-| 4. Distracted mean gap between moments, minutes 2-62, at most 4.0 | 0.64-0.74 min | pass |
+| 4. Quiet stretches: the v0.29 bound (longest gap in minutes 1-60 at most 6, without catches) for the players who have the verbs; Distracted mean gap, minutes 2-62, at most 4.0 | longest gap Idle 7.1, 5.0, 6.7, 4.4, **11.5**; Active **7.7**, 5.0, 4.5, 4.2, 5.6; Distracted **9.4**, 5.0, 6.1, 5.3, 5.3 (None 4.5-5.7); mean gap 0.64-0.74 min | **fail** (gaps; the mean gap passes) |
 | 5. First catch is the tutorial comet | every seed: tier 2, welcome, 6-21 s after it appeared | pass |
 | 6. Idle first fire in minutes 9-20 | 11.0, 12.0, 14.1, 12.1, 11.6 | pass |
 | 7. DataAt(60) Active/Idle at most 1.8 | 1.33, 1.42, 1.59, 1.27, 1.14 (with claim rewards counted; 1.19-1.87 with only the verbs' data) | pass |
-| 8. Month: production on days 1, 7, 29 vs None in [0.97, 1.12] per seed | 0.94 to 1.18 | **fail** (noise floor) |
+| 8. Month: production on days 1, 7, 29 vs None in [0.97, 1.12] per seed | 0.94 to 1.18 | **fail** (verb effects on seeds 7 and 12345; noise on 31337 and 99) |
 | 9. Active month keeps the 30-day bands, reaches 41 and 42 | station day 1: 9; station 10 at 123-192 h; day-2 levels to max 28-32; 229-232 catches; day-7 mean catch 1.1-7.2 min of base income | pass |
 
 Unlocks: Transients at minute 1.95-2.17 (design 2:10), Overdrive at 3.4-3.75 (the design guessed 7:00;
@@ -120,7 +129,13 @@ Active does not on every seed: a Golden Derelict at minute 31 is 10 minutes of t
 moment, and two tier-3 Derelicts late in the hour (seed 99) are worth more than a third of the hour's
 sales. A Derelict is worth far more than the design's "about 40% of income": its alloy is measured from
 every alloy delivery to the station, and the opening player sells its spare alloy. `DerelictAlloySeconds`
-is not a listed lever, so it was not tuned.
+is not a listed lever, so it was not adopted. Measured after the review (`SweepVerbs`, variant
+`derelict=36`): band 2 passes on every seed (1.27, 1.31, 1.23, 1.34, 1.27; raw formula 1.27, 1.28,
+1.05, 1.01, 1.16, so it still fails there on seeds 12345 and 99), the Idle edge is unchanged (1.14-1.37),
+band 7 still passes (1.11-1.61), and band 9 still passes (station 9 on day 1, station 10 at 96-216 h,
+29-31 levels to max on day 2, milestones 41 and 42 on every seed). It does not help band 4 (Active on
+seed 31337 goes to 11.9 minutes) or band 8 (the Idle player never catches, so a Derelict changes nothing
+for it). Adopting it is the owner's decision.
 
 **How the edge is measured (a change from design 5.2).** `PacingResult.Edge` is (sales + catch credits) /
 (sales - the boost's extra), as designed, except that the base also leaves out the market value of the
@@ -128,7 +143,10 @@ alloy the verbs paid (Derelicts and their caches), up to what the player sold by
 opening player sells its spare station alloy by hand, so without this a Derelict's alloy counted as base
 economy on both sides of the ratio. `EdgeWithHandSales` is the uncorrected measure (the design's
 formula as written): Active/Idle 1.27, 1.28, 0.99, 0.95, 1.15 with the design numbers, so band 2 fails
-either way. Alloy a reward cannot fit in the station is paid as credits (`RewardAlloy`, counted in
+either way, low on the raw formula and high on the corrected one. Bands 2 and 7 are therefore stated on
+changed measures: Edge leaves the verbs' alloy out of the base (on the raw formula band 2 is at
+0.95-1.28), and DataAt counts the claim rewards too (counting only the verbs' data, band 7 reaches 1.87,
+above its 1.8 ceiling). Alloy a reward cannot fit in the station is paid as credits (`RewardAlloy`, counted in
 CreditsRewarded, not CreditsCaught), so the corrected Edge still leaves that part of a Derelict out.
 
 **DataAt** is data produced plus data rewards: what the verbs paid and what the claims paid (missions,
@@ -161,20 +179,26 @@ seeds is the problem, not the level: with about 15 catches in the hour, the vari
 Motherlodes at x10, a golden at catch 8) and the kind rolls move one seed's edge by more than the band
 is wide.
 
-**Band 8 is under the noise floor.** The 30-day player that leaves the verbs alone, against itself with
-1% more starting credits (404 instead of 400), already leaves the band: seed 31337 produces x1.129 on
-day 1 and x1.071 on day 7; with 5% more (420), seed 99 produces x0.949 on day 7 (`VerbBandTests.NoiseFloor`,
-LONGORBIT_VERB_NOISE). Any change that touches the economy at all moves a day's production by more than
-the band allows, so no constant can pass it. The means across seeds are as the design hoped: Idle +4.5%,
-Active +6.6% over the month.
+**Band 8: part noise, part real verb effects.** The 30-day player that leaves the verbs alone, against
+itself with 1% more starting credits (404 instead of 400), leaves the band on one seed: seed 31337
+produces x1.129 on day 1 and x1.071 on day 7; with 5% more (420), seed 99 produces x0.949 on day 7
+(`VerbBandTests.NoiseFloor`, LONGORBIT_VERB_NOISE). Seeds 2026, 7 and 12345 produce exactly x1.000 on
+every day at +1% and at +5%. So the noise floor explains the failures on seeds 31337 and 99 only. The
+failures on seeds 7 and 12345 (Idle/None x1.129 on day 7 for seed 12345; x0.944 Idle and x0.943 Active on
+day 29 for seed 7) are real effects of the verbs, and since the Idle player never catches, they come from
+Overdrive and the caches alone, so no Derelict lever changes them. This band should not be widened or
+dropped as noise. The means across seeds are as the design hoped: Idle +4.5%, Active +6.6% over the month.
 
 ## Quiet stretches (the minutes 43-60 problem), measured
 
 The Distracted player (missing 30% of the live Transients): longest gap between big moments in minutes
 2-62, catches counted: 4.4, 3.2, 6.1, 4.5 and 7.3 minutes, starting at minutes 50.6, 39.7, 48.1, 31.2 and
 54.7. Without the catches its longest gap in minutes 1-60 is 9.4, 5.0, 6.1, 5.3, 5.3 (the None player:
-4.5-5.7). Catches shorten most quiet stretches; the late-hour one is still there on two seeds, and a
-distracted player can buy its way into a longer one. Reported as measured, not declared fixed.
+4.5-5.7), and the Idle player, who never catches, reaches 11.5 on seed 31337. So with the verbs on, the
+opening's other moments get sparser for players who leave the Transients alone (band 4, skipped as
+`TheVerbsKeepTheOpeningsOtherMoments`). Catches shorten most quiet stretches; the late-hour one is still
+there on two seeds, and a distracted player can buy its way into a longer one. Reported as measured, not
+declared fixed.
 
 ## What every ETA and the target curve read
 
@@ -187,9 +211,11 @@ intended: it values the economy's output).
 
 ## Remaining concerns (v0.30.0)
 
-- **The switches.** Turning the verbs on needs an owner decision on bands 2 and 8 as written: per-seed
-  bands on a one-hour variable-reward schedule and on single days of a chaotic 30-day run. Band 2
-  passes 4 of 5 seeds with the design numbers; band 8's means pass.
+- **The switches.** Turning the verbs on needs an owner decision on bands 2, 4 and 8 as written:
+  per-seed bands on a one-hour variable-reward schedule and on single days of a 30-day run. Band 2
+  passes 4 of 5 seeds with the design numbers and 5 of 5 with `DerelictAlloySeconds` 36 (an unlisted
+  lever); band 4 needs the opening's non-catch moments looked at for players who leave the Transients
+  alone; band 8's means pass, but its failures on seeds 7 and 12345 are real verb effects.
 - A tier-3 Derelict pays far more than the design's estimate (above). If the verbs go on, the Derelict
   is the first thing to look at (not a listed lever).
 - The client parts (HUD, world view, scripted checks) need the switches on to show anything; the

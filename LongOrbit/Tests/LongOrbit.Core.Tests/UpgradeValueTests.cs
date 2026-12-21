@@ -265,6 +265,43 @@ namespace LongOrbit.Core.Tests
             Assert.Equal(V029.Dump(g.State), V029.Dump(copy.State));
         }
 
+        /// <summary>
+        /// v0.30.0 review: the Upgrades order is measured at the base economy, like every other
+        /// measurement (Game.Verbs): a burn (x5) or a burn with a Trade Window (x10) scales the sale
+        /// price and the gas sales, but not the return per credit, so the order never moves while one runs.
+        /// </summary>
+        [Fact]
+        public void PerCreditIsTheSameBeforeAndDuringAnOverdrive()
+        {
+            long now; Colony colony;
+            var g = V030.Boostable(out now, out colony);
+            Assert.Equal(Err.Ok, g.SetAutoSell(Res.Ore, true, now));
+            var hauler = V029.Hauler(g);
+            long extractor = UpgradeValue.PerCredit(g, colony.Id, 1, 1);
+            long harvester = UpgradeValue.PerCredit(g, colony.Id, 2, 1);
+            long ship = UpgradeValue.PerCreditHauler(g, hauler.Id, 1);
+            // The colony is hauler-bound here: the hauler level and the Harvester level (gas sold where
+            // it is skimmed) add credits, the route price and the gas sales being what a burn scales.
+            Assert.True(UpgradeValue.EarnsCredits(ship), "the hauler level earns credits (" + ship + ")");
+            Assert.True(UpgradeValue.EarnsCredits(harvester), "the Harvester level earns credits (" + harvester + ")");
+
+            g.State.OverdriveCharge = 600;
+            Assert.Equal(Err.Ok, g.FireOverdrive(now));
+            Assert.Equal(5000, g.SaleBoostPermille());
+            Assert.NotEqual(g.Plan.FindRouteByShip(hauler.Id).BasePrice, g.Plan.FindRouteByShip(hauler.Id).Price);
+            Assert.Equal(extractor, UpgradeValue.PerCredit(g, colony.Id, 1, 1));
+            Assert.Equal(harvester, UpgradeValue.PerCredit(g, colony.Id, 2, 1));
+            Assert.Equal(ship, UpgradeValue.PerCreditHauler(g, hauler.Id, 1));
+
+            // A Trade Window on top (x10 in all).
+            g.State.TradeEndMs = now + 60_000;
+            Assert.Equal(Err.Ok, g.SetAutoSell(Res.Ore, true, now));   // a command rebuilds the plan
+            Assert.Equal(10_000, g.SaleBoostPermille());
+            Assert.Equal(extractor, UpgradeValue.PerCredit(g, colony.Id, 1, 1));
+            Assert.Equal(harvester, UpgradeValue.PerCredit(g, colony.Id, 2, 1));
+            Assert.Equal(ship, UpgradeValue.PerCreditHauler(g, hauler.Id, 1));
+        }
+
         [Fact]
         public void TheScaledDivisionNeverOverflows()
         {

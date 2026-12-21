@@ -34,6 +34,8 @@ namespace LongOrbit.Core.Tests
             "milestone.goal.catches", "milestone.goal.catches_one",
             // The seam's extras (haptics setting, the scene launch).
             "hud.settings.haptics", "hud.settings.haptics_note", "guide.launch.scene",
+            // v0.30.0 review: the haptics note without catches, the scene ring's short-tap hint, the guide's way back.
+            "hud.settings.haptics_note_plain", "hud.launch.keep_holding_scene", "guide.launch.back",
         };
 
         /// <summary>The keys that take a count, each with a "_one" variant.</summary>

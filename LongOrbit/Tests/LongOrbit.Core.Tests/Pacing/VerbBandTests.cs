@@ -18,10 +18,13 @@ namespace LongOrbit.Core.Tests.Pacing
     /// bands (a faster first hour must not finish the station on day 1).
     ///
     /// v0.30.0 ships both verbs switched off (GameConfig.CreateDefault, docs/BALANCE.md): every run
-    /// here switches them on (V030.Config) to measure them. Two bands fail at every value tried of the
-    /// listed retune levers and are skipped with the reason, their numbers in BALANCE.md: the month
-    /// (8), whose per-seed band sits under the simulated player's own noise floor (NoiseFloor), and
-    /// the per-seed Active/Idle edge (2), at every value tried that keeps the other bands. SweepVerbs and NoiseFloor rewrite those numbers when asked:
+    /// here switches them on (V030.Config) to measure them. Three bands fail with the verbs on and are
+    /// skipped with the reason, their numbers in BALANCE.md: the per-seed Active/Idle edge (2), at
+    /// every value tried of the listed retune levers that keeps the other bands (DerelictAlloySeconds
+    /// 36, not a listed lever, passes it); the opening's moment gaps without catches for the players
+    /// who have the verbs (4, TheVerbsKeepTheOpeningsOtherMoments); and the month (8), where the
+    /// verbs move a day's production out of the band on seeds the noise floor does not explain
+    /// (NoiseFloor moves only seeds 31337 and 99). SweepVerbs and NoiseFloor rewrite those numbers when asked:
     ///   $env:LONGORBIT_VERB_SWEEP = "$PWD\sweep.txt"; $env:LONGORBIT_VERB_VARIANTS = "base;comet=90;stack=1"
     ///   dotnet test Tests\LongOrbit.Core.Tests --filter SweepVerbs
     ///   $env:LONGORBIT_VERB_NOISE = "$PWD\noise.txt"; dotnet test Tests\LongOrbit.Core.Tests --filter NoiseFloor
@@ -96,7 +99,7 @@ namespace LongOrbit.Core.Tests.Pacing
             }
         }
 
-        [Fact(Skip = "v0.30.0 ships the verbs off: with the design numbers seed 99 is at 1.80 (Edge with the Derelict correction; 0.95 without it), and no value tried passes this band with the others; docs/BALANCE.md, Transients and Overdrive")]
+        [Fact(Skip = "v0.30.0 ships the verbs off: with the design numbers seed 99 is at 1.80 (Edge, which leaves the verbs' alloy out of the base; 0.95 on the raw formula, EdgeWithHandSales), and no value tried of the listed levers passes it with the others. DerelictAlloySeconds 36, not a listed lever (owner decision), passes it on every seed with Edge (1.23-1.34) but not on the raw formula (seed 99 at 1.01); docs/BALANCE.md, Transients and Overdrive")]
         public void ActivePlayEarnsAFifteenToFiftyPercentEdgeInTheFirstHour()
         {
             string ratio = Line("Active/Idle edge 0-60", i => Active[i].Edge(0, 60) / Idle[i].Edge(0, 60));
@@ -132,7 +135,9 @@ namespace LongOrbit.Core.Tests.Pacing
         public void QuietStretchesShrink()
         {
             double from;
-            // The v0.29 band (TargetCurveTests), without catches, for the player who leaves the verbs alone.
+            // The v0.29 band (TargetCurveTests), without catches, for the player who leaves the verbs alone:
+            // a regression guard only (that player plays the v0.29 economy exactly). The band as the design
+            // meant it, for the players who have the verbs, is TheVerbsKeepTheOpeningsOtherMoments (skipped).
             string none = Line("None longest gap 1-60 (no catches)", i => None[i].LongestMomentGap(1, 60, out from, false));
             for (int i = 0; i < Seeds.Length; i++) Assert.True(None[i].LongestMomentGap(1, 60, out from, false) <= 6, none);
             Line("Distracted longest gap 1-60 (no catches)", i => Distracted[i].LongestMomentGap(1, 60, out from, false));
@@ -145,6 +150,27 @@ namespace LongOrbit.Core.Tests.Pacing
             string mean = Line("Distracted mean gap 2-62 (catches)", i => Distracted[i].MeanMomentGap(2, 62));
             Line("None mean gap 2-62", i => None[i].MeanMomentGap(2, 62));
             for (int i = 0; i < Seeds.Length; i++) Assert.True(Distracted[i].MeanMomentGap(2, 62) <= 4.0, mean);
+        }
+
+        /// <summary>
+        /// Band 4 as the design meant it (v0.30.0 review): the v0.29 moment-gap band (the longest gap
+        /// in minutes 1-60 at most 6, TargetCurveTests), without counting catches, for every player
+        /// who has the verbs: the verbs must not thin out the opening's other moments. QuietStretchesShrink
+        /// checks it only for the None player, which plays the v0.29 economy exactly, so it cannot fail.
+        /// </summary>
+        [Fact(Skip = "v0.30.0 ships the verbs off: with the verbs on, the longest gap in minutes 1-60 without catches is above 6 on some seeds (Idle 11.5 on seed 31337, Active 7.7 on seed 2026, Distracted 9.4 on seed 2026); docs/BALANCE.md, Transients and Overdrive")]
+        public void TheVerbsKeepTheOpeningsOtherMoments()
+        {
+            double from;
+            var lines = new List<string>();
+            foreach (var run in new[] { Tuple.Create("Idle", Idle), Tuple.Create("Active", Active), Tuple.Create("Distracted", Distracted) })
+            {
+                var r = run.Item2;
+                lines.Add(Line(run.Item1 + " longest gap 1-60 (no catches)", i => r[i].LongestMomentGap(1, 60, out from, false)));
+            }
+            string all = string.Join(Environment.NewLine, lines);
+            foreach (var r in new[] { Idle, Active, Distracted })
+                for (int i = 0; i < Seeds.Length; i++) Assert.True(r[i].LongestMomentGap(1, 60, out from, false) <= 6, all);
         }
 
         [Fact]
@@ -189,7 +215,7 @@ namespace LongOrbit.Core.Tests.Pacing
                 Assert.True(Active[i].DataAt(60) <= 1.8 * Idle[i].DataAt(60), data);
         }
 
-        [Fact(Skip = "v0.30.0 ships the verbs off: the per-seed band sits under the simulated player's noise floor (a 1% change in StartCredits alone leaves it; NoiseFloor) and fails at every value tried; docs/BALANCE.md, Transients and Overdrive")]
+        [Fact(Skip = "v0.30.0 ships the verbs off: the verbs move a day's production out of 0.97-1.12 (Idle/None day 7: seed 12345 1.129, seed 31337 1.178, seed 99 0.940; day 29: seed 7 0.944). The noise floor (NoiseFloor) explains seed 31337 (1.129 at +1% starting credits) and seed 99 (0.949 at +5%) only; seeds 7 and 12345 do not move at all at +1% or +5%, so their failures are verb effects (Overdrive and caches: the Idle player never catches); docs/BALANCE.md, Transients and Overdrive")]
         public void TheMonthMovesLittle()
         {
             var m = Months.Value;
@@ -285,6 +311,9 @@ namespace LongOrbit.Core.Tests.Pacing
                 sb.AppendLine("  Distr mean gap " + all(i => dis[i].MeanMomentGap(2, 62)));
                 double from;
                 sb.AppendLine("  Distr longest  " + all(i => dis[i].LongestMomentGap(2, 62, out from, true)));
+                sb.AppendLine("  band 4 Idle    " + all(i => idle[i].LongestMomentGap(1, 60, out from, false)));
+                sb.AppendLine("  band 4 Active  " + all(i => act[i].LongestMomentGap(1, 60, out from, false)));
+                sb.AppendLine("  band 4 Distr   " + all(i => dis[i].LongestMomentGap(1, 60, out from, false)));
                 if (month)
                     foreach (int d in new[] { 1, 7, 29 })
                     {
@@ -324,6 +353,7 @@ namespace LongOrbit.Core.Tests.Pacing
                     case "od": c.OverdriveSalePermille = v; break;
                     case "notch": c.OverdriveNotchSeconds = v; break;
                     case "start": c.StartCredits = v; break;
+                    case "derelict": c.DerelictAlloySeconds = v; break;   // not a listed retune lever (owner decision)
                     default: throw new ArgumentException("unknown change " + kv[0]);
                 }
             }

@@ -125,11 +125,18 @@ namespace LongOrbit.Core
             public long ShipRate;
         }
 
+        /// <summary>
+        /// The colony's gas sales at the base (v0.30.0): a burn or a Trade Window scales HarvestRate,
+        /// and every measurement stays at the base (Game.Verbs), so the Upgrades order does not move
+        /// while one runs. A plan built by hand leaves HarvestBase at 0, which reads as HarvestRate.
+        /// </summary>
+        private static long HarvestOf(ColonyPlan cp) { return cp.HarvestBase != 0 ? cp.HarvestBase : cp.HarvestRate; }
+
         private static Flow Current(ColonyPlan cp, int ship, long shipRate)
         {
             return new Flow
             {
-                Extract = cp.ExtractRate, RefineOre = cp.RefineOreRate, RefineOut = cp.RefineOutRate, Harvest = cp.HarvestRate,
+                Extract = cp.ExtractRate, RefineOre = cp.RefineOreRate, RefineOut = cp.RefineOutRate, Harvest = HarvestOf(cp),
                 OreCargoPermille = 1000, AlloyCargoPermille = 1000, Ship = ship, ShipRate = shipRate,
             };
         }
@@ -152,7 +159,7 @@ namespace LongOrbit.Core
 
         /// <summary>
         /// Credits per tick from one resource of a colony: as much of <paramref name="available"/>
-        /// as its routes carry, at the routes' average price (0 for a route that is not sold).
+        /// as its routes carry, at the routes' average base price (0 for a route that is not sold; a burn's boost is left out).
         /// </summary>
         private static long Hauled(Game g, Colony c, Res res, long available, long permille, int ship, long shipRate)
         {
@@ -165,7 +172,7 @@ namespace LongOrbit.Core
                 if (rp == null) continue;
                 long rate = MulDiv(r.ShipId == ship ? shipRate : rp.Rate, permille, 1000);
                 carried = SatAdd(carried, rate);
-                if (rp.Sold) worth = SatAdd(worth, SatMul(rate, Math.Max(0, rp.Price)));
+                if (rp.Sold) worth = SatAdd(worth, SatMul(rate, Math.Max(0, rp.BasePrice != 0 ? rp.BasePrice : rp.Price)));
             }
             if (carried <= 0) return 0;
             return MulDiv(Math.Min(available, carried), worth, carried);
@@ -202,7 +209,7 @@ namespace LongOrbit.Core
             int pmNext = demand <= 0 ? 1000 : (int)Math.Min(1000, MulDiv(supply, 1000, demand));
 
             // Full-speed rates (the plan's over the throttle); with no power at all they are not known.
-            long extract = Full(cp.ExtractRate, pm), refineOre = Full(cp.RefineOreRate, pm), harvest = Full(cp.HarvestRate, pm);
+            long extract = Full(cp.ExtractRate, pm), refineOre = Full(cp.RefineOreRate, pm), harvest = Full(HarvestOf(cp), pm);
             long lab = Full(cp.LabRate, pm);
             long added = 0;
             if (f.Type != FacilityType.Generator && pm > 0)

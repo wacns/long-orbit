@@ -309,7 +309,7 @@ namespace LongOrbit.Client
                 return;
             }
             _app.StructureVersion++;
-            Haptics.Strong();   // v0.30.0: a breakpoint is felt as well as heard
+            // v0.30.0: a breakpoint is felt as well as heard, when its banner shows (Hud.Banner BreakpointMoment).
             // The Next strip must not add its own sound for a goal this reached: the banner's (or the buy sound) is it.
             NoteActionSound();
             if (!HaulerBreakpointBanner(bp, haulerNumber)) AudioDirector.Fx(Sfx.Buy);

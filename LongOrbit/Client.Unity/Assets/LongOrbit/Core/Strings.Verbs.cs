@@ -80,7 +80,9 @@ namespace LongOrbit.Core
              .Add("hud.settings.autofire", "Overdrive auto-fire: {0}")
              .Add("hud.settings.autofire_note", "Fires as soon as a charge is ready, and spends banked charges together when you come back.")
              .Add("hud.settings.haptics", "Haptics: {0}")
-             .Add("hud.settings.haptics_note", "Short vibrations when a hauler docks, on a catch and on a breakpoint.");
+             .Add("hud.settings.haptics_note", "Short vibrations when a hauler docks, on a catch, on a breakpoint and when a hold completes. Off in Calm mode.")
+             // While Transients are switched off (v0.30.0 ships them off): nothing can be caught.
+             .Add("hud.settings.haptics_note_plain", "Short vibrations when a hauler docks, on a breakpoint and when a hold completes. Off in Calm mode.");
 
             // The Handbook section.
             t.Add("hud.help.verbs_title", "Transients and Overdrive")
@@ -99,8 +101,11 @@ namespace LongOrbit.Core
              .Add("away.overdrive", "{0} Overdrive charges banked")
              .Add("away.overdrive_one", "1 Overdrive charge banked");
 
-            // The first launch from the scene (hold the hauler itself); the short-tap hint reuses hud.launch.keep_holding.
-            t.Add("guide.launch.scene", "Press and hold your hauler to launch it, or open the Fleet tab");
+            // The first launch from the scene (hold the hauler itself), its short-tap hint naming the tap
+            // alternative, and the guide's way back to the system view where the ring shows.
+            t.Add("guide.launch.scene", "Press and hold your hauler to launch it, or open the Fleet tab")
+             .Add("guide.launch.back", "Back to the system view to launch your hauler")
+             .Add("hud.launch.keep_holding_scene", "Keep holding, or tap Launch now in Fleet");
         }
     }
 }

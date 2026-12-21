@@ -23,8 +23,9 @@ namespace LongOrbit.Client
     /// - Music: a generative bed (<see cref="SetBed"/>), pad notes on two voices at random gaps of
     ///   1.5 to 4 s, at <c>MusicLevel * 0.12</c> (half in Calm mode, 6 dB lower under a burn); and the
     ///   30 s Overdrive phrase (<see cref="SetBurn"/>) at <c>MusicLevel * 0.22</c>, fading in over 0.3 s
-    ///   and out over 1.5 s, looping if a burn lasts longer. Both are synthesised lazily
-    ///   (<see cref="PrepareMusic"/>), never at startup.
+    ///   and out over 1.5 s, looping if a burn lasts longer. Both are synthesised lazily, never at
+    ///   startup: the bed when it is first wanted (<see cref="SetBed"/>), the 2.6 MB phrase only once
+    ///   Overdrive is there (<see cref="PrepareMusic"/>, <see cref="SetBurn"/>).
     /// - Pitch variation: Tap, Buy, Dock and LevelDone repeated within a second play 1 +/- 0.03 in pitch,
     ///   so fast tapping does not machine-gun.
     /// - Calm mode: the stingers (Golden, Breakpoint and TierUp) play as Reward at half volume.
@@ -181,7 +182,7 @@ namespace LongOrbit.Client
         /// </summary>
         public static void PrepareMusic()
         {
-            if (I != null) I.StartMusicBuilds();
+            if (I != null) { I.StartBedBuild(); I.StartBurnBuild(); }
         }
 
         /// <summary>
@@ -196,11 +197,14 @@ namespace LongOrbit.Client
             if (on) PrepareMusic();
         }
 
-        /// <summary>Starts (true) or fades out (false) the generative bed. Safe to call every frame.</summary>
+        /// <summary>
+        /// Starts (true) or fades out (false) the generative bed. Safe to call every frame. Builds the
+        /// bed's notes the first time it is wanted, never the Overdrive phrase.
+        /// </summary>
         public static void SetBed(bool on)
         {
             _wantBed = on;
-            if (on) PrepareMusic();
+            if (on && I != null) I.StartBedBuild();
         }
 
         /// <summary>Plays a sound if the director exists and sound is on. Safe to call from anywhere.</summary>
@@ -292,18 +296,18 @@ namespace LongOrbit.Client
             }
         }
 
-        private void StartMusicBuilds()
+        private void StartBurnBuild()
         {
-            if (!_burnBuildStarted)
-            {
-                _burnBuildStarted = true;
-                if (SoundBank.MusicBurn == null) StartCoroutine(SoundBank.BuildMusic());
-            }
-            if (!_bedBuildStarted)
-            {
-                _bedBuildStarted = true;
-                if (!SoundBank.BedBuilt) StartCoroutine(SoundBank.BuildMusicBed());
-            }
+            if (_burnBuildStarted) return;
+            _burnBuildStarted = true;
+            if (SoundBank.MusicBurn == null) StartCoroutine(SoundBank.BuildMusic());
+        }
+
+        private void StartBedBuild()
+        {
+            if (_bedBuildStarted) return;
+            _bedBuildStarted = true;
+            if (!SoundBank.BedBuilt) StartCoroutine(SoundBank.BuildMusicBed());
         }
 
         /// <summary>Plays a one-shot. The same sound is played at most once per frame.</summary>

@@ -69,6 +69,9 @@ namespace LongOrbit.Client
         private static bool _autoFire = DefaultOverdriveAutoFire;
         private static bool _haptics = DefaultHaptics;
         private static readonly HashSet<string> _introsInMemory = new HashSet<string>(StringComparer.Ordinal);
+        // The coach-mark flags read from PlayerPrefs, each once (v0.30.0 review: IntroSeen runs every
+        // frame while a coach could open, so it must not build a key or read PlayerPrefs each time).
+        private static readonly Dictionary<string, bool> _introsCached = new Dictionary<string, bool>(StringComparer.Ordinal);
 
         /// <summary>Raised after any setting changes (already saved).</summary>
         public static event Action Changed;
@@ -135,7 +138,11 @@ namespace LongOrbit.Client
         {
             if (string.IsNullOrEmpty(id)) return false;
             if (MemoryOnly) return _introsInMemory.Contains(id);
-            return PlayerPrefs.GetInt(KeyIntroPrefix + id, 0) != 0;
+            bool seen;
+            if (_introsCached.TryGetValue(id, out seen)) return seen;
+            seen = PlayerPrefs.GetInt(KeyIntroPrefix + id, 0) != 0;
+            _introsCached[id] = seen;
+            return seen;
         }
 
         /// <summary>Records the coach mark <paramref name="id"/> as seen. Not a setting: raises no <see cref="Changed"/>.</summary>
@@ -143,6 +150,7 @@ namespace LongOrbit.Client
         {
             if (string.IsNullOrEmpty(id)) return;
             if (MemoryOnly) { _introsInMemory.Add(id); return; }
+            _introsCached[id] = true;
             PlayerPrefs.SetInt(KeyIntroPrefix + id, 1);
             PlayerPrefs.Save();
         }
@@ -152,6 +160,7 @@ namespace LongOrbit.Client
         {
             if (string.IsNullOrEmpty(id)) return;
             if (MemoryOnly) { _introsInMemory.Remove(id); return; }
+            _introsCached[id] = false;
             PlayerPrefs.DeleteKey(KeyIntroPrefix + id);
             PlayerPrefs.Save();
         }
@@ -160,6 +169,7 @@ namespace LongOrbit.Client
         public static void ResetIntros()
         {
             if (MemoryOnly) { _introsInMemory.Clear(); return; }
+            _introsCached.Clear();
             foreach (string id in IntroIds) PlayerPrefs.DeleteKey(KeyIntroPrefix + id);
             PlayerPrefs.Save();
         }
@@ -261,6 +271,7 @@ namespace LongOrbit.Client
         /// <summary>Reads the stored preferences. Safe to call more than once.</summary>
         public static void Load()
         {
+            _introsCached.Clear();
             _sound = Read(KeySound, DefaultSound ? 1 : 0) != 0;
             _effects = Mathf.Clamp(Read(KeyEffects, DefaultEffectsVolume), 0, 100);
             _ambience = Mathf.Clamp(Read(KeyAmbience, DefaultAmbienceVolume), 0, 100);

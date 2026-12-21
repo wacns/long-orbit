@@ -305,12 +305,14 @@ namespace LongOrbit.Client
                     long until = world.FeelMsToNextDock(hauler.Id);
                     // To just before the docking (a skip: re-read, nothing announced), then over it in one short step.
                     if (until > 500) Advance(until - 400);
-                    int docks0 = world.FeelDockCount, chimes0 = AudioDirector.RequestCount(Sfx.Dock);
+                    int docks0 = world.FeelDockCount, chimes0 = AudioDirector.RequestCount(Sfx.Dock), haptics0 = Haptics.Requests;
                     yield return Frames(3);
                     Advance(900);
                     yield return Frames(3);
                     Check(world.FeelDockCount > docks0, "a hauler docking at the station is noticed (" + (world.FeelDockCount - docks0) + ")");
                     Check(AudioDirector.RequestCount(Sfx.Dock) > chimes0, "the docking plays the dock chime");
+                    // v0.30.0 review: and asks for a light vibration (counted; nothing vibrates in a scripted run).
+                    Check(Haptics.Requests > haptics0, "the docking pop asks for a light vibration (" + (Haptics.Requests - haptics0) + ")");
                     var layer = hud.FeelLayer;
                     Check(layer != null && layer.parent != null && layer.pickingMode == PickingMode.Ignore && layer.name == "fx-layer",
                           "the effects layer is in the HUD and never catches a tap");

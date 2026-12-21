@@ -613,10 +613,13 @@ namespace LongOrbit.Client
                     _eventWeek = week;
                     StructureVersion++;
                 }
-                Announce(report);
+                // v0.30.0 review: the catches this settlement paid are told with its jobs, in one
+                // Announce, so everything that landed together gets one sound and one vibration.
+                var catches = OfflineReport == null && Game.HasCatchReports ? Game.TakeCatchReports() : null;
+                Announce(report, catches);
             }
 
-            // v0.30.0: catch payouts are pulled every frame, outside the settle timer, so one paid
+            // v0.30.0: catch payouts are also pulled every frame, outside the settle timer, so one paid
             // inside a command's own settle, a scripted Advance or a short resume still reaches the
             // HUD. They wait while the welcome-back summary is up and land once it is dismissed.
             if (Game.HasCatchReports && OfflineReport == null) Announce(null, Game.TakeCatchReports());
@@ -756,8 +759,8 @@ namespace LongOrbit.Client
         /// tier), Research, Jump, LevelDone (a facility or hauler level), and Complete for the rest.
         /// The breakpoint's sound (Sfx.Breakpoint; in Calm mode the reward sound at half volume) plays
         /// when its banner shows (Hud.Banner), with its flash and income roll, so a banner that waits
-        /// is not heard before it is seen; under a golden catch the banner comes without it. A
-        /// breakpoint or a catch payout is also a firm vibration (Haptics).
+        /// is not heard before it is seen; under a golden catch the banner comes without it. A catch
+        /// payout is also a firm vibration (Haptics) now; a breakpoint's comes with its banner.
         /// Also used by the scripted smoke run to check the routing.
         /// </summary>
         public void Announce(SettleReport report, List<CatchReport> catches)
@@ -796,7 +799,7 @@ namespace LongOrbit.Client
             // The breakpoint banner brings its own sound; the Next strip may show the same breakpoint as a goal reached.
             if (sound == Sfx.Breakpoint) Hud.NoteActionSound();
             else AudioDirector.Fx(sound);
-            if (breakpoint || caught) Haptics.Strong();
+            if (caught) Haptics.Strong();
         }
 
         /// <summary>The one sound of an announcement, by the priority given at Announce (Sfx.Breakpoint: the banner plays it).</summary>
@@ -829,18 +832,21 @@ namespace LongOrbit.Client
         }
 
         /// <summary>
-        /// The music (v0.30.0): built the first time either verb is unlocked where the verbs show,
-        /// and the generative bed playing while that holds. Per frame.
+        /// The music (v0.30.0): the generative bed plays under the ambience for every player, at the
+        /// Music volume of Settings (its notes are built the first time it is wanted, a slice per
+        /// frame). In a scripted run only while the verbs are shown there (RunVerbs), so every other
+        /// check hears what it always did. The Overdrive phrase (2.6 MB) is built only once Overdrive
+        /// is unlocked where the verbs show, ahead of the first burn (Hud.Verbs plays it). Per frame.
         /// </summary>
         private void UpdateMusic()
         {
-            bool wanted = Hud != null && Hud.VerbsShown && Game != null && (Game.TransientsUnlocked || Game.OverdriveUnlocked);
-            if (wanted && !_musicPrepared)
+            bool bed = Hud != null && Hud.VerbsShown && Game != null;
+            if (bed && !_musicPrepared && Game.OverdriveUnlocked)
             {
                 _musicPrepared = true;
                 AudioDirector.PrepareMusic();
             }
-            AudioDirector.SetBed(wanted);
+            AudioDirector.SetBed(bed);
         }
 
         private bool _musicPrepared;

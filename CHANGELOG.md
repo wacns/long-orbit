@@ -5,17 +5,17 @@ release's notes on GitHub.
 
 ## v0.30.0 - 2026-12-21
 
-Sound and touch: a fuller soundscape, Android vibrations and a launch on the ship itself. Transients and Overdrive are built but not switched on yet.
+Sound and touch: music, a fuller soundscape, Android vibrations and a launch on the ship itself.
 
 ### What's Changed
 
 - The space ambience is now three loops of different lengths layered together, so it no longer repeats every few seconds.
-- Buying, a finished level, research, a jump and a station or colony tier-up each have a sound of their own. When several things finish together you hear one sound, the one that matters most. Quick repeats of the same tap, buy or docking sound vary a little in pitch.
+- Music: a quiet generative score under the ambience, never quite the same twice, with its own volume in Settings (half as loud in Calm mode).
+- Buying, a finished level, research, a jump and a station or colony tier-up each have a sound of their own, and starting a big project (a megaproject or terraforming stage, a station upgrade, a new outpost or a research project) has a fuller one than a quick buy. When several things finish together you hear one sound, the one that matters most. Quick repeats of the same tap, buy or docking sound vary a little in pitch.
 - In Calm mode the bigger celebration sounds play as the softer reward sound at half volume.
-- Haptics on Android: a light tick when a hauler docks, and a firmer one on a breakpoint and when a hold completes. It has its own setting, on by default, and stays off in Calm mode.
-- Your first hauler can now be launched from the system view: press and hold the ring on the ship itself. The guide points there first and names the Fleet tab as the other way. Hold to launch and Launch now on the Fleet tab work as before, and a press too short says to keep holding.
-- Settings has a Music volume. It sets the music that comes with Transients and Overdrive, so you will not hear any music in this version.
-- Transients (comets, pulsar echoes, trade convoys and derelicts drifting through your system for you to catch, with drift caches for the ones you miss) and Overdrive (a gauge that fills as your haulers deliver and makes every sale pay five times as much for 30 seconds) are in this version but switched off. In our balance tests they moved long-term progress more than our limits allow, so they stay off until they are tuned. Their four catch milestones are hidden until then.
+- Haptics on Android: a light tick when a hauler docks (at most one every two seconds, and only on phones that can make it light), and a firmer one when a breakpoint's banner shows and when a hold completes. It has its own setting, on by default, and stays off in Calm mode.
+- Your first hauler can now be launched from the system view: press and hold the ring on the ship itself, as long as Hold to launch on the Fleet tab. If you are still looking at your colony when the hauler is ready, the guide takes you back to the system view first, and names the Fleet tab as the other way. Hold to launch and Launch now on the Fleet tab work as before, and a press too short on the ring says to keep holding or to tap Launch now in Fleet.
+- Groundwork for a future update is included but not switched on.
 - Saves from earlier versions load as before.
 
 ### Checks

@@ -933,6 +933,15 @@ namespace LongOrbit.Client
             Hud.LaunchRingInSmoke = true;
             try
             {
+                // v0.30.0 review: the Extractor is built in the colony close-up, so that is where a new
+                // player is when the hauler starts to wait. No ring there; the guide leads back first.
+                VerbsHome();
+                _app.FocusBody(colony.BodyId);
+                yield return Frames(3);
+                var back = hud.GuideNow;
+                Check(!hud.LaunchRingShown && back.Kind == GuideKind.Button && back.Button == "act-back" && back.Hint == Strings.T("guide.launch.back"),
+                      "in the colony close-up the guide leads back to the system view to launch (" + back + ")");
+                Check(hud.Click("act-back"), "the System view button returns to the system view");
                 VerbsHome();
                 _app.World.OnFocusChanged();
                 yield return new WaitForSecondsRealtime(0.8f);
@@ -953,11 +962,13 @@ namespace LongOrbit.Client
 
                 Check(!hud.PressHoldFor("launch-ring", 0.1f) && G.LaunchableHauler() != null && G.State.Routes.Count == 0, "a 0.1 s press on the ring launches nothing");
                 yield return Frames(2);
-                Check(hud.KeepHoldingShown && hud.ShowsText(Strings.T("hud.launch.keep_holding")), "a press too short on the ring says to keep holding");
+                Check(hud.KeepHoldingShown && hud.ShowsText(Strings.T("hud.launch.keep_holding_scene")), "a press too short on the ring says to keep holding, or to tap Launch now in Fleet");
                 yield return Shot("36c_launch_ring");
 
                 Check(G.LaunchableHauler() != null && G.State.Routes.Count == 0, "the hauler still waits for the hold (the autopilot has not launched it)");
-                Check(hud.HoldButton("launch-ring"), "holding the ring on the ship launches the hauler");
+                int haptics0 = Haptics.Requests;
+                Check(hud.PressHoldFor("launch-ring", 0.65f), "a 0.65 s hold on the ring on the ship launches the hauler (the Fleet tab's 0.6 s hold)");
+                Check(Haptics.Requests > haptics0, "the completed hold asks for a firm vibration (" + (Haptics.Requests - haptics0) + ")");
                 Check(G.State.Routes.Count == 1 && G.State.Routes[0].Resource == Res.Ore && G.LaunchableHauler() == null && G.AutopilotAtMs == 0,
                       "the scene launch flies ore to the station, with no countdown left");
                 yield return Frames(3);

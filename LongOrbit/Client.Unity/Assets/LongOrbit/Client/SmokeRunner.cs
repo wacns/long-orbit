@@ -808,6 +808,7 @@ namespace LongOrbit.Client
             yield return RunStoryOpening();   // SmokeRunner.Story: Start over and the introduction, on a new game
             yield return RunTapLaunch();      // SmokeRunner.Buy (v0.29.0 review): "Launch now" on that new game
             yield return RunSceneLaunch();    // SmokeRunner.Verbs (v0.30.0, Audit 17): hold to launch on the ship, on a fresh fixed-seed game
+            yield return RunAudioRouting();   // SmokeRunner.Audio (v0.30.0 review): the sound priority, the buy sound and its pitch, Calm stingers
             _summary = "loop finished in " + Format.Duration(loopMs) + " of game time";
         }
 

@@ -184,6 +184,47 @@ namespace LongOrbit.Core.Tests
             Assert.Equal("route-edit-1", Guide.Next(old, flagged).Button);
         }
 
+        /// <summary>
+        /// v0.30.0 review: the Extractor is built in the colony close-up, so a new player is still
+        /// there when the hauler starts to wait, and the ring only shows in the system view. Where the
+        /// ring can show, the guide leads back to the system view first; then (ring up) to the ring.
+        /// Where it cannot (a scripted run that does not ask for it), the v0.29.0 Fleet steps.
+        /// </summary>
+        [Fact]
+        public void TheFirstLaunchLeadsBackToTheSystemViewWhereTheRingShows()
+        {
+            long now, extractorEnd; Colony colony;
+            var g = V029.ToPowerUp(null, out now, out colony, out extractorEnd);
+            now = extractorEnd + 1000;
+            g.Settle(now, true);
+            Assert.Equal(Err.Ok, g.ClaimContract(now));   // Power Up
+            Assert.NotNull(g.LaunchableHauler());
+
+            var close = Ui();
+            close.FocusedBody = colony.BodyId;
+            close.SelectedBody = colony.BodyId;
+            close.LaunchRingAvailable = true;
+            var t = Guide.Next(g, close);
+            Assert.Equal("act-back", t.Button);
+            Assert.Equal(Strings.T("guide.launch.back"), t.Hint);
+            // Back in the system view the ring shows, and the guide points at it.
+            var overview = Ui();
+            overview.LaunchRingAvailable = true;
+            overview.LaunchRingShown = true;
+            Assert.Equal("launch-ring", Guide.Next(g, overview).Button);
+            // In the system view with the ship off screen (no ring), the Fleet tab as before.
+            overview.LaunchRingShown = false;
+            Assert.Equal("tab-fleet", Guide.Next(g, overview).Button);
+            // On another tab, the Fleet tab's steps as before.
+            var fleet = Ui(GuideTab.Fleet);
+            fleet.LaunchRingAvailable = true;
+            Assert.Equal("hauler-launch-1", Guide.Next(g, fleet).Button);
+            // Where the ring cannot show, the close-up keeps the v0.29.0 step.
+            close.LaunchRingAvailable = false;
+            Assert.Equal("tab-fleet", Guide.Next(g, close).Button);
+            Assert.Equal(Strings.T("guide.launch.open_fleet"), Guide.Next(g, close).Hint);
+        }
+
         [Fact]
         public void HeavyIndustryWithEverySiteFullStillPointsSomewhere()
         {

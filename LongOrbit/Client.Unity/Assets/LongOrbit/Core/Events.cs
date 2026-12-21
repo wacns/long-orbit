@@ -92,6 +92,9 @@ namespace LongOrbit.Core
     {
         /// <summary>Tiers reached since the last Settle report (for its lines); not saved.</summary>
         private readonly List<string> _eventNotices = new List<string>();
+        // The sound kind of each notice (display only, v0.30.0): a tier reached is a TierUp moment,
+        // rewards added for an event that ended are not.
+        private readonly List<CompletionKind> _eventNoticeKinds = new List<CompletionKind>();
 
         // ------------------------------------------------------------------ lookups
 
@@ -299,7 +302,11 @@ namespace LongOrbit.Core
                     GrantEventTier(last, tier);
                     granted = true;
                 }
-                if (granted) _eventNotices.Add(Strings.F("job.event_granted", Strings.EventName(last.Kind)));
+                if (granted)
+                {
+                    _eventNotices.Add(Strings.F("job.event_granted", Strings.EventName(last.Kind)));
+                    _eventNoticeKinds.Add(CompletionKind.Other);
+                }
             }
             State.EventLast = new WeeklyEventState();
 
@@ -324,6 +331,7 @@ namespace LongOrbit.Core
                 State.Stats.EventTiers++;
                 if (tier == 1) State.Stats.EventsEntered++;
                 _eventNotices.Add(Strings.F("job.event_tier", Strings.EventName(e.Kind), tier));
+                _eventNoticeKinds.Add(CompletionKind.Tier);
                 any = true;
             }
             return any;
@@ -341,8 +349,10 @@ namespace LongOrbit.Core
         {
             UpdateEventTiers();
             if (_quietSettle) return;
-            foreach (string line in _eventNotices) report.Add(line, CompletionKind.Tier);
+            for (int i = 0; i < _eventNotices.Count; i++)
+                report.Add(_eventNotices[i], i < _eventNoticeKinds.Count ? _eventNoticeKinds[i] : CompletionKind.Tier);
             _eventNotices.Clear();
+            _eventNoticeKinds.Clear();
         }
 
         /// <summary>
