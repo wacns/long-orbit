@@ -148,7 +148,7 @@ namespace LongOrbit.Client
                 SelectedSlot = _app.SelectedSlot,
                 GalaxyOpen = _app.GalaxyOpen,
                 SelectedStar = _app.SelectedStar,
-                // Any overlay (introduction, welcome-back summary, story card, Handbook) covers the HUD.
+                // Any overlay (introduction, welcome-back summary, story card, Handbook, Settings) covers the HUD.
                 ModalOpen = OverlayOpen,
                 RouteShip = _routeShip,
                 RouteFrom = _routeFrom,
@@ -164,6 +164,9 @@ namespace LongOrbit.Client
         {
             var next = Settings.Guidance ? Guide.Next(G, GuideState()) : GuideTarget.Nothing;
             _guide = next;
+            // v0.32.0: a target in the Command tab's Station view while Goals shows: switch, and the
+            // rebuild that follows finds the button (Hud.Settings).
+            GuideCommandView(next);
 
             // The button highlight: kept as it is when the same element is still the target.
             VisualElement element = next.Kind == GuideKind.Button ? _root.Q(next.Button) : null;

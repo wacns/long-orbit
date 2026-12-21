@@ -253,9 +253,10 @@ namespace LongOrbit.Core.Tests
                                                      + Strings.F("hud.collect.data", Format.Compact(120, 1))));
             Assert.Equal("Contractor and 2 more", Strings.F("hud.banner.more", "Contractor", 2));
             // v0.32.0: rates per second (audit 20).
-            Assert.Equal("Haulers carry 0.8 of 1.3 ore/s: buy another hauler", Strings.F("hud.fix.mining_haulers", Format.PerSecondNumber(800, Res.Ore), Format.PerSecondNumber(1300, Res.Ore)));
-            Assert.Equal("Haulers carry 0.8 of 1.3 ore/s: upgrade a hauler", Strings.F("hud.fix.mining_faster", "0.8", "1.3"));
-            Assert.Equal("Haulers carry 6 of 9 alloy/s: buy another hauler", Strings.F("hud.fix.route_behind_alloy", "6", "9"));
+            Assert.Equal("Ore 0.8 of 1.3/s moved: buy a hauler", Strings.F("hud.fix.mining_haulers", Format.PerSecondNumber(800, Res.Ore), Format.PerSecondNumber(1300, Res.Ore)));
+            Assert.Equal("Ore 0.8 of 1.3/s moved: upgrade a hauler", Strings.F("hud.fix.mining_faster", "0.8", "1.3"));
+            Assert.Equal("Alloy 6 of 9/s moved: buy a hauler", Strings.F("hud.fix.route_behind_alloy", "6", "9"));
+            Assert.Equal("Mining 0.8/s of 1.3/s: full, set a route", Strings.F("hud.fix.mining_no_route", Format.PerSecond(800, Res.Ore), Format.PerSecond(1300, Res.Ore)));
             Assert.Equal("Moving 0.8/s, full loads every trip", Strings.F("hud.fix.route_full", Format.PerSecond(800, Res.Ore)));
             foreach (string key in Strings.English.Keys)
                 if (key.StartsWith("hud.fix.", StringComparison.Ordinal)) Assert.DoesNotContain("/min", Strings.English.T(key));
@@ -278,6 +279,106 @@ namespace LongOrbit.Core.Tests
             Assert.Equal("60", Format.PerMinuteNumber(1000, Res.Ore));
             Assert.Equal("60/min", Format.PerMinute(1000, Res.Ore));
             Assert.Equal("12K", Format.PerMinuteNumber(200_000, Res.Ore));
+        }
+
+        [Fact]
+        public void CardLinesFitOneLine()
+        {
+            // v0.32.0 (audit 18): every key shown by default in a card body fits one line of 44
+            // characters with its longest realistic arguments; explanations live behind the (i).
+            Assert.True(Strings.CardLineKeys.Length >= 100, "only " + Strings.CardLineKeys.Length + " card line keys");
+            var seen = new HashSet<string>();
+            var tooLong = new List<string>();
+            foreach (string key in Strings.CardLineKeys)
+            {
+                Assert.True(seen.Add(key), key + " is listed twice");
+                Assert.True(Strings.English.Has(key), key + " is not in the English table");
+                Assert.False(key.EndsWith(".info", StringComparison.Ordinal), key + ": details are not card lines");
+                object[] args;
+                if (!Strings.CardLineSamples.TryGetValue(key, out args))
+                {
+                    // No samples: "999.9K" for each placeholder.
+                    int placeholders = 0;
+                    while (Strings.English.T(key).Contains("{" + placeholders + "}")) placeholders++;
+                    args = new object[placeholders];
+                    for (int i = 0; i < placeholders; i++) args[i] = "999.9K";
+                }
+                string text = Strings.English.F(key, args);
+                Resolves(text, key);
+                Assert.DoesNotContain("{", text);
+                if (text.Length > 44) tooLong.Add(key + " (" + text.Length + "): " + text);
+            }
+            Assert.True(tooLong.Count == 0, "card lines over 44 characters:\n" + string.Join("\n", tooLong));
+            // Every sample belongs to a listed key.
+            foreach (string key in Strings.CardLineSamples.Keys) Assert.Contains(key, Strings.CardLineKeys);
+        }
+
+        [Fact]
+        public void EveryCommissionKindAsksWithItsPlaceAndTarget()
+        {
+            // v0.32.0 (audit 30): a commission reads as who asks for what, a new line beside its title and goal.
+            var g = Game.NewGame(GameConfig.CreateDefault(), 3, T0);
+            int first = g.Config.Contracts.Count;
+            var kinds = new HashSet<string>();
+            for (int n = 0; n < 12; n++)
+            {
+                g.State.ContractIndex = first + n;
+                var c = g.CurrentContract();
+                Assert.True(c.IsCommission);
+                string ask = Strings.CommissionAsk(c, "Ellun");
+                Resolves(ask, "commission " + n + " ask");
+                Assert.DoesNotContain("{", ask);
+                Assert.StartsWith("Ellun ", ask);
+                Assert.Contains(Format.Compact(c.Target, 1), ask);
+                Assert.DoesNotContain("!", ask);
+                Assert.True(ask.Length <= 44, ask + " is " + ask.Length + " characters");
+                kinds.Add(c.TextKey);
+                // The title and goal keep their pinned English.
+                Assert.Equal(c.Title, Strings.ContractTitle(c));
+                Assert.Equal(c.Goal, Strings.ContractGoal(c));
+            }
+            Assert.Equal(4, kinds.Count);
+            foreach (string kind in new[] { "alloy", "ore", "credits", "data" })
+                Assert.True(Strings.English.Has("commission.ask." + kind), "commission.ask." + kind);
+            g.State.ContractIndex = first;
+            Assert.Equal("Ellun foundry wants 150 alloy", Strings.CommissionAsk(g.CurrentContract(), "Ellun"));
+            // An authored contract keeps its title.
+            Assert.Equal("Power Up", Strings.CommissionAsk(g.Config.Contracts[2], "Ellun"));
+            Assert.Equal("", Strings.CommissionAsk(null, "Ellun"));
+        }
+
+        [Fact]
+        public void CleanDeckKeysKeepTheirFrozenEnglish()
+        {
+            // The v0.32.0 keys the other parts and the scripted checks read, with their English.
+            var frozen = new Dictionary<string, string>
+            {
+                { "fmt.per_second", "{0}/s" }, { "hud.command.seg_station", "Station" }, { "hud.command.seg_goals", "Goals" },
+                { "hud.settings.open", "Settings" }, { "hud.settings.help_title", "Help" }, { "hud.settings.game_title", "Your game" },
+                { "hud.settings.smooth", "Smooth (60 fps): {0}" }, { "hud.about.version", "Version {0}" },
+                { "hud.about.developer_on", "Developer details on" }, { "hud.about.developer_off", "Developer details off" },
+                { "hud.card.info", "Details" }, { "hud.card.more", "..." }, { "hud.savecode.copied", "Save code copied" },
+                { "hud.savecode.err.newer", "This code is from a newer version of Long Orbit." },
+            };
+            foreach (var kv in frozen) Assert.Equal(kv.Value, Strings.English.T(kv.Key));
+            // About says only what the credits are: saves are no longer "not backed up" (save codes, device backups).
+            string about = Strings.English.T("hud.about.text");
+            Assert.DoesNotContain("backed up", about);
+            Assert.DoesNotContain("{", about);
+            // The new keys: ASCII, no exclamation marks, no apostrophes; every card details key ends in ".info".
+            foreach (string key in Strings.English.Keys)
+            {
+                bool clean = key.StartsWith("hud.savecode.", StringComparison.Ordinal) || key.StartsWith("hud.card.", StringComparison.Ordinal)
+                             || key.StartsWith("commission.ask.", StringComparison.Ordinal) || key.EndsWith(".info", StringComparison.Ordinal)
+                             || key.StartsWith("hud.command.seg_", StringComparison.Ordinal) || key.StartsWith("hud.about.", StringComparison.Ordinal);
+                if (!clean) continue;
+                string text = Strings.English.T(key);
+                foreach (char c in text) Assert.True(c >= 32 && c < 127, key + " is not plain ASCII");
+                Assert.DoesNotContain("!", text);
+                Assert.DoesNotContain("'", text);
+            }
+            foreach (string key in new[] { "hud.colony.info", "hud.fleet.info", "hud.route.info", "hud.research.info", "hud.queue.info", "hud.terraform.info", "hud.discoveries.info" })
+                Resolves(Strings.English.F(key, "a"), key);
         }
 
         [Fact]

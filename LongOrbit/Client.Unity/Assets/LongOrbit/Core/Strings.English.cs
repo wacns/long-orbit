@@ -257,7 +257,7 @@ namespace LongOrbit.Core
              .Add("hud.body.orbital_sites", "Orbital sites")
              .Add("hud.body.orbital_power", "Generator output")
              .Add("hud.body.orbital_text", "A colony here lives on up to {0} platforms circling the planet. Gas Harvesters sell its gases for credits, generators run {1} stronger, and refineries work on ore hauled in.")
-             .Add("hud.body.orbital_needs", "Settling a gas giant needs the {0} research.")
+             .Add("hud.body.orbital_needs", "Settling needs {0} research")
              .Add("hud.body.establish_orbital", "Establish orbital platform  -  {0}")
              .Add("hud.body.establish_title", "Establish outpost")
              .Add("hud.body.establish_orbital_title", "Establish orbital platform");
@@ -269,7 +269,7 @@ namespace LongOrbit.Core
              .Add("hud.stat.data", "{0} data")
              .Add("hud.stat.depot", "+{0} ore, +{1} alloy storage")
              .Add("hud.stat.credits", "{0} credits")
-             .Add("hud.stat.no_power", "no power needed")
+             .Add("hud.stat.no_power", "no power use")
              .Add("hud.stat.uses_power", "uses {0} power")
              .Add("hud.stat.line", "{0}, {1}");
 
@@ -281,23 +281,19 @@ namespace LongOrbit.Core
              .Add("hud.colony.power_short", "{0} made / {1} needed  -  machines at {2}")
              .Add("hud.colony.no_extractor", "No extractor running yet.")
              .Add("hud.colony.mining", "Mining {0} of {1}")
-             .Add("hud.colony.mining_full", "Mining {0} of {1}  -  storage full, haul ore away faster")
              .Add("hud.colony.no_refinery", "No refinery running yet.")
              .Add("hud.colony.smelting", "Smelting {0} of {1}")
              .Add("hud.colony.smelting_short", "Smelting {0} of {1}  -  short of ore")
-             .Add("hud.colony.smelting_full", "Smelting {0} of {1}  -  alloy storage full")
              .Add("hud.colony.lab", "Research {0} data")
              .Add("hud.colony.tap_platform", "{0}. Tap a platform in orbit to build or upgrade.")
-             .Add("hud.colony.no_ore_orbital", "No ore to mine in orbit. Haul ore in to run a refinery.")
+             .Add("hud.colony.no_ore_orbital", "No ore in orbit: haul ore in to refine")
              .Add("hud.colony.harvest", "Selling gas for {0} credits")
              .Add("hud.colony.no_harvester", "No gas harvester running yet.")
              .Add("hud.colony.focus", "Colony focus")
              .Add("hud.colony.focus_rule", "+{0}% to the chosen work, -{1}% to the other two.")
-             .Add("hud.colony.focus_first", "Pick a speciality: {0} The first choice is free.")
-             .Add("hud.colony.focus_change", "{0} Changing costs {1} cr.")
              .Add("hud.colony.grow", "Grow to {0}  -  {1}")
              .Add("hud.colony.grow_title", "Grow to {0}")
-             .Add("hud.colony.grow_site", "Adds one more building site and more storage.")
+             .Add("hud.colony.grow_site", "Adds a building site and more storage.")
              .Add("hud.colony.grow_storage", "Adds more storage.");
 
             // Building site
@@ -344,16 +340,16 @@ namespace LongOrbit.Core
             // Fleet tab and route editor
             t.Add("hud.fleet.title", "Fleet")
              .Add("hud.fleet.scout", "Scout {0}")
-             .Add("hud.fleet.scout_idle", "Idle. Tap an unsurveyed world, or a star on the galaxy map, to send it out.")
+             .Add("hud.fleet.scout_idle", "Idle. Tap a new world or a star to send it")
              .Add("hud.fleet.jumping", "Jumping to {0}. Arrives in {1}")
              .Add("hud.fleet.surveying", "Surveying {0}. Arrives in {1}")
-             .Add("hud.fleet.arrived", "Arrived at {0} with results ready.")
-             .Add("hud.fleet.in_orbit", "In orbit around {0} with results ready.")
+             .Add("hud.fleet.arrived", "Arrived at {0}, results ready")
+             .Add("hud.fleet.in_orbit", "In orbit at {0}, results ready")
              .Add("hud.fleet.hauler", "Hauler {0}")
              .Add("hud.fleet.hauler_level", "Level {0}  -  holds {1}")
              .Add("hud.fleet.no_route", "No route. An idle hauler moves nothing.")
-             .Add("hud.fleet.route", "{0} to {1}  -  {2}  -  round trip {3}s")
-             .Add("hud.fleet.moving", "Moving {0} of {1}  -  {2}")
+             .Add("hud.fleet.route", "{0} to {1}: {2}, {3}s round trip")
+             .Add("hud.fleet.moving", "Moving {0} of {1}: {2}")
              .Add("hud.fleet.set_route", "Set route")
              .Add("hud.fleet.change_route", "Change route")
              .Add("hud.fleet.upgrade", "Upgrade  -  {0}")
@@ -374,7 +370,7 @@ namespace LongOrbit.Core
 
             // Research tab
             t.Add("hud.research.title", "Research")
-             .Add("hud.research.balance", "{0} data available. Surveys, contracts and laboratories produce data. One project runs at a time.")
+             .Add("hud.research.balance", "{0} data available")
              .Add("hud.research.branch", "{0}  -  {1} OF {2}")
              .Add("hud.research.done", "Done")
              .Add("hud.research.cost", "{0}  -  {1}")
@@ -395,7 +391,7 @@ namespace LongOrbit.Core
              .Add("hud.command.systems", "Star systems")
              .Add("hud.command.view_system", "View {0}")
              .Add("hud.about.title", "About")
-             .Add("hud.about.text", "Long Orbit {0}. Progress is saved on this device only and is not backed up online.")
+             .Add("hud.about.text", "Long Orbit is made with free textures and fonts. Their makers and licences are listed under Credits.")
              .Add("hud.about.startup", "Last start: {1} s to ready ({0}).")
              .Add("hud.about.reset_confirm", "Confirm: erase all progress")
              .Add("hud.about.keep", "Keep my progress")
@@ -444,7 +440,7 @@ namespace LongOrbit.Core
              .Add("hud.away.data", "Research data")
              .Add("hud.away.finished", "Finished while away")
              .Add("hud.away.more", "and {0} more")
-             .Add("hud.away.cap", "Production paused after {0} away. That is the current away-time limit; research can extend it.")
+             .Add("hud.away.cap", "Production paused after {0} away, the away limit. Research can raise it.")
              .Add("hud.away.continue", "Continue");
 
             // Button and line titles of the Megaprojects, Terraforming, Build queue, This week and

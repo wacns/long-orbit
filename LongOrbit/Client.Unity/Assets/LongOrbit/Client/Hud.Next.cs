@@ -304,8 +304,30 @@ namespace LongOrbit.Client
             // A claimable contract or commission: the whole slot is its Claim, marked gold and in words.
             slot.Root.EnableInClassList("next-slot-claim", claim);
             if (goal == null) { StripSetLabel(slot.Title, ""); StripSetLabel(slot.Eta, ""); return; }
-            StripSetLabel(slot.Title, goal.Title ?? "");
+            StripSetLabel(slot.Title, StripTitle(goal));
             StripSetLabel(slot.Eta, StripEtaText(goal));
+        }
+
+        /// <summary>
+        /// A goal's title in its slot. A commission (v0.32.0, audit 30) reads as who asks for what
+        /// and where ("Ellun foundry wants 150 alloy") instead of its title; its "Done:" line keeps the title.
+        /// </summary>
+        private string StripTitle(NextGoal goal)
+        {
+            if (goal.Kind == NextGoalKind.Commission)
+            {
+                var c = G.CurrentContract();
+                if (c != null && c.IsCommission && G.State.ContractIndex == goal.Level) return Strings.CommissionAsk(c, CommissionPlace(c));
+            }
+            return goal.Title ?? "";
+        }
+
+        /// <summary>Where a commission comes from: one of the colony worlds by its number, or the station before there is one.</summary>
+        private string CommissionPlace(ContractDef c)
+        {
+            var colonies = G.State.Colonies;
+            if (colonies.Count == 0) return G.LocName(0);
+            return G.BodyName(colonies[(c.Index % colonies.Count + colonies.Count) % colonies.Count].BodyId);
         }
 
         /// <summary>A contract or commission that can be claimed now, by a tap on its slot.</summary>
@@ -429,11 +451,23 @@ namespace LongOrbit.Client
                     return;
                 case NextGoalKind.Station:
                     _app.SelectStation();
+                    ShowCommandView(CommandView.Station);   // v0.32.0: the station card is in the Station view
                     return;
                 default:
                     StripGoToTab(goal.Tab);
+                    if (goal.Tab == NextGoals.TabCommand) ShowCommandView(CommandViewOf(goal));
                     return;
             }
+        }
+
+        /// <summary>
+        /// The Command view a goal on that tab is done in (v0.32.0): the station, megaprojects and the
+        /// build queue are in Station; milestones, the weekly event and commissions in Goals.
+        /// </summary>
+        private static CommandView CommandViewOf(NextGoal goal)
+        {
+            // Any other goal on the Command tab is something to claim (a milestone, an event tier, a commission).
+            return goal.Kind == NextGoalKind.Station || goal.Kind == NextGoalKind.Megaproject ? CommandView.Station : CommandView.Goals;
         }
 
         private void StripGoToTab(string id)

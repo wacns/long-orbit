@@ -6,7 +6,8 @@ namespace LongOrbit.Client
 {
     /// <summary>
     /// The Handbook (v0.26.0): one page for players who want to read how the game works, opened
-    /// from the top of the Command tab. It shares the overlay slot (Hud.Story) and scrolls, so it
+    /// from the Help card of the Settings overlay (v0.32.0; the Command tab before). It covers
+    /// Settings, and closing it shows Settings again. It shares the overlay slot (Hud.Story) and scrolls, so it
     /// fits any screen at any text size. Its last section is the expedition log: every story card
     /// the player has reached, newest first, with the names worked out again when it is read.
     /// Each section is led by its icon (the resource icons, Info, Timer, the event mark); the
@@ -14,7 +15,7 @@ namespace LongOrbit.Client
     /// </summary>
     public sealed partial class Hud
     {
-        /// <summary>The "Open the Handbook" button under the Command tab's intro line.</summary>
+        /// <summary>The "Open the Handbook" button ("help-open") on the Settings overlay's Help card.</summary>
         private void HandbookButton(VisualElement sheet)
         {
             var open = Btn(sheet, "help-open", Strings.T("hud.help.open"), "btn-small btn-primary", () =>
@@ -66,13 +67,17 @@ namespace LongOrbit.Client
             }
             if (entries == 0) Text(log, Strings.T("hud.help.log_empty"), "sub");
 
-            Btn(modal, "help-close", Strings.T("hud.common.close"), "btn-primary", () =>
-            {
-                _helpOpen = false;
-                _overlayClosedAt = Time.unscaledTime;
-                _app.StructureVersion++;
-            });
+            Btn(modal, "help-close", Strings.T("hud.common.close"), "btn-primary", CloseHandbook);
             OverlayReveal(modal, null, null);
+        }
+
+        /// <summary>Closes the Handbook (its Close button, the back gesture); Settings shows again if it was under it.</summary>
+        private void CloseHandbook()
+        {
+            if (!_helpOpen) return;
+            _helpOpen = false;
+            _overlayClosedAt = Time.unscaledTime;
+            _app.StructureVersion++;
         }
 
         /// <summary>

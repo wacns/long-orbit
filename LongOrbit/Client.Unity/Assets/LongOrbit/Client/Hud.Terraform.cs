@@ -40,9 +40,12 @@ namespace LongOrbit.Client
             var left = Add(head, "row-left grow");
             Text(left, Strings.T("hud.terraform.title"), "h2");
             Text(left, complete ? Strings.T("hud.terraform.complete") : Strings.F("hud.terraform.stages", done, count), "chip");
+            // v0.32.0: what terraforming does is behind the card's (i).
+            var info = InfoToggle(head, "terraform");
+            Text(info, Strings.F("hud.terraform.intro", Format.Percent(G.Config.TerraformStageBonusPermille)), "sub");
+            Text(info, Strings.T("hud.terraform.info"), "sub");
             // Stages done as a segmented bar: one part per stage.
             Bar(card, "bar-good", () => count <= 0 ? 1f : (float)done / count, count);
-            Text(card, Strings.F("hud.terraform.intro", Format.Percent(G.Config.TerraformStageBonusPermille)), "sub");
 
             if (!G.HasTerraforming())
             {
@@ -75,9 +78,10 @@ namespace LongOrbit.Client
             if (active != null && active.BodyId == bodyId)
             {
                 long start = active.StartMs, end = active.EndMs;
+                Text(card, Strings.F("hud.terraform.stage_step", stage, step), "body");
                 var status = Text(card, "", "sub warn");
                 status.name = "terraform-status";
-                Live(status, () => Strings.F("hud.terraform.working", stage, step, Format.Duration(end - Now)));
+                Live(status, () => Strings.F("hud.terraform.working", Format.Duration(end - Now)));
                 Bar(card, "bar-amber", () => WorldView.Progress(start, end, Now));
             }
             // This world's stages waiting in the build queue, each with when it starts.
@@ -101,7 +105,8 @@ namespace LongOrbit.Client
 
             if (active == null)
             {
-                Text(card, Strings.F(stage == count ? "hud.terraform.next_last" : "hud.terraform.next", stage, step, Format.Percent(G.Config.TerraformStageBonusPermille)), "body");
+                Text(card, Strings.F("hud.terraform.stage_step", stage, step), "body");
+                Text(card, Strings.F(stage == count ? "hud.terraform.next_last" : "hud.terraform.next", Format.Percent(G.Config.TerraformStageBonusPermille)), "sub good");
                 long credits = G.TerraformStageCredits(stage), alloy = G.TerraformStageAlloy(stage), data = G.TerraformStageData(stage);
                 var button = CostButton(card, "terraform-start", Strings.F("hud.terraform.start_title", stage), credits, alloy, data, G.TerraformStageMs(stage), "btn-amber btn-small", () =>
                 {
@@ -122,7 +127,8 @@ namespace LongOrbit.Client
             if (active.BodyId != bodyId) Text(card, Strings.F("hud.terraform.busy", G.BodyName(active.BodyId)), "sub warn");
             int nextStage = next.Stage;
             string nextStep = Strings.TerraformStepName(body.Type, TerraformCatalog.StageAttribute(body.Type, nextStage));
-            Text(card, Strings.F(nextStage == count ? "hud.terraform.next_last" : "hud.terraform.next", nextStage, nextStep, Format.Percent(G.Config.TerraformStageBonusPermille)), "body");
+            Text(card, Strings.F("hud.terraform.stage_step", nextStage, nextStep), "body");
+            Text(card, Strings.F(nextStage == count ? "hud.terraform.next_last" : "hud.terraform.next", Format.Percent(G.Config.TerraformStageBonusPermille)), "sub good");
             long qc = next.Credits, qa = next.Alloy, qd = next.Data;
             var queue = CostButton(card, "terraform-queue", Strings.F("hud.terraform.queue_title", nextStage), qc, qa, qd, next.EndMs - next.StartMs, "btn-amber btn-small", () =>
             {

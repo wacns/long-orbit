@@ -47,19 +47,19 @@ namespace LongOrbit.Core
             // Terraforming card (colony sheet)
             t.Add("hud.terraform.title", "Terraforming")
              .Add("hud.terraform.intro", "A long project that makes this world more welcoming, one stage at a time. Each stage adds {0} to ore extraction, smelting and laboratory output here, and the last one opens a new building site. Nothing is ever undone.")
-             .Add("hud.terraform.needs_research", "Terraforming needs the {0} research.")
-             .Add("hud.terraform.needs_tier", "Grow this colony to a {0} to start terraforming.")
+             .Add("hud.terraform.needs_research", "Needs {0} research")
+             .Add("hud.terraform.needs_tier", "Grow to a {0} to start terraforming")
              .Add("hud.terraform.stages", "{0} of {1}")
              .Add("hud.terraform.complete", "Complete")
              .Add("hud.terraform.attr_value", "{0} of {1}")
              .Add("hud.terraform.attr_done", "{0} of {1} (done)")
-             .Add("hud.terraform.bonus_now", "Now: +{0} ore extraction, smelting and laboratory output here.")
-             .Add("hud.terraform.site_open", "The terraformed site is open: one more facility can be built here.")
-             .Add("hud.terraform.next", "Stage {0}: {1}. Adds +{2} to production here.")
-             .Add("hud.terraform.next_last", "Stage {0}: {1}. Adds +{2} to production here and opens a new building site.")
+             .Add("hud.terraform.bonus_now", "Now +{0} to production here")
+             .Add("hud.terraform.site_open", "New building site open")
+             .Add("hud.terraform.next", "Adds +{0} to production here")
+             .Add("hud.terraform.next_last", "Adds +{0} here and opens a new site")
              .Add("hud.terraform.start", "Start stage {0}  -  {1}  -  {2}")
-             .Add("hud.terraform.working", "Stage {0}: {1}. Ready in {2}")
-             .Add("hud.terraform.busy", "{0} is being terraformed. One stage is worked on at a time: queue this one and it starts by itself.");
+             .Add("hud.terraform.working", "Under way, ready in {0}")
+             .Add("hud.terraform.busy", "Terraforming {0}: queue this one");
 
             // Empire card (Command tab) and the world label in the system view
             t.Add("hud.empire.terraforming", "Terraforming")

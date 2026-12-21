@@ -150,6 +150,18 @@ namespace LongOrbit.Core
             return c.IsCommission ? F(ContractKey(c) + ".goal", c.Target) : T(ContractKey(c) + ".goal");
         }
 
+        /// <summary>
+        /// A commission as who asks for what (v0.32.0): "Ellun foundry wants 150 alloy" for
+        /// "commission.alloy" at the place <paramref name="place"/>. An authored contract keeps its title.
+        /// </summary>
+        public static string CommissionAsk(ContractDef c, string place)
+        {
+            if (c == null) return "";
+            const string prefix = "commission.";
+            if (!c.IsCommission || string.IsNullOrEmpty(c.TextKey) || !c.TextKey.StartsWith(prefix, System.StringComparison.Ordinal)) return ContractTitle(c);
+            return F("commission.ask." + c.TextKey.Substring(prefix.Length), place ?? "", Format.Compact(c.Target, 1));
+        }
+
         /// <summary>Upper-case Roman numerals, 1 to 3999; other numbers as plain digits.</summary>
         public static string Roman(int number)
         {

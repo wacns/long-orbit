@@ -4,7 +4,7 @@ using UnityEngine.UIElements;
 namespace LongOrbit.Client
 {
     /// <summary>
-    /// The Build queue card on the Command tab (v0.24.0), under the Megaprojects card: every
+    /// The Build queue card in the Command tab's Station view (v0.24.0), under the Megaprojects card: every
     /// megaproject and terraforming stage waiting its turn, in the player's order, each with what it
     /// is, when it starts and is ready (worked out from the stage ahead of it), what was paid and a
     /// Cancel button ("queue-cancel-N", N its place from 1). A cancel says what came back, and
@@ -27,8 +27,10 @@ namespace LongOrbit.Client
                 _queueBackInView = false;
                 ScrollIntoView(card);
             }
-            Text(card, Strings.T("hud.queue.title"), "h2");
-            Text(card, Strings.F("hud.queue.intro", limit), "sub");
+            // v0.32.0: how the queue works is behind the card's (i); the card shows counts and stages.
+            var info = InfoToggle(CardHead(card, Strings.T("hud.queue.title")), "queue");
+            Text(info, Strings.F("hud.queue.intro", limit), "sub");
+            Text(info, Strings.T("hud.queue.info"), "sub");
 
             var plan = G.PlanBuildQueue();
             if (plan.Count == 0)
@@ -36,7 +38,8 @@ namespace LongOrbit.Client
                 Text(card, Strings.T("hud.queue.empty"), "sub");
                 return;
             }
-            Text(card, Strings.F("hud.queue.lines", G.QueuedCount(BuildKind.Megaproject), limit, G.QueuedCount(BuildKind.Terraform), limit), "sub good");
+            StatRow(card, Strings.T("hud.queue.row_mega"), Strings.F("hud.queue.row_value", G.QueuedCount(BuildKind.Megaproject), limit), "good");
+            StatRow(card, Strings.T("hud.queue.row_terraform"), Strings.F("hud.queue.row_value", G.QueuedCount(BuildKind.Terraform), limit), "good");
             foreach (var p in plan) BuildQueueItem(card, p);
         }
 

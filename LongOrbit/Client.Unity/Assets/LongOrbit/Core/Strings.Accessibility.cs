@@ -40,7 +40,7 @@ namespace LongOrbit.Core
              .Add("hud.reason.credits_alloy", "Not enough credits or alloy yet.")
              .Add("hud.reason.alloy_data", "Not enough alloy or research data yet.")
              .Add("hud.reason.build_menu", "Greyed-out choices cost more than you have right now.")
-             .Add("hud.reason.research_busy", "Another project is under way. Research runs one project at a time.");
+             .Add("hud.reason.research_busy", "Another project is under way: one at a time");
         }
     }
 }

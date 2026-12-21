@@ -28,6 +28,8 @@ namespace LongOrbit.Client
             // panel units), where it was put, its measured size, and whether it is hidden.
             public float AnchorX, AnchorY, X, Y, W, H;
             public bool Placed, Hidden;
+            /// <summary>The solver's placing order this frame (WorldLabel.Priority, the guide's target above all).</summary>
+            public int Priority;
         }
 
         private sealed class ToastView
@@ -98,7 +100,11 @@ namespace LongOrbit.Client
 
             var top = Add(_root, "top");
             top.pickingMode = PickingMode.Ignore;
-            BuildResourceBar(top);
+            // v0.32.0: the resource bar and, at its right, the gear that opens Settings (Hud.Settings).
+            var topRow = Add(top, "top-row");
+            topRow.pickingMode = PickingMode.Ignore;
+            BuildResourceBar(topRow);
+            BuildSettingsGear(topRow);
             // The milestone banner (Hud.Banner) sits under the resource bar, above the contract, so
             // every reading of the top area's end already covers it.
             _bannerHost = Add(top, "banner-host");
@@ -450,6 +456,44 @@ namespace LongOrbit.Client
         }
 
         private bool _detailsOpen;
+
+        /// <summary>
+        /// A card's details toggle (v0.32.0, audit 18): an (i) button "info-&lt;cardKey&gt;" at the end of
+        /// the card's header row (an 88 x 88 target, "Details" as its text alternative), and the body
+        /// "info-body-&lt;cardKey&gt;" right under the header, shown only while open. The explanations go
+        /// in the body; the card itself keeps icon, number and verb rows. Open or closed is kept per
+        /// card key for the session (not saved) and changes in place, so the sheet keeps its scroll.
+        /// </summary>
+        private VisualElement InfoToggle(VisualElement header, string cardKey)
+        {
+            bool open = InfoOpen(cardKey);
+            var body = new VisualElement { name = "info-body-" + cardKey };
+            body.AddToClassList("info-body");
+            body.pickingMode = PickingMode.Ignore;
+            body.style.display = open ? DisplayStyle.Flex : DisplayStyle.None;
+            var parent = header.parent;
+            if (parent != null) parent.Insert(parent.IndexOf(header) + 1, body);
+            Button toggle = null;
+            VisualElement icon = null;
+            toggle = new Button(() => { AudioDirector.Fx(Sfx.Tap); ToggleInfo(cardKey, toggle, icon, body); }) { name = "info-" + cardKey, text = "" };
+            toggle.AddToClassList("info-toggle");
+            toggle.EnableInClassList("info-on", open);
+            toggle.tooltip = Strings.T("hud.card.info");
+            icon = HudIcons.Make(open ? IconId.Close : IconId.Info, 40f, HudSkin.Teal, IconTealAccent);
+            icon.pickingMode = PickingMode.Ignore;
+            toggle.Add(icon);
+            HudMotion.Pressable(toggle);
+            header.Add(toggle);
+            return body;
+        }
+
+        /// <summary>A card header row: the title on the left (h2), room for the (i) and other buttons on the right.</summary>
+        private static VisualElement CardHead(VisualElement card, string title)
+        {
+            var head = Add(card, "row card-head");
+            Text(head, title, "h2 grow");
+            return head;
+        }
 
         /// <summary>The colour of a bar's fill class, for its gradient and glowing tip.</summary>
         private static Color BarTint(string fillClass)
@@ -828,6 +872,7 @@ namespace LongOrbit.Client
         {
             if (_app == null || _root == null) return;
             ApplySafeArea();
+            UpdateBack();    // Hud.Settings: Escape or Android back closes the top overlay
             UpdateStory();   // Hud.Story: the introduction, its camera, story cards and briefing notes
             if (_builtVersion != _app.StructureVersion)
             {
@@ -864,8 +909,9 @@ namespace LongOrbit.Client
         private void UpdateToasts()
         {
             // Messages wait while an overlay covers the HUD (the introduction hides the top area),
-            // so a save-recovery message or a finished job is still seen once it closes.
-            if (OverlayOpen) { ExpireToasts(); return; }
+            // so a save-recovery message or a finished job is still seen once it closes. With
+            // Settings on top they show inside it instead (Hud.Settings, v0.32.0).
+            if (OverlayOpen) { UpdateSettingsToast(); ExpireToasts(); return; }
             foreach (string message in _pendingToasts)
             {
                 var t = new ToastView { Root = Add(_toastHost, "toast"), Until = Time.unscaledTime + 3.2f };
@@ -1183,12 +1229,15 @@ namespace LongOrbit.Client
                 e = _app.SelectedBody, f = _app.SelectedSlot;
             // v0.29.1: the Colonies tab opens on Upgrades when an upgrade can be paid (Hud.Upgrades), before the key is read.
             if (_app.Tab == Tab.Colonies && a != _sheetKey[0]) DefaultColoniesSegment();
+            // v0.32.0: entering the Command tab picks its view (Hud.Settings), before the key is read.
+            CommandViewOnBuild();
             _sheetNew = a != _sheetKey[0] || b != _sheetKey[1] || c != _sheetKey[2] || d != _sheetKey[3] || e != _sheetKey[4] || f != _sheetKey[5];
             _sheetKey[0] = a; _sheetKey[1] = b; _sheetKey[2] = c; _sheetKey[3] = d; _sheetKey[4] = e; _sheetKey[5] = f;
             // The scroll is kept when the same sheet is rebuilt (a buy, a finished job, an amount
-            // chip): same tab and selection, same details state and the same Colonies segment. The
-            // details and segment are not part of _sheetNew, which also opens the sheet at Half.
-            int segment = _app.Tab == Tab.Colonies ? (int)_coloniesSegment : -1;
+            // chip): same tab and selection, same details state and the same Colonies segment or
+            // Command view. The details, segment and view are not part of _sheetNew, which also
+            // opens the sheet at Half: a view switch starts at the top, the same view keeps its scroll.
+            int segment = _app.Tab == Tab.Colonies ? (int)_coloniesSegment : _app.Tab == Tab.Command ? 10 + (int)_commandView : -1;
             _sheetKeepScroll = !_sheetNew && _detailsOpen == _sheetKeyDetails && segment == _sheetKeySegment;
             _sheetKeyDetails = _detailsOpen;
             _sheetKeySegment = segment;
@@ -1427,6 +1476,16 @@ namespace LongOrbit.Client
             var head = Add(sheet, "row");
             Text(head, layout.Name, "h1");
             Text(head, body.Surveyed ? WorldView.TypeName(body.Type) : Strings.T("body.unsurveyed"), "chip");
+            // v0.32.0: a gas giant's drawer keeps its words behind the (i) (Hud.Orbital).
+            if (body.Surveyed && Game.IsOrbital(body))
+            {
+                var spacer = Add(head, "grow");
+                spacer.pickingMode = PickingMode.Ignore;
+                var orbitalInfo = InfoToggle(head, "orbital");
+                Text(orbitalInfo, TypeBlurb(body.Type), "sub");
+                BuildOrbitalBody(sheet, bodyId, body, colony, orbitalInfo);
+                return;
+            }
 
             if (!body.Surveyed)
             {
@@ -1454,7 +1513,6 @@ namespace LongOrbit.Client
             }
 
             Text(sheet, TypeBlurb(body.Type), "sub");
-            if (Game.IsOrbital(body)) { BuildOrbitalBody(sheet, bodyId, body, colony); return; }
             if (body.Colonizable)
             {
                 var stats = Add(sheet, "inner");
@@ -1517,12 +1575,19 @@ namespace LongOrbit.Client
             var title = Add(head, "row-left grow");
             Text(title, G.BodyName(bodyId), "h1");
             Text(title, WorldView.TierName(colony.Tier), "chip");
-            Btn(head, "act-back", Strings.T("hud.colony.system_view"), "btn-ghost btn-small btn-inline", () => _app.BackToSystem());
+            var back = Btn(head, "act-back", Strings.T("hud.colony.system_view"), "btn-ghost btn-small btn-inline", () => _app.BackToSystem());
 
             if (_app.SelectedSlot >= 0) { BuildSlot(sheet, colony, body, _app.SelectedSlot); return; }
 
+            // v0.32.0: how the colony works is behind the (i) beside System view; the card shows numbers.
             bool orbital = Game.IsOrbital(body);
-            Text(sheet, Strings.F(orbital ? "hud.colony.tap_platform" : "hud.colony.tap_site", WorldView.TypeName(body.Type)), "sub");
+            var info = InfoToggle(head, "colony");
+            var infoButton = head.Q("info-colony");
+            if (infoButton != null) infoButton.PlaceBehind(back);
+            Text(info, Strings.F(orbital ? "hud.colony.tap_platform" : "hud.colony.tap_site", WorldView.TypeName(body.Type)), "sub");
+            Text(info, Strings.T("hud.colony.info"), "sub");
+            if (FocusOffered())
+                Text(info, Strings.F("hud.colony.focus_info", Strings.F("hud.colony.focus_rule", G.Config.FocusBonusPermille / 10, G.Config.FocusPenaltyPermille / 10)), "sub");
 
             // Power
             var power = Add(sheet, "inner");
@@ -1582,9 +1647,9 @@ namespace LongOrbit.Client
             {
                 var focus = Add(sheet, "inner");
                 Text(focus, Strings.T("hud.colony.focus"), "h2");
-                string focusRule = Strings.F("hud.colony.focus_rule", G.Config.FocusBonusPermille / 10, G.Config.FocusPenaltyPermille / 10);
-                Text(focus, colony.Focus == Focus.None ? Strings.F("hud.colony.focus_first", focusRule)
-                                                       : Strings.F("hud.colony.focus_change", focusRule, Format.Compact(G.Config.FocusChangeCost, 1)), "sub");
+                // The rule in words is in the colony's (i); the card says what a pick costs.
+                Text(focus, colony.Focus == Focus.None ? Strings.T("hud.colony.focus_free")
+                                                       : Strings.F("hud.colony.focus_cost", Format.Compact(G.Config.FocusChangeCost, 1)), "sub");
                 var focusRow = Add(focus, "row");
                 FocusButton(focusRow, colony, Focus.Mining);
                 FocusButton(focusRow, colony, Focus.Industry);
@@ -1692,7 +1757,23 @@ namespace LongOrbit.Client
             }
 
             var fdef = G.Config.Facilities[f.Type];
-            Text(sheet, f.Level > 0 ? Strings.F("hud.slot.title_level", Strings.FacilityName(f.Type), f.Level) : Strings.FacilityName(f.Type), "h2");
+            // v0.32.0: the title row carries the (i) with the facility's description and the "..."
+            // overflow that holds Demolish, so Demolish no longer weighs as much as Upgrade.
+            if (_moreSlot != slot) _moreSlot = -1;
+            var fhead = Add(sheet, "row card-head");
+            Text(fhead, f.Level > 0 ? Strings.F("hud.slot.title_level", Strings.FacilityName(f.Type), f.Level) : Strings.FacilityName(f.Type), "h2 grow");
+            var finfo = InfoToggle(fhead, "facility");
+            Text(finfo, Strings.FacilityBlurb(f.Type), "sub");
+            if (_confirmDemolishSlot != slot)
+            {
+                var more = Btn(fhead, "act-more", Strings.T("hud.card.more"), "btn-small btn-ghost btn-inline card-more", () =>
+                {
+                    _moreSlot = _moreSlot == slot ? -1 : slot;
+                    _app.StructureVersion++;
+                });
+                more.tooltip = Strings.T("hud.card.more_tip");
+                more.EnableInClassList("btn-on", _moreSlot == slot);
+            }
             // v0.29.1: the ladder to the next breakpoint, at the top of the card (Hud.Upgrades).
             Ladder ladder;
             if (FacilityLadder(colonyId, slot, out ladder))
@@ -1702,8 +1783,6 @@ namespace LongOrbit.Client
                 ladderRow.name = "facility-ladder";
                 BuildFacilityLadderCost(ladderRow, colonyId, slot, _buyAmount);
             }
-            Text(sheet, Strings.FacilityBlurb(f.Type), "sub");
-
             if (f.UpgradeEndMs > 0)
             {
                 long total = G.BuildMs(fdef, f.Level + 1);
@@ -1733,14 +1812,19 @@ namespace LongOrbit.Client
                 Btn(sheet, "act-demolish-confirm", Strings.T("hud.slot.demolish_confirm"), "btn-ghost warn", () =>
                 {
                     _confirmDemolishSlot = -1;
+                    _moreSlot = -1;
                     _app.Run(G.Demolish(colonyId, slot, Now));
                 });
             }
-            else
+            else if (_moreSlot == slot)
             {
-                Btn(sheet, "act-demolish", Strings.T("hud.slot.demolish"), "btn-ghost btn-small", () => { _confirmDemolishSlot = slot; _app.StructureVersion++; });
+                // Only after the "..." overflow is pressed; the confirm that follows is unchanged.
+                Btn(sheet, "act-demolish", Strings.T("hud.slot.demolish"), "btn-ghost btn-small", () => { _confirmDemolishSlot = slot; _moreSlot = -1; _app.StructureVersion++; });
             }
         }
+
+        /// <summary>The site whose facility card has its "..." overflow open (Demolish shown), or -1.</summary>
+        private int _moreSlot = -1;
 
         /// <summary>
         /// The opening keeps the first colony's last sites for the buildings its contracts need:
@@ -2015,7 +2099,12 @@ namespace LongOrbit.Client
 
         private void BuildFleet(VisualElement sheet)
         {
-            Text(sheet, Strings.T("hud.fleet.title"), "h1");
+            var fleetHead = Add(sheet, "row card-head");
+            Text(fleetHead, Strings.T("hud.fleet.title"), "h1 grow");
+            // v0.32.0: how scouts, haulers and routes work is behind the tab's (i).
+            var fleetInfo = InfoToggle(fleetHead, "fleet");
+            Text(fleetInfo, Strings.T("hud.fleet.info"), "sub");
+            if (G.HasJumpDrive()) Text(fleetInfo, Strings.T("hud.fleet.info_vessels"), "sub");
             // v0.29.0: while the starting hauler waits for its first launch, its card shows only the
             // launch, and the buy amounts wait too (nothing else on the tab buys levels yet).
             var launchable = G.LaunchableHauler();
@@ -2143,7 +2232,10 @@ namespace LongOrbit.Client
             if (!G.LocExists(_routeTo) || _routeTo == _routeFrom) _routeTo = NextLocation(_routeFrom, _routeFrom);
 
             var editor = Add(card, "inner");
-            Text(editor, Strings.T("hud.route.tap_line"), "sub");
+            var editorHead = Add(editor, "row card-head");
+            Text(editorHead, Strings.T("hud.route.tap_line"), "sub grow");
+            var routeInfo = InfoToggle(editorHead, "route");
+            Text(routeInfo, Strings.T("hud.route.info"), "sub");
             Btn(editor, "route-from", Strings.F("hud.route.from", G.LocName(_routeFrom)), "btn-ghost btn-small", () => { _routeFrom = NextLocation(_routeFrom, _routeTo); _app.StructureVersion++; });
             Btn(editor, "route-to", Strings.F("hud.route.to", G.LocName(_routeTo)), "btn-ghost btn-small", () => { _routeTo = NextLocation(_routeTo, _routeFrom); _app.StructureVersion++; });
             Btn(editor, "route-res", Strings.F("hud.route.cargo", Strings.T(_routeRes == Res.Ore ? "res.ore" : "res.alloy")), "btn-ghost btn-small", () => { _routeRes = _routeRes == Res.Ore ? Res.Alloy : Res.Ore; _app.StructureVersion++; });
@@ -2168,7 +2260,10 @@ namespace LongOrbit.Client
 
         private void BuildResearch(VisualElement sheet)
         {
-            Text(sheet, Strings.T("hud.research.title"), "h1");
+            var researchHead = Add(sheet, "row card-head");
+            Text(researchHead, Strings.T("hud.research.title"), "h1 grow");
+            var researchInfo = InfoToggle(researchHead, "research");
+            Text(researchInfo, Strings.T("hud.research.info"), "sub");
             var balance = Text(sheet, "", "sub");
             Live(balance, () => Strings.F("hud.research.balance", Format.Amount(G.State.ResearchData, Res.Data)));
             ReasonLine(sheet, () => G.ActiveResearch() != null ? Strings.T("hud.reason.research_busy") : "");
@@ -2235,71 +2330,103 @@ namespace LongOrbit.Client
 
         // ---------- command tab
 
+        /// <summary>
+        /// The Command tab (v0.32.0): the title, the Station | Goals control (Hud.Settings), then the
+        /// cards of the view shown. Settings, the Handbook and About live behind the gear now.
+        /// Station: the station card, the stock (sell and keep), the megaprojects (with v0.31's
+        /// Expansions inside that card), the build queue, the away rules and the star systems.
+        /// Goals: Collect all, the weekly event, the commissions and the empire with its milestones.
+        /// </summary>
         private void BuildCommand(VisualElement sheet)
         {
             Text(sheet, Strings.T("hud.command.title"), "h1");
-            CollectAllButton(sheet);   // Hud.Collect: every milestone and event tier waiting, in one press
-            Text(sheet, Strings.T("hud.command.intro"), "sub");
-            HandbookButton(sheet);   // Hud.Help
+            BuildCommandSegments(sheet);   // Hud.Settings
+            if (_commandView == CommandView.Goals) BuildGoalsView(sheet);
+            else BuildStationView(sheet);
+        }
 
-            BuildEventCard(sheet);   // Hud.Event: this week's event first
+        private void BuildStationView(VisualElement sheet)
+        {
             BuildStationCard(sheet);
-            BuildEmpireCard(sheet);
-            BuildMegaCard(sheet);
+            BuildStockCard(sheet);
+            BuildMegaCard(sheet);    // Hud.Mega: v0.31's Expansions ride inside this card
             BuildQueueCard(sheet);   // Hud.Queue: the stages waiting behind those under way
+            BuildAwayCard(sheet);
+            BuildSystemsCard(sheet);
+        }
 
+        private void BuildGoalsView(VisualElement sheet)
+        {
+            CollectAllButton(sheet);   // Hud.Collect: every milestone and event tier waiting, in one press
+            BuildEventCard(sheet);     // Hud.Event: this week's event first
+            // v0.31.0 (after the rebase): the commission board's card call goes here.
+            BuildEmpireCard(sheet);    // Hud.Empire: the empire and its milestones
+            // v0.34.0: the Atlas row goes here.
+            // In the opening the event and the empire are held back (Hud.Mega OpeningQuiet): say what comes here.
+            if (OpeningQuiet() && G.State.MilestonesUnlocked.Count == 0)
+            {
+                var empty = Text(sheet, Strings.T("hud.command.goals_empty"), "sub");
+                empty.name = "cmd-goals-empty";
+            }
+        }
+
+        /// <summary>
+        /// The station's ore and alloy ("cmd-stock-card"): each stock with its bar, Sell all and the
+        /// amount kept; what the station does with deliveries is behind the card's (i).
+        /// </summary>
+        private void BuildStockCard(VisualElement sheet)
+        {
             var stock = Add(sheet, "inner");
+            stock.name = "cmd-stock-card";
+            var head = Add(stock, "row card-head");
+            Text(head, Strings.T("hud.command.stock_title"), "h2 grow");
+            var info = InfoToggle(head, "command-stock");
+            Text(info, Strings.T("hud.command.intro"), "sub");
+            Text(info, Strings.T("hud.command.reserve_note"), "sub");
+
             StockLine(stock, Strings.T("res.ore"), Res.Ore, "bar-amber");
             var sellOre = Btn(stock, "sell-ore", "", "btn-small btn-amber", () => _app.Run(G.Sell(Res.Ore, -1, Now)));
             _live.Add(() => { sellOre.text = Strings.F("hud.command.sell_ore", Format.Compact(G.State.Station.Ore * G.MarketPrice(Res.Ore), Units.Credits)); SetEnabledLive(sellOre, G.State.Station.Ore > 0); });
             ReserveButton(stock, "auto-ore-reserve", Res.Ore);
 
-            var alloy = Add(sheet, "inner");
-            StockLine(alloy, Strings.T("res.alloy"), Res.Alloy, "bar-steel");
-            var sellAlloy = Btn(alloy, "sell-alloy", "", "btn-small btn-amber", () => _app.Run(G.Sell(Res.Alloy, -1, Now)));
+            var gap = Add(stock, "card-gap");
+            gap.pickingMode = PickingMode.Ignore;
+            StockLine(stock, Strings.T("res.alloy"), Res.Alloy, "bar-steel");
+            var sellAlloy = Btn(stock, "sell-alloy", "", "btn-small btn-amber", () => _app.Run(G.Sell(Res.Alloy, -1, Now)));
             _live.Add(() => { sellAlloy.text = Strings.F("hud.command.sell_alloy", Format.Compact(G.State.Station.Alloy * G.MarketPrice(Res.Alloy), Units.Credits)); SetEnabledLive(sellAlloy, G.State.Station.Alloy > 0); });
-            ReserveButton(alloy, "auto-alloy-reserve", Res.Alloy);
-            Text(alloy, Strings.T("hud.command.reserve_note"), "sub");
+            ReserveButton(stock, "auto-alloy-reserve", Res.Alloy);
+        }
 
-            var info = Add(sheet, "inner");
-            Text(info, Strings.T("hud.command.away"), "h2");
-            Text(info, Strings.F("hud.command.away_text", G.AccrualCapTicks() / 3600), "sub");
+        /// <summary>
+        /// While you are away ("cmd-away-card"): how long work goes on and the market prices as rows;
+        /// the rules in words (the away limit, the credit top-up) behind the card's (i).
+        /// </summary>
+        private void BuildAwayCard(VisualElement sheet)
+        {
+            int hours = (int)(G.AccrualCapTicks() / 3600);
+            var away = Add(sheet, "inner");
+            away.name = "cmd-away-card";
+            var head = Add(away, "row card-head");
+            Text(head, Strings.T("hud.command.away"), "h2 grow");
+            var info = InfoToggle(head, "command-away");
+            Text(info, Strings.F("hud.command.away_text", hours), "sub");
             Text(info, Strings.F("hud.command.relief", Format.Compact(G.Config.ReliefFloorCredits, 1)), "sub");
-            StatRow(info, Strings.T("hud.command.market"), Strings.F("hud.command.market_value", Format.Compact(G.MarketPrice(Res.Ore) * Units.Ore, Units.Credits), Format.Compact(G.MarketPrice(Res.Alloy) * Units.Alloy, Units.Credits)));
+            StatRow(away, Strings.T("hud.command.away_limit"), Strings.F("hud.command.away_hours", hours));
+            StatRow(away, Strings.T("hud.command.relief_row"), Strings.F("hud.command.relief_value", Format.Compact(G.Config.ReliefFloorCredits, 1)));
+            StatRow(away, Strings.T("hud.command.market"), Strings.F("hud.command.market_value", Format.Compact(G.MarketPrice(Res.Ore) * Units.Ore, Units.Credits), Format.Compact(G.MarketPrice(Res.Alloy) * Units.Alloy, Units.Credits)));
+        }
 
+        /// <summary>The star systems ("cmd-systems-card"): the galaxy map and a button for each open system.</summary>
+        private void BuildSystemsCard(VisualElement sheet)
+        {
+            var systems = Add(sheet, "inner");
+            systems.name = "cmd-systems-card";
+            Text(systems, Strings.T("hud.command.systems"), "h2");
+            Btn(systems, "cmd-galaxy", Strings.T("hud.map.galaxy"), "btn-small btn-primary", () => _app.OpenGalaxy());
+            foreach (var s in G.State.Systems)
             {
-                var systems = Add(sheet, "inner");
-                Text(systems, Strings.T("hud.command.systems"), "h2");
-                Btn(systems, "cmd-galaxy", Strings.T("hud.map.galaxy"), "btn-small btn-primary", () => _app.OpenGalaxy());
-                foreach (var s in G.State.Systems)
-                {
-                    int index = s.Index;
-                    Btn(systems, "cmd-system-" + index, Strings.F("hud.command.view_system", G.SystemName(index)), "btn-small " + (index == _app.ViewSystem ? "btn-on" : "btn-ghost"), () => { _app.SwitchSystem(index); _app.SetTab(Tab.Map); });
-                }
-            }
-
-            BuildSettings(sheet);
-
-            var about = Add(sheet, "inner");
-            Text(about, Strings.T("hud.about.title"), "h2");
-            Text(about, Strings.F("hud.about.text", Application.version), "sub");
-            // How long this start took, step by step: the figures to tune the loading bar from a phone.
-            if (_app.StartupTotalMs > 0f)
-                Text(about, Strings.F("hud.about.startup", _app.StartupSummary(), (_app.StartupWallMs / 1000f).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)), "sub");
-            if (_confirmReset)
-            {
-                Btn(about, "reset-confirm", Strings.T("hud.about.reset_confirm"), "btn-ghost warn", () => { _confirmReset = false; Settings.ResetIntros(); _app.StartNewGame(); });
-                Btn(about, "reset-cancel", Strings.T("hud.about.keep"), "btn-small btn-primary", () => { _confirmReset = false; _app.StructureVersion++; });
-            }
-            else Btn(about, "reset", Strings.T("hud.about.reset"), "btn-ghost btn-small", () => { _confirmReset = true; _app.StructureVersion++; });
-
-            // Developer tools, shown only in the Editor: deliberately left out of the string table.
-            if (_app.DebugTools)
-            {
-                var debug = Add(sheet, "inner");
-                Text(debug, "Editor tools", "h2");
-                Btn(debug, "debug-1h", "Pretend I was away for 1 hour", "btn-ghost btn-small", () => _app.DebugSkipAway(3600_000));
-                Btn(debug, "debug-8h", "Pretend I was away for 8 hours", "btn-ghost btn-small", () => _app.DebugSkipAway(8 * 3600_000L));
+                int index = s.Index;
+                Btn(systems, "cmd-system-" + index, Strings.F("hud.command.view_system", G.SystemName(index)), "btn-small " + (index == _app.ViewSystem ? "btn-on" : "btn-ghost"), () => { _app.SwitchSystem(index); _app.SetTab(Tab.Map); });
             }
         }
 
@@ -2377,8 +2504,9 @@ namespace LongOrbit.Client
         }
 
         /// <summary>
-        /// Device settings card (sound, motion, graphics, guidance, text size, contrast, markers). Pressing a setting updates the card in place
-        /// instead of rebuilding the sheet, so the scroll position stays where it is.
+        /// Device settings card (sound, motion, graphics, smooth frame rate, guidance, text size, contrast,
+        /// markers), the first card of the Settings overlay (Hud.Settings, v0.32.0). Pressing a setting
+        /// updates the card in place instead of rebuilding the overlay, so the scroll position stays where it is.
         /// </summary>
         private void BuildSettings(VisualElement sheet)
         {
@@ -2442,6 +2570,10 @@ namespace LongOrbit.Client
                 refresh();
             });
             var qualityNote = Text(card, "", "sub");
+            // v0.32.0: Smooth (60 fps) while touching and for 2 s after (GameApp.TargetFrameRate). With
+            // no choice stored it follows Graphics quality, so the quality press refreshes it too.
+            var smooth = Btn(card, "set-smooth", "", "btn-small", () => { Settings.Smooth = !Settings.Smooth; refresh(); });
+            Text(card, Strings.T("hud.settings.smooth_note"), "sub");
             GuidanceToggle(card);
             Btn(card, "intro-replay", Strings.T("hud.settings.replay_intro"), "btn-small btn-ghost", ReplayIntro);   // Hud.Story
             AccessibilityButtons(card);
@@ -2464,6 +2596,7 @@ namespace LongOrbit.Client
                 bool high = Settings.Quality == GraphicsQuality.High;
                 SetToggle(quality, Strings.F("hud.settings.quality", Strings.T(high ? "hud.settings.high" : "hud.settings.low")), high);
                 qualityNote.text = Strings.T(high ? "hud.settings.high_note" : "hud.settings.low_note");
+                SetToggle(smooth, Strings.F("hud.settings.smooth", OnOff(Settings.Smooth)), Settings.Smooth);
             };
             refresh();
         }
@@ -2504,10 +2637,14 @@ namespace LongOrbit.Client
         /// <summary>
         /// The one overlay slot. When several want it: the introduction, then the welcome-back
         /// summary, then a story card, then the Handbook, then the credits (Hud.Story, Hud.Help, Hud.Credits),
+        /// then the save-code confirm (Hud.SaveCode), then Settings (Hud.Settings), so the Handbook,
+        /// the credits and the confirm opened from Settings cover it and closing them shows it again,
         /// and last a reveal card (Hud.Reveal), which waits for all of them.
         /// </summary>
         private void BuildModal()
         {
+            KeepSettingsScroll();   // Hud.Settings: a rebuild of the overlay keeps its scroll
+            _settingsToastLabel = null;
             _modalHost.Clear();
             _modalHost.pickingMode = OverlayOpen ? PickingMode.Position : PickingMode.Ignore;
             if (_introPage >= 0) BuildIntro();
@@ -2515,6 +2652,8 @@ namespace LongOrbit.Client
             else if (_storyCard >= 0) BuildStoryCard(_storyCard);
             else if (_helpOpen) BuildHelp();
             else if (_creditsOpen) BuildCredits();   // Hud.Credits
+            else if (SaveCodeConfirmOpen) BuildSaveCodeConfirm();   // Hud.SaveCode
+            else if (_settingsOpen) BuildSettingsOverlay();   // Hud.Settings
             else if (_revealShowing >= 0) BuildReveal(_revealShowing);   // Hud.Reveal
         }
 
@@ -2609,8 +2748,12 @@ namespace LongOrbit.Client
             var cam = _app.Cam;
             if (_root.panel != null)
             {
+                // v0.32.0: the guide's world target, which shows even where its plate is otherwise ring-only.
+                string guideLabel = _guide.IsWorld ? _guide.LabelId : null;
                 foreach (var wl in _app.World.Labels)
                 {
+                    bool guided = guideLabel != null && wl.Id == guideLabel;
+                    if (wl.OnlyWhenFocused && !guided) continue;
                     Vector3 vp = cam.WorldToViewportPoint(wl.World);
                     if (vp.z <= 0f) continue;
                     LabelView view;
@@ -2629,6 +2772,7 @@ namespace LongOrbit.Client
                         _labels[wl.Id] = view;
                     }
                     view.Used = true;
+                    view.Priority = guided ? LabelPriority.Guide : wl.Priority;
                     Vector2 p = RuntimePanelUtils.CameraTransformWorldToPanel(_root.panel, wl.World, cam);
                     view.AnchorX = p.x;
                     view.AnchorY = p.y - wl.Lift;
@@ -2648,22 +2792,24 @@ namespace LongOrbit.Client
         }
 
         /// <summary>
-        /// The label solver, once a frame with no allocation. Plates are placed from the lowest on
-        /// screen up; one that would overlap a plate already placed is pushed up above it. Each is
-        /// kept inside the screen's width and below the top area, and hidden (not removed) when its
-        /// anchor lies under the top area or the bottom sheet, so a name never shows through a panel.
-        /// Sizes are last frame's layout; a new plate is placed by its anchor until it has one.
+        /// The label solver, once a frame with no allocation. Plates are placed by priority (v0.32.0:
+        /// the guide's target, then the selected one, building or upgrading, facilities, worlds, the
+        /// station, the rest), and within one priority from the lowest on screen up, so the most
+        /// important plate sits at its anchor. One that would overlap a plate already placed is pushed
+        /// up above it. Each is kept inside the screen's width and below the top area, and hidden (not
+        /// removed) when its anchor lies under the top area or the bottom sheet, so a name never shows
+        /// through a panel. Sizes are last frame's layout; a new plate is placed by its anchor until it has one.
         /// </summary>
         private void PlaceLabels()
         {
             int n = _labelOrder.Count;
             if (n == 0) return;
-            // Lowest anchor first (insertion sort: a handful of labels, no comparer allocation).
+            // Higher priority first, then lowest anchor first (insertion sort: a handful of labels, no comparer allocation).
             for (int i = 1; i < n; i++)
             {
                 var v = _labelOrder[i];
                 int j = i - 1;
-                while (j >= 0 && _labelOrder[j].AnchorY < v.AnchorY) { _labelOrder[j + 1] = _labelOrder[j]; j--; }
+                while (j >= 0 && PlacedAfter(_labelOrder[j], v)) { _labelOrder[j + 1] = _labelOrder[j]; j--; }
                 _labelOrder[j + 1] = v;
             }
             float width = _root.resolvedStyle.width;
@@ -2691,7 +2837,10 @@ namespace LongOrbit.Client
                         bool across = Mathf.Abs(x - u.X) < (w + u.W) * 0.5f + gap;
                         bool down = y > u.Y - u.H - gap && y - h < u.Y + gap;
                         if (!across || !down) continue;
-                        y = u.Y - u.H - gap;
+                        // Above it, or level: pushed up over it. Below it (a plate of a lower priority
+                        // under one placed first): nudged down under it instead of jumping over it.
+                        if (y > u.Y && u.Priority > v.Priority) y = u.Y + h + gap;
+                        else y = u.Y - u.H - gap;
                         moved = true;
                     }
                     if (!moved) break;
@@ -2709,6 +2858,13 @@ namespace LongOrbit.Client
                     v.Root.style.visibility = hidden ? Visibility.Hidden : Visibility.Visible;
                 }
             }
+        }
+
+        /// <summary>True when <paramref name="a"/> is placed after <paramref name="b"/>: lower priority, or the same and higher on screen.</summary>
+        private static bool PlacedAfter(LabelView a, LabelView b)
+        {
+            if (a.Priority != b.Priority) return a.Priority < b.Priority;
+            return a.AnchorY < b.AnchorY;
         }
 
         /// <summary>

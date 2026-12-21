@@ -56,7 +56,7 @@ namespace LongOrbit.Core
              .Add("hud.event.claimed", "Received")
              .Add("hud.event.joined_late", "You joined part-way through the week, so this week's goals are shorter.")
              .Add("hud.event.note", "Goals are set from your empire when the week starts. Rewards stay claimable for a week after it ends, then they are added for you.")
-             .Add("hud.event.last_text", "{0} has ended. Its rewards are added for you if you have not claimed them by the end of this week.")
+             .Add("hud.event.last_text", "{0} has ended")
              .Add("hud.event.next", "Next week: {0}");
         }
     }

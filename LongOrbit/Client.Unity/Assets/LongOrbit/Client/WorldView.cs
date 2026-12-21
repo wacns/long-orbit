@@ -12,6 +12,19 @@ namespace LongOrbit.Client
         public string Sub;
         public int Tone;      // 0 neutral, 1 action needed, 2 good, 3 muted
         public float Lift;    // extra panel-pixels above the anchor
+        /// <summary>
+        /// Placing order of the HUD's label solver (v0.32.0): higher first, at its anchor; the rest
+        /// are nudged clear of it. See <see cref="LabelPriority"/>; the HUD puts the guide's target above all.
+        /// </summary>
+        public int Priority;
+        /// <summary>Shown only while it is the guide's target (v0.32.0): an unselected empty or locked site keeps its ring only.</summary>
+        public bool OnlyWhenFocused;
+    }
+
+    /// <summary>The label priorities (v0.32.0): the guide's target (set by the HUD), selected, building or upgrading, facility, world, station, others.</summary>
+    public static class LabelPriority
+    {
+        public const int Other = 0, Station = 10, Body = 20, Facility = 30, Building = 40, Selected = 50, Guide = 100;
     }
 
     /// <summary>
@@ -506,7 +519,7 @@ namespace LongOrbit.Client
                 }
                 if (_station.gameObject.activeSelf != stationShown) _station.gameObject.SetActive(stationShown);
                 if (_app.FocusedBody < 0)
-                    Labels.Add(new WorldLabel { Id = "station", World = _station.position, Title = Strings.T("world.station"), Tone = 3, Lift = 46 });
+                    Labels.Add(new WorldLabel { Id = "station", World = _station.position, Title = Strings.T("world.station"), Tone = 3, Lift = 46, Priority = LabelPriority.Station });
             }
             UpdateMegaLandmarks(game, seconds, force);   // WorldView.Mega
             UpdateAnomalies(game, seconds, force);       // WorldView.Anomaly
@@ -906,7 +919,8 @@ namespace LongOrbit.Client
 
             if (_app.FocusedBody < 0)
             {
-                var label = new WorldLabel { Id = "body" + id, World = bv.Root.position + Vector3.up * radius * 1.15f, Title = bv.Layout.Name, Lift = 34 };
+                var label = new WorldLabel { Id = "body" + id, World = bv.Root.position + Vector3.up * radius * 1.15f, Title = bv.Layout.Name, Lift = 34, Priority = LabelPriority.Body };
+                if (_app.SelectedBody == id) label.Priority = LabelPriority.Selected;
                 var mission = game.FindMissionForBody(id);
                 var colony = game.FindColonyOnBody(id);
                 if (mission != null && mission.State == MissionState.Traveling) { label.Sub = Strings.F("world.scout_en_route", Format.Duration(mission.EndMs - _app.NowMs)); label.Tone = 0; }
@@ -933,16 +947,20 @@ namespace LongOrbit.Client
             {
                 if (!SiteVisible(bv, site, toCam, 0.15f)) continue;
                 var f = game.FindFacility(col, site.Slot);
-                var label = new WorldLabel { Id = "site" + id + "_" + site.Slot, World = SiteLabelPoint(bv, site), Lift = 6 };
-                if (site.Slot >= unlocked) { label.Title = Strings.T("world.site.locked"); label.Tone = 3; }
-                else if (f == null) { label.Title = Strings.T("world.site.build"); label.Tone = 1; }
-                else if (f.Level == 0) { label.Title = Strings.F("world.site.building", Format.Duration(f.UpgradeEndMs - _app.NowMs)); label.Tone = 0; }
+                bool selected = site.Slot == _app.SelectedSlot;
+                var label = new WorldLabel { Id = "site" + id + "_" + site.Slot, World = SiteLabelPoint(bv, site), Lift = 6, Priority = LabelPriority.Facility };
+                // v0.32.0 (audit 22): an empty or locked site that is not selected keeps its ring and
+                // shows its plate only as the guide's target, so the close-up is not a stack of labels.
+                if (site.Slot >= unlocked) { label.Title = Strings.T("world.site.locked"); label.Tone = 3; label.Priority = LabelPriority.Other; label.OnlyWhenFocused = !selected; }
+                else if (f == null) { label.Title = Strings.T("world.site.build"); label.Tone = 1; label.Priority = LabelPriority.Other; label.OnlyWhenFocused = !selected; }
+                else if (f.Level == 0) { label.Title = Strings.F("world.site.building", Format.Duration(f.UpgradeEndMs - _app.NowMs)); label.Tone = 0; label.Priority = LabelPriority.Building; }
                 else
                 {
                     label.Title = Strings.F("world.site.facility", SiteFacilityName(game, f), f.Level);
-                    if (f.UpgradeEndMs > 0) { label.Sub = Strings.F("world.site.upgrading", Format.Duration(f.UpgradeEndMs - _app.NowMs)); }
-                    label.Tone = site.Slot == _app.SelectedSlot ? 2 : 0;
+                    if (f.UpgradeEndMs > 0) { label.Sub = Strings.F("world.site.upgrading", Format.Duration(f.UpgradeEndMs - _app.NowMs)); label.Priority = LabelPriority.Building; }
+                    label.Tone = selected ? 2 : 0;
                 }
+                if (selected) label.Priority = LabelPriority.Selected;
                 Labels.Add(label);
             }
         }

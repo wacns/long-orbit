@@ -110,7 +110,7 @@ namespace LongOrbit.Client
             bool verbs = VerbsShown && G != null && (G.Config.TransientsEnabled || G.Config.OverdriveEnabled);
             Text(card, Strings.T(verbs ? "hud.settings.calm_note" : "hud.settings.calm_note_plain"), "sub");
             refresh();
-            CreditsButton(card);   // Hud.Credits
+            // v0.32.0: Credits & licences moved to the About card of the Settings overlay (Hud.Settings).
         }
 
         private static string TextSizeName(TextSize size)

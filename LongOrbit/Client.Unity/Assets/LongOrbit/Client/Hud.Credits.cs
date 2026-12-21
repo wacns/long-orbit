@@ -7,7 +7,7 @@ namespace LongOrbit.Client
 {
     /// <summary>
     /// The Credits &amp; licences screen (v0.27.0): the free textures and fonts the game is made with,
-    /// opened from the Settings card. It lists the entries of the shipped credits list
+    /// opened from the About card of the Settings overlay (v0.32.0), which it covers. It lists the entries of the shipped credits list
     /// (ArtCatalog.Credits, written by tools/pack_art.py) as Textures (CC0) and Fonts (SIL OFL 1.1),
     /// each with its maker and source; a font's Licence button shows the licence text that ships
     /// with it. It shares the overlay slot (Hud.Story) and scrolls, so it fits any screen at any
@@ -59,7 +59,7 @@ namespace LongOrbit.Client
             return _creditList;
         }
 
-        /// <summary>The "Credits &amp; licences" button at the end of the Settings card.</summary>
+        /// <summary>The "Credits &amp; licences" button ("credits-open") on the About card of the Settings overlay.</summary>
         private void CreditsButton(VisualElement card)
         {
             Btn(card, "credits-open", Strings.T("hud.credits.button"), "btn-small btn-ghost", () =>

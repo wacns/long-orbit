@@ -5,8 +5,8 @@ using UnityEngine.UIElements;
 namespace LongOrbit.Client
 {
     /// <summary>
-    /// The "This week" card at the top of the Command tab (v0.20.0): the weekly event's name and
-    /// what counts, how many whole days are left, and its three tiers, each with progress, its
+    /// The "This week" card of the Command tab's Goals view (v0.20.0; v0.32.0 moved what counts and
+    /// the rules behind the card's (i), "info-event"): the weekly event's name, how many whole days are left, and its three tiers, each with progress, its
     /// reward and a Claim button once reached ("event-claim-1" to "event-claim-3"). Last week's
     /// event follows while it still has rewards waiting ("event-last-claim-N"). Inside the sheet,
     /// so it scrolls with it and never makes the top area taller. No seconds, no countdown: the
@@ -32,30 +32,33 @@ namespace LongOrbit.Client
                 ScrollIntoView(card);
             }
 
+            // v0.32.0: what counts and the rules are behind the card's (i); the card shows the tiers.
+            var head = Add(card, "row card-head");
+            Text(head, Strings.T(now != null ? "hud.event.this_week" : "hud.event.last_week"), "eyebrow grow");
+            Label left = now != null ? Text(head, "", "chip") : null;
+            var info = InfoToggle(head, "event");
             if (now != null)
             {
-                var head = Add(card, "row");
-                Text(head, Strings.T("hud.event.this_week"), "eyebrow");
-                var left = Text(head, "", "chip");
                 left.name = "event-days-left";
                 long end = now.EndMs;
                 Live(left, () => Strings.DaysLeft(end - Now));
                 Text(card, Strings.EventName(now.Kind), "h2");
-                Text(card, Strings.EventBlurb(now.Kind), "sub");
+                Text(info, Strings.EventBlurb(now.Kind), "sub");
                 // An older save that joined mid-week (a new game's first week has its own, gentler goals).
                 if (now.StartMs > WeeklyEvents.WeekStartMs(Game.WeekOfEvent(now)) + 3600_000L && now.StartMs != G.State.CreatedMs)
-                    Text(card, Strings.T("hud.event.joined_late"), "sub");
+                    Text(info, Strings.T("hud.event.joined_late"), "sub");
+                Text(info, Strings.T("hud.event.note"), "sub");
                 for (int tier = 1; tier <= WeeklyEvents.Tiers; tier++) BuildEventTier(card, now, tier, "event-claim-");
-                Text(card, Strings.T("hud.event.note"), "sub");
                 var next = WeeklyEvents.KindOf(G.State.UniverseSeed, Game.WeekOfEvent(now) + 1);
                 Text(card, Strings.F("hud.event.next", Strings.EventName(next)), "sub");
             }
 
             if (last != null)
             {
+                Text(info, Strings.T("hud.event.last_info"), "sub");
                 var item = Add(card, "inner");
                 item.name = "event-last";
-                Text(item, Strings.T("hud.event.last_week"), "eyebrow");
+                if (now != null) Text(item, Strings.T("hud.event.last_week"), "eyebrow");
                 Text(item, Strings.F("hud.event.last_text", Strings.EventName(last.Kind)), "sub");
                 for (int tier = 1; tier <= WeeklyEvents.Tiers; tier++)
                     if (Game.EventTierReached(last, tier)) BuildEventTier(item, last, tier, "event-last-claim-");

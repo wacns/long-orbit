@@ -14,7 +14,7 @@ namespace LongOrbit.Client
     /// the first world to survey, with Begin (Close on a replay) and Skip. Begin and Close pull the
     /// camera back out to the usual system view over <see cref="IntroPullSeconds"/> with the HUD
     /// already in place; Skip hands straight over. With Reduced motion the card is a still at its
-    /// final framing and the system view comes back at once. Settings has "Replay the introduction".
+    /// final framing and the system view comes back at once. The Settings overlay has "Replay the introduction".
     /// Arrival (beat 0) is recorded on Begin or Skip, never on show, so closing the app
     /// mid-introduction shows it again next time. Neither the introduction nor a story card opens
     /// while the HUD's tab reveal card ("reveal-card") is up.
@@ -68,10 +68,13 @@ namespace LongOrbit.Client
         /// </summary>
         private int _overlayOpening, _overlayRevealed = -1;
 
-        /// <summary>True while the introduction, the welcome-back summary, a story card, the Handbook or the credits cover the HUD.</summary>
+        /// <summary>
+        /// True while the introduction, the welcome-back summary, a story card, the Handbook, the
+        /// credits, Settings or the save-code confirm (v0.32.0) cover the HUD.
+        /// </summary>
         public bool OverlayOpen
         {
-            get { return _introPage >= 0 || (_app != null && _app.OfflineReport != null) || _storyCard >= 0 || _helpOpen || _creditsOpen; }
+            get { return _introPage >= 0 || (_app != null && _app.OfflineReport != null) || _storyCard >= 0 || _helpOpen || _creditsOpen || _settingsOpen || SaveCodeConfirmOpen; }
         }
 
         public bool IntroOpen { get { return _introPage >= 0; } }
@@ -136,6 +139,9 @@ namespace LongOrbit.Client
             _app.SetTab(Tab.Map);
             _app.ClearSelection();
             _helpOpen = false;
+            // v0.32.0: the button is in the Settings overlay, which the introduction replaces.
+            _settingsOpen = false;
+            _confirmReset = false;
             OpenIntro(true);
         }
 
@@ -397,7 +403,7 @@ namespace LongOrbit.Client
             if (!StoryAuto || OverlayOpen || FeelTabCardUp()) return;
             // Only while the route editor or a confirmation is on screen: the flags outlive a tab change.
             bool routeEditor = _routeShip >= 0 && _app.Tab == Tab.Fleet;
-            bool resetConfirm = _confirmReset && _app.Tab == Tab.Command;
+            bool resetConfirm = _confirmReset && _settingsOpen;
             bool demolishConfirm = _confirmDemolishSlot >= 0 && _app.Tab == Tab.Map && !_app.GalaxyOpen
                                    && _app.FocusedBody >= 0 && _app.SelectedSlot == _confirmDemolishSlot;
             if (routeEditor || resetConfirm || demolishConfirm) return;

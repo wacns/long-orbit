@@ -94,13 +94,13 @@ namespace LongOrbit.Core
 
             // Fleet tab: research vessels and the discoveries log
             t.Add("hud.fleet.vessel", "Research vessel {0}")
-             .Add("hud.fleet.vessel_idle", "Idle. Tap a found anomaly in a star system to analyse it.")
-             .Add("hud.fleet.vessel_busy", "Analysing {0}. Results in {1}")
+             .Add("hud.fleet.vessel_idle", "Idle. Tap an anomaly to analyse it")
+             .Add("hud.fleet.vessel_busy", "Analysing, results in {0}")
              .Add("hud.fleet.buy_vessel", "Buy a research vessel  -  {0}")
              .Add("hud.fleet.vessel_locked", "Research vessels analyse the anomalies your scouts find. They need the {0} research.")
              .Add("hud.discoveries.title", "Discoveries")
              .Add("hud.discoveries.summary", "{0} anomalies found, {1} analysed")
-             .Add("hud.discoveries.none", "Scouts find anomalies when they survey worlds in other star systems.")
+             .Add("hud.discoveries.none", "None found yet.")
              .Add("hud.discoveries.entry", "{0}  -  {1}")
              .Add("hud.discoveries.open", "Open")
              .Add("hud.discoveries.more", "and {0} more");

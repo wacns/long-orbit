@@ -23,12 +23,14 @@ namespace LongOrbit.Client
         private static IEnumerable<FacilityType> BuildOptions(bool orbital) { return orbital ? OrbitalOptions : SurfaceOptions; }
 
         /// <summary>
-        /// The rest of the world drawer for a surveyed gas giant (after its name and blurb): the
-        /// orbital sites and generator bonus, then the colony button, the research it needs, or the
-        /// button that founds the platforms (named act-outpost, like any outpost).
+        /// The rest of the world drawer for a surveyed gas giant (after its name; its blurb and what
+        /// platforms do are in the drawer's details, <paramref name="info"/>, v0.32.0): the orbital
+        /// sites and generator bonus, then the colony button, the research it needs, or the button
+        /// that founds the platforms (named act-outpost, like any outpost).
         /// </summary>
-        private void BuildOrbitalBody(VisualElement sheet, int bodyId, BodyState body, Colony colony)
+        private void BuildOrbitalBody(VisualElement sheet, int bodyId, BodyState body, Colony colony, VisualElement info)
         {
+            Text(info, Strings.F("hud.body.orbital_text", G.SiteCount(body), Format.Percent(G.Config.GasGiantGeneratorPermille - 1000)), "sub");
             var stats = Add(sheet, "inner");
             StatRow(stats, Strings.T("hud.body.orbital_sites"), G.SiteCount(body).ToString(CultureInfo.InvariantCulture));
             StatRow(stats, Strings.T("hud.body.orbital_power"), Format.Percent(G.GeneratorPermille(body)), "good");
@@ -39,7 +41,6 @@ namespace LongOrbit.Client
                 return;
             }
 
-            Text(sheet, Strings.F("hud.body.orbital_text", G.SiteCount(body), Format.Percent(G.Config.GasGiantGeneratorPermille - 1000)), "sub");
             if (!G.HasOrbitalPlatforms())
             {
                 Text(sheet, Strings.F("hud.body.orbital_needs", Strings.ResearchName(GameConfig.ResearchOrbitalPlatforms)), "sub warn");

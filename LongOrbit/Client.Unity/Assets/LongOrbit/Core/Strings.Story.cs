@@ -34,14 +34,14 @@ namespace LongOrbit.Core
 
             // Story cards. Each stands alone; none refers to another.
             t.Add("story.outpost.title", "The first outpost")
-             .Add("story.outpost.body", "The outpost on the world {0} is the first thing anyone has built here. The Charter Office has entered it in the record.")
+             .Add("story.outpost.body", "First outpost on the world {0}. The drills are turning.")
              .Add("story.supply.title", "A working supply line")
              .Add("story.supply.body", "Ore and alloy now reach the station without you. The expedition can pay its own way.")
              .Add("story.jump.title", "A second sun")
              .Add("story.jump.body", "The scout has crossed a jump lane to the star {0}. The home star is no longer the only one on your map.")
-             .Add("story.jump.guide", "Step-by-step hints end here. The contract card still names your next goal, and the Handbook on the Command tab covers the basics.")
+             .Add("story.jump.guide", "Step-by-step hints end here. The contract card still names your next goal, and the Handbook behind the gear covers the basics.")
              .Add("story.charter.title", "Your own course")
-             .Add("story.charter.body", "The founding contracts are complete. From now on the Charter Office sends commissions, and you choose where the expedition goes.")
+             .Add("story.charter.body", "The founding contracts are done. From here the colonies send their own requests, and you choose where the expedition goes.")
              .Add("story.relic.title", "Not the first")
              .Add("story.relic.body", "Someone was here long before the expedition, and left. Your research vessels will record what they find.")
              .Add("story.works.title", "Built to last")
@@ -64,7 +64,7 @@ namespace LongOrbit.Core
              .Add("tip.alloy", "A Refinery turns 2 ore into 1 alloy. Alloy kept at the station pays for upgrades and research.")
              .Add("tip.research", "Research costs data and time, and runs one project at a time. Each finished project is a lasting improvement.");
 
-            // The Handbook, opened from the Command tab.
+            // The Handbook, opened from the Settings overlay (the gear in the top bar, v0.32.0).
             t.Add("hud.help.open", "Open the Handbook")
              .Add("hud.help.title", "Handbook")
              .Add("hud.help.intro", "How the expedition works, in short.")
@@ -73,7 +73,7 @@ namespace LongOrbit.Core
              .Add("hud.help.alloy", "Alloy is smelted from ore in a Refinery. Alloy kept at the station pays for upgrades and research.")
              .Add("hud.help.data", "Data comes from surveys, contracts and laboratories. Research spends it.")
              .Add("hud.help.tabs_title", "The five tabs")
-             .Add("hud.help.tabs", "Map shows your worlds. Colonies lists what each one makes. Fleet sets hauler routes. Research spends data. Command holds the station and the settings.")
+             .Add("hud.help.tabs", "Map shows your worlds. Colonies lists what each one makes. Fleet sets hauler routes. Research spends data. Command holds the station and your goals.")
              .Add("hud.help.log_title", "Expedition log")
              .Add("hud.help.log_empty", "No entries yet. They are added as the expedition reaches new firsts.");
 

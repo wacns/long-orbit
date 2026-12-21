@@ -126,7 +126,7 @@ namespace LongOrbit.Client
             string title = G.AnomalyTitle(job.Kind, job.BodyId);
             var status = Text(card, "", "sub");
             long start = job.StartMs, end = job.EndMs;
-            Live(status, () => Strings.F("hud.fleet.vessel_busy", title, Format.Duration(end - Now)));
+            Live(status, () => Strings.F("hud.fleet.vessel_busy", Format.Duration(end - Now)));
             Bar(card, "", () => WorldView.Progress(start, end, Now));
             int id = job.Id;
             Btn(card, "vessel-open-" + number, Strings.F("hud.common.open_named", title), "btn-ghost btn-small", () => _app.OpenAnomaly(id));
@@ -158,7 +158,9 @@ namespace LongOrbit.Client
             if (!G.HasJumpDrive() && G.State.Stats.AnomaliesFound == 0) return;
             var card = Add(sheet, "inner");
             card.name = "discoveries-card";
-            Text(card, Strings.T("hud.discoveries.title"), "h2");
+            // v0.32.0: where anomalies come from is behind the card's (i).
+            var info = InfoToggle(CardHead(card, Strings.T("hud.discoveries.title")), "discoveries");
+            Text(info, Strings.T("hud.discoveries.info"), "sub");
             var found = G.RevealedAnomalies();
             int analysed = 0;
             foreach (var a in found) if (G.AnomalyStatusOf(a.Id) >= AnomalyStatus.Ready) analysed++;
