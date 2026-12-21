@@ -61,7 +61,7 @@ namespace LongOrbit.Client
 
         private readonly List<FeelSpark> _feelSparks = new List<FeelSpark>();
         private const float StationPopSeconds = 2.4f;
-        private static readonly Color FeelBoostColor = new Color32(255, 182, 64, 255);
+
 
         private VisualElement _fxLayer;
         private readonly List<FeelPop> _feelPops = new List<FeelPop>();
@@ -258,16 +258,10 @@ namespace LongOrbit.Client
             bool contrast = Settings.HighContrast, calm = Settings.CalmMode;
             if (p.Custom)
             {
-                // A catch: gold (white in high contrast), bigger, its line under it in white.
+                // A catch: bigger (its colours, gold or white in high contrast, come from the style
+                // sheet's .pop-catch rules), its size line under it.
                 l.style.fontSize = FeelPopSize * p.Scale * (calm ? 0.85f : 1f);
-                l.style.color = contrast ? Color.white : HudSkin.Gold;
-                l.style.unityTextOutlineColor = contrast ? Color.black : new Color(0f, 0f, 0f, 0.85f);
-                l.style.unityTextOutlineWidth = contrast ? 2f : 1f;
-                if (p.Sub != null)
-                {
-                    p.Sub.style.fontSize = Mathf.Max(22f, FeelPopSize * 0.7f * Mathf.Min(p.Scale, 1.3f));
-                    p.Sub.style.color = contrast ? Color.white : (Color)new Color32(255, 236, 190, 255);
-                }
+                if (p.Sub != null) p.Sub.style.fontSize = Mathf.Max(22f, FeelPopSize * 0.7f * Mathf.Min(p.Scale, 1.3f));
                 return;
             }
             bool burst = p.Dockings > 1 && !calm;
@@ -280,7 +274,9 @@ namespace LongOrbit.Client
             }
             else
             {
-                l.style.color = p.Boost ? FeelBoostColor : p.Kind == WorldView.FeelKind.Ore ? FeelOreColor : p.Kind == WorldView.FeelKind.Alloy ? FeelAlloyColor : HudSkin.Gold;
+                // A boosted credits pop takes its amber from the style sheet (.pop-boost).
+                if (p.Boost) l.style.color = StyleKeyword.Null;
+                else l.style.color = p.Kind == WorldView.FeelKind.Ore ? FeelOreColor : p.Kind == WorldView.FeelKind.Alloy ? FeelAlloyColor : HudSkin.Gold;
                 l.style.unityTextOutlineColor = new Color(0f, 0f, 0f, 0.85f);
                 l.style.unityTextOutlineWidth = 1f;
             }

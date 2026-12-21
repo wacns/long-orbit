@@ -122,7 +122,7 @@ namespace LongOrbit.Client
         private VisualElement _spacer, _verbDock, _catchRow, _verbRow, _odCol, _odPipRow;
         private Button _catchChip, _cacheButton, _odTap, _odRing, _peekCatch, _coachOk;
         private VisualElement _catchIcon, _peekCatchIcon, _odVignette, _coachLayer, _coach, _coachArrow;
-        private Label _chipKind, _chipRange, _chipTime, _chipNote, _cacheBadge, _odCentre, _odPipText, _coachText;
+        private Label _chipKind, _chipRange, _chipTime, _chipNote, _cacheBadge, _odCentre, _odPipText, _coachText, _peekCatchText;
         private VisualElement[] _odPips = new VisualElement[0];
         private HoldState _odHold, _ringHold;
 
@@ -262,7 +262,8 @@ namespace LongOrbit.Client
             _coach.name = "coach";
             _coach.style.display = DisplayStyle.None;
             _coachText = Text(_coach, "", "coach-text");
-            _coachOk = new Button(() => { AudioDirector.Fx(Sfx.Tap); CloseCoach(true); }) { name = "coach-ok", text = Strings.T("verb.coach.ok") };
+            // "Got it" is written when a coach mark opens (OpenCoach), so no text check finds it hidden.
+            _coachOk = new Button(() => { AudioDirector.Fx(Sfx.Tap); CloseCoach(true); }) { name = "coach-ok", text = "" };
             _coachOk.AddToClassList("btn");
             _coachOk.AddToClassList("btn-small");
             _coachOk.AddToClassList("btn-primary");
@@ -288,7 +289,8 @@ namespace LongOrbit.Client
             _peekCatchIcon = HudIcons.Make(IconId.Comet, 36f, KindTint(TransientKind.IceComet), KindShade(TransientKind.IceComet));
             _peekCatchIcon.AddToClassList("peek-catch-icon");
             _peekCatch.Add(_peekCatchIcon);
-            Text(_peekCatch, Strings.T("verb.transient.catch"), "peek-catch-text");
+            // Its word is written only while it shows, so no text check finds it hidden.
+            _peekCatchText = Text(_peekCatch, "", "peek-catch-text");
             _peek.Add(_peekCatch);
         }
 
@@ -319,6 +321,7 @@ namespace LongOrbit.Client
             if (_peekCatch != null)
             {
                 SetShown(_peekCatch, _peekCatchWanted);
+                SetLabel(_peekCatchText, _peekCatchWanted ? Strings.T("verb.transient.catch") : "");
                 if (_peekCatchWanted) HudIcons.Set(_peekCatchIcon, IconId.Comet, KindTint(_tNow.Kind), KindShade(_tNow.Kind));
             }
             // The soft two-note shimmer, once per appearance, when the chip or the pill first offers
@@ -425,7 +428,8 @@ namespace LongOrbit.Client
                 int tier = _tNow.Tutorial ? g.TransientTierOf(_tNow.Slot) : 0;
                 CatchReward max;
                 var min = g.PreviewRange(_tNow.Kind, tier, _tNow.Welcome, out max);
-                SetLabel(_chipRange, RangeText(_tNow.Kind, min, max));
+                bool fixedSize = _tNow.Tutorial || _tNow.Kind == TransientKind.GoldenDerelict;
+                SetLabel(_chipRange, RangeText(_tNow.Kind, min, max, fixedSize));
                 // Slide in from the right (not under Reduced motion, in Calm mode or in a scripted run).
                 if (appeared) _chipSlideStart = !Still && !Settings.ReducedMotion && !calm ? now : -1f;
             }
@@ -493,9 +497,15 @@ namespace LongOrbit.Client
             return k >= 1 && k <= 5 ? Strings.T("verb.transient.kind." + k) : "";
         }
 
-        /// <summary>"+300 to +3K credits" (data, alloy, or a trade window's length); one amount when both ends agree.</summary>
-        private string RangeText(TransientKind kind, CatchReward min, CatchReward max)
+        /// <summary>
+        /// "+300 to +3K credits" (data, alloy, or a trade window's length); one amount ("+4.5K
+        /// credits", the smaller end) for a Transient of one size (the tutorial comet, the golden) or
+        /// when both ends agree.
+        /// </summary>
+        private string RangeText(TransientKind kind, CatchReward min, CatchReward max, bool fixedSize)
         {
+            if (fixedSize && kind != TransientKind.PulsarEcho && kind != TransientKind.Derelict && kind != TransientKind.TradeConvoy)
+                return Strings.F("verb.transient.fixed.credits", Format.Amount(min.Credits, Res.Credits));
             switch (kind)
             {
                 case TransientKind.PulsarEcho:
@@ -912,6 +922,7 @@ namespace LongOrbit.Client
             _coachBaseFires = g.State.Stats.OverdrivesFired;
             _coachSlot = _tNow.Slot;
             SetLabel(_coachText, text);
+            _coachOk.text = Strings.T("verb.coach.ok");
             _coachPlaced = new Rect(float.NaN, float.NaN, 0f, 0f);
             _coach.style.visibility = Visibility.Hidden;   // until it has a size to be placed by
             if (!Still && !Settings.ReducedMotion) HudMotion.Enter(_coach);
@@ -924,6 +935,8 @@ namespace LongOrbit.Client
             if (seen) Settings.MarkIntroSeen(_coachId);
             _coachId = null;
             if (_coach != null) SetShown(_coach, false);
+            SetLabel(_coachText, "");
+            if (_coachOk != null) _coachOk.text = "";
         }
 
         /// <summary>Above its anchor, right-aligned with it (the dock is at the right), the arrow under the anchor's centre.</summary>
@@ -1019,8 +1032,10 @@ namespace LongOrbit.Client
             _launchRing.RegisterCallback<PointerLeaveEvent>(e => EndHold(_ringHold, false));
             _launchRing.RegisterCallback<NavigationSubmitEvent>(e => { if (_ringHold != null) _ringHold.Complete(); }, TrickleDown.TrickleDown);
             _launchHost.Add(_launchRing);
-            _launchHint = Text(_launchHost, Strings.T("hud.launch.hold"), "launch-ring-hint");
+            // Written only while the ring shows (UpdateLaunchRing), so no text check finds it hidden.
+            _launchHint = Text(_launchHost, "", "launch-ring-hint");
             _launchHint.name = "launch-ring-hint";
+            _launchHint.style.display = DisplayStyle.None;
         }
 
         /// <summary>
@@ -1044,15 +1059,18 @@ namespace LongOrbit.Client
                 want = _app.World.HaulerPadScreenPoint(waiting.Id, out p, out radius);
                 if (want)
                 {
-                    // Screen pixels (origin bottom-left) to panel units (origin top-left).
+                    // Screen pixels (origin bottom-left) to panel units (origin top-left, y flipped), by the
+                    // root's own ratio, as FreeBandPixels and the safe area work it out: the root fills
+                    // the screen, also when a scripted run draws the panel off-screen.
                     float screenFromTop = Screen.height - p.y;
                     Vector2 band = FreeBandPixels();
                     want = screenFromTop >= band.x && screenFromTop <= band.y;
-                    Vector2 panel = RuntimePanelUtils.ScreenToPanel(_root.panel, new Vector2(p.x, screenFromTop));
+                    Rect root = _root.worldBound;
+                    float kx = Screen.width > 0 && !float.IsNaN(root.width) ? root.width / Screen.width : 1f;
+                    float ky = Screen.height > 0 && !float.IsNaN(root.height) ? root.height / Screen.height : 1f;
+                    Vector2 panel = new Vector2(root.xMin + p.x * kx, root.yMin + screenFromTop * ky);
                     local = _launchLayer.WorldToLocal(panel);
-                    float rootW = _root.worldBound.width;
-                    float toPanel = !float.IsNaN(rootW) && Screen.width > 0 ? rootW / Screen.width : 1f;
-                    size = Mathf.Max(LaunchRingSize, radius * 2f * toPanel);
+                    size = Mathf.Max(LaunchRingSize, radius * 2f * kx);
                 }
             }
             _launchRingShown = want;
@@ -1060,6 +1078,7 @@ namespace LongOrbit.Client
             if (!want)
             {
                 if (_ringHold != null) _ringHold.StartedAt = -1f;
+                if (_launchHint.text.Length > 0) SetLabel(_launchHint, "");
                 return;
             }
 
@@ -1114,7 +1133,7 @@ namespace LongOrbit.Client
             }
 
             bool keep = KeepHoldingShown;
-            if (keep != _launchHintKeep || string.IsNullOrEmpty(_launchHint.text))
+            if (keep != _launchHintKeep || _launchHint.text.Length == 0)
             {
                 _launchHintKeep = keep;
                 SetLabel(_launchHint, Strings.T(keep ? "hud.launch.keep_holding" : "hud.launch.hold"));

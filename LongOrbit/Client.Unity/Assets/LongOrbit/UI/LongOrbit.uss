@@ -1170,11 +1170,15 @@
 /* The spark from a boosted docking pop to the ring. */
 .od-spark { position: absolute; width: 14px; height: 14px; border-radius: 7px; background-color: rgb(255, 182, 64); translate: -50% -50%; }
 
-/* Station pops (catch payouts): the amount over its size line. Their colours and sizes, like those of
-   .pop-catch (gold, 1.3x), .pop-catch--tier3 (1.6x) and .pop-boost (an amber docking pop while sales
-   are boosted), are set by Hud.Feel, which already styles every pop inline for the accessibility settings. */
+/* Station pops (catch payouts): the amount over its size line. Hud.Feel sets their sizes (pop-catch
+   1.3x, pop-catch--tier3 1.6x); their colours are here. pop-boost is a docking pop while sales are boosted. */
 .station-pop { flex-direction: column; align-items: center; }
 .station-pop-sub { -unity-font-style: bold; }
+.root .pop-catch > .wl-title { color: rgb(255, 214, 107); }
+.root .pop-catch > .station-pop-sub { color: rgb(255, 236, 190); }
+.root .pop-catch--golden > .wl-title { color: rgb(255, 228, 150); -unity-text-outline-width: 2px; -unity-text-outline-color: rgba(60, 36, 0, 0.9); }
+.root .pop-catch--tier3 > .wl-title { -unity-text-outline-width: 2px; }
+.root .pop-boost { color: rgb(255, 182, 64); }
 
 /* The income readouts while sales are boosted: amber, with the multiplier after the rate. */
 .root .peek-income--boost { color: rgb(255, 182, 64); }
@@ -1281,3 +1285,4 @@
 .root.hc .launch-ring-hint { background-color: rgb(6, 8, 26); border-width: 3px; border-color: rgb(255, 255, 255); color: rgb(255, 255, 255); }
 .root.hc .launch-ring-hint--keep { color: rgb(255, 224, 140); }
 .root.hc .catch-icon, .root.hc .cache-icon, .root.hc .peek-catch-icon { opacity: 1; }
+.root.hc .pop-catch > .wl-title, .root.hc .pop-catch > .station-pop-sub, .root.hc .pop-boost { color: rgb(255, 255, 255); -unity-text-outline-width: 2px; -unity-text-outline-color: rgb(0, 0, 0); }
