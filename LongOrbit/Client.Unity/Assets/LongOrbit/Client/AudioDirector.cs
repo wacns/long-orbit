@@ -31,7 +31,7 @@ namespace LongOrbit.Client
             0.55f,   // Launch
             0.30f,   // Dock: light, it plays on every docking
             0.60f,   // Reveal
-            0.70f,   // Breakpoint (v0.29.1): a moment, as loud as the reward
+            0.80f,   // Breakpoint (v0.29.1): a moment, a little above the reward (its notes are fewer)
         };
         /// <summary>
         /// A docking this soon after the previous one climbs the ladder; a longer gap starts again at

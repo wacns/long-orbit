@@ -331,18 +331,22 @@ namespace LongOrbit.Client
 
         /// <summary>
         /// Breakpoint reached (v0.29.1): a fifth that lands, E5 then B5 120 ms later, each a sine
-        /// with its octave (10 ms attack, 120 ms long with a short tail), and under the second note a
-        /// 60 Hz sub thump of 150 ms whose pitch drops to 45 Hz. Built to a peak of 0.6, then
-        /// normalised like every sound; about 0.5 s. Distinct from the Reward arpeggio: two notes and
-        /// weight, a power-up rather than a prize.
+        /// with its octave (10 ms attack). E5 is 120 ms with a short tail; B5 is held 220 ms and
+        /// rings out over a 250 ms tail, with a soft E6 lift 0.24 s in. Under the second note a
+        /// thump of 150 ms whose pitch drops by a quarter: a faint 60 Hz sub and its 120 and 180 Hz
+        /// partials, which a phone speaker (that plays little below 200-300 Hz) can carry, so the
+        /// weight is heard there too. Normalised like every sound; about 0.95 s. Distinct from the
+        /// Reward arpeggio: two notes and weight, a power-up rather than a prize, and as long and
+        /// as loud as it (AudioDirector gain 0.8), so it never reads as the lesser event.
         /// </summary>
         public static float[] Breakpoint()
         {
-            const double noteSeconds = 0.12, attack = 0.010, second = 0.12, thumpSeconds = 0.15;
-            var buf = Buffer(0.52);
-            BreakpointNote(buf, 0.0, 659.26, noteSeconds, attack);
-            BreakpointNote(buf, second, 987.77, noteSeconds, attack);
-            // The sub thump under the second note: 60 Hz falling to 45 Hz, a quick attack and a smooth fall.
+            const double attack = 0.010, second = 0.12, thumpSeconds = 0.15;
+            var buf = Buffer(0.95);
+            BreakpointNote(buf, 0.0, 659.26, 0.5, 0.12, 0.06, attack);
+            BreakpointNote(buf, second, 987.77, 0.5, 0.22, 0.25, attack);
+            BreakpointNote(buf, 0.24, 1318.51, 0.15, 0.15, 0.12, attack);
+            // The thump under the second note: 60, 120 and 180 Hz falling by a quarter, a quick attack and a smooth fall.
             int from = (int)(second * Rate), length = (int)(thumpSeconds * Rate);
             double phase = 0;
             for (int i = 0; i < length && from + i < buf.Length; i++)
@@ -350,17 +354,18 @@ namespace LongOrbit.Client
                 double t = (double)i / Rate, u = t / thumpSeconds;
                 phase += TwoPi * (60.0 - 15.0 * u) / Rate;
                 double env = t < 0.006 ? Math.Sin(t / 0.006 * Math.PI * 0.5) : Math.Cos(u * Math.PI * 0.5);
-                buf[from + i] += (float)(0.55 * env * env * Math.Sin(phase));
+                env *= env;
+                buf[from + i] += (float)(env * (0.20 * Math.Sin(phase) + 0.25 * Math.Sin(2 * phase) + 0.25 * Math.Sin(3 * phase)));
             }
-            ScalePeak(buf, 0.6f);
             return Finish(buf);
         }
 
         /// <summary>
-        /// One breakpoint note: a sine and its octave at half strength, a sine-squared attack, held
-        /// for <paramref name="seconds"/> and then a 60 ms exponential tail so it never clicks.
+        /// One breakpoint note: a sine and its octave at half strength, at <paramref name="amp"/>, a
+        /// sine-squared attack, held for <paramref name="seconds"/> (easing to three quarters) and
+        /// then an exponential tail of time constant <paramref name="tail"/>, so it never clicks.
         /// </summary>
-        private static void BreakpointNote(float[] buf, double start, double freq, double seconds, double attack)
+        private static void BreakpointNote(float[] buf, double start, double freq, double amp, double seconds, double tail, double attack)
         {
             int from = (int)(start * Rate);
             for (int i = from; i < buf.Length; i++)
@@ -369,21 +374,11 @@ namespace LongOrbit.Client
                 double env;
                 if (t < attack) { double s = Math.Sin(t / attack * Math.PI * 0.5); env = s * s; }
                 else if (t < seconds) env = 1.0 - 0.25 * (t - attack) / (seconds - attack);
-                else env = 0.75 * Math.Exp(-(t - seconds) / 0.06);
+                else env = 0.75 * Math.Exp(-(t - seconds) / tail);
                 if (env < 1e-4 && t > seconds) break;
                 double ph = TwoPi * freq * t;
-                buf[i] += (float)(0.5 * env * (Math.Sin(ph) + 0.5 * Math.Sin(2 * ph)));
+                buf[i] += (float)(amp * env * (Math.Sin(ph) + 0.5 * Math.Sin(2 * ph)));
             }
-        }
-
-        /// <summary>Scales a buffer so its loudest sample is <paramref name="peak"/>.</summary>
-        private static void ScalePeak(float[] buf, float peak)
-        {
-            float max = 0f;
-            for (int i = 0; i < buf.Length; i++) { float a = Math.Abs(buf[i]); if (a > max) max = a; }
-            if (max <= 0f) return;
-            float k = peak / max;
-            for (int i = 0; i < buf.Length; i++) buf[i] *= k;
         }
 
         // ------------------------------------------------------------------ building blocks
