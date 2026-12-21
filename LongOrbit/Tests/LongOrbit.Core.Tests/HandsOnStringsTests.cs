@@ -43,12 +43,13 @@ namespace LongOrbit.Core.Tests
             new[] { "hud.res.refined", "refined" },
             new[] { "hud.launch.keep_holding_tap", "Keep holding, or tap Launch now" },
             new[] { "hud.quality.auto_low", "Graphics set to Low for smoother play. You can change it in Settings." },
+            new[] { "hud.quality.tier_low", "Graphics set to Low for this phone. You can change it in Settings." },
         };
 
         [Fact]
         public void EveryHandsOnKeyHasItsExactTextAndFormats()
         {
-            Assert.Equal(31, HandsOnKeys.Length);
+            Assert.Equal(32, HandsOnKeys.Length);
             foreach (var pair in HandsOnKeys)
             {
                 string key = pair[0];

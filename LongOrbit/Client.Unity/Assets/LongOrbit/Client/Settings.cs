@@ -104,8 +104,12 @@ namespace LongOrbit.Client
 
         // ------------------------------------------------------------------ device tiering (v0.29.1)
 
-        /// <summary>Below this much system memory (MB) a device starts on Low graphics.</summary>
-        public const int LowTierMemoryMb = 4096;
+        /// <summary>
+        /// Below this much system memory (MB) a device starts on Low graphics. Phones report less
+        /// than their nominal memory (the kernel and firmware keep some): a 4 GB phone reports
+        /// about 3600-3800 MB and a 3 GB one about 2700-2900, so the line sits between them.
+        /// </summary>
+        public const int LowTierMemoryMb = 3500;
         /// <summary>Below this much graphics memory (MB) a device starts on Low graphics.</summary>
         public const int LowTierGraphicsMemoryMb = 1024;
         /// <summary>A median frame time above this (seconds) while on High switches graphics to Low once.</summary>
@@ -118,8 +122,9 @@ namespace LongOrbit.Client
         public static readonly string[] LowTierGpus = { "Mali-G52", "Mali-G51", "Mali-T", "Adreno (TM) 50", "Adreno (TM) 30", "PowerVR GE8" };
 
         /// <summary>
-        /// The graphics quality a device starts on (first launch): Low with less than 4 GB of memory,
-        /// less than 1 GB of graphics memory, or a GPU on <see cref="LowTierGpus"/>; otherwise High.
+        /// The graphics quality a device starts on (first launch): Low with less than 3500 MB of
+        /// memory (3 GB phones and smaller), less than 1 GB of graphics memory, or a GPU on
+        /// <see cref="LowTierGpus"/>; otherwise High.
         /// A size the platform does not report (0 or less) does not count as small. Pure: the
         /// scripted run checks it with made-up devices.
         /// </summary>
@@ -142,7 +147,10 @@ namespace LongOrbit.Client
         public static bool ApplyFirstLaunchQuality()
         {
             if (PlayerPrefs.HasKey(KeyQuality) || PlayerPrefs.HasKey(LegacyKey(KeyQuality))) return false;
-            var choice = ChooseQuality(SystemInfo.systemMemorySize, SystemInfo.graphicsMemorySize, SystemInfo.graphicsDeviceName);
+            // An iPhone shares one memory between CPU and GPU and Unity reports only an estimate of
+            // its graphics memory there: that figure does not count (the memory and GPU rules do).
+            int graphicsMemory = Application.platform == RuntimePlatform.IPhonePlayer ? 0 : SystemInfo.graphicsMemorySize;
+            var choice = ChooseQuality(SystemInfo.systemMemorySize, graphicsMemory, SystemInfo.graphicsDeviceName);
             // Written directly: the setter skips a value equal to the current one (High), and the key must exist after this.
             _quality = choice;
             Store(KeyQuality, (int)choice);

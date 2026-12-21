@@ -206,8 +206,12 @@ namespace LongOrbit.Client
             // Device tiering (v0.29.1): on the very first launch, weak phones start on Low graphics.
             // Never in a scripted run, where the quality stays the one the device already has.
             if (!SmokeMode && Settings.ApplyFirstLaunchQuality())
+            {
+                // A player updating with a game in progress is told once the HUD is up (UpdateQualityTierNote).
+                _qualityTierNote = Settings.Quality == GraphicsQuality.Low;
                 Debug.Log("[LongOrbit] first launch: graphics " + Settings.Quality + " for this device (" + SystemInfo.systemMemorySize + " MB memory, "
                           + SystemInfo.graphicsMemorySize + " MB graphics memory, " + SystemInfo.graphicsDeviceName + ")");
+            }
 
             // The look is set before the first frame is drawn, as it always was. Otherwise that frame
             // renders with the scene's own post-processing and render scale and compiles shaders for
@@ -572,6 +576,7 @@ namespace LongOrbit.Client
             if (!_started) return;
             UpdatePostExposure();
             UpdateQualityWatch();
+            UpdateQualityTierNote();
             _settleTimer += Time.unscaledDeltaTime;
             if (_settleTimer >= 0.25f)
             {
@@ -639,6 +644,23 @@ namespace LongOrbit.Client
                 Hud.NoteActionSound();
             }
             else AudioDirector.Fx(milestone ? Sfx.Reward : Sfx.Complete);
+        }
+
+        // ------------------------------------------------------------------ device tiering: the note for a game in progress (v0.29.1)
+
+        private bool _qualityTierNote;
+
+        /// <summary>
+        /// The first-launch choice ran on a device that had never stored a graphics setting and
+        /// chose Low. A new player starts there and needs no note; a player whose game was loaded
+        /// (an update from an older version) sees the world look plainer than before, so a toast
+        /// says why and where to change it, once, when the HUD is up and no intro card covers it.
+        /// </summary>
+        private void UpdateQualityTierNote()
+        {
+            if (!_qualityTierNote || !Ready || Hud == null || Hud.IntroOpen) return;
+            _qualityTierNote = false;
+            if (LoadedFromSave && Settings.Quality == GraphicsQuality.Low) Hud.Toast(Strings.T("hud.quality.tier_low"));
         }
 
         // ------------------------------------------------------------------ device tiering: the frame-time fallback (v0.29.1)

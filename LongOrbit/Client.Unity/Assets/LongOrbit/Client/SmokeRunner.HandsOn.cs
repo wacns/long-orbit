@@ -112,6 +112,9 @@ namespace LongOrbit.Client
                   && Settings.ChooseQuality(8192, 4096, "powervr ge8320") == GraphicsQuality.Low,
                   "little graphics memory or a GPU on the list (any case) starts on Low");
             Check(Settings.ChooseQuality(0, 0, "Apple A15 GPU") == GraphicsQuality.High, "sizes a platform does not report do not count as small");
+            Check(Settings.ChooseQuality(3790, 0, "Apple A14 GPU") == GraphicsQuality.High && Settings.ChooseQuality(3650, 2048, "Adreno (TM) 650") == GraphicsQuality.High
+                  && Settings.ChooseQuality(2850, 2048, "Adreno (TM) 650") == GraphicsQuality.Low,
+                  "a 4 GB phone (reporting about 3650-3790 MB) starts on High, a 3 GB one (about 2850 MB) on Low");
             var frames = new float[] { 0.05f, 0.03f, 0.06f, 0.045f, 0.2f };
             Check(Mathf.Abs(Settings.Median(frames, frames.Length) - 0.05f) < 1e-6f, "the frame check takes the median, so a single hitch does not decide it");
             Check(Settings.ShouldAutoLow(0.05f, GraphicsQuality.High, false) && !Settings.ShouldAutoLow(0.035f, GraphicsQuality.High, false)

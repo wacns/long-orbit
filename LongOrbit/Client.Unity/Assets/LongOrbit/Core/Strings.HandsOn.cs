@@ -66,6 +66,8 @@ namespace LongOrbit.Core
 
             // Shown once when slow frames switch graphics to Low on their own.
             t.Add("hud.quality.auto_low", "Graphics set to Low for smoother play. You can change it in Settings.");
+            // Shown once to a player with a game in progress whose phone the first-launch check put on Low.
+            t.Add("hud.quality.tier_low", "Graphics set to Low for this phone. You can change it in Settings.");
         }
     }
 }

@@ -29,7 +29,7 @@ the playtest.
 |---|---|---|---|
 | 1 | 0:00 | Launch the app for the first time. | The loading screen shows and fills; the game is playable in under 10 s. **gate** |
 | 2 | 0:00 | Watch the intro card, then press Begin. | The card is inside the safe area: nothing under the notch, the camera cut-out, the rounded corners or the home indicator. **gate** |
-| 3 | 0:30 | Command tab, Settings card: read Graphics. | Low-end Android: **Low** (chosen on the first launch). iPhone: High unless it has less than 4 GB of memory. Write down which. |
+| 3 | 0:30 | Command tab, Settings card: read Graphics. | Low-end Android: **Low** (chosen on the first launch). iPhone: High unless it has 3 GB of memory or less (the line is 3500 MB as the phone reports it; a 4 GB iPhone reports about 3700-3800 MB). Write down which. |
 | 4 | 0:30 | Command tab, About card: read "Last start". | Note the seconds to ready and the slowest step. Over 10 s is a fail. |
 | 5 | 1:00 | Survey the first world, settle it, build the Generator and the Extractor as the guide says. | Every tap lands on what it points at the first time; nothing needs a second tap. |
 | 6 | 2:30 | Fleet tab: tap the Hold to launch button quickly (a tap, not a hold). | The button does not launch; it gives a small shake (none with Reduced motion) and the line "Keep holding, or tap Launch now" shows under it for a moment. **gate** |
