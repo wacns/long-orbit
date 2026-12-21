@@ -98,7 +98,8 @@ namespace LongOrbit.Core.Tests
             Assert.Equal(1100, c.LadderLevelPermille);
             Assert.Contains("+50%", Strings.T("breakpoint.effect_ladder.extractor"));
             Assert.Equal(1500, c.LadderBreakpointPermille);
-            Assert.Equal("New sector: sales +8%", Strings.F("hud.banner.sector_depth", (c.SectorDepthPermille - 1000) / 10));
+            // Deep-space trade ships off in v0.31.0 (no banner); the text at the designed value:
+            Assert.Equal("New sector: sales +8%", Strings.F("hud.banner.sector_depth", (SectorDepthTests.Designed - 1000) / 10));
         }
 
         [Fact]

@@ -623,7 +623,10 @@ namespace LongOrbit.Core
         public int RewardRampFullHours = 6;           // and in full from this age
         // Deep-space trade (audit 7): every sector opened past the free ones sells for this much more.
         // Sectors are 0-based (home is sector 0); the guard is an overflow limit far beyond reach.
-        public int SectorDepthPermille = 1080;        // 1000: off
+        // v0.31.0 ships it off: engaged players open sector 31-35 by day 29, so even the bottom of the
+        // tuning range (1040, with 3 or 5 free sectors) puts day 7 at 1,470-2,723x the first second
+        // (band 1,100-2,300) and day 29 at 424-809M an hour (band 40-300M); docs/BALANCE.md.
+        public int SectorDepthPermille = 1000;        // 1000: off (designed 1080)
         public int SectorDepthFreeSectors = 3;
         public int SectorDepthGuardSectors = 120;
 

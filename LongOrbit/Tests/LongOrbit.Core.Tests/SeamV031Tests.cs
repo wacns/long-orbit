@@ -58,7 +58,7 @@ namespace LongOrbit.Core.Tests
             Assert.True(c.MilestoneRewardsScale);
             Assert.Equal(2, c.RewardRampStartHours);
             Assert.Equal(6, c.RewardRampFullHours);
-            Assert.Equal(1080, c.SectorDepthPermille);
+            Assert.Equal(1000, c.SectorDepthPermille);   // shipped off in v0.31.0 (designed 1080; SectorDepthTests run it at 1080)
             Assert.Equal(3, c.SectorDepthFreeSectors);
             Assert.Equal(120, c.SectorDepthGuardSectors);
             Assert.Equal(2, c.LadderQuickBuildSeconds);

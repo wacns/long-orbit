@@ -10,6 +10,9 @@ namespace LongOrbit.Core.Tests
     /// </summary>
     public class SectorDepthTests
     {
+        /// <summary>The designed value (audit 7). v0.31.0 ships the factor off (GameConfig 1000, docs/BALANCE.md), so these tests switch it on.</summary>
+        internal const int Designed = 1080;
+
         private static void Open(Game g, int sector) { g.State.Systems.Add(new SystemState { Index = sector * GalaxyGenerator.SectorSize + 1 }); }
 
         [Fact]
@@ -17,6 +20,7 @@ namespace LongOrbit.Core.Tests
         {
             long now; Colony colony;
             var g = V031.WithColony(out now, out colony, (FacilityType.Generator, 10), (FacilityType.Extractor, 10), (FacilityType.Harvester, 5));
+            g.Config.SectorDepthPermille = Designed;
             var harvester = g.Config.Facilities[FacilityType.Harvester];
             long ore = g.MarketPrice(Res.Ore), alloy = g.MarketPriceAt(Res.Alloy, 10), gas = g.HarvestRate(harvester, 5);
             Assert.Equal(1000, g.SectorDepthPermilleNow());
@@ -49,6 +53,7 @@ namespace LongOrbit.Core.Tests
         public void SectorDepthReadsBaseDuringRefit()
         {
             var g = V031.Loaded("save_v0.30.0_late.json");
+            g.Config.SectorDepthPermille = Designed;
             Assert.True(g.RefitDue);
             Assert.Equal(9, g.DeepestSector());
             Assert.Equal(1000, g.SectorDepthPermilleNow());
@@ -63,6 +68,7 @@ namespace LongOrbit.Core.Tests
         {
             long now; Colony colony;
             var g = V031.WithColony(out now, out colony, (FacilityType.Generator, 10), (FacilityType.Extractor, 10), (FacilityType.Harvester, 5));
+            g.Config.SectorDepthPermille = Designed;
             Open(g, 2);
             g = V031.Clone(g);
             Assert.Equal(1000, g.SectorDepthPermilleNow());

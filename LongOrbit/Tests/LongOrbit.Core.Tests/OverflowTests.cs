@@ -101,6 +101,7 @@ namespace LongOrbit.Core.Tests
         public void SectorDepthAtGuardDoesNotOverflow()
         {
             var g = Maximal();
+            g.Config.SectorDepthPermille = SectorDepthTests.Designed;   // shipped off; the guard is checked at the designed value
             int guard = g.Config.SectorDepthGuardSectors;
             g.State.Systems.Add(new SystemState { Index = (guard + 40) * GalaxyGenerator.SectorSize });
             Assert.Equal(guard + 40, g.DeepestSector());
