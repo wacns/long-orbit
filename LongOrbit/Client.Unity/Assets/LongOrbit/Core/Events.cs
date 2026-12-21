@@ -429,15 +429,17 @@ namespace LongOrbit.Core
         /// <summary>
         /// The reward basis (v0.31.0): MeasureRates' side run with relief off (a relief grant is never
         /// income for a reward), per hour: credits from sales and gas, alloy delivered to the station,
-        /// ore extracted and laboratory data, internal units. With relief off the run never reads the
-        /// credits balance, so the cache key leaves it out: claiming several rewards in a row reuses
-        /// one measurement. Changes nothing; a pure function of the state and plan.
+        /// ore extracted and laboratory data, internal units. Changes nothing; a pure function of the
+        /// plan's rates and the stocks the run starts from. With relief off the run never reads the
+        /// credits balance, and the data balance and the lifetime counters only accumulate, so the
+        /// cache key leaves them out and compares the plan by its rates, not by the object: claiming
+        /// several rewards in a row (each a command that rebuilds the plan) reuses one measurement.
         /// </summary>
-        private void MeasureRewardBasis(out long income, out long alloy, out long ore, out long lab)
+        internal void MeasureRewardBasis(out long income, out long alloy, out long ore, out long lab)
         {
             long[] v = ToVector();
-            v[EconomyPlan.VCredits] = 0;
-            if (_basisKey != null && ReferenceEquals(_basisPlan, Plan) && SameVector(_basisKey, v))
+            long[] key = BasisKey(v);
+            if (_basisKey != null && SameMeasurePlan(_basisPlan, Plan) && SameVector(_basisKey, key))
             {
                 income = _basis[0]; alloy = _basis[1]; ore = _basis[2]; lab = _basis[3];
                 return;
@@ -452,10 +454,51 @@ namespace LongOrbit.Core
                 ore = Math.Max(0, (v[EconomyPlan.VStatOreExtracted] - start[EconomyPlan.VStatOreExtracted]) / hours);
                 lab = Math.Max(0, (v[EconomyPlan.VStatDataProduced] - start[EconomyPlan.VStatDataProduced]) / hours);
             }
-            _basisKey = start;
+            _basisKey = key;
             _basisPlan = Plan;
             _basis = new[] { income, alloy, ore, lab };
             RewardBasisMeasurements++;
+        }
+
+        /// <summary>
+        /// What the reward basis depends on besides the plan's rates: the station's and colonies'
+        /// stocks and the market prices the measurement sells at (the balances and counters zeroed).
+        /// </summary>
+        private long[] BasisKey(long[] v)
+        {
+            var key = new long[v.Length + 2];
+            Array.Copy(v, key, v.Length);
+            for (int i = 0; i < EconomyPlan.VColonyBase && i < key.Length; i++)
+                if (i != EconomyPlan.VStationOre && i != EconomyPlan.VStationAlloy) key[i] = 0;
+            key[v.Length] = MarketPrice(Res.Ore);
+            key[v.Length + 1] = MarketPrice(Res.Alloy);
+            return key;
+        }
+
+        /// <summary>True when two plans run the economy the same way (every rate, cap, price and index a tick reads).</summary>
+        private static bool SameMeasurePlan(EconomyPlan a, EconomyPlan b)
+        {
+            if (ReferenceEquals(a, b)) return true;
+            if (a == null || b == null) return false;
+            if (a.StationOreCap != b.StationOreCap || a.StationAlloyCap != b.StationAlloyCap || a.RefineRatio != b.RefineRatio
+                || a.ReliefFloor != b.ReliefFloor || a.VectorSize != b.VectorSize
+                || a.Colonies.Length != b.Colonies.Length || a.Routes.Length != b.Routes.Length) return false;
+            for (int i = 0; i < a.Colonies.Length; i++)
+            {
+                var x = a.Colonies[i];
+                var y = b.Colonies[i];
+                if (x.ColonyId != y.ColonyId || x.OreIdx != y.OreIdx || x.AlloyIdx != y.AlloyIdx || x.ExtractRate != y.ExtractRate
+                    || x.RefineOreRate != y.RefineOreRate || x.RefineOutRate != y.RefineOutRate || x.LabRate != y.LabRate
+                    || x.HarvestBase != y.HarvestBase || x.OreCap != y.OreCap || x.AlloyCap != y.AlloyCap) return false;
+            }
+            for (int i = 0; i < a.Routes.Length; i++)
+            {
+                var x = a.Routes[i];
+                var y = b.Routes[i];
+                if (x.Resource != y.Resource || x.SrcIdx != y.SrcIdx || x.DstIdx != y.DstIdx || x.Sold != y.Sold || x.Reserve != y.Reserve
+                    || x.BasePrice != y.BasePrice || x.Rate != y.Rate || x.DstCap != y.DstCap || x.DeliveredStatIdx != y.DeliveredStatIdx) return false;
+            }
+            return true;
         }
 
         private long[] _basisKey, _basis;
