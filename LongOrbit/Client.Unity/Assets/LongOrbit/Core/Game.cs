@@ -67,8 +67,11 @@ namespace LongOrbit.Core
             if (!SaveMigration.Migrate(state) || state.Systems == null || state.Systems.Count == 0) return null;
             if (state.Station == null) state.Station = new Inventory();
             if (state.Stats == null) state.Stats = new Stats();
+            // v0.31.0: an older save with progress is refitted once (Game.Refit.cs). Read before the
+            // rules are recorded: it keeps its old RulesVersion until the client completes the Refit.
+            bool refit = RefitWanted(config, state);
             // Saves keep loading across rules versions; record which rules now apply to this game.
-            state.RulesVersion = config.RulesVersion;
+            if (!refit) state.RulesVersion = config.RulesVersion;
             foreach (var r in config.Research)
             {
                 bool found = false;
@@ -76,6 +79,13 @@ namespace LongOrbit.Core
                 if (!found) state.Research.Add(new ResearchState { Id = r.Id });
             }
             var game = new Game(config, state);
+            if (refit)
+            {
+                // The old sale and sink prices until the switch: the plan is built again with the flag set.
+                game.RefitDue = true;
+                game.RebuildPlan();
+            }
+            game._loadedSettledMs = state.LastSettledMs;
             game.EnsureCommissionBase();
             game.LoadAnomalies();
             game.LoadTerraforming();
@@ -85,6 +95,7 @@ namespace LongOrbit.Core
             game.LoadEvents();
             game.LoadStory();
             game.LoadVerbs();
+            game.LoadCommissionBoard();   // v0.31.0: terms of the commissions after the current one
             return game;
         }
 
@@ -350,10 +361,23 @@ namespace LongOrbit.Core
             return Err.Ok;
         }
 
-        /// <summary>Credits per tick from one Gas Harvester at a level, at full power, after the current market bonus.</summary>
+        /// <summary>
+        /// Credits per tick from one Gas Harvester at a level, at full power, after the current market
+        /// bonus, Expansions and deep-space trade (v0.31.0; not the station's sale: gas is sold from orbit).
+        /// </summary>
         public long HarvestRate(FacilityDef def, int level)
         {
-            return checked(Config.Output(def, level) * (1000 + MarketBonusPermille(StationLevel())) / 1000);
+            return checked(Config.Output(def, level) * (1000 + MarketBonusPermille(StationLevel())) / 1000 * HarvestGrowthPermille() / 1000);
+        }
+
+        /// <summary>
+        /// What Expansions and deep-space trade add to gas, in permille (v0.31.0): ExpansionPermilleNow
+        /// times SectorDepthPermilleNow; 1000 while a Refit is due.
+        /// </summary>
+        public long HarvestGrowthPermille()
+        {
+            if (RefitDue) return 1000;
+            return checked(ExpansionPermilleNow() * SectorDepthPermilleNow() / 1000);
         }
 
         public string BodyName(int bodyId)
@@ -471,11 +495,16 @@ namespace LongOrbit.Core
             return Math.Min(Bonus(EffectKind.MarketPermille) + StationMarketPermille(stationLevel), Config.BonusCeilingPermille);
         }
 
-        /// <summary>Market price per internal unit at a station level, after research (see MarketPrice).</summary>
+        /// <summary>
+        /// Market price per internal unit at a station level, after research and (v0.31.0) the sale:
+        /// the station's sale step times Expansions times deep-space trade (SalePermilleNow), which
+        /// applies outside the bonus ceiling. Multiplied before dividing, so nothing is lost to
+        /// rounding (alloy at station 15: 10 x 1,280 x 4,000 / 10^6 = 51). See MarketPrice.
+        /// </summary>
         public long MarketPriceAt(Res resource, int stationLevel)
         {
             long basePrice = resource == Res.Ore ? Config.OrePrice : Config.AlloyPrice;
-            return checked(basePrice * (1000 + MarketBonusPermille(stationLevel))) / 1000;
+            return checked(basePrice * (1000 + MarketBonusPermille(stationLevel)) * SalePermilleNow(stationLevel) / 1000) / 1000;
         }
 
         /// <summary>
@@ -522,7 +551,9 @@ namespace LongOrbit.Core
         /// <summary>Construction time in milliseconds for <paramref name="targetLevel"/>, after research.</summary>
         public long BuildMs(FacilityDef def, int targetLevel)
         {
-            return Reduce(Config.BuildMs(def, targetLevel), EffectKind.BuildTimePermille, Config.MinJobSeconds * 1000L);
+            // While a Refit is due an older save's queued levels (10 at most) start at their old times.
+            long ms = RefitDue && targetLevel <= Config.LadderFromLevel ? Config.BuildMsBeforeLadder(def, targetLevel) : Config.BuildMs(def, targetLevel);
+            return Reduce(ms, EffectKind.BuildTimePermille, Config.MinJobSeconds * 1000L);
         }
 
         public long AccrualCapTicks()
@@ -615,41 +646,49 @@ namespace LongOrbit.Core
             }
         }
 
-        private ContractDef MakeCommission(int contractIndex)
+        /// <summary>
+        /// The table terms of a commission (v0.14.0): its kind, round, target and rewards. The round
+        /// keeps counting (it numbers the title); targets and rewards grow only for the first
+        /// CommissionMaxSteps rounds.
+        /// </summary>
+        private void TableTerms(int contractIndex, out CommissionKind kind, out int round, out long target, out long credits, out long data)
         {
             int n = contractIndex - Config.Contracts.Count;
-            // The round keeps counting (it numbers the title); targets and rewards grow only for
-            // the first CommissionMaxSteps rounds.
-            int round = n / 4;
+            round = n / 4;
             int steps = Math.Min(round, Config.CommissionMaxSteps);
-            CommissionKind kind = KindOf(contractIndex);
-            long target, credits, data;
-            string textKey;
+            kind = KindOf(contractIndex);
             switch (kind)
             {
-                case CommissionKind.Alloy:
-                    target = GameConfig.GrowCeil(150, Config.CommissionGrowthPermille, steps);
-                    textKey = "commission.alloy";
-                    credits = 1200; data = 40;
-                    break;
-                case CommissionKind.Ore:
-                    target = GameConfig.GrowCeil(2500, Config.CommissionGrowthPermille, steps);
-                    textKey = "commission.ore";
-                    credits = 1000; data = 30;
-                    break;
-                case CommissionKind.Credits:
-                    target = GameConfig.GrowCeil(6000, Config.CommissionGrowthPermille, steps);
-                    textKey = "commission.credits";
-                    credits = 0; data = 80;
-                    break;
-                default:
-                    target = GameConfig.GrowCeil(150, Config.CommissionGrowthPermille, steps);
-                    textKey = "commission.data";
-                    credits = 1500; data = 0;
-                    break;
+                case CommissionKind.Alloy: target = GameConfig.GrowCeil(150, Config.CommissionGrowthPermille, steps); credits = 1200; data = 40; break;
+                case CommissionKind.Ore: target = GameConfig.GrowCeil(2500, Config.CommissionGrowthPermille, steps); credits = 1000; data = 30; break;
+                case CommissionKind.Credits: target = GameConfig.GrowCeil(6000, Config.CommissionGrowthPermille, steps); credits = 0; data = 80; break;
+                default: target = GameConfig.GrowCeil(150, Config.CommissionGrowthPermille, steps); credits = 1500; data = 0; break;
             }
             credits = credits == 0 ? 0 : GameConfig.GrowCeil(credits, Config.CommissionRewardGrowthPermille, steps);
             data = data == 0 ? 0 : GameConfig.GrowCeil(data, Config.CommissionRewardGrowthPermille, steps);
+        }
+
+        /// <summary>
+        /// A commission: its terms from the board (v0.31.0, fixed by the command that opened it), or
+        /// the table's for an index without board terms (a commission in flight from an older save,
+        /// or the board off).
+        /// </summary>
+        private ContractDef MakeCommission(int contractIndex)
+        {
+            CommissionKind kind;
+            int round;
+            long target, credits, data;
+            TableTerms(contractIndex, out kind, out round, out target, out credits, out data);
+            var terms = BoardTerms(contractIndex);
+            if (terms != null) { target = terms.Target; credits = terms.Reward; data = terms.Data; }
+            string textKey;
+            switch (kind)
+            {
+                case CommissionKind.Alloy: textKey = "commission.alloy"; break;
+                case CommissionKind.Ore: textKey = "commission.ore"; break;
+                case CommissionKind.Credits: textKey = "commission.credits"; break;
+                default: textKey = "commission.data"; break;
+            }
             var def = new ContractDef
             {
                 Index = contractIndex,
@@ -675,7 +714,7 @@ namespace LongOrbit.Core
             return Math.Max(0, CommissionStat(kind) - State.CommissionBase);
         }
 
-        /// <summary>Takes the starting snapshot for the current commission if it has none yet.</summary>
+        /// <summary>Takes the starting snapshot for the current commission if it has none yet (never its terms: SetBoardTerms).</summary>
         private void EnsureCommissionBase()
         {
             if (!InCommissions || State.CommissionFor == State.ContractIndex + 1) return;
@@ -708,8 +747,8 @@ namespace LongOrbit.Core
             int refineGroup = Bonus(EffectKind.RefinePermille);
             int labGroup = Bonus(EffectKind.LabPermille);
             int ceiling = Config.BonusCeilingPermille;
-            int powerBonus = 1000 + Bonus(EffectKind.PowerPermille);
             int marketBonus = MarketBonusPermille(StationLevel());
+            long harvestGrowth = HarvestGrowthPermille();   // v0.31.0: Expansions and deep-space trade
             // Overdrive and the Trade Window (v0.30.0) multiply what every sale pays; the base price
             // and harvest stay beside the boosted ones for every measurement (Game.Verbs.cs).
             int boost = SaleBoostPermille();
@@ -729,7 +768,6 @@ namespace LongOrbit.Core
 
                     long extract = 0, refine = 0, lab = 0, harvest = 0, depotLevels = 0;
                     // Anomaly results (v0.19.0) improve one world for good; with none these are the plain traits.
-                    int generator = GeneratorPermille(body) * (1000 + WorldBonusPermille(c.BodyId, AnomalyOutcome.PowerBonus)) / 1000;
                     long oreRichness = (long)body.OreRichness * (1000 + WorldBonusPermille(c.BodyId, AnomalyOutcome.OreBonus)) / 1000;
                     long labBonusHere = (long)body.LabBonus * (1000 + WorldBonusPermille(c.BodyId, AnomalyOutcome.LabBonus)) / 1000;
                     // Terraforming (v0.21.0) adds this world's environment bonus to the research
@@ -745,18 +783,22 @@ namespace LongOrbit.Core
                         long output = Config.Output(def, f.Level);
                         switch (f.Type)
                         {
-                            case FacilityType.Generator: cp.PowerSupply += output * generator / 1000 * powerBonus / 1000; break;
                             case FacilityType.Extractor: extract += output; break;
                             case FacilityType.Refinery: refine += output; break;
                             case FacilityType.Laboratory: lab += output; break;
                             case FacilityType.Depot: depotLevels += f.Level; break;
                             case FacilityType.Harvester: harvest += output; break;
                         }
-                        cp.PowerDemand += Config.Power(def, f.Level) * body.PowerUpkeep / 1000;
                     }
 
-                    // One shared throttle: when power is short every machine slows by the same share.
-                    cp.PowerPermille = cp.PowerDemand == 0 ? 1000 : (int)Math.Min(1000, cp.PowerSupply * 1000 / cp.PowerDemand);
+                    // Power from the finished levels (Game.Ladders.cs ColonyPower, shared with
+                    // PowerAfterPermille). One shared throttle: when power is short every machine
+                    // slows by the same share.
+                    long supply, demand;
+                    ColonyPower(c, -1, 0, false, out supply, out demand);
+                    cp.PowerSupply = supply;
+                    cp.PowerDemand = demand;
+                    cp.PowerPermille = ThrottlePermille(supply, demand);
 
                     int mining = FocusFactor(c.Focus, Focus.Mining);
                     int industry = FocusFactor(c.Focus, Focus.Industry);
@@ -768,7 +810,8 @@ namespace LongOrbit.Core
                     cp.RefineOutRate = cp.RefineOreRate * plan.RefineRatio;
                     cp.LabRate = lab * labBonusHere / 1000 * science / 1000 * labBonus / 1000 * cp.PowerPermille / 1000;
                     // Gas is sold where it is skimmed, so the market bonus (research and station) applies; focus does not.
-                    cp.HarvestBase = harvest * (1000 + marketBonus) / 1000 * cp.PowerPermille / 1000;
+                    // v0.31.0: Expansions and deep-space trade raise gas too (the station's sale does not).
+                    cp.HarvestBase = harvest * (1000 + marketBonus) / 1000 * harvestGrowth / 1000 * cp.PowerPermille / 1000;
                     cp.HarvestRate = cp.HarvestBase * boost / 1000;
 
                     cp.OreCap = (Config.ColonyOreCapPerTier * c.Tier + Config.DepotOrePerLevel * depotLevels) * storage / 1000 * Units.Ore;
@@ -869,7 +912,8 @@ namespace LongOrbit.Core
             State.Stats.AlloyProduced = v[EconomyPlan.VStatAlloyProduced];
             State.Stats.OreDelivered = v[EconomyPlan.VStatOreDelivered];
             State.Stats.AlloyDelivered = v[EconomyPlan.VStatAlloyDelivered];
-            State.Stats.CreditsIncome = v[EconomyPlan.VStatCreditsIncome];
+            // A lifetime statistic: saturates (v0.31.0, Game.SatAdd) instead of overflowing later.
+            State.Stats.CreditsIncome = StatClamp(v[EconomyPlan.VStatCreditsIncome]);
             State.Stats.DataProduced = v[EconomyPlan.VStatDataProduced];
             State.Stats.CreditsBoostExtra = v[EconomyPlan.VStatCreditsBoost];
             foreach (var cp in Plan.Colonies)
@@ -964,6 +1008,7 @@ namespace LongOrbit.Core
             if (present) State.AccrualBudgetTicks = AccrualCapTicks();
             EnsureCommissionBase();
             ReportEvents(report);
+            ReportLadderBreakpoints(report);   // v0.31.0: ladder breakpoints, ahead of the milestones (one banner slot)
             ReportMilestones(report);
             return report;
         }
@@ -995,6 +1040,8 @@ namespace LongOrbit.Core
             if (State.OverdriveEndMs > 0 && State.OverdriveEndMs < next) next = State.OverdriveEndMs;
             if (State.TradeEndMs > 0 && State.TradeEndMs < next) next = State.TradeEndMs;
             if (State.Catch != null && State.Catch.ReturnMs > 0 && State.Catch.ReturnMs < next) next = State.Catch.ReturnMs;
+            // v0.31.0: the Expansion under way.
+            if (State.ExpansionEndMs > 0 && State.ExpansionEndMs < next) next = State.ExpansionEndMs;
             return next;
         }
 
@@ -1023,6 +1070,7 @@ namespace LongOrbit.Core
             h = Mix(Mix(Mix(h, State.OverdriveEndMs), State.TradeEndMs), State.Catch != null ? State.Catch.ReturnMs : 0);
             h = Mix(Mix(Mix(h, State.DriftCaches != null ? State.DriftCaches.Count : 0), State.TransientCaughtPlus1), State.OverdriveFromMs);
             h = Mix(h, State.CatchesToGolden);
+            h = Mix(Mix(h, State.ExpansionEndMs), State.ExpansionsDone);   // v0.31.0
             return Mix(h, State.MilestonesUnlocked.Count);
         }
 
@@ -1091,6 +1139,8 @@ namespace LongOrbit.Core
             // v0.30.0: an Overdrive burn or a Trade Window ends like a job, so the plan is rebuilt at base.
             if (State.OverdriveEndMs > 0 && State.OverdriveEndMs <= timeMs) { State.OverdriveEndMs = 0; changed = true; }
             if (State.TradeEndMs > 0 && State.TradeEndMs <= timeMs) { State.TradeEndMs = 0; changed = true; }
+            // v0.31.0: an Expansion finishing raises every sale from this tick.
+            if (ApplyDueExpansion(timeMs, report)) changed = true;
             // A finished facility level can be the first breakpoint, which unlocks Overdrive.
             NoteVerbUnlocks(timeMs);
             return changed;
@@ -1115,6 +1165,8 @@ namespace LongOrbit.Core
             _quietSettle = true;
             try { Settle(nowMs, true); }
             finally { _quietSettle = false; }
+            // v0.31.0: milestone rewards are fixed at the first command after their unlock.
+            FreezeMilestoneTerms();
         }
 
         private Err Done()
@@ -1639,7 +1691,7 @@ namespace LongOrbit.Core
             long income = checked(amount * MarketPrice(resource));
             State.Station.Add(resource, -amount);
             State.Credits = checked(State.Credits + income);
-            State.Stats.CreditsIncome = checked(State.Stats.CreditsIncome + income);
+            State.Stats.CreditsIncome = SatAdd(State.Stats.CreditsIncome, income);
             return Done();
         }
 
@@ -1716,10 +1768,18 @@ namespace LongOrbit.Core
             if (c == null) return Err.NothingToDo;
             if (!ContractReady()) return Err.PrerequisiteMissing;
 
+            // v0.31.0: progress past the target carries into the next commission (the board on and
+            // the reward ramp full), up to CommissionBoardSize - 1 targets.
+            long carried = 0;
+            if (c.IsCommission && BoardOn && c.Target > 0 && RewardRampPermille(State.LastSettledMs) >= 1000)
+                carried = Math.Max(0, Math.Min(c.Progress(this)[0] - c.Target, MulDivSat(BoardSize - 1, c.Target, 1)));
+
             State.Credits = checked(State.Credits + c.RewardCredits * Units.Credits);
             State.ResearchData = checked(State.ResearchData + c.RewardData * Units.Data);
             NoteContractClaimed(c);
             State.ContractIndex++;
+            SetBoardTerms(true);   // v0.31.0: the next commission's terms are on the board; one more is added now
+            CarryCommissionProgress(carried, c.Target);
             EnsureCommissionBase();
             return Done();
         }

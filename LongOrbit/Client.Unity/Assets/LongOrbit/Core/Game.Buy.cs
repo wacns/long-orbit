@@ -126,7 +126,16 @@ namespace LongOrbit.Core
             if (q.Levels <= 0) return Err.MaxLevel;
             var funds = CheckFunds(q.Credits, q.Alloy, 0);
             if (funds != Err.Ok) return funds;
+            PayFacility(f, def, q, nowMs);
+            return Done();
+        }
 
+        /// <summary>
+        /// Spends the quote and starts or queues its levels, with no checks and no Done: the caller
+        /// checked the funds (BuyFacility, and Climb all for each of its segments in one command).
+        /// </summary>
+        private void PayFacility(Facility f, FacilityDef def, BuyQuote q, long nowMs)
+        {
             Spend(q.Credits, q.Alloy, 0);
             NoteInvested(q.Credits);
             int queued = Math.Max(0, f.QueuedLevels) + q.Levels;
@@ -136,7 +145,6 @@ namespace LongOrbit.Core
                 queued--;
             }
             f.QueuedLevels = queued;
-            return Done();
         }
 
         /// <summary>The highest level paid for: Level, the level being built and the levels queued behind it.</summary>
@@ -208,11 +216,16 @@ namespace LongOrbit.Core
             if (q.Levels <= 0) return Err.MaxLevel;
             var funds = CheckFunds(q.Credits, q.Alloy, 0);
             if (funds != Err.Ok) return funds;
+            PayHauler(ship, q);
+            return Done();
+        }
 
+        /// <summary>Spends the quote and applies the hauler's levels at once, with no checks and no Done (BuyHauler, Climb all).</summary>
+        private void PayHauler(Ship ship, BuyQuote q)
+        {
             Spend(q.Credits, q.Alloy, 0);
             NoteInvested(q.Credits);
             ship.Level = q.TargetLevel;
-            return Done();
         }
 
         // ------------------------------------------------------------------ pricing

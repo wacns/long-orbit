@@ -154,6 +154,11 @@ namespace LongOrbit.Core
             Add(list, 42, 1, MilestoneKind.TransientsCaught, 15, "Comet Chaser", 2000, 60);
             Add(list, 43, 2, MilestoneKind.TransientsCaught, 60, "Salvager", 8000, 150);
             Add(list, 44, 3, MilestoneKind.TransientsCaught, 250, "Long Watch", 40000, 400);
+            // The ladder (v0.31.0): a facility at level 15, 20 and 25. Apex is worth 120 minutes of
+            // income, above its tier's 90; it lands late in the first month or in the second.
+            Add(list, SummitId, 2, MilestoneKind.FacilityLevel, 15, "Summit", 50_000, 300);
+            Add(list, ZenithId, 3, MilestoneKind.FacilityLevel, 20, "Zenith", 400_000, 600);
+            Add(list, ApexId, 3, MilestoneKind.FacilityLevel, 25, "Apex", 2_000_000, 1000, rewardMinutes: 120);
             return list;
         }
 
@@ -184,6 +189,7 @@ namespace LongOrbit.Core
                 bool every = d.Kind == MilestoneKind.AllContracts || d.Kind == MilestoneKind.ResearchBranch;
                 if (every != (d.Target == 0) || d.Target < 0) return "milestone " + d.Id + " has target " + d.Target;
                 if (d.RewardCredits < 0 || d.RewardData < 0 || d.RewardCredits + d.RewardData == 0) return "milestone " + d.Id + " has no reward";
+                if (d.RewardMinutes < 0) return "milestone " + d.Id + " has reward minutes " + d.RewardMinutes;
                 if (string.IsNullOrEmpty(d.Name)) return "milestone " + d.Id + " has no name";
             }
             return null;
@@ -213,7 +219,8 @@ namespace LongOrbit.Core
         }
 
         /// <summary>Credits earned in total: market sales plus contract, commission and milestone rewards (internal units).</summary>
-        public long CreditsEarnedTotal() { return checked(State.Stats.CreditsIncome + State.Stats.CreditsRewarded); }
+        /// <remarks>Saturates like the lifetime statistics it adds (v0.31.0, Game.SatAdd).</remarks>
+        public long CreditsEarnedTotal() { return SatAdd(State.Stats.CreditsIncome, State.Stats.CreditsRewarded); }
 
         /// <summary>The furthest sector with an open system, counted from 1.</summary>
         public int FurthestSector()
@@ -305,9 +312,11 @@ namespace LongOrbit.Core
         }
 
         /// <summary>
-        /// Claims a reached milestone's reward: its credits and data, once. A milestone not reached
-        /// yet fails with PrerequisiteMissing, one already claimed with AlreadyDone, an unknown id
-        /// with UnknownTarget; a failed claim changes nothing.
+        /// Claims a reached milestone's reward: its credits and data, once. The credits are the value
+        /// fixed at the first command after the unlock (v0.31.0, Game.Ladders.cs; this command's own
+        /// Begin fixes it if none came before), else the table's. A milestone not reached yet fails
+        /// with PrerequisiteMissing, one already claimed with AlreadyDone, an unknown id with
+        /// UnknownTarget; a failed claim changes nothing but the terms its Begin fixed.
         /// </summary>
         public Err ClaimMilestone(int id, long nowMs)
         {
@@ -317,10 +326,11 @@ namespace LongOrbit.Core
             if (IsMilestoneClaimed(id)) return Err.AlreadyDone;
             if (!IsMilestoneUnlocked(id)) return Err.PrerequisiteMissing;
 
-            long credits = checked(def.RewardCredits * Units.Credits);
+            long frozen = TakeMilestoneTerm(id);
+            long credits = checked((frozen >= 0 ? frozen : def.RewardCredits) * Units.Credits);
             State.Credits = checked(State.Credits + credits);
             State.ResearchData = checked(State.ResearchData + def.RewardData * Units.Data);
-            State.Stats.CreditsRewarded = checked(State.Stats.CreditsRewarded + credits);
+            State.Stats.CreditsRewarded = SatAdd(State.Stats.CreditsRewarded, credits);
             InsertSorted(State.MilestonesClaimed, id);
             return Done();
         }
@@ -412,7 +422,7 @@ namespace LongOrbit.Core
         {
             State.Stats.ContractsCompleted++;
             if (c.IsCommission) State.Stats.CommissionsCompleted++;
-            State.Stats.CreditsRewarded = checked(State.Stats.CreditsRewarded + c.RewardCredits * Units.Credits);
+            State.Stats.CreditsRewarded = SatAdd(State.Stats.CreditsRewarded, checked(c.RewardCredits * Units.Credits));
         }
     }
 }

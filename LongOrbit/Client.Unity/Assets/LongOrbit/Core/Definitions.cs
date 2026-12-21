@@ -921,12 +921,23 @@ namespace LongOrbit.Core
         /// <summary>
         /// Credits to build (level 1) or upgrade a facility to <paramref name="targetLevel"/>, before
         /// research: the base cost grown by the facility's own factor per level, and from
-        /// UpgradeSteepFromLevel on by UpgradeSteepGrowthPermille as well.
+        /// UpgradeSteepFromLevel on by UpgradeSteepGrowthPermille as well, up to the level before
+        /// UpgradeEaseFromLevel; from there by UpgradeEaseGrowthPermille instead (v0.31.0: levels 8-10
+        /// cost 30-66% less). Past LadderFromLevel (the ladder, levels 11-25) the price at
+        /// LadderFromLevel grows by LadderGrowthPermille per level.
         /// </summary>
         public long CostCredits(FacilityDef d, int targetLevel)
         {
+            if (targetLevel > LadderFromLevel && targetLevel <= d.MaxLevel)
+                return GrowCeil(CostCredits(d, LadderFromLevel), LadderGrowthPermille, targetLevel - LadderFromLevel);
             long cost = GrowCeil(d.BaseCostCredits, d.CostGrowthPermille, targetLevel - 1);
-            if (targetLevel > UpgradeSteepFromLevel) cost = GrowCeil(cost, UpgradeSteepGrowthPermille, targetLevel - UpgradeSteepFromLevel);
+            if (targetLevel > UpgradeSteepFromLevel)
+            {
+                int hard = Math.Min(targetLevel, UpgradeEaseFromLevel - 1) - UpgradeSteepFromLevel;   // levels 6-7
+                if (hard > 0) cost = GrowCeil(cost, UpgradeSteepGrowthPermille, hard);
+                if (targetLevel >= UpgradeEaseFromLevel)                                              // levels 8-10
+                    cost = GrowCeil(cost, UpgradeEaseGrowthPermille, targetLevel - (UpgradeEaseFromLevel - 1));
+            }
             return cost;
         }
 
@@ -958,22 +969,75 @@ namespace LongOrbit.Core
             return false;
         }
 
+        /// <summary>
+        /// Station alloy to build or upgrade a facility to <paramref name="targetLevel"/>: none below
+        /// its AlloyFromLevel, then x1.6 a level; past LadderFromLevel the alloy at LadderFromLevel
+        /// grows by LadderAlloyGrowthPermille a level (the Gas Harvester, whose alloy starts at level
+        /// 1, by HarvesterLadderAlloyGrowthPermille), so every level fits a level 2 station with
+        /// Deep Storage (v0.31.0).
+        /// </summary>
         public long CostAlloy(FacilityDef d, int targetLevel)
         {
             if (targetLevel < d.AlloyFromLevel) return 0;
+            if (targetLevel > LadderFromLevel && LadderFromLevel >= d.AlloyFromLevel)
+            {
+                int growth = d.Type == FacilityType.Harvester ? HarvesterLadderAlloyGrowthPermille : LadderAlloyGrowthPermille;
+                return GrowCeil(CostAlloy(d, LadderFromLevel), growth, targetLevel - LadderFromLevel);
+            }
             return GrowCeil(d.BaseAlloyCost, 1600, targetLevel - d.AlloyFromLevel);
         }
 
-        public long BuildMs(FacilityDef d, int targetLevel) { return GrowCeil(d.BuildSeconds, 1400, targetLevel - 1) * 1000; }
+        /// <summary>
+        /// Construction time in milliseconds for <paramref name="targetLevel"/>, before research
+        /// (v0.31.0, quick levels): up to LadderFromLevel x1.4 a level from BuildSeconds, any one level
+        /// capped at EarlyBuildCapSeconds; past it a level that is not a breakpoint builds in
+        /// LadderQuickBuildSeconds, and a ladder breakpoint (15, 20, 25) grows from the uncapped time
+        /// at LadderFromLevel by LadderBuildGrowthPermille a level, capped at
+        /// LadderBreakpointBuildCapSeconds. A cap or the quick time of 0 is off.
+        /// </summary>
+        public long BuildMs(FacilityDef d, int targetLevel)
+        {
+            long seconds;
+            if (targetLevel > LadderFromLevel)
+            {
+                if (LadderQuickBuildSeconds > 0 && !IsLadderBreakpoint(targetLevel)) return LadderQuickBuildSeconds * 1000L;
+                seconds = GrowCeil(BuildSecondsCurve(d, LadderFromLevel), LadderBuildGrowthPermille, targetLevel - LadderFromLevel);
+                if (LadderBreakpointBuildCapSeconds > 0) seconds = Math.Min(seconds, LadderBreakpointBuildCapSeconds);
+                return seconds * 1000;
+            }
+            seconds = BuildSecondsCurve(d, targetLevel);
+            if (EarlyBuildCapSeconds > 0) seconds = Math.Min(seconds, EarlyBuildCapSeconds);
+            return seconds * 1000;
+        }
+
+        /// <summary>
+        /// The build time of the v0.29 rules in milliseconds (no cap, no quick levels): what a level
+        /// up to LadderFromLevel took before v0.31.0. Game.BuildMs uses it while a Refit is due.
+        /// </summary>
+        public long BuildMsBeforeLadder(FacilityDef d, int targetLevel) { return BuildSecondsCurve(d, targetLevel) * 1000; }
+
+        private static long BuildSecondsCurve(FacilityDef d, int targetLevel) { return GrowCeil(d.BuildSeconds, 1400, targetLevel - 1); }
 
         /// <summary>
         /// base_output(level) = base_rate * [1 + growth * (level - 1)], times BreakpointPermille for
         /// every facility breakpoint reached (v0.29.0; never for a Depot).
         /// </summary>
+        /// <remarks>
+        /// v0.31.0: past LadderFromLevel (types with breakpoints) the output at LadderFromLevel grows
+        /// by LadderLevelPermille a level and by LadderBreakpointPermille at a ladder breakpoint (x1.1
+        /// a level, x1.5 at 15, 20 and 25: x2.196 a tier), each step rounded down.
+        /// </remarks>
         public long Output(FacilityDef d, int level)
         {
             if (level <= 0) return 0;
             if (!HasBreakpoints(d.Type)) return checked(d.BaseRate * (1000 + (long)d.OutputGrowthPermille * (level - 1)) / 1000);
+            if (level > LadderFromLevel)
+            {
+                long o = Output(d, LadderFromLevel);
+                for (int l = LadderFromLevel + 1; l <= level; l++)
+                    o = checked(o * (IsLadderBreakpoint(l) ? LadderBreakpointPermille : LadderLevelPermille) / 1000);
+                return o;
+            }
             return ApplyBreakpoints(Grown(d.BaseRate, d.OutputGrowthPermille, level, FacilityBreakpoints), FacilityBreakpoints, level);
         }
 
@@ -1035,9 +1099,22 @@ namespace LongOrbit.Core
             return amount;
         }
 
+        /// <summary>
+        /// A facility's power draw at a level: PowerUse x (1 + 0.25 per level above 1) up to
+        /// LadderFromLevel; past it (v0.31.0) the draw grows like the output, by PowerLevelPermille a
+        /// level and PowerBreakpointPermille at a ladder breakpoint, so a producer's tiers need a
+        /// Generator's. A Generator draws none.
+        /// </summary>
         public long Power(FacilityDef d, int level)
         {
             if (level <= 0) return 0;
+            if (level > LadderFromLevel)
+            {
+                long p = Power(d, LadderFromLevel);
+                for (int l = LadderFromLevel + 1; l <= level; l++)
+                    p = checked(p * (IsLadderBreakpoint(l) ? PowerBreakpointPermille : PowerLevelPermille) / 1000);
+                return p;
+            }
             return checked(d.PowerUse * (1000 + 250L * (level - 1)) / 1000);
         }
 
@@ -1095,8 +1172,11 @@ namespace LongOrbit.Core
         public long JumpCostAlloy(int systems) { return JumpAlloyPerSystem * systems; }
 
         /// <summary>Credits to upgrade the command station to <paramref name="targetLevel"/> (2 or more).</summary>
+        /// <remarks>v0.31.0: past StationLadderFromLevel the price at that level grows by StationLadderGrowthPermille a level.</remarks>
         public long StationUpgradeCredits(int targetLevel)
         {
+            if (targetLevel > StationLadderFromLevel)
+                return GrowCeil(StationUpgradeCredits(StationLadderFromLevel), StationLadderGrowthPermille, targetLevel - StationLadderFromLevel);
             long cost = GrowCeil(StationBaseCredits, StationCreditGrowthPermille, Math.Max(0, targetLevel - 2));
             if (targetLevel > StationSteepFromLevel) cost = GrowCeil(cost, StationSteepGrowthPermille, targetLevel - StationSteepFromLevel);
             return cost;
@@ -1106,7 +1186,15 @@ namespace LongOrbit.Core
         public long StationUpgradeAlloy(int targetLevel) { return GrowCeil(StationBaseAlloy, StationAlloyGrowthPermille, Math.Max(0, targetLevel - 2)); }
 
         /// <summary>Upgrade time in milliseconds to <paramref name="targetLevel"/>, before research.</summary>
-        public long StationUpgradeMs(int targetLevel) { return GrowCeil(StationBaseSeconds, StationTimeGrowthPermille, Math.Max(0, targetLevel - 2)) * 1000; }
+        /// <remarks>v0.31.0: past StationLadderFromLevel the time at that level grows by StationLadderTimeGrowthPermille a level.</remarks>
+        public long StationUpgradeMs(int targetLevel)
+        {
+            if (targetLevel > StationLadderFromLevel)
+                return GrowCeil(StationUpgradeSeconds(StationLadderFromLevel), StationLadderTimeGrowthPermille, targetLevel - StationLadderFromLevel) * 1000;
+            return StationUpgradeSeconds(targetLevel) * 1000;
+        }
+
+        private long StationUpgradeSeconds(int targetLevel) { return GrowCeil(StationBaseSeconds, StationTimeGrowthPermille, Math.Max(0, targetLevel - 2)); }
 
         /// <summary>Credits for megaproject stage <paramref name="stage"/> (1 for the first) of any project.</summary>
         public long MegaStageCredits(int stage) { return GrowCeil(MegaBaseCredits, MegaCreditGrowthPermille, Math.Max(0, stage - 1)); }

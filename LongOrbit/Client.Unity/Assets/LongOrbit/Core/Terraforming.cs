@@ -157,7 +157,8 @@ namespace LongOrbit.Core
         /// <summary>Credits for a stage at a price level (TerraformPricePermille), for a stage that starts later (BuildQueue.cs).</summary>
         public long TerraformStageCredits(int stage, int permille)
         {
-            return checked(GameConfig.GrowCeil(Config.TerraformBaseCredits, Config.TerraformCreditGrowthPermille, Math.Max(0, stage - 1)) * permille / 1000);
+            // v0.31.0: from station level 10 times SinkPricePermille (x3, as sales double).
+            return checked(GameConfig.GrowCeil(Config.TerraformBaseCredits, Config.TerraformCreditGrowthPermille, Math.Max(0, stage - 1)) * permille / 1000 * SinkPricePermille() / 1000);
         }
 
         /// <summary>Station alloy for terraforming stage <paramref name="stage"/>, whole units (does not rise with worlds complete).</summary>

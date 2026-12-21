@@ -139,8 +139,12 @@ namespace LongOrbit.Core
         /// <summary>Research data for megaproject stage <paramref name="stage"/> at today's price, whole units.</summary>
         public long MegaStageData(int stage) { return MegaStageData(stage, MegaPricePermille()); }
 
-        /// <summary>Credits for a stage at a price level (MegaPricePermille), for a stage that starts later (BuildQueue.cs).</summary>
-        public long MegaStageCredits(int stage, int permille) { return checked(Config.MegaStageCredits(stage) * permille / 1000); }
+        /// <summary>
+        /// Credits for a stage at a price level (MegaPricePermille), for a stage that starts later
+        /// (BuildQueue.cs); from station level 10 times SinkPricePermille (v0.31.0: x3, as sales
+        /// double). A stage already paid or queued keeps the price it paid.
+        /// </summary>
+        public long MegaStageCredits(int stage, int permille) { return checked(Config.MegaStageCredits(stage) * permille / 1000 * SinkPricePermille() / 1000); }
 
         /// <summary>Research data for a stage at a price level (MegaPricePermille).</summary>
         public long MegaStageData(int stage, int permille) { return checked(Config.MegaStageData(stage) * permille / 1000); }

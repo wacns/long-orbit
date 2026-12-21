@@ -373,13 +373,37 @@ namespace LongOrbit.Core
             }
             long[] start = (long[])v.Clone();
             long hours = Math.Max(1, Config.EventMeasureHours);
-            // A copy of the plan: ticks write what they did into it, and its station routes sell.
+            Economy.Simulate(v, MeasurePlan(Plan.ReliefRate), hours * 3600_000L / Units.TickMs);
+
+            checked
+            {
+                income = Math.Max(0, (v[EconomyPlan.VStatCreditsIncome] - start[EconomyPlan.VStatCreditsIncome]) / hours);
+                alloy = Math.Max(0, (v[EconomyPlan.VStatAlloyDelivered] - start[EconomyPlan.VStatAlloyDelivered]) / hours);
+                lab = Math.Max(0, (v[EconomyPlan.VStatDataProduced] - start[EconomyPlan.VStatDataProduced]) / hours);
+            }
+            _rateKey = start;
+            _ratePlan = Plan;
+            _rates = new[] { income, alloy, lab };
+        }
+
+        // The last measurement and what it was measured from. A pure function of both, so reusing it
+        // when neither changed (weeks of absence with the accrual budget spent) changes nothing.
+        private long[] _rateKey, _rates;
+        private EconomyPlan _ratePlan;
+
+        /// <summary>
+        /// A copy of the plan for a measurement: ticks write what they did into it, every delivery to
+        /// the station sells at the base price, gas at its base harvest, and relief grants at
+        /// <paramref name="reliefRate"/> (0: none).
+        /// </summary>
+        private EconomyPlan MeasurePlan(long reliefRate)
+        {
             var plan = new EconomyPlan
             {
                 Colonies = new ColonyPlan[Plan.Colonies.Length],
                 Routes = new RoutePlan[Plan.Routes.Length],
                 StationOreCap = Plan.StationOreCap, StationAlloyCap = Plan.StationAlloyCap,
-                RefineRatio = Plan.RefineRatio, ReliefRate = Plan.ReliefRate, ReliefFloor = Plan.ReliefFloor,
+                RefineRatio = Plan.RefineRatio, ReliefRate = reliefRate, ReliefFloor = Plan.ReliefFloor,
                 VectorSize = Plan.VectorSize,
             };
             for (int i = 0; i < plan.Colonies.Length; i++)
@@ -399,24 +423,62 @@ namespace LongOrbit.Core
                 }
                 plan.Routes[i] = r;
             }
+            return plan;
+        }
 
-            Economy.Simulate(v, plan, hours * 3600_000L / Units.TickMs);
-
+        /// <summary>
+        /// The reward basis (v0.31.0): MeasureRates' side run with relief off (a relief grant is never
+        /// income for a reward), per hour: credits from sales and gas, alloy delivered to the station,
+        /// ore extracted and laboratory data, internal units. With relief off the run never reads the
+        /// credits balance, so the cache key leaves it out: claiming several rewards in a row reuses
+        /// one measurement. Changes nothing; a pure function of the state and plan.
+        /// </summary>
+        private void MeasureRewardBasis(out long income, out long alloy, out long ore, out long lab)
+        {
+            long[] v = ToVector();
+            v[EconomyPlan.VCredits] = 0;
+            if (_basisKey != null && ReferenceEquals(_basisPlan, Plan) && SameVector(_basisKey, v))
+            {
+                income = _basis[0]; alloy = _basis[1]; ore = _basis[2]; lab = _basis[3];
+                return;
+            }
+            long[] start = (long[])v.Clone();
+            long hours = Math.Max(1, Config.EventMeasureHours);
+            Economy.Simulate(v, MeasurePlan(0), hours * 3600_000L / Units.TickMs);
             checked
             {
                 income = Math.Max(0, (v[EconomyPlan.VStatCreditsIncome] - start[EconomyPlan.VStatCreditsIncome]) / hours);
                 alloy = Math.Max(0, (v[EconomyPlan.VStatAlloyDelivered] - start[EconomyPlan.VStatAlloyDelivered]) / hours);
+                ore = Math.Max(0, (v[EconomyPlan.VStatOreExtracted] - start[EconomyPlan.VStatOreExtracted]) / hours);
                 lab = Math.Max(0, (v[EconomyPlan.VStatDataProduced] - start[EconomyPlan.VStatDataProduced]) / hours);
             }
-            _rateKey = start;
-            _ratePlan = Plan;
-            _rates = new[] { income, alloy, lab };
+            _basisKey = start;
+            _basisPlan = Plan;
+            _basis = new[] { income, alloy, ore, lab };
+            RewardBasisMeasurements++;
         }
 
-        // The last measurement and what it was measured from. A pure function of both, so reusing it
-        // when neither changed (weeks of absence with the accrual budget spent) changes nothing.
-        private long[] _rateKey, _rates;
-        private EconomyPlan _ratePlan;
+        private long[] _basisKey, _basis;
+        private EconomyPlan _basisPlan;
+
+        /// <summary>How many reward-basis side runs this Game has made (tests: one per command however many rewards it fixes).</summary>
+        internal int RewardBasisMeasurements;
+
+        /// <summary>
+        /// The reward basis for display only (whole credits per hour): measured once per plan, so a
+        /// card that shows "what a command now would fix" every frame does not run the economy every
+        /// frame. Never used for a rule: FreezeMilestoneTerms and ComputeTerms use MeasureRewardBasis.
+        /// </summary>
+        private long RewardBasisForDisplay()
+        {
+            if (_displayBasisPlan != null && ReferenceEquals(_displayBasisPlan, Plan)) return _displayBasis;
+            _displayBasis = RewardBasisPerHour();
+            _displayBasisPlan = Plan;
+            return _displayBasis;
+        }
+
+        private long _displayBasis;
+        private EconomyPlan _displayBasisPlan;
 
         private static bool SameVector(long[] a, long[] b)
         {
