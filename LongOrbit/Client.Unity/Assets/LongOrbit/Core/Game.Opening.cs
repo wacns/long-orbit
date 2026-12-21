@@ -73,7 +73,7 @@ namespace LongOrbit.Core
             if (IsFacilityBreakpoint(f.Type, f.Level))
             {
                 string line = Strings.BreakpointReached(f.Type, f.Level, BodyName(c.BodyId));
-                report.Completed.Add(line);
+                report.Add(line, CompletionKind.Other);
                 report.Breakpoints.Add(line);
             }
         }
@@ -106,7 +106,7 @@ namespace LongOrbit.Core
             if (ship != null && colony != null)
             {
                 SetRoute(ship.Id, colony.Id, 0, Res.Ore, at);
-                report.Completed.Add(Strings.F("job.autopilot_launched", BodyName(colony.BodyId)));
+                report.Add(Strings.F("job.autopilot_launched", BodyName(colony.BodyId)), CompletionKind.Hauler);
                 launched = true;
             }
             State.LaunchPending = false;

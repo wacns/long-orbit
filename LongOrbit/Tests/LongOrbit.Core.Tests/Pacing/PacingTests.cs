@@ -390,11 +390,15 @@ namespace LongOrbit.Core.Tests.Pacing
 
         public static void MilestonesReachable(Runs x)
         {
+            // The catch milestones (v0.30.0, kind TransientsCaught) need catches, which this player
+            // (PacingSim with no verb play) never makes; VerbBandTests checks an active month reaches them.
+            int reachable = 0;
+            foreach (var m in Milestones.All) if (m.Kind != MilestoneKind.TransientsCaught) reachable++;
             foreach (var r in EngagedRuns(x))
             {
-                Assert.Equal(Milestones.All.Count, r.Count("milestone", Days * 24));
+                Assert.Equal(reachable, r.Count("milestone", Days * 24));
                 // ... but not all in the first few days.
-                Assert.True(r.Count("milestone", 3 * 24) < Milestones.All.Count, Why(r));
+                Assert.True(r.Count("milestone", 3 * 24) < reachable, Why(r));
             }
         }
 

@@ -640,7 +640,7 @@ namespace LongOrbit.Core
                 // What the analysis cost counts towards Scientific Breakthrough weeks (v0.20.0).
                 var a = FindAnomaly(st.Id);
                 if (a != null) State.Stats.BreakthroughData = checked(State.Stats.BreakthroughData + AnomalyDataCost(a) * Units.Data);
-                report.Completed.Add(Strings.F("job.anomaly_ready", AnomalyTitle(st.Kind, st.BodyId)));
+                report.Add(Strings.F("job.anomaly_ready", AnomalyTitle(st.Kind, st.BodyId)), CompletionKind.Other);
             }
         }
 

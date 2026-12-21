@@ -341,7 +341,7 @@ namespace LongOrbit.Core
         {
             UpdateEventTiers();
             if (_quietSettle) return;
-            report.Completed.AddRange(_eventNotices);
+            foreach (string line in _eventNotices) report.Add(line, CompletionKind.Tier);
             _eventNotices.Clear();
         }
 

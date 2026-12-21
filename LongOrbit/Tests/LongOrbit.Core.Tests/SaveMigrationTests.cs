@@ -27,6 +27,15 @@ namespace LongOrbit.Core.Tests
     ///     ClaimContract (Supply Line); Upgrade the Extractor (slot 1) to level 2; settle 3 minutes and
     ///     save. Seed 12345, one colony, one route, two facilities, 1,282 credits: the shape
     ///     SaveCompatibilityTests asserts for every save_*.json.
+    ///
+    /// How the v2 fixture was made (v0.30.0), so it is what a v0.29.0 build writes: the same way,
+    /// from main 68afa8d (VERSION 0.29.0, SaveVersion 2, RulesVersion 14), with T0 and seed 12345:
+    ///   V029.ToPowerUp (the quick first survey, ClaimContract, EstablishOutpost, ClaimContract,
+    ///   Build Generator and Extractor); grant 20,000 credits and 1,000 alloy; BuyHauler;
+    ///   UpgradeLevels(extractor, 4); settle a minute at a time until the Extractor is level 5 (Twin
+    ///   Drills; the Autopilot launched the first hauler on the way); settle 10 minutes and save.
+    ///   - Fixtures/migration/v2_v029_breakpoint.json: two haulers (one on its route), Extractor
+    ///     level 5, no v0.30.0 field at all.
     /// </summary>
     public class SaveMigrationTests
     {
@@ -39,15 +48,15 @@ namespace LongOrbit.Core.Tests
         }
 
         [Fact]
-        public void TheV027SaveLoadsAsVersionTwoAndPlaysOn()
+        public void TheV027SaveLoadsAtTheCurrentVersionAndPlaysOn()
         {
             var state = Fixture("save_v0.27.1.json");
             Assert.Equal(1, state.SaveVersion);
             Assert.Equal(13, state.RulesVersion);
             var g = Game.FromState(GameConfig.CreateDefault(), state);
             Assert.NotNull(g);
-            Assert.Equal(2, g.State.SaveVersion);
-            Assert.Equal(14, g.State.RulesVersion);
+            Assert.Equal(SaveMigration.CurrentVersion, g.State.SaveVersion);
+            Assert.Equal(GameConfig.CreateDefault().RulesVersion, g.State.RulesVersion);
             Assert.False(g.State.LaunchPending);
             Assert.Equal(0, g.AutopilotAtMs);
             Assert.Null(g.LaunchableHauler());
@@ -96,7 +105,7 @@ namespace LongOrbit.Core.Tests
         }
 
         [Fact]
-        public void MigrationFillsInOnlyWhatVersionTwoStores()
+        public void MigrationFillsInOnlyWhatNewerVersionsStore()
         {
             var state = Fixture("save_v0.27.1.json");
             // Odd values an edited or damaged v1 file might carry: the step sets the opening's
@@ -106,7 +115,7 @@ namespace LongOrbit.Core.Tests
             state.Colonies[0].Facilities[1].QueuedLevels = -3;
             string before = V029.Dump(Fixture("save_v0.27.1.json"));
             Assert.True(SaveMigration.Migrate(state));
-            Assert.Equal(2, state.SaveVersion);
+            Assert.Equal(SaveMigration.CurrentVersion, state.SaveVersion);
             Assert.False(state.LaunchPending);
             Assert.Equal(0, state.AutopilotAtMs);
             Assert.Equal(0, state.Colonies[0].Facilities[1].QueuedLevels);
@@ -115,12 +124,13 @@ namespace LongOrbit.Core.Tests
 
             // Nothing else moves: the migrated fixture differs from the file only in the version and
             // the note's flag (v0.29.0 review: a returning player is told why levels 2 to 4 give less).
+            // The v0.30.0 step (2 to 3) fills in only empty values, which is what the file reads as.
             var plain = Fixture("save_v0.27.1.json");
             Assert.True(SaveMigration.Migrate(plain));
-            Assert.Equal(before.Replace("\"SaveVersion\":1,", "\"SaveVersion\":2,").Replace("\"RulesNoteDue\":false", "\"RulesNoteDue\":true"), V029.Dump(plain));
+            Assert.Equal(before.Replace("\"SaveVersion\":1,", "\"SaveVersion\":3,").Replace("\"RulesNoteDue\":false", "\"RulesNoteDue\":true"), V029.Dump(plain));
             // A second pass changes nothing, and the note, once seen, stays dismissed.
             Assert.True(SaveMigration.Migrate(plain));
-            Assert.Equal(2, plain.SaveVersion);
+            Assert.Equal(SaveMigration.CurrentVersion, plain.SaveVersion);
             var g = Game.FromState(GameConfig.CreateDefault(), plain);
             Assert.True(g.RulesNoteDue);
             g.DismissRulesNote();
@@ -166,7 +176,7 @@ namespace LongOrbit.Core.Tests
         }
 
         [Fact]
-        public void ANewGameRoundTripsAsVersionTwoAndKeepsItsWait()
+        public void ANewGameRoundTripsAtTheCurrentVersionAndKeepsItsWait()
         {
             long now, extractorEnd; Colony colony;
             var g = V029.ToPowerUp(null, out now, out colony, out extractorEnd);
@@ -177,7 +187,7 @@ namespace LongOrbit.Core.Tests
             Assert.Equal(Err.Ok, g.UpgradeLevels(colony.Id, 0, 3, extractorEnd + 1000));
 
             string text = V029.Dump(g.State);
-            Assert.Contains("\"SaveVersion\":2", text);
+            Assert.Contains("\"SaveVersion\":" + SaveMigration.CurrentVersion, text);
             Assert.Contains("\"LaunchPending\":true", text);
             Assert.Contains("\"AutopilotAtMs\":" + g.AutopilotAtMs, text);
             Assert.Contains("\"QueuedLevels\":2", text);
@@ -206,6 +216,108 @@ namespace LongOrbit.Core.Tests
             Assert.False(state.LaunchPending);
             Assert.Equal(0, state.AutopilotAtMs);
             Assert.Equal(0, state.Colonies[0].Facilities[1].QueuedLevels);
+        }
+
+        // ------------------------------------------------------------------ v0.30.0: save version 3
+
+        /// <summary>
+        /// A v0.29.0 game with two haulers and Twin Drills has earned both verbs: they unlock the
+        /// moment it loads, and its absence then charges Overdrive and banks Drift Caches.
+        /// </summary>
+        [Fact]
+        public void TheV029SaveLoadsAsVersionThreeWithItsVerbsUnlocked()
+        {
+            var state = Fixture(Path.Combine("migration", "v2_v029_breakpoint.json"));
+            Assert.Equal(2, state.SaveVersion);
+            Assert.Equal(14, state.RulesVersion);
+            long at = state.LastSettledMs;
+            var g = Game.FromState(GameConfig.CreateDefault(), state);
+            Assert.NotNull(g);
+            Assert.Equal(3, g.State.SaveVersion);
+            Assert.Equal(GameConfig.CreateDefault().RulesVersion, g.State.RulesVersion);
+            Assert.Equal(2, g.CountHaulers());
+            Assert.True(g.OverdriveUnlocked);
+            Assert.Equal(at, g.State.OverdriveFromMs);
+            Assert.Equal(300, g.State.OverdriveCharge);
+            Assert.Equal(6, g.OverdriveNotchesFilled());
+            Assert.True(g.TransientsUnlocked);
+            Assert.Equal(at, g.State.TransientsFromMs);
+            Assert.Equal(8, g.CatchesToGolden);
+            Assert.False(g.CatchInFlight);
+            Assert.Equal(0, g.DriftCacheCount);
+
+            // Loading the saved game again changes nothing (the unlock is not repeated).
+            string loaded = V029.Dump(g.State);
+            var again = Game.FromState(GameConfig.CreateDefault(), JsonSerializer.Deserialize<GameState>(loaded, Json));
+            Assert.Equal(loaded, V029.Dump(again.State));
+
+            // Two hours away: the gauge fills to its cap and the bank holds three comets (never caught: the tutorial rule).
+            g.Settle(at + 2 * 3600_000L, false);
+            Assert.Equal(1800, g.State.OverdriveCharge);
+            Assert.True(g.OverdriveFull());
+            Assert.Equal(3, g.OverdriveCharges());
+            Assert.Equal(3, g.DriftCacheCount);
+            foreach (var c in g.State.DriftCaches)
+            {
+                Assert.Equal(TransientKind.IceComet, c.Kind);
+                Assert.InRange(c.Tier, 1, 3);
+            }
+            var now = g.CurrentTransient();
+            Assert.True(now.Live);
+            Assert.True(now.FromCache);
+            Assert.True(now.Welcome);
+            Assert.Equal(g.State.DriftCaches[0].Slot, now.Slot);
+        }
+
+        /// <summary>A v0.27.1 save (one hauler, Extractor level 2) migrates 1 to 2 to 3 and stays locked.</summary>
+        [Fact]
+        public void AVersionOneSaveLandsOnThree()
+        {
+            var state = Fixture("save_v0.27.1.json");
+            Assert.Equal(1, state.SaveVersion);
+            Assert.True(SaveMigration.Migrate(state));
+            Assert.Equal(3, state.SaveVersion);
+            var g = Game.FromState(GameConfig.CreateDefault(), Fixture("save_v0.27.1.json"));
+            Assert.Equal(3, g.State.SaveVersion);
+            Assert.Equal(1, g.CountHaulers());
+            Assert.False(g.OverdriveUnlocked);
+            Assert.False(g.TransientsUnlocked);
+            g.Settle(g.State.LastSettledMs + 2 * 3600_000L, false);
+            Assert.False(g.OverdriveUnlocked);
+            Assert.False(g.TransientsUnlocked);
+            Assert.Equal(0, g.State.OverdriveCharge);
+            Assert.Equal(0, g.DriftCacheCount);
+            Assert.False(g.CurrentTransient().Live);
+            Assert.Equal(Err.NotAllowed, g.FireOverdrive(g.State.LastSettledMs));
+            Assert.Equal(Err.NotAllowed, g.CatchTransient(g.State.LastSettledMs));
+        }
+
+        /// <summary>A v2 file has none of the v0.30.0 keys, and reads as empty verbs.</summary>
+        [Fact]
+        public void AFileWithoutTheV030FieldsReadsAsAnOldGame()
+        {
+            string text = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "migration", "v2_v029_breakpoint.json"));
+            foreach (string key in new[] { "Overdrive", "TradeEndMs", "Transient", "DriftCaches", "LastCatchMs", "CatchesToGolden", "\"Catch\"", "CreditsCaught", "CreditsBoostExtra", "Caught" })
+                Assert.DoesNotContain(key, text);
+            Assert.Contains("\"SaveVersion\":2,", text);
+            var state = JsonSerializer.Deserialize<GameState>(text, Json);
+            Assert.Equal(0, state.OverdriveFromMs + state.OverdriveCharge + state.OverdriveEndMs + state.TradeEndMs);
+            Assert.Equal(0, state.TransientsFromMs + state.TransientsDecided + state.TransientCaughtPlus1 + state.LastCatchMs);
+            Assert.Equal(0, state.CatchesToGolden);
+            Assert.NotNull(state.DriftCaches);
+            Assert.Empty(state.DriftCaches);
+            Assert.NotNull(state.Catch);
+            Assert.Equal(0, state.Catch.ReturnMs);
+            Assert.Equal(0, state.Stats.TransientsCaught + state.Stats.CreditsBoostExtra);
+            // Version 2 with every v0.30.0 field damaged or missing still loads.
+            state.DriftCaches = null;
+            state.Catch = null;
+            state.OverdriveCharge = -5;
+            var g = Game.FromState(GameConfig.CreateDefault(), state);
+            Assert.NotNull(g);
+            Assert.NotNull(g.State.Catch);
+            Assert.NotNull(g.State.DriftCaches);
+            Assert.Equal(300, g.State.OverdriveCharge);
         }
     }
 }
