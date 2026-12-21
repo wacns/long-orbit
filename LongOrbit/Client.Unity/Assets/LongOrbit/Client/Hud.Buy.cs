@@ -123,7 +123,7 @@ namespace LongOrbit.Client
             {
                 int target = q.TargetLevel;
                 var up = CostButton(sheet, "act-upgrade", FacilityBuyTitle(f.Type, from, q), q.Credits, q.Alloy, 0, q.Ms, "btn-amber",
-                                    () => _app.Run(G.UpgradeFacilityTo(colonyId, slot, target, Now)));
+                                    () => _app.Run(G.UpgradeFacilityTo(colonyId, slot, target, Now), Sfx.Buy));
                 up.SetEnabled(q.Affordable);
                 var shown = q;
                 // One quote per frame: it enables the button, and a quote that moved (Max follows the
@@ -178,7 +178,8 @@ namespace LongOrbit.Client
                 var up = CostButton(buttons, "hauler-upgrade-" + haulerNumber, HaulerBuyTitle(from, q), q.Credits, q.Alloy, 0, 0,
                                     "btn-amber btn-small btn-flex", () =>
                                     {
-                                        if (!_app.Run(G.UpgradeHaulerTo(shipId, target, Now), reaches ? Sfx.Reward : Sfx.Confirm) || !reaches) return;
+                                        if (!_app.Run(G.UpgradeHaulerTo(shipId, target, Now), reaches ? Sfx.Reward : Sfx.Buy) || !reaches) return;
+                                        Haptics.Strong();   // v0.30.0: a breakpoint is felt as well as heard
                                         Toast(Strings.F("hud.breakpoint.hauler_reached", Strings.HaulerBreakpointName(bp), haulerNumber));
                                         if (!Still && !Settings.CalmMode) HudMotion.Flare(_resbar, HudSkin.Gold);
                                     });
@@ -216,21 +217,32 @@ namespace LongOrbit.Client
 
         // ------------------------------------------------------------------ the first launch
 
-        /// <summary>The state of one hold control: when the press began, and whether it has fired.</summary>
+        /// <summary>
+        /// The state of one hold control: when the press began, how long it has to be held, and
+        /// whether it has fired. The launch control holds for <see cref="LaunchHoldSeconds"/>; the
+        /// Overdrive ring and the scene launch ring (v0.30.0) for 0.8 s.
+        /// </summary>
         private sealed class HoldState
         {
             /// <summary>Time.unscaledTime when the press began; below 0 while not pressed.</summary>
             public float StartedAt = -1f;
             public bool Done;
             public Action Complete;
+            /// <summary>Seconds the control has to be held (v0.30.0; the launch control keeps 0.6 s).</summary>
+            public float Seconds = LaunchHoldSeconds;
+            /// <summary>Called when a press is released before <see cref="Seconds"/> (the "keep holding" hint), or null.</summary>
+            public Action ShortPress;
 
             /// <summary>How far the hold is, 0 to 1.</summary>
             public float Fill()
             {
                 if (Done) return 1f;
                 if (StartedAt < 0f) return 0f;
-                return Mathf.Clamp01((Time.unscaledTime - StartedAt) / LaunchHoldSeconds);
+                return Mathf.Clamp01((Time.unscaledTime - StartedAt) / Mathf.Max(0.01f, Seconds));
             }
+
+            /// <summary>True while pressed and held long enough to fire.</summary>
+            public bool HeldLongEnough { get { return !Done && StartedAt >= 0f && Time.unscaledTime - StartedAt >= Seconds; } }
         }
 
         /// <summary>
@@ -247,22 +259,34 @@ namespace LongOrbit.Client
         private float _keepHoldingUntil = -1f;
 
         /// <summary>
-        /// A finger lifted or cancelled anywhere in the HUD ends a launch hold: the button pressed may
-        /// have been replaced by a rebuild meanwhile, so its own events cannot be relied on. A press
-        /// released too early says to keep holding. Registered once on the root, trickle-down.
+        /// A finger lifted or cancelled anywhere in the HUD ends every hold in progress (the launch
+        /// control, and since v0.30.0 the Overdrive ring and the scene launch ring): the button pressed
+        /// may have been replaced by a rebuild meanwhile, so its own events cannot be relied on. A
+        /// press released too early runs the hold's ShortPress (the launch says to keep holding).
+        /// Registered once on the root, trickle-down.
         /// </summary>
         private void HookLaunchHold(VisualElement root)
         {
-            root.RegisterCallback<PointerUpEvent>(e => EndLaunchHold(true), TrickleDown.TrickleDown);
-            root.RegisterCallback<PointerCancelEvent>(e => EndLaunchHold(false), TrickleDown.TrickleDown);
+            root.RegisterCallback<PointerUpEvent>(e => EndHolds(true), TrickleDown.TrickleDown);
+            root.RegisterCallback<PointerCancelEvent>(e => EndHolds(false), TrickleDown.TrickleDown);
         }
 
-        private void EndLaunchHold(bool released)
+        private void EndHolds(bool released)
         {
-            var state = _launchHold;
+            EndHold(_launchHold, released);
+            EndHold(_odHold, released);
+            EndHold(_ringHold, released);
+        }
+
+        private void EndLaunchHold(bool released) { EndHold(_launchHold, released); }
+
+        /// <summary>Ends one hold; a release before its time runs its ShortPress.</summary>
+        private static void EndHold(HoldState state, bool released)
+        {
             if (state == null || state.Done || state.StartedAt < 0f) return;
-            if (released && Time.unscaledTime - state.StartedAt < LaunchHoldSeconds) _keepHoldingUntil = Time.unscaledTime + KeepHoldingSeconds;
+            bool early = released && Time.unscaledTime - state.StartedAt < state.Seconds;
             state.StartedAt = -1f;
+            if (early && state.ShortPress != null) state.ShortPress();
         }
 
         /// <summary>
@@ -280,7 +304,7 @@ namespace LongOrbit.Client
 
             if (_launchHold == null || _launchHold.Done || _launchHoldShip != ship.Id || !ReferenceEquals(_launchHoldGame, G))
             {
-                _launchHold = new HoldState();
+                _launchHold = new HoldState { ShortPress = () => _keepHoldingUntil = Time.unscaledTime + KeepHoldingSeconds };
                 _launchHoldShip = ship.Id;
                 _launchHoldGame = G;
                 _keepHoldingUntil = -1f;
@@ -293,6 +317,7 @@ namespace LongOrbit.Client
                 state.StartedAt = -1f;
                 _keepHoldingUntil = -1f;
                 if (!_app.Run(G.LaunchFirstHauler(Now), Sfx.Launch)) return;
+                Haptics.Strong();
                 Toast(Strings.T("hud.launch.done"));
                 if (!Still && !Settings.CalmMode) HudMotion.Flare(_resbar, HudSkin.Teal);
             };
@@ -315,7 +340,7 @@ namespace LongOrbit.Client
 
             _live.Add(() =>
             {
-                if (!state.Done && state.StartedAt >= 0f && Time.unscaledTime - state.StartedAt >= LaunchHoldSeconds) state.Complete();
+                if (state.HeldLongEnough) state.Complete();
             });
             Bar(card, "bar-amber", () =>
             {
@@ -347,8 +372,9 @@ namespace LongOrbit.Client
         // ------------------------------------------------------------------ test hooks
 
         /// <summary>
-        /// Completes the hold on a named hold control, as a full 0.6 s press would. False when there is
-        /// no such control or it is disabled. Used by the scripted smoke run.
+        /// Completes the hold on a named hold control, as a full press would (0.6 s on the launch
+        /// control, 0.8 s on "od-ring" and "launch-ring"). False when there is no such control or it is
+        /// disabled. Used by the scripted smoke run.
         /// </summary>
         public bool HoldButton(string name)
         {
@@ -362,8 +388,10 @@ namespace LongOrbit.Client
 
         /// <summary>
         /// Starts a press on a named hold control and ends it after <paramref name="seconds"/> of
-        /// unscaled time as a lift would, without waiting: true when that press launched. Used by the
-        /// scripted smoke run to check that a short press does not launch and says to keep holding.
+        /// unscaled time as a lift would, without waiting: true when that press was long enough to
+        /// fire (the control's own Seconds). Used by the scripted smoke run to check that a short
+        /// press does not launch and says to keep holding (the launch control and "launch-ring"), and
+        /// that a short press on "od-ring" fires nothing.
         /// </summary>
         public bool PressHoldFor(string name, float seconds)
         {
@@ -371,9 +399,13 @@ namespace LongOrbit.Client
             var state = b != null ? b.userData as HoldState : null;
             if (state == null || state.Done || !b.enabledInHierarchy) return false;
             state.StartedAt = Time.unscaledTime - seconds;
-            if (seconds >= LaunchHoldSeconds) state.Complete();
-            else EndLaunchHold(true);
-            return state.Done;
+            if (seconds >= state.Seconds)
+            {
+                state.Complete();
+                return true;
+            }
+            EndHold(state, true);
+            return false;
         }
 
         /// <summary>True while "Keep holding to launch" shows. Used by the scripted smoke run.</summary>

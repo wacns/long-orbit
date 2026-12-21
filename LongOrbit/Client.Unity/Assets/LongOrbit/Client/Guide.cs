@@ -96,6 +96,12 @@ namespace LongOrbit.Client
         /// is shown, as before v0.28.0.
         /// </summary>
         public int HiddenTabs;
+        /// <summary>
+        /// The scene launch ring ("launch-ring", v0.30.0) is on screen over the waiting hauler: the
+        /// first launch then points at the ship itself, and names the Fleet tab as the other way.
+        /// False, the default, keeps the Fleet tab's launch control as before.
+        /// </summary>
+        public bool LaunchRingShown;
 
         /// <summary>True when the bottom tab is shown, so the guide may point at it.</summary>
         public bool TabShown(GuideTab tab) { return (HiddenTabs & TabBit(tab)) == 0; }
@@ -256,10 +262,12 @@ namespace LongOrbit.Client
         private static GuideTarget SupplyLineStep(Game g, GuideUi ui)
         {
             if (HasRouteHome(g, Res.Ore)) return BreakpointStep(g, ui, GuideTarget.Wait(Strings.T("guide.supply.wait")));
-            // A new game's hauler waits for its first launch (v0.29.0): the Fleet tab's launch control.
+            // A new game's hauler waits for its first launch (v0.29.0): the Fleet tab's launch control,
+            // or since v0.30.0 the ring over the ship in the scene while that is shown.
             var waiting = g.LaunchableHauler();
             if (waiting != null)
             {
+                if (ui.LaunchRingShown) return GuideTarget.Tap("launch-ring", Strings.T("guide.launch.scene"));
                 if (ui.Tab != GuideTab.Fleet) return GuideTarget.Tap("tab-fleet", Strings.T("guide.launch.open_fleet"));
                 return GuideTarget.Tap("hauler-launch-" + ShipNumber(g, waiting.Id, ShipRole.Hauler), Strings.T("guide.launch.hold"));
             }

@@ -78,7 +78,26 @@ namespace LongOrbit.Core.Tests
             Assert.Equal("hauler-launch-1", t.Button);
             Assert.Equal(Strings.T("guide.launch.hold"), t.Hint);
 
+            // v0.30.0: while the HUD shows the ring over the waiting hauler in the scene, the guide points
+            // at the ship itself (from any tab) and names the Fleet tab as the other way.
+            var scene = Ui();
+            scene.LaunchRingShown = true;
+            t = Guide.Next(g, scene);
+            Assert.Equal(GuideKind.Button, t.Kind);
+            Assert.Equal("launch-ring", t.Button);
+            Assert.Equal(Strings.T("guide.launch.scene"), t.Hint);
+            Assert.Contains("Fleet tab", t.Hint);
+            scene.Tab = GuideTab.Fleet;
+            Assert.Equal("launch-ring", Guide.Next(g, scene).Button);
+            // A modal over the HUD still silences the guide, ring or not.
+            scene.ModalOpen = true;
+            Assert.Equal(GuideKind.None, Guide.Next(g, scene).Kind);
+
             Assert.Equal(Err.Ok, g.LaunchFirstHauler(now));
+            // Once launched there is no launch step: the ring flag changes nothing.
+            var after = Ui(GuideTab.Fleet);
+            after.LaunchRingShown = true;
+            Assert.NotEqual("launch-ring", Guide.Next(g, after).Button);
             // v0.29.0 review: once the hauler flies, the guide works towards Twin Drills (the Extractor
             // feeding the route at level 5) instead of only waiting. With nothing to pay, it says what to save for.
             long credits = g.State.Credits;
@@ -131,6 +150,10 @@ namespace LongOrbit.Core.Tests
             Assert.Equal("tab-fleet", Guide.Next(old, Ui()).Button);
             Assert.Equal(Strings.T("guide.route.open_fleet"), Guide.Next(old, Ui()).Hint);
             Assert.Equal("route-edit-1", Guide.Next(old, Ui(GuideTab.Fleet)).Button);
+            // No waiting hauler, no scene launch: a stray ring flag leaves the route editor in place.
+            var flagged = Ui(GuideTab.Fleet);
+            flagged.LaunchRingShown = true;
+            Assert.Equal("route-edit-1", Guide.Next(old, flagged).Button);
         }
 
         [Fact]

@@ -22,6 +22,11 @@ namespace LongOrbit.Client
     ///   - The survey name plate: when a world's survey comes in, its name plate (an eyebrow, the
     ///     name and its type) stands over it for <see cref="FeelPlateSeconds"/> (shorter in calm
     ///     mode), fading in and out (at once under Reduced motion).
+    ///   - v0.30.0: station pops of any text (<see cref="ShowStationPop"/>, the catch payouts: gold,
+    ///     bigger, with a line under them, never merged); while Overdrive or a Trade Window boosts
+    ///     sales a credits pop is amber ("pop-boost") and sends a short spark to the Overdrive ring
+    ///     (none in Calm mode, under Reduced motion, on Low quality or in a scripted run); each
+    ///     docking pop is a light vibration (Haptics).
     /// Everything here is presentation: it reads the game and the view, and writes nothing.
     /// </summary>
     public sealed partial class Hud
@@ -33,11 +38,30 @@ namespace LongOrbit.Client
         private sealed class FeelPop
         {
             public Label Label;
+            /// <summary>What is placed and faded: the label itself, or a station pop's column (label and line).</summary>
+            public VisualElement Root;
+            public Label Sub;
             public WorldView.FeelKind Kind;
             public long Amount;
             public float Start, LastMerge;
             public int Dockings;
+            /// <summary>A station pop (ShowStationPop): its own text, never merged, longer, bigger.</summary>
+            public bool Custom;
+            public float Scale = 1f, Seconds = FeelPopSeconds;
+            /// <summary>A credits pop made while sales were boosted: amber.</summary>
+            public bool Boost;
         }
+
+        private sealed class FeelSpark
+        {
+            public VisualElement Dot;
+            public float Start;
+            public Vector2 From;
+        }
+
+        private readonly List<FeelSpark> _feelSparks = new List<FeelSpark>();
+        private const float StationPopSeconds = 2.4f;
+        private static readonly Color FeelBoostColor = new Color32(255, 182, 64, 255);
 
         private VisualElement _fxLayer;
         private readonly List<FeelPop> _feelPops = new List<FeelPop>();
@@ -54,7 +78,7 @@ namespace LongOrbit.Client
             get
             {
                 int n = 0;
-                foreach (var p in _feelPops) if (p.Label.panel != null && p.Label.style.display != DisplayStyle.None) n++;
+                foreach (var p in _feelPops) if (p.Root.panel != null && p.Root.style.display != DisplayStyle.None) n++;
                 return n;
             }
         }
@@ -95,6 +119,7 @@ namespace LongOrbit.Client
             int at = _labelLayer != null ? _root.IndexOf(_labelLayer) : -1;
             _root.Insert(at >= 0 ? at + 1 : _root.childCount, _fxLayer);
             _feelPops.Clear();
+            _feelSparks.Clear();
             _feelPlate = null;
         }
 
@@ -104,11 +129,14 @@ namespace LongOrbit.Client
         {
             if (dock.Amount <= 0) return;
             float now = Time.unscaledTime;
+            Haptics.Light();   // v0.30.0: a docking is felt (throttled and gated by Haptics itself)
+            bool boost = dock.Kind == WorldView.FeelKind.Credits && G.SaleBoostPermille() > 1000;
+            if (boost) StartFeelSpark();
             // A docking soon after the last one of the same kind adds to its pop.
             for (int i = _feelPops.Count - 1; i >= 0; i--)
             {
                 var p = _feelPops[i];
-                if (p.Kind != dock.Kind || now - p.LastMerge > FeelPopMergeSeconds) continue;
+                if (p.Custom || p.Kind != dock.Kind || p.Boost != boost || now - p.LastMerge > FeelPopMergeSeconds) continue;
                 p.Amount += dock.Amount;
                 p.Dockings++;
                 p.LastMerge = now;
@@ -117,19 +145,100 @@ namespace LongOrbit.Client
                 FeelStylePop(p);
                 return;
             }
-            int cap = Settings.Quality == GraphicsQuality.Low ? 4 : 8;
-            while (_feelPops.Count >= cap)
-            {
-                _feelPops[0].Label.RemoveFromHierarchy();
-                _feelPops.RemoveAt(0);
-            }
+            FeelMakeRoom();
             var label = Text(_fxLayer, FeelPopText(dock.Kind, dock.Amount), "wl wl-title");
             label.name = "feel-pop";
             label.pickingMode = PickingMode.Ignore;
             label.style.opacity = 0f;
-            var pop = new FeelPop { Label = label, Kind = dock.Kind, Amount = dock.Amount, Start = now, LastMerge = now, Dockings = 1 };
+            if (boost) label.AddToClassList("pop-boost");
+            var pop = new FeelPop { Label = label, Root = label, Kind = dock.Kind, Amount = dock.Amount, Start = now, LastMerge = now, Dockings = 1, Boost = boost };
             FeelStylePop(pop);
             _feelPops.Add(pop);
+        }
+
+        /// <summary>At most 4 pops on Low quality, 8 on High: the oldest goes first.</summary>
+        private void FeelMakeRoom()
+        {
+            int cap = Settings.Quality == GraphicsQuality.Low ? 4 : 8;
+            while (_feelPops.Count >= cap)
+            {
+                _feelPops[0].Root.RemoveFromHierarchy();
+                _feelPops.RemoveAt(0);
+            }
+        }
+
+        /// <summary>
+        /// A pop of any text at the station (v0.30.0: catch payouts), with an optional line under it,
+        /// on the same path as the docking pops (the station in the home overview, else under the
+        /// income readout). Classes: "pop-catch" pops gold at 1.3x, "pop-catch--tier3" at 1.6x. Never merged.
+        /// </summary>
+        public void ShowStationPop(string text, string cssClass, string sub = null)
+        {
+            if (string.IsNullOrEmpty(text) || _root == null) return;
+            FeelEnsureLayer();
+            FeelMakeRoom();
+            float now = Time.unscaledTime;
+            var col = new VisualElement { name = "station-pop", pickingMode = PickingMode.Ignore };
+            col.AddToClassList("wl");
+            col.AddToClassList("station-pop");
+            AddClasses(col, cssClass);
+            var label = Text(col, text, "wl-title");
+            label.name = "feel-pop";
+            label.pickingMode = PickingMode.Ignore;
+            Label line = null;
+            if (!string.IsNullOrEmpty(sub))
+            {
+                line = Text(col, sub, "wl-sub station-pop-sub");
+                line.pickingMode = PickingMode.Ignore;
+            }
+            col.style.opacity = 0f;
+            _fxLayer.Add(col);
+            float scale = col.ClassListContains("pop-catch--tier3") ? 1.6f : col.ClassListContains("pop-catch") ? 1.3f : 1f;
+            var pop = new FeelPop { Label = label, Root = col, Sub = line, Kind = WorldView.FeelKind.Credits, Start = now, LastMerge = now, Dockings = 1,
+                                    Custom = true, Scale = scale, Seconds = StationPopSeconds };
+            FeelStylePop(pop);
+            _feelPops.Add(pop);
+        }
+
+        /// <summary>A 0.3 s spark from the station's pop to the Overdrive ring (cosmetic).</summary>
+        private void StartFeelSpark()
+        {
+            if (Settings.CalmMode || Settings.ReducedMotion || Still || Settings.Quality == GraphicsQuality.Low || !OverdriveRingShown || _fxLayer == null) return;
+            var dot = new VisualElement { name = "od-spark", pickingMode = PickingMode.Ignore };
+            dot.AddToClassList("od-spark");
+            dot.style.display = DisplayStyle.None;
+            _fxLayer.Add(dot);
+            _feelSparks.Add(new FeelSpark { Dot = dot, Start = Time.unscaledTime, From = new Vector2(float.NaN, float.NaN) });
+        }
+
+        private void FeelAnimateSparks(Vector2 from, bool anchor)
+        {
+            if (_feelSparks.Count == 0) return;
+            float now = Time.unscaledTime;
+            bool ring = OverdriveRingShown && _fxLayer != null;
+            Vector2 to = ring ? _fxLayer.WorldToLocal(_odRing.worldBound.center) : Vector2.zero;
+            for (int i = _feelSparks.Count - 1; i >= 0; i--)
+            {
+                var s = _feelSparks[i];
+                float u = (now - s.Start) / SparkSeconds;
+                if (u >= 1f || !ring || s.Dot.panel == null)
+                {
+                    s.Dot.RemoveFromHierarchy();
+                    _feelSparks.RemoveAt(i);
+                    continue;
+                }
+                if (float.IsNaN(s.From.x))
+                {
+                    if (!anchor) continue;
+                    s.From = from - new Vector2(0f, 24f);
+                }
+                float e = u * u * (3f - 2f * u);
+                Vector2 at = Vector2.Lerp(s.From, to, e);
+                if (s.Dot.style.display != DisplayStyle.Flex) s.Dot.style.display = DisplayStyle.Flex;
+                s.Dot.style.left = at.x;
+                s.Dot.style.top = at.y;
+                s.Dot.style.opacity = 1f - u * 0.6f;
+            }
         }
 
         private static string FeelPopText(WorldView.FeelKind kind, long amount)
@@ -147,6 +256,20 @@ namespace LongOrbit.Client
         {
             var l = p.Label;
             bool contrast = Settings.HighContrast, calm = Settings.CalmMode;
+            if (p.Custom)
+            {
+                // A catch: gold (white in high contrast), bigger, its line under it in white.
+                l.style.fontSize = FeelPopSize * p.Scale * (calm ? 0.85f : 1f);
+                l.style.color = contrast ? Color.white : HudSkin.Gold;
+                l.style.unityTextOutlineColor = contrast ? Color.black : new Color(0f, 0f, 0f, 0.85f);
+                l.style.unityTextOutlineWidth = contrast ? 2f : 1f;
+                if (p.Sub != null)
+                {
+                    p.Sub.style.fontSize = Mathf.Max(22f, FeelPopSize * 0.7f * Mathf.Min(p.Scale, 1.3f));
+                    p.Sub.style.color = contrast ? Color.white : (Color)new Color32(255, 236, 190, 255);
+                }
+                return;
+            }
             bool burst = p.Dockings > 1 && !calm;
             l.style.fontSize = burst ? FeelPopBurstSize : calm ? FeelPopSize * 0.85f : FeelPopSize;
             if (contrast)
@@ -157,7 +280,7 @@ namespace LongOrbit.Client
             }
             else
             {
-                l.style.color = p.Kind == WorldView.FeelKind.Ore ? FeelOreColor : p.Kind == WorldView.FeelKind.Alloy ? FeelAlloyColor : HudSkin.Gold;
+                l.style.color = p.Boost ? FeelBoostColor : p.Kind == WorldView.FeelKind.Ore ? FeelOreColor : p.Kind == WorldView.FeelKind.Alloy ? FeelAlloyColor : HudSkin.Gold;
                 l.style.unityTextOutlineColor = new Color(0f, 0f, 0f, 0.85f);
                 l.style.unityTextOutlineWidth = 1f;
             }
@@ -174,7 +297,7 @@ namespace LongOrbit.Client
 
         private void FeelAnimatePops(bool overview)
         {
-            if (_feelPops.Count == 0) return;
+            if (_feelPops.Count == 0 && _feelSparks.Count == 0) return;
             var cam = _app.Cam;
             Vector3 station = _app.World.StationWorld();
             bool anchor = overview && cam != null && _root.panel != null && station != Vector3.zero
@@ -195,33 +318,36 @@ namespace LongOrbit.Client
                     riseShare = 0.4f;
                 }
             }
+            FeelAnimateSparks(at, anchor);
             bool reduced = Settings.ReducedMotion, calm = Settings.CalmMode, contrast = Settings.HighContrast;
             float now = Time.unscaledTime;
             for (int i = _feelPops.Count - 1; i >= 0; i--)
             {
                 var p = _feelPops[i];
+                var root = p.Root;
                 float age = now - p.Start;
-                if (age >= FeelPopSeconds || p.Label.panel == null)
+                if (age >= p.Seconds || root.panel == null)
                 {
-                    p.Label.RemoveFromHierarchy();
+                    root.RemoveFromHierarchy();
                     _feelPops.RemoveAt(i);
                     continue;
                 }
                 var show = anchor ? DisplayStyle.Flex : DisplayStyle.None;
-                if (p.Label.style.display != show) p.Label.style.display = show;
+                if (root.style.display != show) root.style.display = show;
                 if (!anchor) continue;
-                float u = age / FeelPopSeconds;
+                float u = age / p.Seconds;
                 // Rise fast, then drift (ease out); none with Reduced motion.
                 float rise = reduced ? 0f : FeelPopRise * riseShare * (calm ? 0.6f : 1f) * (1f - (1f - u) * (1f - u));
                 // In over the first tenth, out over the last third; high contrast stays opaque until then.
                 float alpha = Mathf.Clamp01(u / 0.1f) * Mathf.Clamp01((1f - u) / 0.35f);
                 if (calm && !contrast) alpha *= 0.8f;
-                p.Label.style.opacity = alpha;
-                p.Label.style.left = at.x;
-                p.Label.style.top = at.y - 24f - rise;
+                root.style.opacity = alpha;
+                root.style.left = at.x;
+                // A station pop stands a little higher, so a docking pop under it stays readable.
+                root.style.top = at.y - 24f - rise - (p.Custom ? 40f : 0f);
                 // A merged pop swells for a moment when it grows (not in calm mode or with Reduced motion).
                 float swell = !reduced && !calm && p.Dockings > 1 ? 1f + 0.22f * Mathf.Clamp01(1f - (now - p.LastMerge) / 0.25f) : 1f;
-                p.Label.style.scale = new StyleScale(new Scale(new Vector2(swell, swell)));
+                root.style.scale = new StyleScale(new Scale(new Vector2(swell, swell)));
             }
         }
 

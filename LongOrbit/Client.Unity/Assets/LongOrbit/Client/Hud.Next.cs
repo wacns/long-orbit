@@ -119,10 +119,11 @@ namespace LongOrbit.Client
 
             UpdateStripIncome(t);
             // At Large and Larger text only Now and Soon are shown, so their titles keep room to be read.
+            // v0.30.0: the catch pill (Hud.Verbs) takes the Horizon slot's place while it is wanted.
             var horizon = _stripSlots[2];
             if (horizon != null && horizon.Root != null)
             {
-                var display = TextSizeApplied == TextSize.Normal ? DisplayStyle.Flex : DisplayStyle.None;
+                var display = TextSizeApplied == TextSize.Normal && !_peekCatchWanted ? DisplayStyle.Flex : DisplayStyle.None;
                 if (horizon.Root.style.display != display) horizon.Root.style.display = display;
             }
             for (int i = 0; i < _stripSlots.Length; i++)
@@ -154,6 +155,7 @@ namespace LongOrbit.Client
             if (rate != _stripIncomeRate)
             {
                 _stripIncomeRate = rate;
+                _stripBoostShown = -1;   // the new label gets the boost look on the next frame
                 _stripIncomeRateRoll = rate != null ? HudMotion.Roll(rate, () => _stripIncomeShown, StripIncomeText) : null;
             }
             var alloy = _root.Q<Label>("alloy-rate");
@@ -166,6 +168,7 @@ namespace LongOrbit.Client
             if (peek != _stripPeekIncome)
             {
                 _stripPeekIncome = peek;
+                _stripBoostShown = -1;
                 _stripPeekIncomeRoll = peek != null ? HudMotion.Roll(peek, () => _stripIncomeShown, StripIncomeText) : null;
             }
             var host = _root.Q("next-host");
@@ -176,10 +179,20 @@ namespace LongOrbit.Client
             }
         }
 
-        private static string StripIncomeText(long perSecondInternal)
+        /// <summary>
+        /// The credits readout: "+12.5K/s", and while Overdrive or a Trade Window boosts sales
+        /// (v0.30.0) the boosted rate with the multiplier after it, "+62.5K/s x5". The measured rate
+        /// and every ETA stay at the base economy; only this display is boosted.
+        /// </summary>
+        private string StripIncomeText(long perSecondInternal)
         {
-            return Strings.F("income.rate", Format.Compact(perSecondInternal, Units.Credits));
+            string rate = Strings.F("income.rate", Format.Compact(perSecondInternal, Units.Credits));
+            if (_stripBoostShown <= 1000) return rate;
+            return rate + " " + Strings.F("verb.boost.suffix", Multiple(_stripBoostShown));
         }
+
+        /// <summary>The sale boost (permille) the credits readouts show now; 1000 for none.</summary>
+        private int _stripBoostShown = 1000;
 
         /// <summary>
         /// Internal alloy per second, shown per minute: "+12/min" for alloy kept at the station, or
@@ -479,7 +492,22 @@ namespace LongOrbit.Client
                 if (Math.Abs(_stripIncomeTarget - _stripIncomeSmooth) <= Math.Max(1.0, Math.Abs((double)_stripIncomeTarget) * 0.002)) _stripIncomeSmooth = _stripIncomeTarget;
             }
             _stripIncomeAt = t;
-            _stripIncomeShown = (long)Math.Round(_stripIncomeSmooth);
+            // v0.30.0: the readouts show the boosted rate (display only) and say so; the measured
+            // rates the ETAs use stay at base. A change of boost snaps both readouts to the new line.
+            int boost = G.SaleBoostPermille();
+            _stripIncomeShown = IncomeView.Boosted((long)Math.Round(_stripIncomeSmooth), G);
+            if (boost != _stripBoostShown)
+            {
+                _stripBoostShown = boost;
+                bool boosted = boost > 1000;
+                foreach (var label in new[] { _stripIncomeRate, _stripPeekIncome })
+                {
+                    if (label == null) continue;
+                    label.EnableInClassList("peek-income--boost", boosted);
+                    label.text = StripIncomeText(_stripIncomeShown);
+                }
+                if (_stripPeekIncome != null && _stripPeekIncome.parent != null) _stripPeekIncome.parent.EnableInClassList("peek-income-col--boost", boosted);
+            }
 
             ShowStripIncome(_stripIncomeRate, _stripIncomeRateRoll, _stripIncomeTarget > 0);
             ShowStripIncome(_stripPeekIncome, _stripPeekIncomeRoll, _stripIncomeTarget > 0);

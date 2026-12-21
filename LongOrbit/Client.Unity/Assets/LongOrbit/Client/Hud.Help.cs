@@ -49,6 +49,8 @@ namespace LongOrbit.Client
             var away = HelpSection(content, IconId.Timer, Strings.T("hud.command.away"), Strings.F("hud.command.away_text", G.AccrualCapTicks() / 3600));
             Text(away, Strings.F("hud.command.relief", Format.Compact(G.Config.ReliefFloorCredits, 1)), "sub");
 
+            HelpVerbs(content);   // v0.30.0
+
             var log = Add(content, "inner");
             log.name = "help-log";
             HelpHeading(log, IconId.Event, Strings.T("hud.help.log_title"));
@@ -71,6 +73,41 @@ namespace LongOrbit.Client
                 _app.StructureVersion++;
             });
             OverlayReveal(modal, null, null);
+        }
+
+        /// <summary>
+        /// Transients and Overdrive (v0.30.0), once either is unlocked where the verbs show (so the
+        /// scripted Handbook shot is unchanged): how they work, the true odds of each kind and size,
+        /// the sure first comet, and the Golden Derelict with how many catches are left to it.
+        /// Odds lines carry the class "help-odds", the size line "help-tiers" (section "help-verbs").
+        /// </summary>
+        private void HelpVerbs(VisualElement content)
+        {
+            if (!VerbsShown || !(G.TransientsUnlocked || G.OverdriveUnlocked)) return;
+            var section = HelpSection(content, IconId.Comet, Strings.T("hud.help.verbs_title"), Strings.F("hud.help.verbs", G.TransientStaySeconds()));
+            section.name = "help-verbs";
+            var odds = Text(section, Strings.T("hud.help.odds_title"), "h2 help-odds-title");
+            odds.style.marginTop = 12;
+            for (int k = (int)TransientKind.IceComet; k <= (int)TransientKind.Derelict; k++)
+            {
+                var kind = (TransientKind)k;
+                Text(section, Strings.F("hud.help.odds", KindName(kind), PercentTenths(G.TransientOddsPermille(kind))), "sub help-odds");
+            }
+            int[] mult = G.Config.TransientTierMultiplier;
+            int m2 = mult != null && mult.Length > 1 ? mult[1] : 3, m3 = mult != null && mult.Length > 2 ? mult[2] : 10;
+            Text(section, Strings.F("hud.help.tiers", Format.Percent(G.TransientTierOddsPermille(1)), m2, Format.Percent(G.TransientTierOddsPermille(2)),
+                                    m3, Format.Percent(G.TransientTierOddsPermille(3))), "sub help-tiers");
+            if (G.State.Stats.TransientsCaught == 0) Text(section, Strings.T("hud.help.first_comet"), "sub");
+            Text(section, Strings.T("hud.help.golden"), "sub");
+            int toGolden = G.CatchesToGolden;
+            if (toGolden > 0) Text(section, Strings.F(Strings.Plural("hud.help.golden_in", toGolden), toGolden), "sub good");
+        }
+
+        /// <summary>A permille as a percentage with one decimal: 420 reads "42.0%".</summary>
+        private static string PercentTenths(int permille)
+        {
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            return Strings.F("fmt.percent", (permille / 10).ToString(inv) + "." + (permille % 10).ToString(inv));
         }
 
         /// <summary>Entries in the Handbook's expedition log as last built. Used by the scripted smoke run.</summary>
