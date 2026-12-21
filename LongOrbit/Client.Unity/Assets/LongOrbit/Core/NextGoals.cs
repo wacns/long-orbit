@@ -994,7 +994,8 @@ namespace LongOrbit.Core
                         break;
                     }
                     case FacilityType.Harvester:
-                        gain = Math.Max(0, cp.HarvestRate * delta / total) * Math.Max(1, 1000 / Units.TickMs);
+                        // The base harvest (v0.30.0): a gain is never inflated by a running Overdrive.
+                        gain = Math.Max(0, cp.HarvestBase * delta / total) * Math.Max(1, 1000 / Units.TickMs);
                         break;
                 }
             }
@@ -1042,7 +1043,7 @@ namespace LongOrbit.Core
                 case FacilityType.Refinery:
                     return PerSecond(Math.Min(CarriedHome(g, c, Res.Alloy), cp.RefineOutRate), g.MarketPrice(Res.Alloy));
                 case FacilityType.Harvester:
-                    return Math.Max(0, cp.HarvestRate) * Math.Max(1, 1000 / Units.TickMs);
+                    return Math.Max(0, cp.HarvestBase) * Math.Max(1, 1000 / Units.TickMs);
                 default:
                     return 0;
             }

@@ -227,11 +227,15 @@ namespace LongOrbit.Core
         private static long LastTickCredits(Game g)
         {
             long perTick = 0;
+            // At the base price and harvest (v0.30.0), like the measurement it stands in for.
             foreach (var r in g.Plan.Routes)
-                if (r.Sold && r.DeliveredStatIdx >= 0) perTick = Add(perTick, Mul(r.LastMoved, r.Price));
-            foreach (var c in g.Plan.Colonies) perTick = Add(perTick, Math.Max(0, c.HarvestRate));
+                if (r.Sold && r.DeliveredStatIdx >= 0) perTick = Add(perTick, Mul(r.LastMoved, BaseOf(r)));
+            foreach (var c in g.Plan.Colonies) perTick = Add(perTick, Math.Max(0, c.HarvestBase));
             return PerSecond(perTick);
         }
+
+        /// <summary>A route's unboosted price; a plan built by hand leaves BasePrice at 0, which reads as Price.</summary>
+        private static long BaseOf(RoutePlan r) { return r.BasePrice != 0 ? r.BasePrice : r.Price; }
 
         /// <summary>The economy on a copy of the plan and of the balances: warm up, then average.</summary>
         private static void Simulated(Game g, IncomeRates rates)
@@ -249,8 +253,18 @@ namespace LongOrbit.Core
                 ReliefFloor = 0,
                 VectorSize = src.VectorSize,
             };
-            for (int i = 0; i < plan.Colonies.Length; i++) plan.Colonies[i] = src.Colonies[i].Copy();
-            for (int i = 0; i < plan.Routes.Length; i++) plan.Routes[i] = src.Routes[i].Copy();
+            // Every measurement is at the base economy (v0.30.0): an Overdrive or a Trade Window
+            // running now shows only in the readout (Boosted), never in a rate or an ETA.
+            for (int i = 0; i < plan.Colonies.Length; i++)
+            {
+                plan.Colonies[i] = src.Colonies[i].Copy();
+                plan.Colonies[i].HarvestRate = plan.Colonies[i].HarvestBase;
+            }
+            for (int i = 0; i < plan.Routes.Length; i++)
+            {
+                plan.Routes[i] = src.Routes[i].Copy();
+                plan.Routes[i].Price = BaseOf(plan.Routes[i]);
+            }
 
             var s = g.State;
             var v = new long[Math.Max(plan.VectorSize, EconomyPlan.VColonyBase)];

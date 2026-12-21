@@ -350,7 +350,8 @@ namespace LongOrbit.Core
         /// running the economy for EventMeasureHours on a copy, with every delivery to the station
         /// sold, so a full station or a reserve being filled does not hide what the colonies can do
         /// (and the accrual budget does not apply): credits from sales and gas, alloy delivered to
-        /// the station, and laboratory data. Changes nothing.
+        /// the station, and laboratory data. Changes nothing. Always at the base prices (v0.30.0): an
+        /// Overdrive or a Trade Window running now never leaks into rewards, catches or weekly goals.
         /// </summary>
         private void MeasureRates(out long income, out long alloy, out long lab)
         {
@@ -371,7 +372,11 @@ namespace LongOrbit.Core
                 RefineRatio = Plan.RefineRatio, ReliefRate = Plan.ReliefRate, ReliefFloor = Plan.ReliefFloor,
                 VectorSize = Plan.VectorSize,
             };
-            for (int i = 0; i < plan.Colonies.Length; i++) plan.Colonies[i] = Plan.Colonies[i].Copy();
+            for (int i = 0; i < plan.Colonies.Length; i++)
+            {
+                plan.Colonies[i] = Plan.Colonies[i].Copy();
+                plan.Colonies[i].HarvestRate = plan.Colonies[i].HarvestBase;
+            }
             for (int i = 0; i < plan.Routes.Length; i++)
             {
                 var r = Plan.Routes[i].Copy();
@@ -380,6 +385,7 @@ namespace LongOrbit.Core
                     r.Sold = true;
                     r.Reserve = 0;
                     r.Price = MarketPrice(r.Resource);
+                    r.BasePrice = r.Price;
                 }
                 plan.Routes[i] = r;
             }

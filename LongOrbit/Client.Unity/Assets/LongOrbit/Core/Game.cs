@@ -707,6 +707,9 @@ namespace LongOrbit.Core
             int ceiling = Config.BonusCeilingPermille;
             int powerBonus = 1000 + Bonus(EffectKind.PowerPermille);
             int marketBonus = MarketBonusPermille(StationLevel());
+            // Overdrive and the Trade Window (v0.30.0) multiply what every sale pays; the base price
+            // and harvest stay beside the boosted ones for every measurement (Game.Verbs.cs).
+            int boost = SaleBoostPermille();
 
             checked
             {
@@ -762,7 +765,8 @@ namespace LongOrbit.Core
                     cp.RefineOutRate = cp.RefineOreRate * plan.RefineRatio;
                     cp.LabRate = lab * labBonusHere / 1000 * science / 1000 * labBonus / 1000 * cp.PowerPermille / 1000;
                     // Gas is sold where it is skimmed, so the market bonus (research and station) applies; focus does not.
-                    cp.HarvestRate = harvest * (1000 + marketBonus) / 1000 * cp.PowerPermille / 1000;
+                    cp.HarvestBase = harvest * (1000 + marketBonus) / 1000 * cp.PowerPermille / 1000;
+                    cp.HarvestRate = cp.HarvestBase * boost / 1000;
 
                     cp.OreCap = (Config.ColonyOreCapPerTier * c.Tier + Config.DepotOrePerLevel * depotLevels) * storage / 1000 * Units.Ore;
                     cp.AlloyCap = (Config.ColonyAlloyCapPerTier * c.Tier + Config.DepotAlloyPerLevel * depotLevels) * storage / 1000 * Units.Alloy;
@@ -799,7 +803,8 @@ namespace LongOrbit.Core
                     {
                         rp.DeliveredStatIdx = ore ? EconomyPlan.VStatOreDelivered : EconomyPlan.VStatAlloyDelivered;
                         rp.Sold = ore ? State.AutoSellOre : State.AutoSellAlloy;
-                        rp.Price = MarketPrice(r.Resource);
+                        rp.BasePrice = MarketPrice(r.Resource);
+                        rp.Price = rp.BasePrice * boost / 1000;
                         rp.DstIdx = ore ? EconomyPlan.VStationOre : EconomyPlan.VStationAlloy;
                         rp.DstCap = ore ? plan.StationOreCap : plan.StationAlloyCap;
                         // Sold above a reserve: kept up to the reserve, never above the station's storage.
@@ -841,6 +846,7 @@ namespace LongOrbit.Core
             v[EconomyPlan.VStatAlloyDelivered] = State.Stats.AlloyDelivered;
             v[EconomyPlan.VStatCreditsIncome] = State.Stats.CreditsIncome;
             v[EconomyPlan.VStatDataProduced] = State.Stats.DataProduced;
+            v[EconomyPlan.VStatCreditsBoost] = State.Stats.CreditsBoostExtra;
             foreach (var cp in Plan.Colonies)
             {
                 var c = FindColony(cp.ColonyId);
@@ -862,6 +868,7 @@ namespace LongOrbit.Core
             State.Stats.AlloyDelivered = v[EconomyPlan.VStatAlloyDelivered];
             State.Stats.CreditsIncome = v[EconomyPlan.VStatCreditsIncome];
             State.Stats.DataProduced = v[EconomyPlan.VStatDataProduced];
+            State.Stats.CreditsBoostExtra = v[EconomyPlan.VStatCreditsBoost];
             foreach (var cp in Plan.Colonies)
             {
                 var c = FindColony(cp.ColonyId);
