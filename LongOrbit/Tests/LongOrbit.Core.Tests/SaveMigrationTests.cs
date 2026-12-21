@@ -231,7 +231,7 @@ namespace LongOrbit.Core.Tests
             Assert.Equal(2, state.SaveVersion);
             Assert.Equal(14, state.RulesVersion);
             long at = state.LastSettledMs;
-            var g = Game.FromState(GameConfig.CreateDefault(), state);
+            var g = Game.FromState(V030.Config(), state);
             Assert.NotNull(g);
             Assert.Equal(3, g.State.SaveVersion);
             Assert.Equal(GameConfig.CreateDefault().RulesVersion, g.State.RulesVersion);
@@ -248,7 +248,7 @@ namespace LongOrbit.Core.Tests
 
             // Loading the saved game again changes nothing (the unlock is not repeated).
             string loaded = V029.Dump(g.State);
-            var again = Game.FromState(GameConfig.CreateDefault(), JsonSerializer.Deserialize<GameState>(loaded, Json));
+            var again = Game.FromState(V030.Config(), JsonSerializer.Deserialize<GameState>(loaded, Json));
             Assert.Equal(loaded, V029.Dump(again.State));
 
             // Two hours away: the gauge fills to its cap and the bank holds three comets (never caught: the tutorial rule).
@@ -277,7 +277,7 @@ namespace LongOrbit.Core.Tests
             Assert.Equal(1, state.SaveVersion);
             Assert.True(SaveMigration.Migrate(state));
             Assert.Equal(3, state.SaveVersion);
-            var g = Game.FromState(GameConfig.CreateDefault(), Fixture("save_v0.27.1.json"));
+            var g = Game.FromState(V030.Config(), Fixture("save_v0.27.1.json"));
             Assert.Equal(3, g.State.SaveVersion);
             Assert.Equal(1, g.CountHaulers());
             Assert.False(g.OverdriveUnlocked);
@@ -313,7 +313,7 @@ namespace LongOrbit.Core.Tests
             state.DriftCaches = null;
             state.Catch = null;
             state.OverdriveCharge = -5;
-            var g = Game.FromState(GameConfig.CreateDefault(), state);
+            var g = Game.FromState(V030.Config(), state);
             Assert.NotNull(g);
             Assert.NotNull(g.State.Catch);
             Assert.NotNull(g.State.DriftCaches);

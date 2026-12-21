@@ -13,6 +13,18 @@ namespace LongOrbit.Core.Tests
 
         public static string Dump(GameState s) { return V029.Dump(s); }
 
+        /// <summary>
+        /// The default rules with both verbs switched on. v0.30.0 ships them off (GameConfig.CreateDefault,
+        /// docs/BALANCE.md), so every v0.30.0 test plays the verbs through this.
+        /// </summary>
+        public static GameConfig Config()
+        {
+            var c = GameConfig.CreateDefault();
+            c.OverdriveEnabled = true;
+            c.TransientsEnabled = true;
+            return c;
+        }
+
         public static Game Clone(Game g) { return V029.Clone(g); }
 
         /// <summary>
@@ -23,7 +35,7 @@ namespace LongOrbit.Core.Tests
         /// </summary>
         public static Game Boostable(out long now, out Colony colony, long seed = 12345, GameConfig config = null)
         {
-            var g = Game.NewGame(config ?? GameConfig.CreateDefault(), seed, T0);
+            var g = Game.NewGame(config ?? Config(), seed, T0);
             int rocky = V029.BodyOfType(g, BodyType.Rocky);
             now = V029.Survey(g, rocky, T0);
             var c = new Colony { Id = g.State.NextId++, BodyId = rocky };
@@ -202,6 +214,27 @@ namespace LongOrbit.Core.Tests
             Assert.NotNull(previewCaches); Assert.NotNull(take); Assert.NotNull(boosted);
         }
 
+        /// <summary>
+        /// v0.30.0 ships both verbs switched off (docs/BALANCE.md): a new game with the default rules
+        /// never unlocks them, whatever it reaches. Turning them on is the whole switch (V030.Config).
+        /// </summary>
+        [Fact]
+        public void TheVerbsShipSwitchedOff()
+        {
+            var c = GameConfig.CreateDefault();
+            Assert.False(c.OverdriveEnabled);
+            Assert.False(c.TransientsEnabled);
+            long now; Colony colony;
+            var g = V030.Catchable(out now, out colony, 12345, c);
+            g.Settle(now + V030.Hour, true);
+            Assert.True(g.CountHaulers() >= 2);
+            Assert.False(g.OverdriveUnlocked || g.TransientsUnlocked);
+            Assert.Equal(1000, g.SaleBoostPermille());
+            var on = V030.Config();
+            Assert.True(on.OverdriveEnabled && on.TransientsEnabled);
+            Assert.Null(on.ValidateVerbs());
+        }
+
         /// <summary>The config checks of design 2.1 hold for the defaults and catch each broken number.</summary>
         [Fact]
         public void TheVerbNumbersAreValid()
@@ -232,14 +265,14 @@ namespace LongOrbit.Core.Tests
         [Fact]
         public void LockedUntilTheFirstBreakpoint()
         {
-            var fresh = Game.NewGame(GameConfig.CreateDefault(), 12345, T0);
+            var fresh = Game.NewGame(V030.Config(), 12345, T0);
             Assert.False(fresh.OverdriveUnlocked);
             Assert.Equal(Err.NotAllowed, fresh.FireOverdrive(T0));
             Assert.Equal(0, fresh.OverdriveCharges() + fresh.OverdriveNotchesFilled() + fresh.OverdriveCanFire(3));
             Assert.Equal(0, fresh.OverdriveSecondsToNextCharge());
 
             long now, extractorEnd; Colony colony;
-            var g = V029.ToPowerUp(null, out now, out colony, out extractorEnd);
+            var g = V029.ToPowerUp(V030.Config(), out now, out colony, out extractorEnd);
             g.State.Credits += 20_000L * Units.Credits;
             g.State.Station.Alloy += 1000L * Units.Alloy;
             Assert.Equal(Err.Ok, g.UpgradeLevels(colony.Id, 1, 4, now));   // to Twin Drills at level 5
@@ -265,7 +298,7 @@ namespace LongOrbit.Core.Tests
             Assert.Equal(V030.Dump(g.State), V030.Dump(whole.State));
 
             // A hauler breakpoint (level 4) unlocks it too, on the command's tick.
-            var h = V029.ToPowerUp(null, out now, out colony, out extractorEnd);
+            var h = V029.ToPowerUp(V030.Config(), out now, out colony, out extractorEnd);
             h.State.Credits += 50_000L * Units.Credits;
             h.State.Station.Alloy += 1000L * Units.Alloy;
             Assert.False(h.OverdriveUnlocked);
@@ -275,7 +308,7 @@ namespace LongOrbit.Core.Tests
             Assert.Equal(h.State.LastSettledMs, h.State.OverdriveFromMs);
 
             // A config without breakpoints never unlocks it.
-            var off = GameConfig.CreateDefault();
+            var off = V030.Config();
             off.FacilityBreakpoints = new int[0];
             off.HaulerBreakpoints = new int[0];
             var o = V030.Boostable(out now, out colony, 12345, off);
@@ -477,6 +510,24 @@ namespace LongOrbit.Core.Tests
             g.Settle(now + 360_000, true);
             Assert.False(g.TradeWindowActive);
             Assert.Equal(1000, g.SaleBoostPermille());
+        }
+
+        /// <summary>The first retune lever (design 5.2), kept as a switch: the two boosts add (x6) instead of multiplying (x10).</summary>
+        [Fact]
+        public void TheAdditiveStackIsASwitch()
+        {
+            var c = V030.Config();
+            c.TradeWindowStacksAdditive = true;
+            long now; Colony colony;
+            var g = V030.Boostable(out now, out colony, 12345, c);
+            g.State.TradeEndMs = now + 60_000;
+            g.State.OverdriveCharge = 600;
+            Assert.Equal(Err.Ok, g.FireOverdrive(now));
+            Assert.Equal(6000, g.SaleBoostPermille());
+            var rp = g.Plan.FindRouteByShip(V029.Hauler(g).Id);
+            Assert.Equal(6 * rp.BasePrice, rp.Price);
+            g.Settle(now + 30_000, true);
+            Assert.Equal(2000, g.SaleBoostPermille());
         }
 
         [Fact]

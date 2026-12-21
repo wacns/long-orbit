@@ -170,8 +170,9 @@ namespace LongOrbit.Core.Tests.Pacing
         public long TransientsFromMs = -1, OverdriveFromMs = -1;
         /// <summary>
         /// Read right after the settlement of every check-in: {game time in ms, Stats.CreditsIncome,
-        /// Stats.CreditsBoostExtra, Stats.CreditsCaught, CreditsEarnedTotal, data gained}. Data gained
-        /// is data produced plus data rewards: what the claims paid and what the verbs paid (catches and caches).
+        /// Stats.CreditsBoostExtra, Stats.CreditsCaught, CreditsEarnedTotal, data gained, hand sales}. Data
+        /// gained is data produced plus data rewards: what the claims paid and what the verbs paid (catches
+        /// and caches). Hand sales are the credits from Game.Sell (station stock sold by hand), part of CreditsIncome.
         /// </summary>
         public readonly List<long[]> VerbSamples = new List<long[]>();
 
@@ -191,15 +192,26 @@ namespace LongOrbit.Core.Tests.Pacing
         /// <summary>
         /// The edge the verbs give, without compounding, between two minutes: (sales + catch credits) /
         /// (sales - the boost's extra), each the difference between the check-ins bounding the window.
-        /// 1 for a player who never fires or catches.
+        /// 1 for a player who never fires or catches. A Derelict's alloy (v0.30.0 measurement note): the
+        /// opening player sells its spare station alloy by hand, so alloy a catch brought in turns into
+        /// sales, which would count it as base economy. The base therefore leaves out the market value of
+        /// the alloy the verbs paid, up to what was sold by hand in the window (EdgeWithHandSales keeps
+        /// it in, the uncorrected measure, for the report).
         /// </summary>
-        public double Edge(double fromMinutes, double toMinutes)
+        public double Edge(double fromMinutes, double toMinutes) { return Edge(fromMinutes, toMinutes, false); }
+
+        /// <summary>As Edge, with the verbs' alloy sold by hand counted as base sales (the uncorrected measure, reported only).</summary>
+        public double EdgeWithHandSales(double fromMinutes, double toMinutes) { return Edge(fromMinutes, toMinutes, true); }
+
+        private double Edge(double fromMinutes, double toMinutes, bool handSales)
         {
             var a = SampleAtOrAfter(fromMinutes);
             var b = SampleAtOrBefore(toMinutes);
             if (a == null || b == null || b[0] <= a[0]) return 0;
             double sales = b[1] - a[1], boost = b[2] - a[2], caught = b[3] - a[3];
-            return sales - boost <= 0 ? 0 : (sales + caught) / (sales - boost);
+            double verbAlloy = handSales ? 0 : Math.Min(b[6] - a[6], b[7] - a[7]);
+            double baseSales = sales - boost - verbAlloy;
+            return baseSales <= 0 ? 0 : (sales + caught) / baseSales;
         }
 
         /// <summary>Credits earned in total (sales and rewards, compounded) by a minute; reported, not asserted.</summary>
@@ -730,7 +742,7 @@ namespace LongOrbit.Core.Tests.Pacing
                 if (_r.R0 == 0 && sales > 0) { _r.R0 = sales; _r.FirstSaleMs = t; }
             }
             _r.VerbSamples.Add(new[] { t, _g.State.Stats.CreditsIncome, _g.State.Stats.CreditsBoostExtra, _g.State.Stats.CreditsCaught,
-                                       _g.CreditsEarnedTotal(), _g.State.Stats.DataProduced + _verbData + _dataRewards });
+                                       _g.CreditsEarnedTotal(), _g.State.Stats.DataProduced + _verbData + _dataRewards, _handSales, _verbAlloyValue });
             Verbs(abs, t);
 
             _didSomething = false;
@@ -1455,7 +1467,13 @@ namespace LongOrbit.Core.Tests.Pacing
             }
             // The opening player also sells what it does not need in its first hour (v0.29.0), before the
             // Jump Drive: the reserve rounds up to a step on the button, and a new player short of credits sells.
-            if (have > want && (_g.HasJumpDrive() || _opening && _now < Hour)) _g.Sell(Res.Alloy, have - want, now);
+            if (have > want && (_g.HasJumpDrive() || _opening && _now < Hour))
+            {
+                // What the player sells by hand is counted apart (v0.30.0, PacingResult.Edge): reading it changes nothing.
+                long income = _g.State.Stats.CreditsIncome;
+                _g.Sell(Res.Alloy, have - want, now);
+                _handSales += _g.State.Stats.CreditsIncome - income;
+            }
         }
 
         private long _alloyWant;
@@ -2055,6 +2073,10 @@ namespace LongOrbit.Core.Tests.Pacing
         private long _verbData;
         /// <summary>Data the other rewards paid so far (the claims of Step), internal units.</summary>
         private long _dataRewards;
+        /// <summary>Credits from selling station stock by hand (Game.Sell), internal units, also in Stats.CreditsIncome.</summary>
+        private long _handSales;
+        /// <summary>The alloy the verbs paid (Derelicts and their caches), at the market price when it came in, internal credits.</summary>
+        private long _verbAlloyValue;
         /// <summary>The "MISS" stream: which live Transients the distracted player looks away from.</summary>
         private const long StreamMiss = 0x4D495353;
 
@@ -2078,8 +2100,12 @@ namespace LongOrbit.Core.Tests.Pacing
             }
             if (_g.DriftCacheCount > 0)
             {
-                long data = _g.State.ResearchData;
-                if (_g.OpenDriftCaches(now) == Err.Ok) _verbData += Math.Max(0, _g.State.ResearchData - data);
+                long data = _g.State.ResearchData, alloy = _g.State.Station.Alloy;
+                if (_g.OpenDriftCaches(now) == Err.Ok)
+                {
+                    _verbData += Math.Max(0, _g.State.ResearchData - data);
+                    _verbAlloyValue += Math.Max(0, _g.State.Station.Alloy - alloy) * _g.MarketPrice(Res.Alloy);
+                }
             }
             int charges = _g.OverdriveCharges();
             int fire = charges;
@@ -2097,6 +2123,7 @@ namespace LongOrbit.Core.Tests.Pacing
             foreach (var c in _g.TakeCatchReports())
             {
                 _verbData += c.Data;
+                _verbAlloyValue += c.Alloy * _g.MarketPrice(Res.Alloy);
                 _r.Catches.Add(new PacingCatch
                 {
                     AtMs = t, Kind = c.Kind, Tier = c.Tier, FromCache = c.FromCache, Welcome = c.Welcome,

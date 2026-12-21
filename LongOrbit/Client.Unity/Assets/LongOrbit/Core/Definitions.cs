@@ -523,6 +523,8 @@ namespace LongOrbit.Core
         // Trade Window (from a Trade convoy catch or a convoy cache)
         public int TradeWindowMaxSeconds = 360;       // remaining time never exceeds this
         public int TradeWindowSalePermille = 2000;    // x2; multiplies with Overdrive: x10
+        /// <summary>The first retune lever of the design (5.2): true adds the two boosts (x5 + x2 = x6) instead of multiplying them (x10).</summary>
+        public bool TradeWindowStacksAdditive = false;
         // Transients
         public bool TransientsEnabled = true;         // false: never unlocks
         public int TransientHaulersToUnlock = 2;
@@ -572,6 +574,15 @@ namespace LongOrbit.Core
         public static GameConfig CreateDefault()
         {
             var c = new GameConfig();
+
+            // v0.30.0 (rules version 15, docs/BALANCE.md "Transients and Overdrive"): the rules of both
+            // verbs are complete, but they ship switched off. Two of the design's pacing bands fail at
+            // every value of every listed retune lever: the per-seed Active/Idle edge of the first hour,
+            // and "the month moves little", which sits under the simulated player's own noise floor (a
+            // 1% change in the starting credits alone leaves its band). The design's rule for that case
+            // is to ship the verbs off. Turning both to true is the whole switch.
+            c.OverdriveEnabled = false;
+            c.TransientsEnabled = false;
 
             // v0.29.0 (rules version 14, docs/BALANCE.md): the breakpoints at levels 5 and 10 carry
             // most of the growth (output growth per level halved, 350-500 -> 160-250 permille, and

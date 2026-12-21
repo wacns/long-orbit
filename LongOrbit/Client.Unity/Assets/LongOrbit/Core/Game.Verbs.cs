@@ -99,7 +99,8 @@ namespace LongOrbit.Core
         {
             long od = State.OverdriveEndMs > 0 ? Config.OverdriveSalePermille : 1000;
             long tw = State.TradeEndMs > 0 ? Config.TradeWindowSalePermille : 1000;
-            return (int)Math.Min(int.MaxValue, od * tw / 1000);
+            long boost = Config.TradeWindowStacksAdditive ? od + tw - 1000 : od * tw / 1000;
+            return (int)Math.Min(int.MaxValue, boost);
         }
 
         /// <summary>
