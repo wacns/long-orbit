@@ -256,10 +256,27 @@ namespace LongOrbit.Client
                         foreach (var f in c.Facilities)
                             if (f.Slot == _ladderSlot) { f.Level = 14; f.UpgradeEndMs = 0; f.QueuedLevels = 0; }
             });
+            // v0.31.0 review: power for the Extractor's Lv 15 (its draw doubles there), so step 2's breakpoint
+            // is the celebrated one (a breakpoint that leaves the world short gets the amber power line
+            // instead, Hud.Ladder LadderBannerWords). The world's Generators are raised only as far as that
+            // needs, never to 15 (that would reach Summit before step 2): TEST GRANT, in memory.
+            for (int level = 10; level <= 14 && G.PowerAfterPermille(_ladderColony, _ladderSlot, 15) < 1000; level++)
+            {
+                int gl = level;
+                LaddersReload(s =>
+                {
+                    foreach (var c in s.Colonies)
+                        if (c.Id == _ladderColony)
+                            foreach (var f in c.Facilities)
+                                if (f.Type == FacilityType.Generator && f.Level < gl) { f.Level = gl; f.UpgradeEndMs = 0; f.QueuedLevels = 0; }
+                });
+            }
             yield return LaddersBannersGone(10f);
             var f14 = LadderExtractor();
             Check(f14 != null && f14.Level == 14, "ladder bar: the Extractor is at Lv 14 (" + (f14 != null ? f14.Level : 0) + ")");
             if (f14 == null) yield break;
+            Check(G.PowerAfterPermille(_ladderColony, _ladderSlot, 15) >= 1000 && !G.PowerShortAfterPaid(_ladderColony),
+                  "ladder bar: the world has power for the Extractor's Lv 15 (" + G.PowerAfterPermille(_ladderColony, _ladderSlot, 15) + " permille)");
             var def = G.Config.Facilities[FacilityType.Extractor];
             Check(def.MaxLevel == 25, "the Extractor's ceiling is Lv 25 (" + def.MaxLevel + ")");
             var one = G.QuoteFacilityUpgrade(_ladderColony, _ladderSlot, 1);
@@ -544,9 +561,14 @@ namespace LongOrbit.Client
             yield return Frames(3);
             hud.ScrollTo("empire-card");
             yield return Frames(2);
-            // Changed on purpose after the v0.31.0 review: the chip says the minutes the fixed reward really is (its ramp; full here).
-            string chip = hud.TextIn("milestone-minutes-" + id, null), chipWanted = Strings.F("hud.reward.minutes", G.MilestoneRewardMinutesNow(id));
-            Check(G.MilestoneRewardMinutes(id) == 30 && G.MilestoneRewardMinutesNow(id) == 30 && chip == chipWanted, "the Empire row's chip reads \"" + chipWanted + "\" (\"" + chip + "\")");
+            // Changed on purpose after the v0.31.0 review: the chip says the minutes the fixed reward really is
+            // (its ramp, full here: 30), and is not drawn when the table value is what pays (this young empire's
+            // 30 minutes of income may be under Summit's 50,000).
+            int minutesNow = G.MilestoneRewardMinutesNow(id);
+            string chip = hud.TextIn("milestone-minutes-" + id, null);
+            string chipWanted = minutesNow > 0 ? Strings.F("hud.reward.minutes", minutesNow) : "";
+            Check(G.MilestoneRewardMinutes(id) == 30 && (minutesNow == 30 || minutesNow == 0 && frozen <= Milestones.Find(id).RewardCredits) && chip == chipWanted,
+                  "the Empire row's chip reads \"" + chipWanted + "\" (\"" + chip + "\", " + minutesNow + " min, fixed " + Format.Compact(frozen, 1) + ")");
             // The claim settles at the same instant: the clock is held, so the credits rise by exactly the fixed reward.
             HoldClockAtGrid();
             long credits0 = G.State.Credits;
