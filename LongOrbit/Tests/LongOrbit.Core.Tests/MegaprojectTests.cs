@@ -96,6 +96,19 @@ namespace LongOrbit.Core.Tests
             g.FindResearch(5).Status = ResearchStatus.Done;
             Assert.True(most * Units.Alloy <= g.StationCap(Res.Alloy, c.MegaMinStationLevel));
             Assert.True(most <= c.AlloyReserveSteps[c.AlloyReserveSteps.Length - 1]);
+
+            // v0.31.0 (on purpose): from station level 10, where sales double, every stage costs x3
+            // credits (SinkPricePermille); alloy and data do not change. Below 10 the prices above hold.
+            var station = Game.NewGame(c, 12345, T0);
+            station.State.StationLevel = 9;
+            for (int s = 1; s <= 5; s++) Assert.Equal(credits[s - 1], station.MegaStageCredits(s));
+            station.State.StationLevel = 10;
+            for (int s = 1; s <= 5; s++)
+            {
+                Assert.Equal(3 * credits[s - 1], station.MegaStageCredits(s));
+                Assert.Equal(c.MegaStageData(s), station.MegaStageData(s));
+                Assert.Equal(c.MegaStageAlloy(s), station.MegaStageAlloy(s));
+            }
         }
 
         [Fact]

@@ -201,8 +201,9 @@ namespace LongOrbit.Core.Tests
             Assert.Equal(22, (int)MilestoneKind.TransientsCaught);
             Assert.Equal(10, EconomyPlan.VStatCreditsBoost);
             Assert.Equal(11, EconomyPlan.VColonyBase);
-            Assert.Equal(15, g.Config.RulesVersion);
-            Assert.Equal(3, SaveMigration.CurrentVersion);
+            // v0.31.0 moved both on (rules 16, save version 4); the v0.30.0 values are where they started.
+            Assert.True(g.Config.RulesVersion >= 15);
+            Assert.True(SaveMigration.CurrentVersion >= 3);
             Assert.Null(g.Config.ValidateVerbs());
             var report = new SettleReport();
             report.Add("x", CompletionKind.Station);

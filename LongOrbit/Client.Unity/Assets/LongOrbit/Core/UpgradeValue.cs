@@ -25,10 +25,13 @@ namespace LongOrbit.Core
     ///     the same. They sort below every upgrade that earns credits now.
     /// What a level adds to the flow:
     ///   - a facility: GameConfig.Output at the target level less at the level paid for (Output
-    ///     already doubles at a breakpoint), times what the colony makes of each unit of raw output
-    ///     (richness, focus, research, refining ratio, market bonus), and its power use;
+    ///     already doubles at the breakpoints 5 and 10 and, past 10, follows the ladder: +10% a level
+    ///     and x1.5 at 15, 20 and 25, v0.31.0), times what the colony makes of each unit of raw
+    ///     output (richness, focus, research, refining ratio, market bonus, the sale), and its power
+    ///     use (GameConfig.Power, which past 10 grows with the ladder and doubles at its breakpoints);
     ///   - an Extractor or Refinery that reaches a breakpoint ahead of every other one of its kind
-    ///     in the colony also doubles the cargo of the colony's routes for that resource;
+    ///     in the colony also doubles the cargo of the colony's routes for that resource (every
+    ///     breakpoint, 15, 20 and 25 included);
     ///   - a Generator: its power (power beyond the demand changes nothing);
     ///   - a hauler: the rate its route moves at the target level less at its level now
     ///     (Game.RouteRate, with the route cargo of the pick-up).

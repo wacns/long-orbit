@@ -519,6 +519,9 @@ namespace LongOrbit.Core.Tests
             var original = JsonSerializer.Deserialize<GameState>(text, Json).Research;
             var g = Game.FromState(GameConfig.CreateDefault(), state);
             Assert.NotNull(g);
+            // v0.31.0: a save with progress records the rules that apply once its Refit is completed (Game.Refit.cs).
+            Assert.True(g.RefitDue);
+            g.CompleteRefit();
             Assert.Equal(g.Config.RulesVersion, g.State.RulesVersion);
 
             Assert.Equal(g.Config.Research.Count, g.State.Research.Count);

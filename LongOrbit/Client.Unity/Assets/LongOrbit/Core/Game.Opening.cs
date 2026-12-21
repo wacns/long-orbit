@@ -75,6 +75,9 @@ namespace LongOrbit.Core
                 string line = Strings.BreakpointReached(f.Type, f.Level, BodyName(c.BodyId));
                 report.Add(line, CompletionKind.Other);
                 report.Breakpoints.Add(line);
+                // v0.31.0: a ladder breakpoint (15, 20, 25) is also noted for the HUD's ladder banner,
+                // which owns its line above; flushed into SettleReport.LadderBreakpoints by Settle.
+                NoteLadderBreakpoint(c, f);
             }
         }
 

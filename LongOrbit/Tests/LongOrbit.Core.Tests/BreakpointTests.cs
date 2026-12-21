@@ -8,6 +8,9 @@ namespace LongOrbit.Core.Tests
     /// a Depot), and an Extractor (ore) or Refinery (alloy) there also doubles the cargo of every
     /// route from its colony, so both links of the supply line grow together; hauler levels 4 and 8
     /// double a hauler's capacity. All inside the existing level caps.
+    /// v0.31.0 extends them on purpose (the ladder past 10): levels 15, 20 and 25 are x1.5 output
+    /// (each level between them +10%) and still x2 route cargo, and hauler level 12 (Titan Hull) is
+    /// x2 capacity again.
     /// </summary>
     public class BreakpointTests
     {
@@ -38,12 +41,15 @@ namespace LongOrbit.Core.Tests
             foreach (var d in c.Facilities.Values)
             {
                 bool producer = d.Type != FacilityType.Depot;
-                for (int level = 1; level <= d.MaxLevel; level++)
+                for (int level = 1; level <= Math.Min(10, d.MaxLevel); level++)
                 {
                     long factor = !producer || level < 5 ? 1 : level < 10 ? 2 : 4;
                     Assert.Equal((producer ? Grown(c, d, level) : Plain(d, level)) * factor, c.Output(d, level));
                     Assert.Equal(Plain(d, level), Off().Output(d, level));
                 }
+                // v0.31.0: past 10 each level is +10% of the one before and 15, 20 and 25 are x1.5.
+                for (int level = 11; level <= d.MaxLevel; level++)
+                    Assert.Equal(c.Output(d, level - 1) * (level % 5 == 0 ? 1500 : 1100) / 1000, c.Output(d, level));
                 Assert.Equal(0, c.Output(d, 0));
             }
 
@@ -58,9 +64,18 @@ namespace LongOrbit.Core.Tests
                 Assert.Equal(producer ? 5 : 0, g.NextFacilityBreakpoint(type, 0));
                 Assert.Equal(producer ? 5 : 0, g.NextFacilityBreakpoint(type, 4));
                 Assert.Equal(producer ? 10 : 0, g.NextFacilityBreakpoint(type, 5));
-                Assert.Equal(0, g.NextFacilityBreakpoint(type, 10));
+                // v0.31.0: past 10 the producers with the ladder (not the Laboratory, capped at 10) go on to 15, 20 and 25.
+                bool ladder = producer && type != FacilityType.Laboratory;
+                Assert.Equal(ladder ? 15 : 0, g.NextFacilityBreakpoint(type, 10));
+                Assert.Equal(ladder ? 20 : 0, g.NextFacilityBreakpoint(type, 15));
+                Assert.Equal(ladder ? 25 : 0, g.NextFacilityBreakpoint(type, 20));
+                Assert.Equal(0, g.NextFacilityBreakpoint(type, 25));
+                foreach (int level in new[] { 15, 20, 25 }) Assert.Equal(ladder, g.IsFacilityBreakpoint(type, level));
                 if (producer)
                     foreach (int level in new[] { 5, 10 })
+                        Assert.False(StringTable.IsMissing(Strings.BreakpointName(type, level)), type + " " + level);
+                if (ladder)
+                    foreach (int level in new[] { 15, 20, 25 })
                         Assert.False(StringTable.IsMissing(Strings.BreakpointName(type, level)), type + " " + level);
             }
         }
@@ -74,7 +89,7 @@ namespace LongOrbit.Core.Tests
                 long plain = c.HaulerBaseCapacity * (1000 + (long)c.HaulerCapacityGrowthPermille * (level - 1)) / 1000;
                 long grown = level <= 4 ? plain
                     : c.HaulerBaseCapacity * (1_000_000L + c.HaulerCapacityGrowthPermille * 1000L * 3 + (long)c.HaulerCapacityGrowthPermille * c.GrowthAfterFirstBreakpointPermille * (level - 4)) / 1_000_000L;
-                long factor = level < 4 ? 1 : level < 8 ? 2 : 4;
+                long factor = level < 4 ? 1 : level < 8 ? 2 : level < 12 ? 4 : 8;   // v0.31.0: x2 again at 12
                 Assert.Equal(grown * factor, c.HaulerCapacity(level));
                 Assert.Equal(plain, Off().HaulerCapacity(level));
             }
@@ -88,9 +103,13 @@ namespace LongOrbit.Core.Tests
             Assert.False(g.IsHaulerBreakpoint(5));
             Assert.Equal(4, g.NextHaulerBreakpoint(1));
             Assert.Equal(8, g.NextHaulerBreakpoint(4));
-            Assert.Equal(0, g.NextHaulerBreakpoint(8));
+            Assert.Equal(12, g.NextHaulerBreakpoint(8));   // v0.31.0: Titan Hull (it was 0: the end of the ladder)
+            Assert.Equal(0, g.NextHaulerBreakpoint(12));
+            Assert.True(g.IsHaulerBreakpoint(12));
+            Assert.Equal(1000, c.HaulerCapacity(12));
             Assert.Equal("Twin Holds", Strings.HaulerBreakpointName(4));
             Assert.False(StringTable.IsMissing(Strings.HaulerBreakpointName(8)));
+            Assert.Equal("Titan Hull", Strings.HaulerBreakpointName(12));
         }
 
         [Fact]

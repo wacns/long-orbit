@@ -481,7 +481,7 @@ namespace LongOrbit.Core
         private void RewardCredits(long internalCredits)
         {
             State.Credits = checked(State.Credits + internalCredits);
-            State.Stats.CreditsRewarded = checked(State.Stats.CreditsRewarded + internalCredits);
+            State.Stats.CreditsRewarded = SatAdd(State.Stats.CreditsRewarded, internalCredits);   // v0.31.0: saturates
         }
 
         /// <summary>

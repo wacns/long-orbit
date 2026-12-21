@@ -44,7 +44,7 @@ namespace LongOrbit.Core
             return T("era." + era.ToString(CultureInfo.InvariantCulture) + ".name");
         }
 
-        private static void AddLadders(StringTable t)
+        internal static void AddLadders(StringTable t)
         {
             // Breakpoint names of levels 15, 20 and 25, next to v0.29's 5 and 10 (Strings.Opening.cs).
             t.Add("breakpoint.generator.15.name", "Fusion Spire")
@@ -153,7 +153,9 @@ namespace LongOrbit.Core
             t.Add("hud.mega.expansion", "Expansion {0}: +4% on every sale")
              .Add("hud.mega.expansion_running", "Expansion {0} under way")
              .Add("hud.mega.expansion_done", "Every Expansion is built")
-             .Add("hud.mega.expansion_locked", "Complete every megaproject to start Expansions");
+             .Add("hud.mega.expansion_locked", "Complete every megaproject to start Expansions")
+             // The job line when one finishes ({0} its number, {1} the sale gain in percent).
+             .Add("job.expansion_done", "Expansion {0} complete: every sale +{1}%");
 
             // Climb all: {0} tiers, {1} the price (Format.Compact).
             t.Add("hud.climb.button", "Climb all: {0} tiers, {1}")

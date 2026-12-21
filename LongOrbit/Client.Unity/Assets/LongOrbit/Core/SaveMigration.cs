@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace LongOrbit.Core
@@ -15,10 +16,14 @@ namespace LongOrbit.Core
     ///      the new levels for a game that had built something).
     ///   3: v0.30.0. Overdrive, Transients and Drift Caches (GameState.Overdrive*, TradeEndMs,
     ///      Transient*, DriftCaches, LastCatchMs, CatchesToGolden, Catch; the Stats catch counters).
+    ///   4: v0.31.0. The commission board (CommissionBoard, CommissionKindRate), milestone rewards
+    ///      fixed at unlock (MilestoneTerms), the station's eras (EraShown), Expansions
+    ///      (ExpansionsDone, ExpansionEndMs) and the ladder breakpoints celebrated (LadderSeenMask).
+    ///      The Refit (Game.Refit.cs) is not a step here: it needs the rules and a settlement.
     /// </summary>
     public static class SaveMigration
     {
-        public const int CurrentVersion = 3;
+        public const int CurrentVersion = 4;
 
         /// <summary>
         /// Upgrades a loaded state in place from its SaveVersion to CurrentVersion. False when the
@@ -29,6 +34,7 @@ namespace LongOrbit.Core
             if (state == null || state.SaveVersion < 1 || state.SaveVersion > CurrentVersion) return false;
             if (state.SaveVersion == 1) V1ToV2(state);     // sets SaveVersion = 2
             if (state.SaveVersion == 2) V2ToV3(state);     // reads the field again, so a v1 save goes 1 -> 2 -> 3
+            if (state.SaveVersion == 3) V3ToV4(state);     // and on to 4
             return state.SaveVersion == CurrentVersion;
         }
 
@@ -70,6 +76,28 @@ namespace LongOrbit.Core
             s.DriftCaches = new List<DriftCacheState>(); s.LastCatchMs = 0; s.CatchesToGolden = 0;
             s.Catch = new TransientCatchState();
             s.SaveVersion = 3;
+        }
+
+        /// <summary>
+        /// v3 to v4 (v0.31.0). A commission in flight keeps its table terms (it has no board entry;
+        /// Game.LoadCommissionBoard fills the ones after it), and no milestone reward is fixed yet. A
+        /// game with progress is one era behind its station, so its Refit card plays the current
+        /// era's pull-back once; a game without progress starts at the first era. No Expansion and
+        /// no ladder breakpoint yet.
+        /// </summary>
+        private static void V3ToV4(GameState s)
+        {
+            if (s.CommissionBoard == null) s.CommissionBoard = new List<CommissionTerms>();
+            if (s.CommissionKindRate == null || s.CommissionKindRate.Length != 4) s.CommissionKindRate = new long[4];
+            if (s.MilestoneTerms == null) s.MilestoneTerms = new List<MilestoneTerm>();
+            int level = Math.Max(1, s.StationLevel);
+            int era = level >= 15 ? 4 : level >= 10 ? 3 : level >= 6 ? 2 : 1;   // the default StationEraLevels, written out
+            bool progress = s.ContractIndex > 0 || (s.Colonies != null && s.Colonies.Count > 0);
+            s.EraShown = progress ? Math.Max(1, era - 1) : 1;
+            s.ExpansionsDone = 0;
+            s.ExpansionEndMs = 0;
+            s.LadderSeenMask = 0;
+            s.SaveVersion = 4;
         }
     }
 }

@@ -120,6 +120,11 @@ namespace LongOrbit.Core.Tests
             // 10.4M a world: hours of a built-up economy (1-1.7M an hour), well under a megaproject (63M).
             Assert.InRange(total, 8_000_000, 14_000_000);
             Assert.InRange(hours, 30 * Hour, 40 * Hour);
+
+            // v0.31.0 (on purpose): from station level 10, where sales double, every stage costs x3
+            // credits (SinkPricePermille): 1.5M, 3.45M, 7.9M and 18.3M; data and alloy unchanged.
+            g.State.StationLevel = 10;
+            for (int s = 1; s <= TerraformCatalog.StageCount; s++) Assert.Equal(3 * credits[s - 1], g.TerraformStageCredits(s));
         }
 
         // ------------------------------------------------------------------ the command

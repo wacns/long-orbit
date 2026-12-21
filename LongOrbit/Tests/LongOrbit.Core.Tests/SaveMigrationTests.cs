@@ -56,6 +56,11 @@ namespace LongOrbit.Core.Tests
             var g = Game.FromState(GameConfig.CreateDefault(), state);
             Assert.NotNull(g);
             Assert.Equal(SaveMigration.CurrentVersion, g.State.SaveVersion);
+            // v0.31.0: it keeps its rules version until its Refit is completed, then records the
+            // rules that apply (it was recorded at load before).
+            Assert.True(g.RefitDue);
+            Assert.Equal(13, g.State.RulesVersion);
+            g.CompleteRefit();
             Assert.Equal(GameConfig.CreateDefault().RulesVersion, g.State.RulesVersion);
             Assert.False(g.State.LaunchPending);
             Assert.Equal(0, g.AutopilotAtMs);
@@ -125,9 +130,12 @@ namespace LongOrbit.Core.Tests
             // Nothing else moves: the migrated fixture differs from the file only in the version and
             // the note's flag (v0.29.0 review: a returning player is told why levels 2 to 4 give less).
             // The v0.30.0 step (2 to 3) fills in only empty values, which is what the file reads as.
+            // The v0.31.0 step (3 to 4) also sets the era shown: this game has progress at station
+            // level 1, so it starts at the first era (EraShown 1, where the file reads 0).
             var plain = Fixture("save_v0.27.1.json");
             Assert.True(SaveMigration.Migrate(plain));
-            Assert.Equal(before.Replace("\"SaveVersion\":1,", "\"SaveVersion\":3,").Replace("\"RulesNoteDue\":false", "\"RulesNoteDue\":true"), V029.Dump(plain));
+            Assert.Equal(before.Replace("\"SaveVersion\":1,", "\"SaveVersion\":4,").Replace("\"RulesNoteDue\":false", "\"RulesNoteDue\":true")
+                               .Replace("\"EraShown\":0,", "\"EraShown\":1,"), V029.Dump(plain));
             // A second pass changes nothing, and the note, once seen, stays dismissed.
             Assert.True(SaveMigration.Migrate(plain));
             Assert.Equal(SaveMigration.CurrentVersion, plain.SaveVersion);
@@ -233,8 +241,10 @@ namespace LongOrbit.Core.Tests
             long at = state.LastSettledMs;
             var g = Game.FromState(V030.Config(), state);
             Assert.NotNull(g);
-            Assert.Equal(3, g.State.SaveVersion);
-            Assert.Equal(GameConfig.CreateDefault().RulesVersion, g.State.RulesVersion);
+            // v0.31.0: on to save version 4; the rules version is recorded once the Refit is completed.
+            Assert.Equal(SaveMigration.CurrentVersion, g.State.SaveVersion);
+            Assert.True(g.RefitDue);
+            Assert.Equal(14, g.State.RulesVersion);
             Assert.Equal(2, g.CountHaulers());
             Assert.True(g.OverdriveUnlocked);
             Assert.Equal(at, g.State.OverdriveFromMs);
@@ -276,9 +286,9 @@ namespace LongOrbit.Core.Tests
             var state = Fixture("save_v0.27.1.json");
             Assert.Equal(1, state.SaveVersion);
             Assert.True(SaveMigration.Migrate(state));
-            Assert.Equal(3, state.SaveVersion);
+            Assert.Equal(SaveMigration.CurrentVersion, state.SaveVersion);   // 3 in v0.30.0, 4 since v0.31.0
             var g = Game.FromState(V030.Config(), Fixture("save_v0.27.1.json"));
-            Assert.Equal(3, g.State.SaveVersion);
+            Assert.Equal(SaveMigration.CurrentVersion, g.State.SaveVersion);
             Assert.Equal(1, g.CountHaulers());
             Assert.False(g.OverdriveUnlocked);
             Assert.False(g.TransientsUnlocked);
@@ -318,6 +328,97 @@ namespace LongOrbit.Core.Tests
             Assert.NotNull(g.State.Catch);
             Assert.NotNull(g.State.DriftCaches);
             Assert.Equal(300, g.State.OverdriveCharge);
+        }
+
+        // ------------------------------------------------------------------ v0.31.0: save version 4
+
+        /// <summary>
+        /// A v0.30.0 save (version 3) migrates to 4: a game with progress is one era behind its
+        /// station (station 3 and 7: era 1 shown; station 12: era 2, so the Refit card plays the
+        /// Citadel pull-back once), a game without progress starts at the first era; the board is
+        /// empty, the kind rates 0, no Expansion, no breakpoint seen, and nothing else changes.
+        /// Fixture: Fixtures/migration/v3_station12_commission.json (how it was made: RefitTests).
+        /// </summary>
+        [Fact]
+        public void V3SavesMigrateTo4()
+        {
+            string file = Path.Combine("migration", "v3_station12_commission.json");
+            var state = Fixture(file);
+            Assert.Equal(3, state.SaveVersion);
+            Assert.Equal(12, state.StationLevel);
+            string before = V029.Dump(Fixture(file));
+            Assert.Contains("\"EraShown\":0,", before);
+            Assert.True(SaveMigration.Migrate(state));
+            Assert.Equal(4, state.SaveVersion);
+            Assert.Equal(2, state.EraShown);
+            Assert.Empty(state.CommissionBoard);
+            Assert.Equal(new long[4], state.CommissionKindRate);
+            Assert.Empty(state.MilestoneTerms);
+            Assert.Equal(0, state.ExpansionsDone + state.ExpansionEndMs + state.LadderSeenMask);
+            // Field by field: only the version and the era shown moved.
+            Assert.Equal(before.Replace("\"SaveVersion\":3,", "\"SaveVersion\":4,").Replace("\"EraShown\":0,", "\"EraShown\":2,"), V029.Dump(state));
+            Assert.True(SaveMigration.Migrate(state));   // a second pass changes nothing
+            Assert.Equal(2, state.EraShown);
+
+            foreach (var station in new[] { 1, 3, 5, 6, 7, 9, 10, 14, 15 })
+            {
+                var s = Fixture(file);
+                s.StationLevel = station;
+                Assert.True(SaveMigration.Migrate(s));
+                int era = Game.StationEra(GameConfig.CreateDefault(), station);
+                Assert.Equal(System.Math.Max(1, era - 1), s.EraShown);
+            }
+            // Without progress (no contract claimed, no colony): the first era.
+            var empty = Fixture(file);
+            empty.ContractIndex = 0;
+            empty.Colonies.Clear();
+            Assert.True(SaveMigration.Migrate(empty));
+            Assert.Equal(1, empty.EraShown);
+            // Damaged lists are rebuilt.
+            var damaged = Fixture(file);
+            damaged.CommissionBoard = null;
+            damaged.CommissionKindRate = new long[2];
+            damaged.MilestoneTerms = null;
+            Assert.True(SaveMigration.Migrate(damaged));
+            Assert.NotNull(damaged.CommissionBoard);
+            Assert.Equal(4, damaged.CommissionKindRate.Length);
+            Assert.NotNull(damaged.MilestoneTerms);
+        }
+
+        /// <summary>A file of version 3 has none of the v0.31.0 keys, and reads as empty.</summary>
+        [Fact]
+        public void AFileWithoutTheV031FieldsReadsAsAnOldGame()
+        {
+            string text = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "migration", "v3_station12_commission.json"));
+            foreach (string key in new[] { "CommissionBoard", "CommissionKindRate", "MilestoneTerms", "EraShown", "ExpansionsDone", "ExpansionEndMs", "LadderSeenMask" })
+                Assert.DoesNotContain(key, text);
+            var g = Game.FromState(GameConfig.CreateDefault(), JsonSerializer.Deserialize<GameState>(text, Json));
+            Assert.NotNull(g);
+            Assert.Equal(SaveMigration.CurrentVersion, g.State.SaveVersion);
+            Assert.True(g.RefitDue);
+            Assert.Equal(3, g.EraPending());
+        }
+
+        /// <summary>Every released save, from v0.1.0 on, still loads through every step to version 4.</summary>
+        [Fact]
+        public void EveryFixtureLoadsThroughEveryStep()
+        {
+            var files = new[]
+            {
+                "save_v0.1.0.json", "save_v0.27.1.json", "save_v0.29.0_late.json", "save_v0.30.0_late.json",
+                Path.Combine("migration", "v1_opening_no_route.json"), Path.Combine("migration", "v2_v029_breakpoint.json"),
+                Path.Combine("migration", "v3_station12_commission.json"),
+            };
+            foreach (var file in files)
+            {
+                var g = Game.FromState(GameConfig.CreateDefault(), Fixture(file));
+                Assert.NotNull(g);
+                Assert.Equal(4, g.State.SaveVersion);
+                Assert.True(g.State.EraShown >= 1, file);
+                g.Settle(g.State.LastSettledMs + 3600_000L, false);
+                g.CompleteRefit();
+                Assert.Equal(GameConfig.LadderRulesVersion, g.State.RulesVersion);
+            }
         }
     }
 }

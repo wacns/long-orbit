@@ -131,7 +131,8 @@ namespace LongOrbit.Core.Tests
         {
             Assert.Null(Milestones.Validate());
             // 44 since v0.30.0: the catch milestones 41-44 (Spotter, Comet Chaser, Salvager, Long Watch).
-            Assert.InRange(Milestones.All.Count, 30, 44);
+            // 47 since v0.31.0: the ladder milestones 45-47 (Summit, Zenith, Apex at levels 15, 20, 25).
+            Assert.Equal(47, Milestones.All.Count);
             var ids = new HashSet<int>();
             var names = new HashSet<string>();
             foreach (var d in Milestones.All)
