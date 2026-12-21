@@ -42,7 +42,7 @@ namespace LongOrbit.Client
         private const float LanePlanSeconds = 1f;
 
         // Crate stacks: under the station (world units, at era scale 1) and on a colony's ground.
-        private const float StationCrateDrop = 0.62f;
+        private const float StationCrateDrop = 0.75f;
         private const float ColonyCrateScale = 0.82f;
 
         private sealed class CrateView
@@ -98,6 +98,7 @@ namespace LongOrbit.Client
         /// <summary>The objects went with the old root (Rebuild); start again.</summary>
         private void ResetGrowth()
         {
+            _eraSky = null;   // WorldView.Space: the era lanes went with the old root too (built again in the home system)
             _stationCrates = null;
             _colonyCrates.Clear();
             _lanes.Clear();
