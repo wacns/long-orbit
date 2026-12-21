@@ -852,8 +852,12 @@ namespace LongOrbit.Client
             UpdateLabels();
         }
 
+        /// <summary>Rebuilds of the HUD so far (v0.31.0: the click-in compares a sheet with the one drawn by the rebuild before).</summary>
+        private int _rebuilds;
+
         private void Rebuild()
         {
+            _rebuilds++;
             _live.Clear();
             BuildContract();
             BuildTabs();

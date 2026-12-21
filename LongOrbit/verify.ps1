@@ -165,6 +165,35 @@ if (Test-Path $exe) {
         Write-Host '   no backup save was written'
         $failed += 'backup save missing'
     }
+
+    # v0.31.0: a save file written by an older release, read through the real load path (TryLoad,
+    # JsonUtility, the migration chain, FromState), its time away settled and the Refit applied once:
+    # the welcome-back summary, the Refit card, then this build's rules and save version in the file
+    # it writes (SmokeRunner.Ladders, RunRefitFile). The clock is put two hours after the file's last
+    # settlement (-clockoffset), so the time away is the same whatever the day of the run.
+    $refitRuns = @(
+        @{ Title = 'a v0.29 save updated to this build'; Fixture = 'save_v0.29.0_late.json'; Dir = 'smoke-refit'; Failure = 'refit run' },
+        @{ Title = 'a v0.30 save updated to this build'; Fixture = 'save_v0.30.0_late.json'; Dir = 'smoke-refit-v030'; Failure = 'refit v030 run' }
+    )
+    foreach ($run in $refitRuns) {
+        Write-Host "== Scripted run: $($run.Title)"
+        $refit = Join-Path $logs $run.Dir
+        if (Test-Path $refit) { Remove-Item -Recurse -Force $refit }
+        New-Item -ItemType Directory -Force $refit | Out-Null
+        $fixture = Join-Path $PSScriptRoot ('Tests\LongOrbit.Core.Tests\Fixtures\' + $run.Fixture)
+        if (-not (Test-Path $fixture)) {
+            Write-Host "   missing fixture: $fixture"
+            $failed += $run.Failure
+            continue
+        }
+        Copy-Item $fixture (Join-Path $refit 'longorbit_save_v1.json')
+        $lastSettled = [long]0
+        try { $lastSettled = [long](Get-Content $fixture -Raw | ConvertFrom-Json).LastSettledMs } catch { $lastSettled = 0 }
+        $offset = 0
+        if ($lastSettled -gt 0) { $offset = $lastSettled + 7200000 - [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() }
+        if ((Invoke-Player @('-smoke-refit', "`"$refit`"", '-clockoffset', "$offset", '-logFile', "`"$refit\player_refit.log`"")) -ne 0) { $failed += $run.Failure }
+        Show-Result (Join-Path $refit 'result_refit.json')
+    }
 } else {
     $failed += 'no built player'
 }

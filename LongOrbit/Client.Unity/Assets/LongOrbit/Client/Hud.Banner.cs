@@ -187,6 +187,20 @@ namespace LongOrbit.Client
         public string KindBannerText { get { return BannerShown && _bannerEntry != null ? _kindBannerText : null; } }
         private string _kindBannerText;
 
+        /// <summary>
+        /// Taps the ladder, era or sector banner that is up, the same way a finger would (its tap
+        /// sound, it closes, then its own tap action). False when none is up. Used by the scripted smoke run.
+        /// </summary>
+        public bool TapKindBanner()
+        {
+            if (!BannerShown || _bannerEntry == null) return false;
+            var tapped = _bannerEntry;
+            AudioDirector.Fx(Sfx.Tap);
+            CloseBanner();
+            if (tapped.OnTapped != null) tapped.OnTapped();
+            return true;
+        }
+
         /// <summary>Banners of a kind waiting in the queue (not the one up). Used by the scripted smoke run.</summary>
         public int BannersWaiting(BannerKind kind)
         {

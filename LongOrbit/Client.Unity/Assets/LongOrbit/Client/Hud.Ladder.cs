@@ -153,7 +153,7 @@ namespace LongOrbit.Client
 
         /// <summary>The facility whose bar was drawn last ("f:colony:slot") and the level it showed: a higher level on the same one is a level that landed with its sheet open.</summary>
         private string _clickInBar;
-        private int _clickInLevel = -1;
+        private int _clickInLevel = -1, _clickInBuild = -1;
         private const float ClickInSeconds = 0.15f, ClickInScale = 1.15f;
 
         /// <summary>Levels that clicked in on an open sheet (counted with Reduced motion off, also in the scripted run, which draws nothing moving). Used by the scripted smoke run.</summary>
@@ -166,9 +166,11 @@ namespace LongOrbit.Client
         /// </summary>
         private void ClickInIfLanded(string bar, int level, Label label)
         {
-            bool landed = bar == _clickInBar && _clickInLevel >= 0 && level > _clickInLevel;
+            // Only a sheet that was open on the rebuild just before: a sheet opened again later never clicks in.
+            bool landed = bar == _clickInBar && _clickInLevel >= 0 && level > _clickInLevel && _clickInBuild == _rebuilds - 1;
             _clickInBar = bar;
             _clickInLevel = level;
+            _clickInBuild = _rebuilds;
             if (!landed || Settings.ReducedMotion) return;
             ClickInCount++;
             if (Still) return;

@@ -3,6 +3,35 @@
 Every release is listed here, newest first. The text under a version heading becomes that
 release's notes on GitHub.
 
+## v0.31.0 - 2026-12-21
+
+Climb past 10. Your colonies, haulers and command station keep growing all month, every level counts, and something new happens at every step.
+
+### What's Changed
+
+- Generators, Extractors, Refineries and Gas Harvesters now go up to level 25. Every level past 10 adds 10% output, and levels 15, 20 and 25 are named breakpoints (Core Tap, Mantle Drill, World Engine, Star Forge and more) that add another 50%. Extractor and Refinery breakpoints also double the cargo of every route from their colony. The Next button buys a whole tier at once.
+- Quick builds past level 10: a level that is not a breakpoint finishes in 2 seconds, so climbing never waits on a timer, and the breakpoints at 15, 20 and 25 take at most an hour.
+- Bigger buildings need more power: past level 10 a building draws more with every level, and twice as much at each breakpoint. Generators climb with them, and a building's card warns you before an upgrade would slow its colony.
+- Levels 8 to 10 cost 30 to 66 percent less than before.
+- A bar on every building's card shows how far it has climbed and what the next tier gives, for example "Lv 17/25, next at Lv 20: Mantle Drill". The level number clicks in when a level lands while you watch.
+- Haulers go up to level 12. Level 12 is the Titan Hull and doubles a hauler's cargo again.
+- The command station goes up to level 15. At level 10 ore and alloy sell for twice as much, each level after that adds 10 percent, and at level 15 they sell for four times as much. Levels 12 and 15 each add a hauler bay.
+- Deep-space trade: from the fourth sector of the galaxy on, every new sector your expeditions open sells ore and alloy for 8 percent more, with no ceiling. The station card shows how far out you trade, and a banner marks each new sector.
+- Station eras at levels 6, 10 and 15. A card names the new era, and See it flies you home to watch the view widen, the station grow and new traffic lanes appear. With Calm mode on you get a short banner instead.
+- A teal banner celebrates the first time you reach each named breakpoint and shows how much your income rose. Breakpoints reached while you were away are listed when you come back.
+- Climb all: one button buys every next tier you can afford, cheapest first.
+- Expansions: once every megaproject is complete, each Expansion raises every sale by 4 percent, up to 25 of them.
+- Commissions now pay 25 to 35 minutes of income in credits, never less than before, and every kind pays credits. Progress carries into the next commission, so up to four can be ready when you return, and Collect all claims them together.
+- Milestone rewards now grow with your income: 30 minutes for the middle ones and 90 to 120 minutes for the big ones, fixed as soon as they are reached. The first hours of a new game pay as they always did.
+- Three new milestones: Summit (a building at level 15), Zenith (level 20) and Apex (level 25).
+- From station level 10, megaproject and terraform stages cost three times as many credits, matching the doubled sale price. Stages already paid for or queued keep their price.
+- Coming back to an older save: your time away is counted before the new sale prices, then a Refit card shows your new income, your era and the new ceilings. Nothing you had is lost.
+- High contrast, the text sizes, Reduced motion, Calm mode and status markers cover everything new.
+
+### Checks
+
+The automated checks added or changed for this release are listed in `LongOrbit/docs/CHECKS.md` in the repository.
+
 ## v0.30.0 - 2026-12-21
 
 Sound and touch: music, a fuller soundscape, Android vibrations and a launch on the ship itself.
