@@ -31,7 +31,42 @@ namespace LongOrbit.Client
             0.55f,   // Launch
             0.30f,   // Dock: light, it plays on every docking
             0.60f,   // Reveal
+            0.45f,   // Transient (v0.30.0)
+            0.70f,   // Overdrive
+            0.75f,   // Golden
+            0.40f,   // Buy
+            0.50f,   // LevelDone
+            0.60f,   // Research
+            0.70f,   // Jump
+            0.75f,   // TierUp
         };
+
+        /// <summary>Entries in the mix table; one per Sfx (the scripted run checks it equals SoundBank.SfxCount).</summary>
+        public static int GainCount { get { return Gain.Length; } }
+
+        // Music (v0.30.0): the generative bed and the Overdrive phrase over it. Interface stage: the
+        // clips are not built yet, so nothing plays and these hooks report silence.
+
+        /// <summary>The level the Overdrive phrase is fading toward (0 while it is off).</summary>
+        public static float BurnTarget { get; private set; }
+
+        /// <summary>True once the Overdrive phrase has been synthesised.</summary>
+        public static bool MusicBuilt { get { return SoundBank.MusicBurn != null; } }
+
+        /// <summary>True while the generative bed is playing.</summary>
+        public static bool BedPlaying { get; private set; }
+
+        /// <summary>The bed's current level (0 while it is silent).</summary>
+        public static float BedLevel { get; private set; }
+
+        /// <summary>Starts building the music clips (the phrase and the bed) in the background. Safe to call every frame.</summary>
+        public static void PrepareMusic() { }
+
+        /// <summary>Starts (true) or fades out (false) the Overdrive phrase. Safe to call every frame.</summary>
+        public static void SetBurn(bool on) { }
+
+        /// <summary>Starts (true) or fades out (false) the generative bed. Safe to call every frame.</summary>
+        public static void SetBed(bool on) { }
         /// <summary>
         /// A docking this soon after the previous one climbs the ladder; a longer gap starts again at
         /// the bottom. Just above the home route's round trip (75 s at the start), so one to three

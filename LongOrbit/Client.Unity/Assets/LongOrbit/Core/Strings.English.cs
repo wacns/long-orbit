@@ -29,6 +29,7 @@ namespace LongOrbit.Core
             AddStory(t);
             AddCredits(t);
             AddFeel(t);
+            AddVerbs(t);
             return t;
         }
 

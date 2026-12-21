@@ -1,13 +1,15 @@
 using System;
+using System.Collections;
 using UnityEngine;
 
 namespace LongOrbit.Client
 {
     /// <summary>
     /// The short game sounds. Ambience is a separate loop, see <see cref="SoundBank.Ambience"/>.
-    /// The order is part of the contract: new sounds are only appended (Dock and Reveal, v0.28.0).
+    /// The order is part of the contract: new sounds are only appended (Dock and Reveal, v0.28.0;
+    /// Transient to TierUp, v0.30.0).
     /// </summary>
-    public enum Sfx { Tap, Confirm, Deny, Complete, Reward, Launch, Dock, Reveal }
+    public enum Sfx { Tap, Confirm, Deny, Complete, Reward, Launch, Dock, Reveal, Transient, Overdrive, Golden, Buy, LevelDone, Research, Jump, TierUp }
 
     /// <summary>
     /// Every sound in the game, synthesised once at startup into mono AudioClips. The project ships
@@ -15,7 +17,7 @@ namespace LongOrbit.Client
     /// </summary>
     public static class SoundBank
     {
-        public const int SfxCount = (int)Sfx.Reveal + 1;
+        public const int SfxCount = (int)Sfx.TierUp + 1;
 
         /// <summary>
         /// Steps of the docking chime's ladder (v0.28.0): the major pentatonic from E5 up, one clip
@@ -26,8 +28,32 @@ namespace LongOrbit.Client
         private static AudioClip[] _clips;
         private static AudioClip[] _dockLadder;
 
-        /// <summary>The seamless space-pad loop.</summary>
+        /// <summary>The seamless space-pad loop (the first of <see cref="AmbienceLoops"/>).</summary>
         public static AudioClip Ambience { get; private set; }
+
+        /// <summary>
+        /// The ambience loops the director layers (v0.30.0), published with the other clips; empty
+        /// before the build. For now the one space-pad loop.
+        /// </summary>
+        public static AudioClip[] AmbienceLoops { get; private set; } = new AudioClip[0];
+
+        /// <summary>The 30 s Overdrive phrase (v0.30.0), built lazily by <see cref="BuildMusic"/>; null until built.</summary>
+        public static AudioClip MusicBurn { get; private set; }
+
+        /// <summary>The generative bed's pad notes (v0.30.0), built lazily by <see cref="BuildMusicBed"/>; null until built.</summary>
+        public static AudioClip[] MusicBed { get; private set; }
+
+        /// <summary>
+        /// Builds <see cref="MusicBurn"/> a slice per frame (a coroutine, not part of the startup
+        /// steps). Not built yet: ends at once and leaves it null.
+        /// </summary>
+        public static IEnumerator BuildMusic() { yield break; }
+
+        /// <summary>
+        /// Builds <see cref="MusicBed"/> a note per frame (a coroutine, not part of the startup steps).
+        /// Not built yet: ends at once and leaves it null.
+        /// </summary>
+        public static IEnumerator BuildMusicBed() { yield break; }
 
         /// <summary>Time the synthesis itself took, in milliseconds (waits between steps are not counted).</summary>
         public static float BuildMs { get; private set; }
@@ -87,6 +113,7 @@ namespace LongOrbit.Client
                 return false;
             }
             Ambience = MakeClip("ambience", SoundSynth.Ambience());
+            AmbienceLoops = new[] { Ambience };
             _clips = _partial;
             _dockLadder = _partialLadder;
             _partial = null;
@@ -142,6 +169,15 @@ namespace LongOrbit.Client
                 case Sfx.Reward: return Reward();
                 case Sfx.Dock: return Dock(0);
                 case Sfx.Reveal: return Reveal();
+                // v0.30.0 sounds: an existing sound stands in for each until its own is synthesised.
+                case Sfx.Transient: return Reveal();
+                case Sfx.Overdrive: return Launch();
+                case Sfx.Golden: return Reward();
+                case Sfx.Buy: return Confirm();
+                case Sfx.LevelDone: return Complete();
+                case Sfx.Research: return Complete();
+                case Sfx.Jump: return Launch();
+                case Sfx.TierUp: return Reward();
                 default: return Launch();
             }
         }

@@ -112,6 +112,30 @@ namespace LongOrbit.Core
         public static long DataPerSecond(Game g) { return g == null || g.Plan == null ? 0 : LabPerSecond(g); }
 
         /// <summary>
+        /// A measured rate as the income readout shows it while sales are boosted (v0.30.0):
+        /// perSecond x Game.SaleBoostPermille / 1000, rounded toward zero and saturating at the long
+        /// range. Display only: every measurement and ETA stays at the base economy. Exactly
+        /// perSecond when nothing boosts sales or there is no game.
+        /// </summary>
+        public static long Boosted(long perSecond, Game g)
+        {
+            int permille = g == null ? 1000 : g.SaleBoostPermille();
+            if (permille == 1000 || perSecond == 0) return perSecond;
+            if (permille <= 0) return 0;
+            bool negative = perSecond < 0;
+            long a = negative ? (perSecond == long.MinValue ? long.MaxValue : -perSecond) : perSecond;
+            // a x p / 1000 split so no intermediate product overflows: whole x p + rest x p / 1000.
+            long whole = a / 1000, rest = a % 1000, result;
+            if (whole > long.MaxValue / permille) result = long.MaxValue;
+            else
+            {
+                long high = whole * permille, low = rest * permille / 1000;
+                result = high > long.MaxValue - low ? long.MaxValue : high + low;
+            }
+            return negative ? -result : result;
+        }
+
+        /// <summary>
         /// Seconds until the current balances reach a price at the current rates. The price is in
         /// display units, as Definitions and the Game's cost queries give it (150 credits, 20 alloy,
         /// 145 data). 0 when it is affordable now; -1 when a resource that is short has no income.
