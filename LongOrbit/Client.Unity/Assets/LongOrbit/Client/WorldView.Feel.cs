@@ -38,8 +38,16 @@ namespace LongOrbit.Client
     /// moved along its orbit meanwhile, and easing there swept the view through the star (the
     /// v0.27 "Fleet running" screenshot).
     ///
-    /// Scripted runs: dockings and reveals are off unless a check turns <see cref="FeelInSmoke"/> on,
-    /// so the pinned screenshots stay as they were.
+    /// Breakpoint pulse (v0.29.1). When a facility reaches a breakpoint (GameApp.Announce), one
+    /// ring pulse goes out from its site in that colony's close-up, or, in the system view, from the
+    /// world where its routes pick up (only when a hauler route leaves that colony). It is the
+    /// completion flash's pooled ring (WorldView.StartPulseAt: same mesh, same pooled additive
+    /// glow, no new material), in gold and larger, so it reads apart from the plain completion
+    /// flash that plays at the same site. None in Calm mode or with Reduced motion.
+    ///
+    /// Scripted runs: dockings, reveals and breakpoint pulses are off unless a check turns
+    /// <see cref="FeelInSmoke"/> on, so the pinned screenshots stay as they were (breakpoint pulses
+    /// are still counted).
     /// </summary>
     public sealed partial class WorldView
     {
@@ -66,6 +74,11 @@ namespace LongOrbit.Client
         private const float FeelFleetPitch = 34f;
         private const float FeelFleetMinDistance = 14f, FeelFleetMaxDistance = 120f;
         private const int FeelQueueMax = 16;
+        /// <summary>The breakpoint pulse is this much larger than a completion flash at the same site.</summary>
+        private const float BreakpointPulseScale = 1.8f;
+        /// <summary>In the system view the ring round the pick-up world spans this many times the world's radius at its widest.</summary>
+        private const float BreakpointPulseWorldSpan = 2.1f;
+        private static readonly Color BreakpointPulseColor = new Color(1f, 0.85f, 0.42f, 1f);
 
         private sealed class FeelTrack
         {
@@ -104,6 +117,13 @@ namespace LongOrbit.Client
 
         /// <summary>Survey reveals started since the app started. Used by the scripted smoke run.</summary>
         public int FeelRevealCount { get; private set; }
+
+        /// <summary>
+        /// Breakpoint pulses asked for outside Calm mode and Reduced motion since the app started,
+        /// whether or not the site was in view (and also in a scripted run, where nothing is drawn
+        /// unless FeelInSmoke is on). Used by the scripted smoke run.
+        /// </summary>
+        public int BreakpointPulseCount { get; private set; }
 
         /// <summary>True while the Fleet tab's framing is applied and the player has not moved the camera.</summary>
         public bool FeelFleetFramed { get { return _feelFleetOn && !_feelFleetMoved; } }
@@ -239,6 +259,44 @@ namespace LongOrbit.Client
         {
             var station = _app.Game.State.Station;
             return FeelTripValue(rp, station != null ? station.Get(rp.Resource) : 0L, out dock);
+        }
+
+        // ------------------------------------------------------------------ breakpoint pulse
+
+        /// <summary>
+        /// A facility reached a breakpoint (GameApp.Announce, through BreakpointSites): one gold ring
+        /// pulse at its site in that colony's close-up, or round its world in the system view when a
+        /// hauler route picks up there. Nothing elsewhere (galaxy map, another world's close-up,
+        /// another system), and nothing in Calm mode or with Reduced motion.
+        /// </summary>
+        public void PulseBreakpoint(int colonyId, int slot)
+        {
+            if (_app == null || _app.Game == null) return;
+            if (Settings.CalmMode || Settings.ReducedMotion) return;
+            BreakpointPulseCount++;
+            if (!FeelLive || _app.GalaxyOpen) return;
+            var game = _app.Game;
+            var colony = game.FindColony(colonyId);
+            var bv = colony != null ? FindView(colony.BodyId) : null;
+            if (bv == null) return;   // not in the system on screen
+            long now = _app.NowMs;
+            if (_app.FocusedBody == colony.BodyId)
+            {
+                if (bv.Orbital) StartPlatformPulse(bv, slot, BreakpointPulseColor, now);
+                else
+                {
+                    Vector3 dir = SlotDir(bv.ColonyDir, slot);
+                    StartPulseAt(bv.Globe, dir * (MeshFactory.SurfaceRadius(bv.ShownType, bv.Layout.VisualSeed, dir) + 0.02f),
+                                 Quaternion.FromToRotation(Vector3.up, dir), SiteScale * BreakpointPulseScale, BreakpointPulseColor, now);
+                }
+                return;
+            }
+            if (_app.FocusedBody >= 0) return;
+            bool pickup = false;
+            foreach (var route in game.State.Routes) if (route.FromLoc == colonyId) { pickup = true; break; }
+            if (!pickup) return;
+            // A flat ring on the orbital plane round the world, under its root (which lasts until a rebuild).
+            StartPulseAt(bv.Root, Vector3.zero, Quaternion.identity, ViewRadius(bv.Layout) * BreakpointPulseWorldSpan / PulseEndRadius, BreakpointPulseColor, now);
         }
 
         // ------------------------------------------------------------------ survey reveal
