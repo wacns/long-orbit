@@ -2402,14 +2402,18 @@ namespace LongOrbit.Core.Tests.Pacing
         }
 
         /// <summary>
-        /// The cheapest next sink in whole credits (the bank band): the next Expansion once they are
-        /// open, the next megaproject stage to start or queue, the next terraforming stage of a world
-        /// that can still be terraformed, or the next station level not yet paid for. 0 when there is none.
+        /// The cheapest next sink in whole credits (the bank band): the next Expansion not yet paid for
+        /// once they are open (priced as Game.ExpansionCredits), the next megaproject stage to start or
+        /// queue, the next terraforming stage of a world that can still be terraformed, or the next
+        /// station level not yet paid for. 0 when there is none.
         /// </summary>
         private long NextSinkPrice()
         {
             long best = 0;
-            if (_g.ExpansionsOpen() && _g.State.ExpansionsDone < _g.Config.ExpansionMax) best = Cheaper(best, _g.ExpansionCredits());
+            // An Expansion under way is paid: the next one is the one after it (as for the station below).
+            int expansions = _g.State.ExpansionsDone + (_g.State.ExpansionEndMs > 0 ? 1 : 0);
+            if (_g.ExpansionsOpen() && expansions < _g.Config.ExpansionMax)
+                best = Cheaper(best, GameConfig.GrowCeil(_g.Config.ExpansionBaseCredits, _g.Config.ExpansionGrowthPermille, expansions));
             if (_g.MegaprojectsUnlocked())
                 foreach (int id in MegaOrder)
                 {

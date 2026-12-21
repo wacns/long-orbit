@@ -284,7 +284,7 @@ check nothing there. The v0.31.0 forms read all five seeds of each profile.
 | IncomeRaisingEventsKeepComing (new) | after hour 72, longest gap at most 48 h engaged, 60 h others | 36-43; 28-53 |
 | RewardsStayInsideTheirBudget (new) | rows 10-12 as in the table; engaged commission share at most 3x the daily one, seed by seed | 2.2 |
 | MultipliersStayInsideTheBudget (new) | every rate row at most its maximum, every reach window | |
-| GeneratorsAreBoughtBecauseTheyAreNeeded (new) | at most 80 Generator levels left on day 29; at most 2 colonies short of power at a day's end from day 4 | 23-57; 0-1 |
+| GeneratorsAreBoughtBecauseTheyAreNeeded (new) | at most 80 Generator levels left on day 29; at most 2 colonies short of power at the end of any day | 23-57; 0-1 (day 29 only) |
 | TargetCurveTests.IncomeKeepsGrowingInTheFirstWeek | day-7 multiple 1,100-2,300x (was 250-450x); at least 1.4x day 1 kept | 1,351-1,808x |
 
 Every first-hour and day-1 band of `TargetCurveTests` is unchanged.
@@ -326,7 +326,9 @@ numbers, every band's measures (min-max per profile) and which bands pass.
   `RewardsStayInsideTheirBudget`, `MultipliersStayInsideTheBudget`,
   `GeneratorsAreBoughtBecauseTheyAreNeeded`, all in `PacingTests.Bands`, so sweeps report them.
 - `PacingTests.Runs` plays five seeds of each profile (`AllEngaged`, `AllCasual`, `AllDaily`); the
-  bands v0.31.0 left alone read the same four runs as before.
+  bands v0.31.0 left alone read the same four runs as before. `TheClimbBandsFailOnTheV029Economy`
+  checks that the v0.31.0 forms check something: on the v0.29 economy with rules version 16 the
+  ladder, income and growth bands fail, and no band fails with anything but an assertion.
 - `TargetCurveTests.IncomeKeepsGrowingInTheFirstWeek`: 1,100-2,300x with the v0.31.0 rules.
   `PacingReport.V027Config()` calls `UndoV031Tuning` before `UndoV029Tuning`, so
   `TheBeforeRulesAreTheV0271Balance` still holds. New: `TheV031BeforeRulesAreTheV029Balance` (the
@@ -355,8 +357,11 @@ numbers, every band's measures (min-max per profile) and which bands pass.
   banked on day 29): it does not level a Refinery whose routes are full, where a player would buy the
   next breakpoint (x2 cargo). A bot gap, not a rule; Climb all covers the player. The bank band's sink
   term is what keeps it inside the band.
-- **Colonies short of power in the opening**: the "at most two" bound is asserted from day 4; days 0-3
-  are the unchanged v0.29 opening (3-4 colonies short at a day's end on most runs).
+- **Colonies short of power in the opening.** The "at most two at the end of any day" bound was probed
+  on day 29 only. With the rules before v0.31.0, 3-4 colonies end some of days 0-3 short of power on
+  12 of the 15 runs (a new colony's buildings finish before its Generator), and levels 1-10 are
+  unchanged. If the real report fails the band there, no listed lever moves it: it is reported, not
+  rescoped.
 - **Power warnings could feel like nagging**: they show only when a quote would throttle the colony.
 - **MeasureRates cost** of the reward basis on a low-end phone during Collect all with ten rewards
   waiting: a phone pass.

@@ -799,10 +799,9 @@ namespace LongOrbit.Core.Tests.Pacing
         /// Power past 10 (design 2.2): the player buys a Generator level only when its colony is short of
         /// power, so few Generator levels left means they were needed. On day 29 every run has at most 80
         /// left (probe 23-38 engaged, 34-48 casual, 39-57 daily), and no run ends a day with more than two
-        /// colonies short of power (probe 0-1, measured on day 29 only). That is asserted from day 4
-        /// (DayStats[4]) on: in the opening a new colony's buildings often finish before its Generator,
-        /// and with the rules before v0.31.0 (levels 1-10 are unchanged) 3-4 colonies end days 0-3 short
-        /// of power on 12 of the 15 runs, none after.
+        /// colonies short of power (probe 0-1, measured on day 29 only). As designed, on every day: with
+        /// the rules before v0.31.0 (levels 1-10 are unchanged, docs/BALANCE.md) 3-4 colonies end some of
+        /// days 0-3 short of power on 12 of the 15 runs, so the real report measures the opening too.
         /// </summary>
         public static void Generators(Runs x)
         {
@@ -811,8 +810,29 @@ namespace LongOrbit.Core.Tests.Pacing
             {
                 Assert.True(r.DayStats[Days - 1].GeneratorLevelsLeft <= 80, "seed " + r.Seed + " " + r.Profile + ": " + r.DayStats[Days - 1].GeneratorLevelsLeft + " Generator levels left on day 29");
                 foreach (var d in r.DayStats)
-                    if (d.Day >= 4) Assert.True(d.ThrottledColonies <= 2, "seed " + r.Seed + " " + r.Profile + ": " + d.ThrottledColonies + " colonies short of power at the end of day " + d.Day);
+                    Assert.True(d.ThrottledColonies <= 2, "seed " + r.Seed + " " + r.Profile + ": " + d.ThrottledColonies + " colonies short of power at the end of day " + d.Day);
             }
+        }
+
+        /// <summary>
+        /// The v0.31.0 band forms check something (they have nothing to check without the v0.31.0
+        /// rules): on the v0.29 economy with the v0.31.0 rules version (ClimbRules true, but nothing past
+        /// level 10 to buy) the ladder, income and growth bands fail, and no band fails with anything but
+        /// an assertion (no band reads past the end of a run or divides by nothing).
+        /// </summary>
+        [Fact]
+        public void TheClimbBandsFailOnTheV029Economy()
+        {
+            var x = Runs.For(() => { var c = PacingReport.V029Config(); c.RulesVersion = GameConfig.LadderRulesVersion; return c; });
+            Assert.True(ClimbRules(x.Engaged.Game.Config));
+            foreach (var band in Bands)
+            {
+                try { band.Item2(x); }
+                catch (Xunit.Sdk.XunitException) { }   // a band that fails; anything else fails this test
+            }
+            Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => FacilityLevels(x));
+            Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => IncomeClimbs(x));
+            Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => MonthKeepsGrowing(x));
         }
 
         [Fact]
