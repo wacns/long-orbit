@@ -28,7 +28,8 @@ namespace LongOrbit.Client
     ///   Overdrive is there (<see cref="PrepareMusic"/>, <see cref="SetBurn"/>).
     /// - Pitch variation: Tap, Buy, Dock and LevelDone repeated within a second play 1 +/- 0.03 in pitch,
     ///   so fast tapping does not machine-gun.
-    /// - Calm mode: the stingers (Golden, Breakpoint and TierUp) play as Reward at half volume.
+    /// - Calm mode: the stingers (Golden, Breakpoint, TierUp and v0.31.0's Ladder) play as Reward at half volume.
+    /// v0.31.0: <see cref="SetEra"/> takes the station era the HUD has shown, with the era swell when asked.
     /// Randomness here (bed notes and gaps, pitch) comes from a client-side System.Random, never from
     /// the rules' Rng: it is presentation only and must never touch the game's streams.
     /// </summary>
@@ -57,6 +58,8 @@ namespace LongOrbit.Client
             0.60f,   // Research
             0.70f,   // Jump
             0.75f,   // TierUp
+            0.60f,   // Ladder (v0.31.0): a ladder breakpoint at Lv 15, 20 or 25, or a hauler's Lv 12
+            0.70f,   // Era (v0.31.0): the era swell of the pull-back
         };
 
         /// <summary>Entries in the mix table; one per Sfx (the scripted run checks it equals SoundBank.SfxCount).</summary>
@@ -94,7 +97,7 @@ namespace LongOrbit.Client
         public const float PitchSpread = 0.03f;
         private const int VaryVoices = 4;
 
-        /// <summary>The level of a stinger (Golden, Breakpoint, TierUp) played as Reward in Calm mode, relative to Reward's own.</summary>
+        /// <summary>The level of a stinger (Golden, Breakpoint, TierUp, Ladder) played as Reward in Calm mode, relative to Reward's own.</summary>
         public const float CalmStingerScale = 0.5f;
 
         private AudioSource _fx, _burn;
@@ -225,6 +228,20 @@ namespace LongOrbit.Client
             if (I != null) I.Play(sfx, volumeScale);
         }
 
+        /// <summary>The station era last given to <see cref="SetEra"/> (1 to 4); 1 before the first call.</summary>
+        public static int Era { get; private set; } = 1;
+
+        /// <summary>
+        /// The station era the HUD has shown (v0.31.0), with the era swell (<see cref="Sfx.Era"/>) when
+        /// <paramref name="fanfare"/> is true. Only the HUD's era machine calls it; the director never
+        /// reads the game itself. Safe to call from anywhere, also before the director exists.
+        /// </summary>
+        public static void SetEra(int era, bool fanfare)
+        {
+            Era = Mathf.Clamp(era, 1, 4);
+            if (fanfare) Fx(Sfx.Era);
+        }
+
         /// <summary>The docking chime, one step up its ladder (see the class summary). Safe to call from anywhere.</summary>
         public static void Dock()
         {
@@ -348,7 +365,7 @@ namespace LongOrbit.Client
         /// <summary>The celebratory stingers Calm mode softens to Reward at half volume.</summary>
         private static bool IsStinger(Sfx sfx)
         {
-            return sfx == Sfx.Golden || sfx == Sfx.Breakpoint || sfx == Sfx.TierUp;
+            return sfx == Sfx.Golden || sfx == Sfx.Breakpoint || sfx == Sfx.TierUp || sfx == Sfx.Ladder;
         }
 
         /// <summary>The sounds that play at a varied pitch when repeated within <see cref="RepeatSeconds"/>.</summary>

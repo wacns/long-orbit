@@ -31,6 +31,7 @@ namespace LongOrbit.Core
             AddFeel(t);
             AddHandsOn(t);
             AddVerbs(t);
+            AddLadders(t);
             return t;
         }
 

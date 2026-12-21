@@ -52,6 +52,8 @@ namespace LongOrbit.Core.Tests.Pacing
         public static GameConfig V027Config()
         {
             var c = GameConfig.CreateDefault();
+            // First back to v0.29 (its breakpoint lists among them), then the v0.27 lines below clear them.
+            UndoV031Tuning(c);
             c.FirstSurveySeconds = 0;
             c.AutopilotDelaySeconds = 0;
             c.FacilityBreakpoints = new int[0];
@@ -79,6 +81,46 @@ namespace LongOrbit.Core.Tests.Pacing
             c.FindResearch(16).Seconds = 900;    // Deep-Core Drills
             c.FindResearch(18).Seconds = 600;    // Trade Exchange
             c.FindResearch(GameConfig.ResearchOrbitalPlatforms).Seconds = 1800;
+        }
+
+        /// <summary>
+        /// The rules of v0.29/v0.30, before "Climb past 10" (v0.31.0): the default config with every
+        /// v0.31.0 rule off (UndoV031Tuning). The report's "before" for the v0.31.0 balance.
+        /// </summary>
+        public static GameConfig V029Config()
+        {
+            var c = GameConfig.CreateDefault();
+            UndoV031Tuning(c);
+            return c;
+        }
+
+        /// <summary>
+        /// Puts back the v0.29 rules everything v0.31.0 ("Climb past 10") changed or added
+        /// (docs/BALANCE.md): caps of 10 (haulers 8, the station 10), breakpoints at 5 and 10 (haulers
+        /// 4 and 8), and every new rule at its "off" value from GameConfig. An off value never makes a
+        /// growth 0, so no path prices a level past 10. The station's era levels stay (presentation).
+        /// Only this release's fields: whatever merged earlier keeps its value.
+        /// </summary>
+        public static void UndoV031Tuning(GameConfig c)
+        {
+            foreach (var type in new[] { FacilityType.Generator, FacilityType.Extractor, FacilityType.Refinery, FacilityType.Harvester })
+                c.Facilities[type].MaxLevel = 10;
+            c.FacilityBreakpoints = new[] { 5, 10 };
+            c.HaulerBreakpoints = new[] { 4, 8 };
+            c.HaulerMaxLevel = 8;
+            c.StationMaxLevel = 10;
+            c.UpgradeEaseFromLevel = 99;
+            c.LadderFromLevel = 99;
+            c.LadderQuickBuildSeconds = 0;
+            c.LadderBreakpointBuildCapSeconds = 0;
+            c.EarlyBuildCapSeconds = 0;
+            c.StationLadderFromLevel = 99;
+            c.StationSaleBreakpoints = new int[0];
+            c.SinkScaleFromStation = 0;
+            c.ExpansionBaseCredits = 0;
+            c.CommissionTargetMinutes = 0;
+            c.MilestoneRewardsScale = false;
+            c.SectorDepthPermille = 1000;
         }
 
         private static void SetFacility(GameConfig c, FacilityType type, int costGrowth, int alloyFrom, int outputGrowth)

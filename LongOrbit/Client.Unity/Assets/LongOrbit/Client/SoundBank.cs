@@ -9,9 +9,9 @@ namespace LongOrbit.Client
     /// <summary>
     /// The short game sounds. Ambience is a separate set of loops, see <see cref="SoundBank.AmbienceLoops"/>.
     /// The order is part of the contract: new sounds are only appended (Dock and Reveal, v0.28.0;
-    /// Breakpoint, v0.29.1; Transient to TierUp, v0.30.0).
+    /// Breakpoint, v0.29.1; Transient to TierUp, v0.30.0; Ladder and Era, v0.31.0).
     /// </summary>
-    public enum Sfx { Tap, Confirm, Deny, Complete, Reward, Launch, Dock, Reveal, Breakpoint, Transient, Overdrive, Golden, Buy, LevelDone, Research, Jump, TierUp }
+    public enum Sfx { Tap, Confirm, Deny, Complete, Reward, Launch, Dock, Reveal, Breakpoint, Transient, Overdrive, Golden, Buy, LevelDone, Research, Jump, TierUp, Ladder, Era }
 
     /// <summary>
     /// Every sound in the game, synthesised into mono AudioClips. The project ships no audio files:
@@ -22,7 +22,7 @@ namespace LongOrbit.Client
     /// </summary>
     public static class SoundBank
     {
-        public const int SfxCount = (int)Sfx.TierUp + 1;
+        public const int SfxCount = (int)Sfx.Era + 1;
 
         /// <summary>
         /// Steps of the docking chime's ladder (v0.28.0): the major pentatonic from E5 up, one clip
@@ -50,6 +50,9 @@ namespace LongOrbit.Client
 
         /// <summary>The generative bed's pad notes (v0.30.0), built lazily by <see cref="BuildMusicBed"/>; null until built.</summary>
         public static AudioClip[] MusicBed { get; private set; }
+
+        /// <summary>The era pad (v0.31.0): a slow loop under the ambience that grows with the station's era; null while the era look is not built.</summary>
+        public static AudioClip EraPad { get; private set; }
 
         /// <summary>Time the synthesis of <see cref="MusicBurn"/> took, in milliseconds (frames between slices not counted).</summary>
         public static float MusicBuildMs { get; private set; }
@@ -293,6 +296,9 @@ namespace LongOrbit.Client
                 case Sfx.Research: return Research();
                 case Sfx.Jump: return Jump();
                 case Sfx.TierUp: return TierUp();
+                // v0.31.0: the ladder breakpoint and the era swell start from the breakpoint and tier-up recipes.
+                case Sfx.Ladder: return Breakpoint();
+                case Sfx.Era: return TierUp();
                 default: return Launch();
             }
         }

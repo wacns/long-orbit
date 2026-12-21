@@ -213,6 +213,12 @@ namespace LongOrbit.Core
         // 15: Transients and Overdrive (v0.30.0): things drifting through the home system to catch,
         //     Drift Caches, Overdrive and the Trade Window, and the catch milestones (docs/BALANCE.md).
         public int RulesVersion = 15;
+        /// <summary>
+        /// The rules version of "Climb past 10" (v0.31.0). A save with progress whose RulesVersion is
+        /// below it, read before FromState records the current rules, is refitted once (Game.Refit.cs).
+        /// RulesVersion takes this value when the v0.31.0 rules are switched on.
+        /// </summary>
+        public const int LadderRulesVersion = 16;
         public int GenVersion = 1;
 
         public long StartCredits = 400;
@@ -557,6 +563,66 @@ namespace LongOrbit.Core
         public int DriftCacheMax = 3;
         public int DriftCachePermille = 300;          // a cache holds 30% of its slot's reward
 
+        // v0.31.0 "Climb past 10" (Game.Ladders.cs, Game.Expansions.cs, Game.Refit.cs; docs/BALANCE.md).
+        // Facility ladders to level 25, power past 10, haulers to 12, the station to 15 with its sale
+        // steps and eras, Expansions, the commission board, milestone rewards fixed at unlock, the
+        // deep-space trade of far sectors and quick levels past 10. Each field notes its "off" value:
+        // the test project's PacingReport.UndoV031Tuning uses them for the v0.29 rules, and an off
+        // value never makes a growth 0 (so no level past 10 can be priced at 0).
+        // Facility ladder (levels 8-10 cheaper, levels 11-25)
+        public int UpgradeEaseFromLevel = 8;          // 99: off (levels 8-10 cost the v0.29 price)
+        public int UpgradeEaseGrowthPermille = 3500;  // per level from UpgradeEaseFromLevel, in place of UpgradeSteepGrowthPermille
+        public int LadderFromLevel = 10;              // 99: off (no output, power, cost, alloy or build path past it)
+        public int LadderGrowthPermille = 1400;       // credits per level past LadderFromLevel
+        public int LadderLevelPermille = 1100;        // output per level past LadderFromLevel (+10%)
+        public int LadderBreakpointPermille = 1500;   // output at a ladder breakpoint (15, 20, 25), in place of LadderLevelPermille
+        public int PowerLevelPermille = 1100;         // a consumer's power draw per level past LadderFromLevel
+        public int PowerBreakpointPermille = 2000;    // a consumer's power draw at a ladder breakpoint
+        public int LadderAlloyGrowthPermille = 1250;  // alloy per level past LadderFromLevel
+        public int HarvesterLadderAlloyGrowthPermille = 1060;   // the Gas Harvester's (its alloy starts at level 1)
+        public int LadderBuildGrowthPermille = 1150;  // build time per level past LadderFromLevel
+        // Quick levels (audit 8): a level past LadderFromLevel that is not a breakpoint builds in
+        // LadderQuickBuildSeconds; a ladder breakpoint keeps its curve up to the cap; levels up to
+        // LadderFromLevel keep theirs up to EarlyBuildCapSeconds.
+        public int LadderQuickBuildSeconds = 2;       // 0: off (every level past 10 follows the curve)
+        public int LadderBreakpointBuildCapSeconds = 3600;   // 0: no cap
+        public int EarlyBuildCapSeconds = 600;        // 0: no cap
+        // The command station to level 15, its sale steps and eras
+        public int StationLadderFromLevel = 10;       // 99: off
+        public int StationLadderGrowthPermille = 2000;        // credits per station level past StationLadderFromLevel
+        public int StationLadderTimeGrowthPermille = 1300;    // time per station level past StationLadderFromLevel
+        public int[] StationSaleBreakpoints = { 10, 15 };     // empty: off (sales stay x1)
+        public int StationSalePermille = 2000;        // ore and alloy sale at the first sale breakpoint (x2)
+        public int StationSaleStepPermille = 200;     // added per station level after the first sale breakpoint, up to the next
+        public int StationSaleTopPermille = 4000;     // at the last sale breakpoint (x4)
+        public int[] StationEraLevels = { 6, 10, 15 };        // presentation (eras 2, 3 and 4); kept as it is by the undo
+        public int SinkScaleFromStation = 10;         // 0: off (megaproject and terraform prices stay x1)
+        public int SinkPricePermille = 3000;          // megaproject and terraform stage credits from SinkScaleFromStation
+        // Expansions: the endless sink after every megaproject
+        public long ExpansionBaseCredits = 2_000_000_000;   // whole credits; 0: off (never open)
+        public int ExpansionGrowthPermille = 1300;
+        public int ExpansionSeconds = 21_600;         // 6 hours each, one at a time
+        public int ExpansionPermille = 40;            // added to every sale and to gas per Expansion finished
+        public int ExpansionMax = 25;
+        // The commission board and rewards that grow with income
+        public int CommissionTargetMinutes = 180;     // 0: off (the table terms and no board)
+        public int CommissionBoardSize = 4;
+        public int CommissionRewardMinutesBase = 25;
+        public int CommissionRewardMinutesPerRound = 5;
+        public int CommissionRewardMinutesMax = 35;
+        public long CommissionRewardCeilingCredits = 250_000_000;   // whole credits
+        public int CommissionRateFloorPermille = 750;
+        public int CommissionDataPermille = 500;      // commission data rewards are half the table
+        public long MilestoneRewardCeilingCredits = 500_000_000;    // whole credits
+        public bool MilestoneRewardsScale = true;     // false: off (milestones pay their table reward)
+        public int RewardRampStartHours = 2;          // scaled rewards are 0 of their scaled part before this age of the game
+        public int RewardRampFullHours = 6;           // and in full from this age
+        // Deep-space trade (audit 7): every sector opened past the free ones sells for this much more.
+        // Sectors are 0-based (home is sector 0); the guard is an overflow limit far beyond reach.
+        public int SectorDepthPermille = 1080;        // 1000: off
+        public int SectorDepthFreeSectors = 3;
+        public int SectorDepthGuardSectors = 120;
+
         public readonly Dictionary<FacilityType, FacilityDef> Facilities = new Dictionary<FacilityType, FacilityDef>();
         public readonly List<ResearchDef> Research = new List<ResearchDef>();
         public readonly List<ContractDef> Contracts = new List<ContractDef>();
@@ -858,6 +924,34 @@ namespace LongOrbit.Core
             long cost = GrowCeil(d.BaseCostCredits, d.CostGrowthPermille, targetLevel - 1);
             if (targetLevel > UpgradeSteepFromLevel) cost = GrowCeil(cost, UpgradeSteepGrowthPermille, targetLevel - UpgradeSteepFromLevel);
             return cost;
+        }
+
+        // The v0.29 facility price past its gentle levels (rules version 14): x5000 per level from level 6.
+        private const int V029SteepFromLevel = 5;
+        private const int V029SteepGrowthPermille = 5000;
+
+        /// <summary>
+        /// The v0.29 price in whole credits of upgrading a facility to <paramref name="level"/>,
+        /// before research: the base cost grown by the facility's own factor per level, then x5000
+        /// per level past 5. The Refit card's "now cheaper" line compares against it (v0.31.0).
+        /// </summary>
+        public static long PreLadderCostCredits(FacilityDef d, int level)
+        {
+            long cost = GrowCeil(d.BaseCostCredits, d.CostGrowthPermille, Math.Max(0, level - 1));
+            if (level > V029SteepFromLevel) cost = GrowCeil(cost, V029SteepGrowthPermille, level - V029SteepFromLevel);
+            return cost;
+        }
+
+        /// <summary>
+        /// True when <paramref name="level"/> is a facility breakpoint on the ladder past
+        /// LadderFromLevel (15, 20 and 25 by default; v0.31.0): there output grows by
+        /// LadderBreakpointPermille instead of LadderLevelPermille.
+        /// </summary>
+        public bool IsLadderBreakpoint(int level)
+        {
+            if (level <= LadderFromLevel || FacilityBreakpoints == null) return false;
+            foreach (int b in FacilityBreakpoints) if (b == level) return true;
+            return false;
         }
 
         public long CostAlloy(FacilityDef d, int targetLevel)

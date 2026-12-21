@@ -453,6 +453,70 @@ namespace LongOrbit.Core
         public int CatchesToGolden;
         /// <summary>The catch in flight (ReturnMs 0: none).</summary>
         public TransientCatchState Catch = new TransientCatchState();
+
+        // v0.31.0 (save version 4): climb past 10. Empty or 0 in older saves until they load.
+        /// <summary>
+        /// The commission board: terms of the current commission and the next ones, each fixed by the
+        /// command that opened it (never inside a settlement). Empty in older saves until loaded.
+        /// </summary>
+        public List<CommissionTerms> CommissionBoard = new List<CommissionTerms>();
+        /// <summary>The rate per hour last used for each commission kind (Alloy, Ore, Credits, Data), display units: the target floor.</summary>
+        public long[] CommissionKindRate = new long[4];
+        /// <summary>Milestone credit rewards fixed at the first command after their unlock, until claimed.</summary>
+        public List<MilestoneTerm> MilestoneTerms = new List<MilestoneTerm>();
+        /// <summary>
+        /// The highest station era whose moment was shown (1 to 4). Deliberately no initializer, like
+        /// StoryVersion: JsonUtility keeps an initializer's value for a key the file does not have.
+        /// 0 in an older save until SaveMigration sets it; Game.NewGame sets 1.
+        /// </summary>
+        public int EraShown;
+        /// <summary>Expansions finished.</summary>
+        public int ExpansionsDone;
+        /// <summary>When the Expansion under way finishes (epoch ms); 0 when none is.</summary>
+        public long ExpansionEndMs;
+        /// <summary>
+        /// One bit per ladder breakpoint name already celebrated in this save (presentation): bit
+        /// type * 3 + step for the Generator (0), Extractor (1), Refinery (2) and Gas Harvester (3) at
+        /// levels 15, 20 and 25 (steps 0-2), then bit 12 for the hauler's level 12 (Game.LadderSeen).
+        /// </summary>
+        public int LadderSeenMask;
+    }
+
+    /// <summary>One commission's terms on the board (v0.31.0), fixed when the command that opened it ran.</summary>
+    [Serializable]
+    public sealed class CommissionTerms
+    {
+        /// <summary>The ContractIndex of the commission these terms belong to.</summary>
+        public int Index;
+        /// <summary>The target in display units of its kind.</summary>
+        public long Target;
+        /// <summary>The reward in whole credits.</summary>
+        public long Reward;
+        /// <summary>The reward in whole research data.</summary>
+        public long Data;
+    }
+
+    /// <summary>A milestone's credit reward fixed at the first command after its unlock (v0.31.0).</summary>
+    [Serializable]
+    public sealed class MilestoneTerm
+    {
+        public int Id;
+        /// <summary>Whole credits.</summary>
+        public long Credits;
+    }
+
+    /// <summary>
+    /// A ladder breakpoint reached (v0.31.0), for the HUD's banner: a facility at level 15 or above
+    /// (from the rules), or a hauler reaching level 12 (built by the HUD: ColonyId -1, Slot = the
+    /// ship id, Type None, Level 12). Presentation only, never saved.
+    /// </summary>
+    [Serializable]
+    public sealed class BreakpointNotice
+    {
+        public int ColonyId;
+        public int Slot;
+        public FacilityType Type;
+        public int Level;
     }
 
     /// <summary>
@@ -516,6 +580,11 @@ namespace LongOrbit.Core
         /// Display only: the HUD routes the report's one sound by it.
         /// </summary>
         public List<CompletionKind> CompletedKinds = new List<CompletionKind>();
+        /// <summary>
+        /// Facility breakpoints at level 15 or above reached since the last report (v0.31.0), in
+        /// order: the HUD's ladder banner owns their lines in Completed and Breakpoints.
+        /// </summary>
+        public List<BreakpointNotice> LadderBreakpoints = new List<BreakpointNotice>();
 
         /// <summary>The kind of line i of Completed; Other when out of range (or never recorded).</summary>
         public CompletionKind KindAt(int i)
