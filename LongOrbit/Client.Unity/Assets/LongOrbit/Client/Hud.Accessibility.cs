@@ -13,7 +13,7 @@ namespace LongOrbit.Client
     ///     a lower cap at Larger so a 9:16 screen still fits everything.
     ///   - High contrast puts the "hc" class on the root (rules at the end of LongOrbit.uss).
     ///   - Status is never told by colour alone: world labels that need an action or show a good
-    ///     state carry an icon (a teal cross, v0.29.1, or a tick), and rated values an up or down
+    ///     state carry an icon (an exclamation triangle or a tick), and rated values an up or down
     ///     arrow. Since v0.28.0 the text marks (a mark before those labels and "high"/"low" after
     ///     coloured values) are an opt-in setting, off by default ("Text marks").
     ///   - Calm mode (v0.28.0 groundwork) softens the feedback of Hud.Feel and the docking chime.
@@ -142,19 +142,12 @@ namespace LongOrbit.Client
             view.Sub.style.display = onSub ? DisplayStyle.Flex : DisplayStyle.None;
             SetTone(view.Title, onSub ? 0 : tone);
             SetTone(view.Sub, tone);
-            // The plate's pictogram: a teal cross for "action needed", a check for "good", none
-            // otherwise. The shapes differ, so the status is never told by colour alone. Every
-            // action label is an opportunity ("Build here", "Survey ready", the guide's "Tap to
-            // send your scout"), so since v0.29.1 it wears the cross, not the warning triangle,
-            // which no longer reads as an error; the triangle stays for something that is stuck.
+            // The plate's pictogram: an exclamation for "action needed", a check for "good", none
+            // otherwise. The shapes differ, so the status is never told by colour alone.
             if (view.Icon != null)
             {
                 bool icon = tone == 1 || tone == 2;
-                if (icon)
-                {
-                    if (tone == 1) HudIcons.Set(view.Icon, IconId.Plus, HudSkin.Teal, HudSkin.Gold);
-                    else HudIcons.Set(view.Icon, IconId.Check, HudSkin.Teal, HudSkin.Surface0);
-                }
+                if (icon) HudIcons.Set(view.Icon, tone == 1 ? IconId.Alert : IconId.Check, tone == 1 ? HudSkin.Gold : HudSkin.Teal, HudSkin.Surface0);
                 view.Icon.style.display = icon ? DisplayStyle.Flex : DisplayStyle.None;
             }
             // A label with no text at all keeps its place but draws no plate.

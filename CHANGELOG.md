@@ -16,7 +16,6 @@ Hands on: breakpoints you feel, buying in one tap, and a steadier HUD. No change
 - The Ore slot in the top bar shows how fast you mine ("+12/s") while ore sells the moment it docks, instead of a 0. The same for alloy once a refinery runs.
 - A quick tap on Hold to launch now says "Keep holding, or tap Launch now" instead of doing nothing.
 - Building labels in a colony's close-up use the breakpoint's name once one is reached ("Twin Drills Lv 6").
-- Labels in the 3D view that point to something you can do ("Build here", "Survey ready" and the like) show a teal cross instead of a warning triangle.
 - Phones with less than 4 GB of memory, less than 1 GB of graphics memory or an older graphics chip start on Low graphics. This is decided once, also for players who never changed the graphics setting. If a phone on High still runs slowly a few seconds after you start, graphics switch to Low once and a note says so; you can switch back in Settings.
 
 ### Before release (owner)
