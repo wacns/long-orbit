@@ -29,10 +29,14 @@ namespace LongOrbit.Core
         /// <summary>What a hauler breakpoint doubles.</summary>
         public static string HaulerBreakpointEffect() { return T("breakpoint.effect.hauler"); }
 
-        /// <summary>The job line for a facility reaching a breakpoint on a world ("Twin Drills! The Extractor on Kepra ...").</summary>
+        /// <summary>
+        /// The job line for a facility reaching a breakpoint on a world ("Twin Drills! The Extractor on
+        /// Kepra ..."); from level 15 the ladder's line ("Core Tap! More ore on Kepra ...", v0.31.0).
+        /// </summary>
         public static string BreakpointReached(FacilityType type, int level, string world)
         {
-            return F("job.breakpoint." + TypeKey(type), BreakpointName(type, level), world);
+            string prefix = level >= LadderWordingFromLevel ? "job.ladder." : "job.breakpoint.";
+            return F(prefix + TypeKey(type), BreakpointName(type, level), world);
         }
 
         private static string TypeKey(FacilityType type) { return type.ToString().ToLowerInvariant(); }

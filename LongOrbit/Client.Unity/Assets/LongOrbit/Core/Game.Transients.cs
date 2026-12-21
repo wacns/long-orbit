@@ -378,9 +378,9 @@ namespace LongOrbit.Core
             {
                 var r = CatchRewardFor(Config, income, alloy, lab, c.Kind, c.Tier, false, mastery, Config.DriftCachePermille);
                 if (each != null) each.Add(r);
-                sum.Credits = SatAdd(sum.Credits, r.Credits);
-                sum.Data = SatAdd(sum.Data, r.Data);
-                sum.Alloy = SatAdd(sum.Alloy, r.Alloy);
+                sum.Credits = SatSum(sum.Credits, r.Credits);
+                sum.Data = SatSum(sum.Data, r.Data);
+                sum.Alloy = SatSum(sum.Alloy, r.Alloy);
                 sum.TradeSeconds = (int)Math.Min(int.MaxValue, (long)sum.TradeSeconds + r.TradeSeconds);
                 sum.Tier = Math.Max(sum.Tier, r.Tier);
             }
@@ -486,7 +486,8 @@ namespace LongOrbit.Core
             return high > long.MaxValue - low ? long.MaxValue : high + low;
         }
 
-        private static long SatAdd(long a, long b) { return b > 0 && a > long.MaxValue - b ? long.MaxValue : a + b; }
+        /// <summary>a + b for a sum of catch rewards, saturating at long.MaxValue (Game.SatAdd is the lifetime statistics' clamp).</summary>
+        private static long SatSum(long a, long b) { return b > 0 && a > long.MaxValue - b ? long.MaxValue : a + b; }
 
         // ------------------------------------------------------------------ settlement hooks (Game.cs)
 

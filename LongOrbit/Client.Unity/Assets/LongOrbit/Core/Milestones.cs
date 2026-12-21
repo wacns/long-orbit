@@ -60,6 +60,13 @@ namespace LongOrbit.Core
         public long RewardCredits;
         /// <summary>One-time reward in whole research data.</summary>
         public long RewardData;
+        /// <summary>
+        /// Minutes of income the credit reward is worth when rewards scale with income (v0.31.0,
+        /// GameConfig.MilestoneRewardsScale), fixed at the first command after the unlock; never less
+        /// than RewardCredits. By tier unless a milestone sets its own: 0 (tier 1, the table only),
+        /// 30 (tier 2) and 90 (tier 3).
+        /// </summary>
+        public int RewardMinutes;
     }
 
     /// <summary>
@@ -70,6 +77,12 @@ namespace LongOrbit.Core
     /// </summary>
     public static class Milestones
     {
+        /// <summary>The ladder milestones of v0.31.0 (a facility at level 15, 20 and 25). Ids 41-44 are v0.30.0's catches.</summary>
+        public const int SummitId = 45, ZenithId = 46, ApexId = 47;
+
+        /// <summary>RewardMinutes of a milestone that does not set its own, by tier 1, 2 and 3 (v0.31.0).</summary>
+        private static readonly int[] TierRewardMinutes = { 0, 30, 90 };
+
         private static readonly List<MilestoneDef> _all = Build();
 
         /// <summary>Every milestone, in display order (by id).</summary>
@@ -145,12 +158,14 @@ namespace LongOrbit.Core
         }
 
         private static void Add(List<MilestoneDef> list, int id, int tier, MilestoneKind kind, long target, string name,
-                                long credits, long data, ResearchBranch branch = ResearchBranch.Propulsion)
+                                long credits, long data, ResearchBranch branch = ResearchBranch.Propulsion, int rewardMinutes = -1)
         {
+            // rewardMinutes -1: the tier's default (TierRewardMinutes).
+            int minutes = rewardMinutes >= 0 ? rewardMinutes : tier >= 1 && tier <= TierRewardMinutes.Length ? TierRewardMinutes[tier - 1] : 0;
             list.Add(new MilestoneDef
             {
                 Id = id, Tier = tier, Kind = kind, Target = target, Name = name,
-                RewardCredits = credits, RewardData = data, Branch = branch,
+                RewardCredits = credits, RewardData = data, Branch = branch, RewardMinutes = minutes,
             });
         }
 
