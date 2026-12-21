@@ -543,7 +543,10 @@ namespace LongOrbit.Core.Tests
             Assert.Equal(g.CountAnomaliesFound(), g.State.Stats.AnomaliesFound);
             Assert.Equal(0, g.CountResearchVessels());
             Assert.False(g.HasResearchVessels());
-            Assert.Equal(g.Config.RulesVersion, g.State.RulesVersion);
+            // v0.31.0: a save with progress keeps its old rules version until its Refit is completed
+            // (Game.Refit.cs); then it records the rules that apply.
+            Assert.True(g.RefitDue);
+            Assert.True(g.State.RulesVersion < GameConfig.LadderRulesVersion);
             // Loading twice gives the same state.
             Assert.Equal(Dump(g.State), Dump(Clone(g).State));
         }

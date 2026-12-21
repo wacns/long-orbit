@@ -44,16 +44,21 @@ namespace LongOrbit.Core.Tests
             Assert.Equal(g.BuildMs(g.Config.Facilities[FacilityType.Extractor], 2), one.Ms);
             Assert.True(one.Affordable);
 
-            var ten = g.QuoteFacilityUpgrade(colony.Id, 1, 10);   // only 9 levels are left
-            Assert.Equal(9, ten.Levels);
-            Assert.Equal(10, ten.TargetLevel);
-            Assert.Equal(SumCredits(g, FacilityType.Extractor, 1, 10), ten.Credits);
+            // v0.31.0: the Extractor climbs to 25, so x10 from level 1 is ten whole levels (it was
+            // "only 9 are left" below the old cap of 10).
+            var ten = g.QuoteFacilityUpgrade(colony.Id, 1, 10);
+            Assert.Equal(10, ten.Levels);
+            Assert.Equal(11, ten.TargetLevel);
+            Assert.Equal(SumCredits(g, FacilityType.Extractor, 1, 11), ten.Credits);
             Assert.True(ten.Affordable);
 
+            // Max buys every level 10M credits pay for, from level 1 up the ladder, and no more.
             var max = g.QuoteFacilityUpgrade(colony.Id, 1, Game.BuyMax);
-            Assert.Equal(9, max.Levels);
-            Assert.Equal(ten.Credits, max.Credits);
-            Assert.Equal(ten.Alloy, max.Alloy);
+            Assert.True(max.Affordable);
+            Assert.InRange(max.TargetLevel, 11, 24);
+            Assert.Equal(max.TargetLevel - 1, max.Levels);
+            Assert.Equal(SumCredits(g, FacilityType.Extractor, 1, max.TargetLevel), max.Credits);
+            Assert.True(SumCredits(g, FacilityType.Extractor, 1, max.TargetLevel + 1) > 10_000_000);
 
             // Nothing changes by quoting.
             string before = V029.Dump(g.State);
@@ -71,7 +76,7 @@ namespace LongOrbit.Core.Tests
             g.State.Credits = two * Units.Credits;
 
             var ten = g.QuoteFacilityUpgrade(colony.Id, 1, 10);
-            Assert.Equal(9, ten.Levels);
+            Assert.Equal(10, ten.Levels);   // v0.31.0: ten levels are left below the cap of 25 (it was 9 below 10)
             Assert.False(ten.Affordable);
             string before = V029.Dump(g.State);
             Assert.Equal(Err.InsufficientCredits, g.UpgradeLevels(colony.Id, 1, 10, now));
@@ -142,15 +147,16 @@ namespace LongOrbit.Core.Tests
         {
             long now, extractorEnd; Colony colony;
             var g = V029.ToPowerUp(null, out now, out colony, out extractorEnd);
-            g.State.Credits = 10_000_000L * Units.Credits;
+            // v0.31.0: the cap is 25 (it was 10), so the credits pay for the whole ladder.
+            g.State.Credits = 1_000_000_000_000L * Units.Credits;
             g.State.Station.Alloy = 100_000L * Units.Alloy;
             var f = g.FindFacility(colony, 1);
             Assert.Equal(0, f.Level);   // still being built
             var max = g.QuoteFacilityUpgrade(colony.Id, 1, Game.BuyMax);
-            Assert.Equal(9, max.Levels);
-            Assert.Equal(10, max.TargetLevel);
+            Assert.Equal(24, max.Levels);
+            Assert.Equal(25, max.TargetLevel);
             Assert.Equal(Err.Ok, g.UpgradeLevels(colony.Id, 1, Game.BuyMax, now));
-            Assert.Equal(9, f.QueuedLevels);
+            Assert.Equal(24, f.QueuedLevels);
             Assert.Equal(extractorEnd, f.UpgradeEndMs);
 
             var left = g.QuoteFacilityUpgrade(colony.Id, 1, 1);
@@ -160,7 +166,7 @@ namespace LongOrbit.Core.Tests
             Assert.Equal(Err.MaxLevel, g.UpgradeLevels(colony.Id, 1, Game.BuyMax, now));
 
             g.Settle(now + 30L * 24 * 3600_000, false);
-            Assert.Equal(10, f.Level);
+            Assert.Equal(25, f.Level);
             Assert.Equal(0, f.QueuedLevels);
             Assert.Equal(0, f.UpgradeEndMs);
         }
@@ -213,7 +219,7 @@ namespace LongOrbit.Core.Tests
             Assert.Equal(toFour, max.Credits);
             Assert.Equal(0, max.Ms);
             var ten = g.QuoteHaulerUpgrade(ship.Id, 10);
-            Assert.Equal(7, ten.Levels);   // HaulerMaxLevel 8
+            Assert.Equal(10, ten.Levels);   // v0.31.0: HaulerMaxLevel 12 leaves 11 (it was 8, leaving 7)
             Assert.False(ten.Affordable);
             Assert.Equal(Err.InsufficientCredits, g.UpgradeHaulerLevels(ship.Id, 10, now));
 
@@ -225,7 +231,7 @@ namespace LongOrbit.Core.Tests
 
             g.State.Credits = 10_000_000L * Units.Credits;
             Assert.Equal(Err.Ok, g.UpgradeHaulerLevels(ship.Id, 10, now));
-            Assert.Equal(8, ship.Level);
+            Assert.Equal(12, ship.Level);   // v0.31.0: x10 from 4 stops at the cap of 12 (Titan Hull)
             Assert.Equal(0, g.QuoteHaulerUpgrade(ship.Id, 1).Levels);
             Assert.Equal(Err.MaxLevel, g.UpgradeHaulerLevels(ship.Id, Game.BuyMax, now));
         }

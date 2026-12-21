@@ -56,6 +56,11 @@ namespace LongOrbit.Core.Tests
             var g = Game.FromState(GameConfig.CreateDefault(), state);
             Assert.NotNull(g);
             Assert.Equal(SaveMigration.CurrentVersion, g.State.SaveVersion);
+            // v0.31.0: it keeps its rules version until its Refit is completed, then records the
+            // rules that apply (it was recorded at load before).
+            Assert.True(g.RefitDue);
+            Assert.Equal(13, g.State.RulesVersion);
+            g.CompleteRefit();
             Assert.Equal(GameConfig.CreateDefault().RulesVersion, g.State.RulesVersion);
             Assert.False(g.State.LaunchPending);
             Assert.Equal(0, g.AutopilotAtMs);
@@ -125,9 +130,12 @@ namespace LongOrbit.Core.Tests
             // Nothing else moves: the migrated fixture differs from the file only in the version and
             // the note's flag (v0.29.0 review: a returning player is told why levels 2 to 4 give less).
             // The v0.30.0 step (2 to 3) fills in only empty values, which is what the file reads as.
+            // The v0.31.0 step (3 to 4) also sets the era shown: this game has progress at station
+            // level 1, so it starts at the first era (EraShown 1, where the file reads 0).
             var plain = Fixture("save_v0.27.1.json");
             Assert.True(SaveMigration.Migrate(plain));
-            Assert.Equal(before.Replace("\"SaveVersion\":1,", "\"SaveVersion\":3,").Replace("\"RulesNoteDue\":false", "\"RulesNoteDue\":true"), V029.Dump(plain));
+            Assert.Equal(before.Replace("\"SaveVersion\":1,", "\"SaveVersion\":4,").Replace("\"RulesNoteDue\":false", "\"RulesNoteDue\":true")
+                               .Replace("\"EraShown\":0,", "\"EraShown\":1,"), V029.Dump(plain));
             // A second pass changes nothing, and the note, once seen, stays dismissed.
             Assert.True(SaveMigration.Migrate(plain));
             Assert.Equal(SaveMigration.CurrentVersion, plain.SaveVersion);
@@ -233,8 +241,10 @@ namespace LongOrbit.Core.Tests
             long at = state.LastSettledMs;
             var g = Game.FromState(V030.Config(), state);
             Assert.NotNull(g);
-            Assert.Equal(3, g.State.SaveVersion);
-            Assert.Equal(GameConfig.CreateDefault().RulesVersion, g.State.RulesVersion);
+            // v0.31.0: on to save version 4; the rules version is recorded once the Refit is completed.
+            Assert.Equal(SaveMigration.CurrentVersion, g.State.SaveVersion);
+            Assert.True(g.RefitDue);
+            Assert.Equal(14, g.State.RulesVersion);
             Assert.Equal(2, g.CountHaulers());
             Assert.True(g.OverdriveUnlocked);
             Assert.Equal(at, g.State.OverdriveFromMs);
@@ -276,9 +286,9 @@ namespace LongOrbit.Core.Tests
             var state = Fixture("save_v0.27.1.json");
             Assert.Equal(1, state.SaveVersion);
             Assert.True(SaveMigration.Migrate(state));
-            Assert.Equal(3, state.SaveVersion);
+            Assert.Equal(SaveMigration.CurrentVersion, state.SaveVersion);   // 3 in v0.30.0, 4 since v0.31.0
             var g = Game.FromState(V030.Config(), Fixture("save_v0.27.1.json"));
-            Assert.Equal(3, g.State.SaveVersion);
+            Assert.Equal(SaveMigration.CurrentVersion, g.State.SaveVersion);
             Assert.Equal(1, g.CountHaulers());
             Assert.False(g.OverdriveUnlocked);
             Assert.False(g.TransientsUnlocked);

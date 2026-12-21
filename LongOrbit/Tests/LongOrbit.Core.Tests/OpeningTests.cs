@@ -78,7 +78,7 @@ namespace LongOrbit.Core.Tests
         {
             var g = Game.NewGame(GameConfig.CreateDefault(), 1, T0);
             Func<GameState, bool> migrate = SaveMigration.Migrate;
-            Assert.Equal(3, SaveMigration.CurrentVersion);   // 3 since v0.30.0 (Transients and Overdrive)
+            Assert.Equal(4, SaveMigration.CurrentVersion);   // 3 since v0.30.0 (Transients and Overdrive), 4 since v0.31.0 (Climb past 10)
             Assert.Equal(0, Game.BuyMax);
             Func<int, int, int, Game.BuyQuote> quoteFacility = g.QuoteFacilityUpgrade;
             Func<int, int, int, long, Err> upgradeLevels = g.UpgradeLevels;
@@ -104,8 +104,10 @@ namespace LongOrbit.Core.Tests
             var c = g.Config;
             int first = c.FirstSurveySeconds, delay = c.AutopilotDelaySeconds, permille = c.BreakpointPermille;
             int[] facilityBreakpoints = c.FacilityBreakpoints, haulerBreakpoints = c.HaulerBreakpoints;
-            Assert.Equal(new[] { 5, 10 }, facilityBreakpoints);
-            Assert.Equal(new[] { 4, 8 }, haulerBreakpoints);
+            // v0.31.0 (on purpose): the ladder adds 15, 20 and 25, and the hauler's 12 (Titan Hull).
+            Assert.Equal(new[] { 5, 10, 15, 20, 25 }, facilityBreakpoints);
+            Assert.Equal(new[] { 4, 8, 12 }, haulerBreakpoints);
+            Assert.Equal(12, c.HaulerMaxLevel);
             Assert.Equal(5, first);
             Assert.Equal(30, delay);
             Assert.Equal(2000, permille);

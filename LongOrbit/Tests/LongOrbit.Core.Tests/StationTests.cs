@@ -7,7 +7,7 @@ using Xunit;
 namespace LongOrbit.Core.Tests
 {
     /// <summary>
-    /// Command station upgrades (v0.8.0): levels 1 to 10, paid at once and finished through the
+    /// Command station upgrades (v0.8.0): levels 1 to 10 (15 since v0.31.0), paid at once and finished through the
     /// settlement job loop like a facility upgrade. Every effect is measured through the public
     /// commands and accessors, and level 1 (including old saves, which store 0) changes nothing.
     /// </summary>
@@ -101,26 +101,36 @@ namespace LongOrbit.Core.Tests
         public void UpgradeCostsAndTimesRiseToALongTermGoal()
         {
             var c = GameConfig.CreateDefault();
-            Assert.Equal(10, c.StationMaxLevel);
+            // v0.31.0 (on purpose): the station climbs to 15 (it stopped at 10). Levels 2-10 keep their
+            // prices and times; levels 11-15 double the credits of the level before
+            // (StationLadderGrowthPermille) and take x1.3 the time (StationLadderTimeGrowthPermille),
+            // alloy as before (design 2.4).
+            Assert.Equal(15, c.StationMaxLevel);
             // Index = target level. Credits 1500 x 1.8 per level, and from level 7 x 3.4 more per level
             // (v0.14.0 balance pass, docs/BALANCE.md), alloy 40 x 1.6, time 60 s x 1.82 (rounded up each step).
-            long[] credits = { 0, 0, 1500, 2700, 4860, 8748, 15747, 96373, 589805, 3609610, 22090861 };
-            long[] alloy = { 0, 0, 40, 64, 103, 165, 264, 423, 677, 1084, 1735 };
-            long[] seconds = { 0, 0, 60, 110, 201, 366, 667, 1214, 2210, 4023, 7322 };
+            long[] credits = { 0, 0, 1500, 2700, 4860, 8748, 15747, 96373, 589805, 3609610, 22090861,
+                               44_181_722, 88_363_444, 176_726_888, 353_453_776, 706_907_552 };
+            long[] alloy = { 0, 0, 40, 64, 103, 165, 264, 423, 677, 1084, 1735, 2776, 4442, 7108, 11373, 18197 };
+            long[] seconds = { 0, 0, 60, 110, 201, 366, 667, 1214, 2210, 4023, 7322, 9519, 12375, 16088, 20915, 27190 };
             for (int level = 2; level <= c.StationMaxLevel; level++)
             {
                 Assert.Equal(credits[level], c.StationUpgradeCredits(level));
                 Assert.Equal(alloy[level], c.StationUpgradeAlloy(level));
                 Assert.Equal(seconds[level] * 1000, c.StationUpgradeMs(level));
             }
-            // Level 2 is an early purchase (about a jump's price); level 10 takes about two hours.
-            Assert.InRange(c.StationUpgradeMs(c.StationMaxLevel) / 1000, 6600, 7800);
+            // Level 2 is an early purchase (about a jump's price); level 10 takes about two hours, 15 under eight.
+            Assert.InRange(c.StationUpgradeMs(10) / 1000, 6600, 7800);
+            Assert.InRange(c.StationUpgradeMs(c.StationMaxLevel) / 1000, 7 * 3600, 8 * 3600);
 
-            // Each level's alloy fits in the station's storage at the level before it, so no step
-            // needs storage that only the upgrade itself (or research) would provide.
+            // Each level's alloy up to 13 fits in the station's storage at the level before it, so no
+            // step needs storage that only the upgrade itself (or research) would provide; levels 14
+            // and 15 (v0.31.0) need Deep Storage, which every player has by then.
             var g = Game.NewGame(c, 12345, T0);
-            for (int level = 2; level <= c.StationMaxLevel; level++)
+            for (int level = 2; level <= 13; level++)
                 Assert.True(c.StationUpgradeAlloy(level) * Units.Alloy <= g.StationCap(Res.Alloy, level - 1), "level " + level + " alloy does not fit");
+            g.FindResearch(5).Status = ResearchStatus.Done;   // Deep Storage
+            for (int level = 14; level <= c.StationMaxLevel; level++)
+                Assert.True(c.StationUpgradeAlloy(level) * Units.Alloy <= g.StationCap(Res.Alloy, level - 1), "level " + level + " alloy does not fit with Deep Storage");
         }
 
         [Fact]
@@ -208,10 +218,10 @@ namespace LongOrbit.Core.Tests
             long now;
             var g = NewGame(out now);
             UpgradeTo(g, g.Config.StationMaxLevel, ref now);
-            Assert.Equal(10, g.StationLevel());
+            Assert.Equal(15, g.StationLevel());   // v0.31.0: the top is 15 (it was 10)
 
-            g.State.Credits = 10_000_000 * Units.Credits;
-            g.State.Station.Alloy = 5000 * Units.Alloy;
+            g.State.Credits = 10_000_000_000 * Units.Credits;
+            g.State.Station.Alloy = 50_000 * Units.Alloy;
             string before = Dump(g.State);
             Assert.Equal(Err.MaxLevel, g.UpgradeStation(now));
             Assert.Equal(before, Dump(g.State));

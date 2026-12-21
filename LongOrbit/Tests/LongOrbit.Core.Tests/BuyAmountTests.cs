@@ -94,6 +94,9 @@ namespace LongOrbit.Core.Tests
             Assert.Equal(8, g.QuoteHaulerBuy(hauler.Id, BuyAmount.Max).TargetLevel);
             Assert.Equal(Err.MaxLevel, g.UpgradeHaulerTo(hauler.Id, g.Config.HaulerMaxLevel + 1, now));
             Assert.Equal(Err.Ok, g.UpgradeHaulerTo(hauler.Id, 8, now));
+            // v0.31.0: past Bulk Freighter the ladder goes on to Titan Hull at 12 (it ended at 8).
+            Assert.Equal(12, g.QuoteHaulerBuy(hauler.Id, BuyAmount.Next).TargetLevel);
+            Assert.Equal(Err.Ok, g.UpgradeHaulerTo(hauler.Id, 12, now));
             Assert.Equal(0, g.QuoteHaulerBuy(hauler.Id, BuyAmount.Next).Levels);   // nothing left to buy
         }
 
