@@ -14,8 +14,9 @@ namespace LongOrbit.Client
     ///    the world's site material), so no material, property block or SetPass call is added. Empty
     ///    storage draws nothing; the mesh is swapped only when the bucket changes.
     ///  - Lane width follows throughput: each hauler's route line is 0.6x to 2.0x its old width in
-    ///    five buckets by its lane's share of the busiest lane's cargo rate (Game.RouteRate summed
-    ///    over the haulers on the same pick-up, drop-off and cargo), set only when the bucket changes.
+    ///    five buckets by its lane's share of the busiest lane's cargo rate (Game.RouteRate in whole
+    ///    units, summed over the haulers on the same pick-up, drop-off and cargo), set only when the
+    ///    bucket changes.
     ///  - Many ships: beyond <see cref="ShipsDrawnMax"/> haulers in a system, the rest are not drawn
     ///    (by ship id, the first ones keep their place); their lane takes the next width bucket and a
     ///    convoy blip (an engine-flare sprite) runs along it every <see cref="ConvoyBlipSeconds"/>
@@ -58,7 +59,7 @@ namespace LongOrbit.Client
         {
             public int FromLoc, ToLoc;
             public Res Resource;
-            public long Rate;
+            public double Rate;   // cargo moved, whole units per second (ore and alloy alike)
             public int Bucket;
             public bool Convoy;
             public Transform Blip;
@@ -127,10 +128,10 @@ namespace LongOrbit.Client
         }
 
         /// <summary>The bucket (1-5) of a lane carrying <paramref name="rate"/> when the busiest carries <paramref name="busiest"/>.</summary>
-        public static int LaneBucket(long rate, long busiest)
+        public static int LaneBucket(double rate, double busiest)
         {
             if (busiest <= 0 || rate <= 0) return 1;
-            return Mathf.Clamp((int)System.Math.Ceiling((double)rate / busiest * LaneBuckets - 1e-9), 1, LaneBuckets);
+            return Mathf.Clamp((int)System.Math.Ceiling(rate / busiest * LaneBuckets - 1e-9), 1, LaneBuckets);
         }
 
         // ------------------------------------------------------------------ per frame
@@ -259,8 +260,9 @@ namespace LongOrbit.Client
                             if (l.Blip != null && l.FromLoc == lane.FromLoc && l.ToLoc == lane.ToLoc && l.Resource == lane.Resource) { lane.Blip = l.Blip; l.Blip = null; }
                         _lanes.Add(lane);
                     }
-                    try { lane.Rate = SatAdd(lane.Rate, game.RouteRate(ship.Level, route.Resource, route.FromLoc, route.ToLoc)); }
-                    catch (System.OverflowException) { lane.Rate = long.MaxValue; }
+                    // Whole units a second (RouteRate is in internal units, alloy 1000x finer than ore), so lanes of either cargo compare.
+                    try { lane.Rate += (double)game.RouteRate(ship.Level, route.Resource, route.FromLoc, route.ToLoc) / Units.Scale(route.Resource); }
+                    catch (System.OverflowException) { lane.Rate += 1e12; }
                     catch (System.DivideByZeroException) { }
                     _laneOfShip[ship.Id] = lane;
                 }
@@ -272,7 +274,7 @@ namespace LongOrbit.Client
                 }
             }
             foreach (var l in old) if (l.Blip != null) Destroy(l.Blip.gameObject);
-            long busiest = 0;
+            double busiest = 0;
             foreach (var l in _lanes) busiest = System.Math.Max(busiest, l.Rate);
             foreach (var l in _lanes)
             {
@@ -281,8 +283,6 @@ namespace LongOrbit.Client
                 if (l.Convoy) l.Bucket = Mathf.Min(LaneBuckets, l.Bucket + 1);
             }
         }
-
-        private static long SatAdd(long a, long b) { return b > 0 && a > long.MaxValue - b ? long.MaxValue : a + b; }
 
         /// <summary>True when a route has an end in the built system (its line and ship are drawn here).</summary>
         private bool RouteInView(Game game, Route route)

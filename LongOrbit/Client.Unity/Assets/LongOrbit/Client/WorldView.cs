@@ -528,7 +528,14 @@ namespace LongOrbit.Client
             UpdateEraSky(seconds);              // WorldView.Space (v0.31.0): the traffic lanes
             UpdateGrowth(game, seconds);        // WorldView.Growth (v0.31.0): crate stacks, convoy blips
             FeelEndFrame();   // WorldView.Feel: snap after a skip in a close-up, the Fleet framing, reveals
+            if (HideLabelsForShot) Labels.Clear();
         }
+
+        /// <summary>
+        /// Scripted checks only (v0.31.0, the growth captures): no world labels, so a capture of the
+        /// scene compares the scene and not the names and figures over it.
+        /// </summary>
+        public bool HideLabelsForShot;
 
         /// <summary>Swaps the station model when its level reaches a new look, and shows the scaffold while it upgrades.</summary>
         /// <summary>Whether the station is drawn this frame (hidden in a close-up when it would sit in front of the world).</summary>

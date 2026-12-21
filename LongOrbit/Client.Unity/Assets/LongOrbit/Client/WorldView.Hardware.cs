@@ -911,6 +911,49 @@ namespace LongOrbit.Client
             foreach (var bv in _bodies) bv.SiteSignature = null;
         }
 
+        /// <summary>
+        /// For the scripted checks (v0.31.0, facility tiers 4-6): true when no two built models on a
+        /// surface world stand over each other. Each model's footprint is the circle round its mesh's
+        /// x-z bounds at its drawn scale, in radians of the unit globe; two sites are clear when the
+        /// angle between them is more than the two radii. <paramref name="detail"/> names the closest
+        /// pair and the largest footprint.
+        /// </summary>
+        public bool SiteFootprintsClear(int bodyId, out string detail)
+        {
+            detail = "world not drawn";
+            var bv = FindView(bodyId);
+            if (bv == null || bv.Orbital) return false;
+            var dirs = new List<Vector3>();
+            var radii = new List<float>();
+            var slots = new List<int>();
+            foreach (var site in bv.Sites)
+            {
+                if (site.Model == null) continue;
+                var filter = site.Model.GetComponent<MeshFilter>();
+                if (filter == null || filter.sharedMesh == null) continue;
+                Bounds b = filter.sharedMesh.bounds;
+                float half = Mathf.Sqrt(Mathf.Max(Mathf.Abs(b.min.x), Mathf.Abs(b.max.x)) * Mathf.Max(Mathf.Abs(b.min.x), Mathf.Abs(b.max.x))
+                                      + Mathf.Max(Mathf.Abs(b.min.z), Mathf.Abs(b.max.z)) * Mathf.Max(Mathf.Abs(b.min.z), Mathf.Abs(b.max.z)));
+                radii.Add(half * site.Model.transform.localScale.x * site.Root.localScale.x);
+                dirs.Add(site.LocalDir.normalized);
+                slots.Add(site.Slot);
+            }
+            if (dirs.Count < 2) { detail = dirs.Count + " built models"; return dirs.Count > 0; }
+            float worstGap = float.MaxValue, largest = 0f;
+            string pair = "";
+            foreach (float r in radii) largest = Mathf.Max(largest, r);
+            for (int i = 0; i < dirs.Count; i++)
+                for (int j = i + 1; j < dirs.Count; j++)
+                {
+                    float angle = Mathf.Acos(Mathf.Clamp(Vector3.Dot(dirs[i], dirs[j]), -1f, 1f));
+                    float gap = angle - radii[i] - radii[j];
+                    if (gap < worstGap) { worstGap = gap; pair = "sites " + (slots[i] + 1) + " and " + (slots[j] + 1); }
+                }
+            detail = dirs.Count + " models, closest " + pair + " with " + worstGap.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture)
+                     + " rad to spare, largest footprint " + largest.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture) + " rad";
+            return worstGap > 0f;
+        }
+
         /// <summary>The visual tier a built facility at <paramref name="level"/> is drawn at: its level's, unless an art shot asked for another.</summary>
         private int FacilityTierShown(int level)
         {
