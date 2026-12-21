@@ -44,7 +44,7 @@ namespace LongOrbit.Core
             return T("era." + era.ToString(CultureInfo.InvariantCulture) + ".name");
         }
 
-        private static void AddLadders(StringTable t)
+        internal static void AddLadders(StringTable t)
         {
             // Breakpoint names of levels 15, 20 and 25, next to v0.29's 5 and 10 (Strings.Opening.cs).
             t.Add("breakpoint.generator.15.name", "Fusion Spire")
