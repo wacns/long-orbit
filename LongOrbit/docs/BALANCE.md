@@ -3,6 +3,10 @@
 What the pacing simulator found when it played 30 days of Long Orbit, what was changed,
 and what is still open. All numbers are prototype tuning (spec section 2).
 
+- **v0.31.0 (rules version 16): Climb past 10.** Facility ladders to level 25 (+10% a level, x1.5 at
+  15, 20 and 25), power past 10, haulers to 12, the station to 15 with sale steps and eras, Expansions,
+  the commission board, milestone rewards fixed at unlock, deep-space trade, quick levels past 10, the
+  multiplier budget and the Refit of older saves; save version 4. See the next section.
 - **v0.30.0 (rules version 15): Transients and Overdrive, shipped switched off.** The rules of
   both verbs (Transients, Drift Caches, Overdrive, the Trade Window, catch milestones 41-44) and
   save version 3 are complete and tested, but `GameConfig.CreateDefault` sets `OverdriveEnabled`
@@ -30,6 +34,335 @@ and what is still open. All numbers are prototype tuning (spec section 2).
   Autonomous Operations moved deeper. See "The late game, v0.16.0" below.
 - **v0.14.0 (rules version 8): the balance pass.** Long-term ladders priced for a built-up
   economy. See "Balance pass, v0.14.0" below.
+
+# Climb past 10, v0.31.0 (rules version 16)
+
+Release v0.31.0 "Climb past 10" (design `v0.31.md`, with its audit additions 7 and 8) lifts the
+caps that ended the month: facilities go to level 25, haulers to 12, the command station to 15 with
+sale steps, and Expansions are a sink with no end that never resets. Rewards grow with income inside
+one multiplier budget (`Core/MultiplierBudget.cs`), and a far sector sells for more (deep-space
+trade). Rules version 16, save version 4 (`SaveMigration.V3ToV4`); an older save with progress
+(rules 14 or 15) is refitted once (`Game.Refit.cs`).
+
+**Status of the numbers in this section.** The rules and price tables below are the design's
+(`Definitions.cs`, pinned by the rules tests). "Before" is measured: `PacingReport.V029Config()`
+(the default rules with every v0.31.0 rule off, `UndoV031Tuning`), which plays the v0.29/v0.30 economy
+exactly, on the five seeds and three profiles of the report. "Probe" is the design's 30-day prototype
+on a copy of the economy (design 0.2). The bands are asserted on the real rules by `PacingTests`; the
+real report on the merged rules (Part A in) sets them, never wider than the design's, and replaces
+the probe columns. Constant retunes go through `Definitions.cs` in the design's order (below).
+
+## What changed (rules version 16, save version 4)
+
+### Facility ladders (design 2.1; audit 8)
+
+| Facility | v0.29 cap | v0.31 cap |
+|---|---|---|
+| Generator, Extractor, Refinery, Gas Harvester | 10 | **25** |
+| Laboratory, Depot | 10 | 10 |
+
+Breakpoints at 5, 10, 15, 20 and 25 (hauler 4, 8 and 12). Levels 1-10 are exactly v0.29. Past 10 each
+level is x1.1 output (`LadderLevelPermille` 1100) and a breakpoint x1.5 (`LadderBreakpointPermille`
+1500): a tier of five levels is x2.196. Extractor and Refinery breakpoints still double route cargo
+(up to x32).
+
+| Level | 10 | 11 | 14 | 15 | 20 | 25 |
+|---|---|---|---|---|---|---|
+| Extractor `Output` | 7,104 | 7,814 | 10,399 | 15,598 | 34,251 | 75,217 |
+| Refinery | 5,680 | 6,248 | 8,314 | 12,471 | 27,384 | 60,136 |
+| Generator | 88,500 | 97,350 | 129,572 | 194,358 | 426,835 | 937,389 |
+| Gas Harvester | 25,095,000 | 27,604,500 | 36,741,589 | 55,112,383 | 121,035,058 | 265,811,139 |
+
+Credits: levels 1-7 as v0.29; levels 8-10 x3.5 a level (`UpgradeEaseGrowthPermille`, 30-66% cheaper
+than v0.29); levels 11-25 x1.4 a level from level 10 (`LadderGrowthPermille` 1400).
+
+| Level | 7 | 8 | 9 | 10 | 11 | 15 | 20 | 25 | Sum 11-25 |
+|---|---|---|---|---|---|---|---|---|---|
+| Extractor v0.31 | 10,975 | 49,963 | 227,546 | 1,035,433 | 1,449,607 | 5,568,811 | 29,950,408 | 161,080,488 | 560M |
+| Extractor v0.29 | 10,975 | 71,375 | 464,375 | 3,018,750 | (cap) | | | | |
+| Generator | 17,175 | 90,213 | 473,771 | 2,487,828 | 3,482,960 | 13,380,141 | 71,961,616 | 387,026,848 | 1.35B |
+| Refinery | 33,950 | 154,525 | 703,150 | 3,199,553 | 4,479,375 | 17,207,967 | 92,548,581 | 497,748,485 | 1.73B |
+| Gas Harvester | 54,425 | 247,713 | 1,127,308 | 5,129,996 | 7,181,995 | 27,590,355 | 148,387,553 | 798,063,877 | 2.78B |
+
+Alloy past 10: x1.25 a level (`LadderAlloyGrowthPermille`), the Gas Harvester x1.06
+(`HarvesterLadderAlloyGrowthPermille`), so every level fits a level 2 station with Deep Storage (4,500):
+the largest is the Gas Harvester's level 25 at 3,418.
+
+| Facility | L10 | L11 | L15 | L20 | L25 | Sum 11-25 |
+|---|---|---|---|---|---|---|
+| Extractor | 55 | 69 | 172 | 528 | 1,613 | 7,765 |
+| Generator | 42 | 53 | 132 | 405 | 1,240 | 5,967 |
+| Refinery | 68 | 85 | 210 | 644 | 1,968 | 9,480 |
+| Gas Harvester | 1,420 | 1,506 | 1,903 | 2,551 | 3,418 | 35,134 |
+
+**Quick levels (audit 8).** A level past 10 that is not a breakpoint builds in
+`LadderQuickBuildSeconds` (2 s), so queued levels land 2 s apart. Breakpoint levels keep the design's
+curve (x1.15 a level from level 10, `LadderBuildGrowthPermille`) up to `LadderBreakpointBuildCapSeconds`
+(3,600 s). Levels 1-10 keep theirs, each capped at `EarlyBuildCapSeconds` (600 s: only the Gas
+Harvester's level 10, 632 s, changes; it is outside the first hour).
+
+| Facility | L10 | L15 | L20 | L25 |
+|---|---|---|---|---|
+| Extractor | 189 s | 383 s | 774 s | 26 min |
+| Generator | 111 s | 227 s | 462 s | 932 s |
+| Refinery | 322 s | 651 s | 22 min | 44 min |
+| Gas Harvester | 600 s (was 632 s) | 21 min | 43 min | 60 min (cap; the curve gives 86) |
+
+### Power past 10 (design 2.2)
+
+A consumer's draw grows x1.1 a level past 10 and doubles at each of its breakpoints
+(`PowerLevelPermille` 1100, `PowerBreakpointPermille` 2000); Generators draw nothing.
+
+| Level | 10 | 15 | 20 | 25 |
+|---|---|---|---|---|
+| Extractor draw | 13,000 | 38,066 | 111,460 | 326,374 |
+| Refinery draw | 19,500 | 57,098 | 167,188 | 489,554 |
+| Gas Harvester draw | 26,000 | 76,132 | 222,926 | 652,766 |
+| Generator supply | 88,500 | 194,358 | 426,835 | 937,389 |
+
+The bot buys a Generator level only when its colony is short of power, so the Generator levels left
+on day 29 show whether they were needed (`GeneratorsAreBoughtBecauseTheyAreNeeded`).
+
+### Haulers to 12 (design 2.3)
+
+`HaulerMaxLevel` 12, breakpoints 4, 8, 12 (Titan Hull, x2 cargo). The v0.29 price formula continues:
+level 9 4,932, 10 8,385, 11 14,255, 12 24,234 credits; alloy 141, 226, 362, 580. Capacity 460 at level
+8, 1,000 at 12. Titan Hull stays in hours 1-2 on purpose (design 9.9).
+
+### The station to 15, and the sale (design 2.4, 2.5)
+
+| Station level | 10 | 11 | 12 | 13 | 14 | 15 |
+|---|---|---|---|---|---|---|
+| Credits | 22,090,861 | 44,181,722 | 88,363,444 | 176,726,888 | 353,453,776 | 706,907,552 |
+| Alloy | 1,735 | 2,776 | 4,442 | 7,108 | 11,373 | 18,197 |
+| Time | 2.0 h | 2.6 h | 3.4 h | 4.5 h | 5.8 h | 7.6 h |
+| Ore and alloy sale (permille) | 2,000 | 2,200 | 2,400 | 2,600 | 2,800 | 4,000 |
+
+Below 10 the sale is 1,000. `MarketPriceAt` multiplies before it divides (ore at station 10: 4,720;
+alloy at 15: 51). Gas is not raised by the station's sale. Eras at station 6 (Harbour), 10 (Citadel)
+and 15 (Beacon); `GameState.EraShown` is presentation only.
+
+### Sinks priced with the sale, and Expansions (design 2.6, 2.7)
+
+From station 10, megaproject and terraforming stages cost x3 credits (`SinkPricePermille` 3000);
+queued stages keep the price they paid. Once all six megaprojects are complete, Expansions open: each
+takes 6 hours, one at a time, costs 2.0B grown x1.3 per Expansion done (2.0B, 2.6B, 3.4B, 4.4B, 5.7B;
+the 10th 21.2B, the 25th 1.6T) and adds 4% (`ExpansionPermille` 40) to every ore and alloy sale and to
+gas, up to 25 (x2.0).
+
+### Deep-space trade (audit 7)
+
+Every sector opened past the free ones sells x1.08 (`SectorDepthPermille` 1080) more, compounded:
+`SectorDepthPermilleNow() = GrowCeil(1000, SectorDepthPermille, n)` with `n` the deepest 0-based
+sector minus `SectorDepthFreeSectors` (3) plus 1, at most `SectorDepthGuardSectors` (120, an overflow
+guard). Sectors 0-2 add nothing, so day 1 and the first hour are untouched. It multiplies the sale
+(station x Expansions x sector depth) and gas, and reads 1,000 while a Refit is due. The bot jumps when
+its jump goal is affordable, as before; `PacingDay.DeepestSector` records the deepest sector each day.
+
+### Commissions and milestones that grow with income (design 2.8, 2.9)
+
+The commission board holds the terms of the current commission and the next three, fixed by the
+command that opened each. Targets are 180 minutes of the kind's output (`CommissionTargetMinutes`),
+never under the table's, nor under 75% of the rate last used for that kind; rewards are 25-35 minutes
+of income (ceiling 250M), data half the table. Progress carries into the next commission from hour 6,
+so up to four can be ready. Milestone rewards are fixed at the first command after the unlock: 30
+minutes of income for tier 2, 90 for tier 3, never under the table (ceiling 500M); the ramp starts at
+hour 2 and is full at hour 6. The catch milestones 41-44 (v0.30.0) use their tier's default. New
+milestones 45 Summit (a facility at level 15, tier 2, 30 minutes), 46 Zenith (level 20, tier 3, 90)
+and 47 Apex (level 25, tier 3, 120).
+
+### Climb all (design 2.10)
+
+One command buys every affordable Next segment (to the next breakpoint), cheapest first, Generators
+only where power is short. The bot does not use it: it buys level by level, a lower bound on the pace.
+
+## The multiplier budget (design 2.11, `MultiplierBudget.Rows`)
+
+| # | Source | Kind | Max (permille) | Reach window asserted |
+|---|---|---|---|---|
+| 0 | FacilityLadder | rate | 89,000 | 15,000 not before day 2.5 |
+| 1 | RouteCargo | rate | 32,000 | |
+| 2 | HaulerLadder | rate | 16,700 | |
+| 3 | StationSale | rate | 4,000 | 2,000 not before day 1.5; 4,000 not before day 14 |
+| 4 | Expansions | rate | 2,000 | the first Expansion not before day 14 |
+| 5-8 | Market, Extract, Refine, Haul groups | rate | 4,000 each | |
+| 9 | WorldBonus | rate | 1,650 | |
+| 10 | Commissions | flow | 220 over days 3-29; 250 any day from day 3 | |
+| 11 | Milestones (catch milestones included) | flow | 30 over days 3-29; 200 any engaged day, 400 any other | |
+| 12 | WeeklyEvents | flow | 100 over any seven days from day 3 | |
+| 13 | Overdrive (v0.30.0) | active rate | `OverdriveSalePermille` (5,000) | |
+| 14 | TradeWindow (v0.30.0) | active rate | Overdrive x Trade Window from the constants (10,000; 6,000 if stacked additively) | |
+| 15 | Transients (v0.30.0) | flow | `TransientDayMaxPermille` (120: VerbBandTests' 1.12 a day) | |
+| 16 | AtlasSets | reserved | 1,000 | |
+| 17 | CharterMarks | reserved | 1,000 | |
+| 18 | SectorDepth | rate | no cap (0) | not above 1,500 before day 7 |
+
+`MultipliersStayInsideTheBudget` reads every rate, active-rate and reserved row
+(`Game.MultiplierNowPermille`) at every check-in and day end and asserts the maxima and the reach
+windows straight from the table. Reach times are exact for the station's sale, Expansions and the
+facility ladder (the end of the job that raised them) and at most one look late for the others.
+`RewardsStayInsideTheirBudget` asserts the flow rows. The v0.30.0 verbs ship switched off, so rows
+13-15 read 1,000 and nothing in default play. The cadence band next to the table: after hour 72, the
+longest gap between two income-raising events (a producer level past 10, a station level of 10 or
+more, an Expansion, each at its exact end) is at most 48 hours for engaged players and 60 for the
+others (`MultiplierBudget.CadenceMaxGapHoursEngaged`, `CadenceMaxGapHoursOther`).
+
+## The bot (`PacingSim`)
+
+1. `StationSettledLevel = 10` replaces the station's maximum in `KeepsAlloyAhead`, the terraforming
+   queue loop, `TerraformGoal`, `TerraformStageWanted` and the `Upgrades` top-off: the player turns to
+   the late game at station 10, not 15.
+2. `MegaGoal`: from station 10 a megaproject stage is a goal even while a station level is saved for.
+3. `Reserve`: from station 10 a megaproject stage being saved for comes before station levels 11-15.
+   `PacingBot.StationFirst` skips this one habit; it is reported, not banded
+   (`TheStationFirstPlayerIsTheCurrentOneWhileTheStationStopsAt10` checks it changes nothing while the
+   station stops at 10).
+4. `Expansions(now)` after `Upgrades`: start one when they are open, none runs, and it is affordable
+   after the reserve (it does not save for one).
+5. `PacingDay` gains `CommissionCredits`, `MilestoneCredits` and `EventCredits` (the claims wrapped),
+   `IncomeEvents`, `MaxIncomeEventGapMs`, `Expansions`, `GeneratorLevelsLeft`, `ThrottledColonies`,
+   `NextSinkPrice` (the cheapest next Expansion, megaproject stage, terraforming stage or station level),
+   `MultiplierPermille` (every row) and `DeepestSector`; `PacingResult` gains `IncomeEventMs` and each
+   row's highest value and reach times.
+6. `Ladders()` adds "station max", levels 15, 20 and 25 and the first Expansion once the rules have them.
+
+With the station capped at 10 every habit plays exactly as before: the 15 runs of the v0.29, v0.27 and
+default rules, an opening and an Active verb month were byte-identical before and after the bot edits.
+
+## Before and after (five seeds, 30 days)
+
+Day d is `DayStats[d]`, the snapshot 24 d + 15 hours into the game. "Before" was measured with
+`PacingReport.V029Config()`; the probe is the design's (section 1.2 and 5.2).
+
+| Measure | Before (v0.29/v0.30 rules) | Probe (v0.31 design) |
+|---|---|---|
+| Engaged production per hour, day 1 | 0.92-1.09M | 1.22-1.57M |
+| Engaged day 7 | 1.66-2.68M | 8.4-15.3M |
+| Engaged day 14 | 2.57-3.66M | 22.1-46.8M |
+| Engaged day 29 | 3.24-4.45M | 67.4-152.3M |
+| Engaged day 29 / day 21 | 1.00-1.19 | 1.48-2.58 |
+| Casual and daily day 29 / day 21 | 1.00-1.02 | 1.21-2.33 |
+| Station 10, engaged / casual / daily | 101-250 h / 96-110 h / 156-180 h | 48-53 h / day 2.6-3.6 / day 4.5-5.5 |
+| Station 15 | (cap 10) | day 16.2-28.3 |
+| Engaged levels to max, day 2 / day 29 | 29-36 / 0 (all bought by day 20) | 352-376 / 64-98 |
+| First level 15 / 25, engaged | (cap 10) | day 3.6-4.6 / day 27.0-27.6 (3 of 5 seeds; the others in month two) |
+| Engaged megaproject stages by day 29 | 13-19 | 24-30 |
+| Engaged commissions by day 7 / second half | 68-71 / +102-104 | 67-71 / +117-121 |
+| Daily commissions by day 29 | 55-63 | 125-127 |
+| Commission credits / production, days 3-29 | 7-11 permille engaged (table rewards) | 186-191 engaged, 164-167 casual, 86-89 daily |
+| Milestone credits / production, days 3-29 | 0.2-0.3 permille | 4-18 |
+| Weekly event credits / production, highest seven days from day 3 | 49-68 permille | not probed |
+| Generator levels left on day 29 | 0 (all bought) | 23-38 engaged, 34-48 casual, 39-57 daily |
+| Colonies short of power at a day's end | 3-4 on days 0-3 (12 of 15 runs), at most 2 from day 4 | 0-1 on day 29 |
+| Longest gap between income-raising events after hour 72 | none after station 10 | 36-43 h engaged, 28-53 h others |
+| Deepest sector (0-based), engaged day 7 / day 29 | 7-9 / 22-26 | not probed (sector depth is audit 7) |
+| Target curve day-7 multiple (opening player) | 280-383x | 1,351-1,808x |
+
+The deepest sector matters for deep-space trade: at x1.08 a sector from sector 3, an engaged player
+in sector 7-9 on day 7 sells about x1.47-1.71 more, and in sector 22-26 on day 29 about x4.7-6.3 more, if the v0.31
+economy explores as fast as the v0.29 one. That is the first thing the real report checks against
+`TargetCurveTests`' day-7 ceiling, the day-29 ceiling of `IncomeClimbsAllMonth` and the reward budget.
+
+## The bands (`PacingTests`, `TargetCurveTests`)
+
+Changed bands keep their v0.29 form for a config without the v0.31.0 rules (`PacingTests.ClimbRules`:
+RulesVersion below 16, as `V029Config`), so a sweep of the older rules still reads them; the new bands
+check nothing there. The v0.31.0 forms read all five seeds of each profile.
+
+| Band | Asserted (v0.31.0 rules) | Probe |
+|---|---|---|
+| TheStationIsALongTermGoal | station 10: engaged 36 h to 8 days, casual from day 2, daily from day 3.5; level 14+ on day 29; level 15 not before day 14; kept: level 5 by day 13, at most 9 on day 1 | 48-53 h; 2.6-3.6 d; 4.5-5.5 d; 14-15; 16.2+ |
+| TheLadderLastsTheMonth (was FacilityLevelsLastDaysNotHours) | engaged: 300+ levels left on day 2, 30-150 on day 29, some left on day 20 (audit 8), first level 15 from day 2.5; first level 25 from day 20; kept: first level 10 from hour 6, casual 10+ left on day 6 | 352-376; 64-98; 3.6-4.6 d; 25.5+ d |
+| MegaprojectsAreTheLateGameCreditSink | engaged first stage at 12 h to 7 days, 20+ stages by day 29; casual 3+ projects, daily 1+; the bank band on every run | 24-30 stages |
+| Bank band (both bands above and the build queue's) | from day 10, credits at most 12 h of production plus the next sink's price; no `EverythingBuilt()` escape | bank / 12 h: 1.1-3.6 engaged, 2.5-5.9 casual, 0.6-5.8 daily (sink not probed) |
+| TheBuildQueueStopsADailyPlayerBankingHundredsOfMillions | the bank band instead of 100M; queue use and stage counts kept | |
+| TerraformingIsALongProjectFromTheThirdDay (was ...ForTheSecondWeekOn) | first stage from day 2 (was 3); the rest kept | 53-80 h |
+| CommissionsKeepComingWithoutOutgrowingIncome | engaged 50+ by day 7, +80 in the second half, last 8 within 12 h; casual 40+ by day 7; daily 100+ by day 29, last 8 within 30 h | 67-71; +117-121; 9.3 h; 53-56; 125-127; 24.5 h |
+| EveryMilestoneIsReachableByAnEngagedPlayer | Apex (47, `MilestonesBeyondTheMonth`) skipped | |
+| IncomeClimbsAllMonth (new) | engaged day 1 0.9-2.0M, day 7 5-25M, day 14 at least 2.2x day 7, day 29 at least 5x day 7 and 40-300M, day 29 at least 1.4x day 21 on every seed; casual and daily day 29 at least 1.15x day 21 | 1.22-1.57; 8.4-15.3; 2.64-3.05; 8.0-10.1; 67.4-152.3; 1.48-2.58; 1.21-2.33 |
+| TheMonthKeepsGrowing (new, audit 7) | engaged DayStats[29] at least 3x DayStats[7] on every seed; casual and daily reported | |
+| IncomeRaisingEventsKeepComing (new) | after hour 72, longest gap at most 48 h engaged, 60 h others | 36-43; 28-53 |
+| RewardsStayInsideTheirBudget (new) | rows 10-12 as in the table; engaged commission share at most 3x the daily one, seed by seed | 2.2 |
+| MultipliersStayInsideTheBudget (new) | every rate row at most its maximum, every reach window | |
+| GeneratorsAreBoughtBecauseTheyAreNeeded (new) | at most 80 Generator levels left on day 29; at most 2 colonies short of power at a day's end from day 4 | 23-57; 0-1 |
+| TargetCurveTests.IncomeKeepsGrowingInTheFirstWeek | day-7 multiple 1,100-2,300x (was 250-450x); at least 1.4x day 1 kept | 1,351-1,808x |
+
+Every first-hour and day-1 band of `TargetCurveTests` is unchanged.
+
+## Tuning order if a band fails on the real report
+
+Bands are never widened. Constants change only in `Definitions.cs` (Part A's file), in this order:
+- the day-29 / day-21 band: `ExpansionPermille` 40 -> 50;
+- deep-space trade: `SectorDepthPermille` within 1,040-1,120 (lower it if day 7 or a ceiling fails, raise
+  it if the 3x band fails), then `SectorDepthFreeSectors` 3-5, then `ExpansionPermille` 50; if nothing
+  passes, deep-space trade ships off (`SectorDepthPermille` 1000);
+- audit 8: if an engaged seed buys the ladder out before day 21, `LadderGrowthPermille` 1400 -> 1450 ->
+  1500.
+
+A candidate is measured without editing Core: `LONGORBIT_PACING_SET="ExpansionPermille=50"` on the
+report, or `SweepV031` with `LONGORBIT_V031_VARIANTS="base;SectorDepthPermille=1040;SectorDepthFreeSectors=4"`.
+
+## The report
+
+    $env:LONGORBIT_PACING_REPORT = "$PWD\pacing.txt"; dotnet test Tests\LongOrbit.Core.Tests --filter WriteFullReport
+    $env:LONGORBIT_V031_SWEEP = "$PWD\sweep.txt"; $env:LONGORBIT_V031_VARIANTS = "base;ExpansionPermille=50"
+    dotnet test Tests\LongOrbit.Core.Tests --filter SweepV031
+
+Three sections, each fifteen runs (seeds 2026, 99, 7, 12345 and 31337, engaged, casual and daily):
+before (`V029Config`, or `V027Config` with `LONGORBIT_PACING_BEFORE=v027`), after, and the
+station-first player on the after rules. Every run prints the day table, the v0.31.0 day fields with
+every multiplier row, the ladders and the summary; each section ends with the opening's target-curve
+numbers, every band's measures (min-max per profile) and which bands pass.
+
+## Pacing tests changed
+
+- `TheStationIsALongTermGoal`, `CommissionsKeepComingWithoutOutgrowingIncome`,
+  `MegaprojectsAreTheLateGameCreditSink`, `TheBuildQueueStopsADailyPlayerBankingHundredsOfMillions`:
+  the v0.31.0 forms above.
+- `FacilityLevelsLastDaysNotHours` is `TheLadderLastsTheMonth`; its "every level bought by day 20" is gone.
+- `TerraformingIsALongProjectForTheSecondWeekOn` is `TerraformingIsALongProjectFromTheThirdDay`.
+- `EveryMilestoneIsReachableByAnEngagedPlayer` skips `MilestonesBeyondTheMonth` (Apex, 47).
+- New: `IncomeClimbsAllMonth`, `TheMonthKeepsGrowing`, `IncomeRaisingEventsKeepComing`,
+  `RewardsStayInsideTheirBudget`, `MultipliersStayInsideTheBudget`,
+  `GeneratorsAreBoughtBecauseTheyAreNeeded`, all in `PacingTests.Bands`, so sweeps report them.
+- `PacingTests.Runs` plays five seeds of each profile (`AllEngaged`, `AllCasual`, `AllDaily`); the
+  bands v0.31.0 left alone read the same four runs as before.
+- `TargetCurveTests.IncomeKeepsGrowingInTheFirstWeek`: 1,100-2,300x with the v0.31.0 rules.
+  `PacingReport.V027Config()` calls `UndoV031Tuning` before `UndoV029Tuning`, so
+  `TheBeforeRulesAreTheV0271Balance` still holds. New: `TheV031BeforeRulesAreTheV029Balance` (the
+  v0.29 prices, rates and caps of `V029Config`) and
+  `TheStationFirstPlayerIsTheCurrentOneWhileTheStationStopsAt10`.
+- `VerbBandTests.AnActiveMonthKeepsTheThirtyDayBands` reads the station and day-2 levels bands from
+  `PacingTests.StationTenHours` and `DayTwoLevelsLeft`, so it follows them (36 h to 8 days and 300 with
+  the v0.31.0 rules).
+- `UndoV031Tuning` also puts `RulesVersion` back to 15.
+
+## Remaining concerns (v0.31.0)
+
+- **The probe is a prototype.** Not measured by it: the milestone freeze, the commission rate floor,
+  Climb all (the bot buys level by level), the bank band with the sink term, weekly event shares, Apex
+  at 120 minutes, quick levels (audit 8) and deep-space trade (audit 7). The real report measures all
+  of them except Climb all and the rate floor, which the bot never uses.
+- **Deep-space trade is uncapped and unprobed.** On the v0.29 exploration pace an engaged player is in
+  sector 22-26 by day 29, which at x1.08 a sector would be about x4.7-6.3 on every sale. It can push the
+  day-7 multiple, the day-29 ceiling (300M) and the reward shares; it ships off if no setting in the
+  tuning order passes every band.
+- **Little slack in day 29 / day 21** (probe minimum 1.48 against 1.4): the first lever is
+  `ExpansionPermille` 50.
+- **Two engaged seeds reach level 25 only in month two** (probe), intended; Apex is outside the
+  30-day band. If playtesters find the last tier slow, `LadderGrowthPermille` 1380 (and rerun).
+- **The casual bot banks when its haulers are the limit** (probe casual seed 99: 84 levels left and 2.2B
+  banked on day 29): it does not level a Refinery whose routes are full, where a player would buy the
+  next breakpoint (x2 cargo). A bot gap, not a rule; Climb all covers the player. The bank band's sink
+  term is what keeps it inside the band.
+- **Colonies short of power in the opening**: the "at most two" bound is asserted from day 4; days 0-3
+  are the unchanged v0.29 opening (3-4 colonies short at a day's end on most runs).
+- **Power warnings could feel like nagging**: they show only when a quote would throttle the colony.
+- **MeasureRates cost** of the reward basis on a low-end phone during Collect all with ten rewards
+  waiting: a phone pass.
+- **The v0.30.0 verbs stay off**, so budget rows 13-15 are not exercised by default play; the Active
+  verb month of `VerbBandTests` plays them.
+
 
 # Transients and Overdrive, v0.30.0 (rules version 15)
 
