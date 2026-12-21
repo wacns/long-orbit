@@ -143,6 +143,8 @@ namespace LongOrbit.Client
                 string classes = "ladder-pip" + (level <= l.Level ? " ladder-pip--done" : level <= l.Paid ? " ladder-pip--queued" : "") + (bp ? " ladder-pip--bp" : "");
                 var pip = Add(seg, classes);
                 pip.pickingMode = PickingMode.Ignore;
+                // A segment is as wide as its pips, so every pip of the bar has the same width.
+                seg.style.flexGrow = seg.childCount;
                 if (bp) seg = null;   // a breakpoint ends its segment
             }
         }

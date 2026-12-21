@@ -1379,3 +1379,79 @@
 .root.hc .launch-ring-hint--keep { color: rgb(255, 224, 140); }
 .root.hc .catch-icon, .root.hc .cache-icon, .root.hc .peek-catch-icon { opacity: 1; }
 .root.hc .pop-catch > .wl-title, .root.hc .pop-catch > .station-pop-sub, .root.hc .pop-boost { color: rgb(255, 255, 255); -unity-text-outline-width: 2px; -unity-text-outline-color: rgb(0, 0, 0); }
+
+/* ---------- v0.31.0 "Climb past 10": the ladder bar (Hud.Ladder), the ladder, era and sector banners,
+   the era and Refit cards, the era skip layer, Climb all and the reward minutes. Sizes are panel units
+   at the 1080 reference; the bar's pips are decoration (10 units tall) in rows that read the level and
+   the next breakpoint in words, so they are never told by colour alone. The bar keeps its height at
+   the larger text sizes; its labels scale with the text. */
+
+.ladder-bar { flex-direction: column; margin: 6px 0 8px 0; min-height: 88px; justify-content: center; }
+.ladder-bar-head { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+.ladder-level-of { font-size: 26px; -unity-font-style: bold; color: rgb(63, 208, 200); margin: 0 12px 0 0; padding: 0; }
+.ladder-next { font-size: 22px; color: rgb(255, 226, 150); white-space: normal; margin: 0; padding: 0; flex-shrink: 1; -unity-text-align: middle-right; }
+.ladder-tiers { font-size: 22px; color: rgb(63, 208, 200); margin: 0 0 0 12px; padding: 0; }
+.ladder-track { flex-direction: row; height: 10px; margin: 6px 0; }
+.ladder-seg { flex-direction: row; flex-grow: 1; flex-basis: 0; margin-right: 4px; }
+.ladder-bar .ladder-pip {
+    width: auto;
+    height: 10px;
+    flex-grow: 1;
+    flex-basis: 0;
+    margin: 0 1px 0 0;
+    border-radius: 2px;
+    border-width: 0;
+    background-color: rgba(255, 255, 255, 0.10);
+}
+.ladder-bar .ladder-pip--done { background-color: rgb(63, 208, 200); }
+.ladder-bar .ladder-pip--queued { background-color: rgba(63, 208, 200, 0.45); }
+.ladder-bar .ladder-pip--bp { border-width: 1px; border-color: rgb(255, 214, 107); }
+.ladder-bar-foot { flex-direction: row; flex-wrap: wrap; align-items: center; }
+.ladder-segment { font-size: 22px; color: rgb(200, 236, 232); white-space: normal; margin: 0; padding: 0; flex-shrink: 1; }
+.ladder-bar--row { min-height: 0; margin: 4px 0 2px 0; align-self: stretch; }
+.ladder-bar--row .ladder-next { -unity-text-align: middle-left; }
+.power-short { margin-top: 4px; }
+
+/* The ladder banner (teal frame and title), the era banner (teal and gold) and the sector banner (steel). */
+.banner-ladder { border-color: rgb(63, 208, 200); }
+.banner-ladder .banner-eyebrow { color: rgb(63, 208, 200); }
+.banner-ladder .banner-title { color: rgb(220, 255, 250); }
+.banner-era { border-color: rgb(63, 208, 200); border-top-color: rgb(255, 214, 107); }
+.banner-era .banner-eyebrow { color: rgb(255, 214, 107); }
+.banner-era .banner-title { color: rgb(255, 236, 190); }
+.banner-sector { border-color: rgb(140, 190, 255); }
+.banner-sector .banner-title { color: rgb(220, 232, 255); }
+
+/* The era and Refit cards: the modal with a teal top edge; the Refit card's income figure is large. */
+.root .era-card, .root .refit-card { border-top-width: 2px; border-top-color: rgb(63, 208, 200); }
+.root .era-card { align-items: center; }
+.refit-row { font-size: 28px; -unity-font-style: bold; color: rgb(255, 226, 150); margin: 4px 0; white-space: normal; }
+
+/* The skip layer over the HUD while the era pull-back plays: the whole screen, drawn as nothing. */
+.root .era-skip {
+    position: absolute;
+    left: 0; top: 0; right: 0; bottom: 0;
+    margin: 0;
+    padding: 0;
+    border-width: 0;
+    border-radius: 0;
+    background-color: rgba(0, 0, 0, 0);
+}
+
+/* Climb all: a full-width amber button. "30 min of income" beside a reward's chips. */
+.root .climb-all { align-self: stretch; margin-top: 8px; margin-bottom: 8px; }
+.reward-minutes { color: rgb(255, 226, 150); }
+
+/* v0.31.0 in high contrast: solid borders on the pips (done ones white), white text, opaque banners. */
+.root.hc .ladder-bar .ladder-pip { border-width: 1px; border-color: rgb(255, 255, 255); background-color: rgb(14, 17, 44); }
+.root.hc .ladder-bar .ladder-pip--done { background-color: rgb(255, 255, 255); }
+.root.hc .ladder-bar .ladder-pip--queued { background-color: rgb(130, 255, 246); }
+.root.hc .ladder-bar .ladder-pip--bp { border-width: 2px; border-color: rgb(255, 224, 140); }
+.root.hc .ladder-level-of, .root.hc .ladder-tiers { color: rgb(130, 255, 246); }
+.root.hc .ladder-next, .root.hc .ladder-segment, .root.hc .refit-row, .root.hc .reward-minutes { color: rgb(255, 255, 255); }
+.root.hc .banner-ladder, .root.hc .banner-era, .root.hc .banner-sector { background-color: rgb(4, 14, 22); border-width: 3px; border-color: rgb(130, 255, 236); }
+.root.hc .banner-ladder .banner-eyebrow, .root.hc .banner-era .banner-eyebrow { color: rgb(130, 255, 236); }
+.root.hc .banner-ladder .banner-title, .root.hc .banner-era .banner-title, .root.hc .banner-sector .banner-title { color: rgb(255, 255, 255); }
+.root.hc .era-card, .root.hc .refit-card { border-top-width: 4px; border-top-color: rgb(130, 255, 246); }
+.root.hc .climb-all { border-color: rgb(255, 255, 255); }
+.root .era-skip:hover, .root .era-skip:active, .root .era-skip:focus { background-color: rgba(0, 0, 0, 0); border-width: 0; }
