@@ -40,8 +40,8 @@ and what is still open. All numbers are prototype tuning (spec section 2).
 Release v0.31.0 "Climb past 10" (design `v0.31.md`, with its audit additions 7 and 8) lifts the
 caps that ended the month: facilities go to level 25, haulers to 12, the command station to 15 with
 sale steps, and Expansions are a sink with no end that never resets. Rewards grow with income inside
-one multiplier budget (`Core/MultiplierBudget.cs`), and a far sector sells for more (deep-space
-trade). Rules version 16, save version 4 (`SaveMigration.V3ToV4`); an older save with progress
+one multiplier budget (`Core/MultiplierBudget.cs`). Deep-space trade (a far sector sells for more) is
+built but ships off: see "Measured" below. Rules version 16, save version 4 (`SaveMigration.V3ToV4`); an older save with progress
 (rules 14 or 15) is refitted once (`Game.Refit.cs`).
 
 **Status of the numbers in this section.** The rules and price tables below are the design's
@@ -49,8 +49,8 @@ trade). Rules version 16, save version 4 (`SaveMigration.V3ToV4`); an older save
 (the default rules with every v0.31.0 rule off, `UndoV031Tuning`), which plays the v0.29/v0.30 economy
 exactly, on the five seeds and three profiles of the report. "Probe" is the design's 30-day prototype
 on a copy of the economy (design 0.2). The bands are asserted on the real rules by `PacingTests`; the
-real report on the merged rules (Part A in) sets them, never wider than the design's, and replaces
-the probe columns. Constant retunes go through `Definitions.cs` in the design's order (below).
+real report on the merged rules is in "Measured on the merged rules" below; no band was widened.
+Constant retunes go through `Definitions.cs` in the design's order (below).
 
 ## What changed (rules version 16, save version 4)
 
@@ -152,7 +152,9 @@ gas, up to 25 (x2.0).
 
 ### Deep-space trade (audit 7)
 
-Every sector opened past the free ones sells x1.08 (`SectorDepthPermille` 1080) more, compounded:
+**Shipped off in v0.31.0** (`SectorDepthPermille` 1000; the design value is 1080, which the
+`SectorDepthTests` set themselves). Measured below: no value in the tuning order passes day 7 and day 29.
+As designed, every sector opened past the free ones sells x1.08 more, compounded:
 `SectorDepthPermilleNow() = GrowCeil(1000, SectorDepthPermille, n)` with `n` the deepest 0-based
 sector minus `SectorDepthFreeSectors` (3) plus 1, at most `SectorDepthGuardSectors` (120, an overflow
 guard). Sectors 0-2 add nothing, so day 1 and the first hour are untouched. It multiplies the sale
@@ -263,6 +265,75 @@ in sector 7-9 on day 7 sells about x1.47-1.71 more, and in sector 22-26 on day 2
 economy explores as fast as the v0.29 one. That is the first thing the real report checks against
 `TargetCurveTests`' day-7 ceiling, the day-29 ceiling of `IncomeClimbsAllMonth` and the reward budget.
 
+## Measured on the merged rules (integration, five seeds x three profiles, 30 days)
+
+The real report (`WriteFullReport`) on the merged release, deep-space trade off. Min-max over the
+five seeds; day d is `DayStats[d]`.
+
+| Measure | Engaged | Casual | Daily |
+|---|---|---|---|
+| Production per hour, day 1 | 1.23-1.56M | 0.58-0.80M | 0.24-0.34M |
+| Day 7 | 8.50-16.08M | 7.09-9.73M | 3.13-5.24M |
+| Day 14 | 24.08-45.60M | 19.53-37.87M | 11.43-17.42M |
+| Day 29 | 55.36-155.97M | 66.72-110.92M | 71.37-119.37M |
+| Day 14 / day 7 | 2.55-2.89 | 2.64-3.94 | 2.77-3.74 |
+| Day 29 / day 21 | 1.54-2.17 | 1.18-1.99 | 1.50-2.05 |
+| Day 29 / day 7 (audit 7) | 6.51-9.70 | 8.92-12.22 | 17.28-24.86 |
+| Station 10 | 47.9-53.3 h | 62.4-86.9 h | 108.4-132.6 h |
+| Station 15 | day 18.2-26.4 (1 never) | day 16.2-23.8 | day 16.7-20.7 |
+| Levels to max, day 2 / day 20 / day 29 | 347-376 / 104-156 / 49-97 | 410-419 / 97-151 / 91-118 | 348-374 / 118-199 / 42-95 |
+| First level 15 / 20 / 25 | day 3.5-4.6 / 10.0-13.3 / 23.9-29.0 (3 never) | 6.0-8.0 / 13.0-15.0 / 29.6 (4 never) | 9.5-11.5 / 16.5-19.5 / 25.5-29.5 |
+| Megaproject stages by day 29 | 30 | 30 | 24-30 |
+| Commissions by day 7 / second half / day 29 | 67-71 / +118-122 / 251-259 | 53-56 / +105-106 / 214-218 | 33-35 / +60 / 125-127 |
+| Commission share, days 3-29 (permille) | 188.7-191.4 | 165.1-167.2 | 87.5-88.7 |
+| Commission share, highest day | 209.3-221.8 | 173.3-182.2 | 126.3-170.1 |
+| Milestone share, days 3-29 / highest day | 3.7-11.8 / 89.8-156.8 | 5.5-11.7 / 170.6-252.4 | 17.3-20.6 / 147.3-279.4 |
+| Weekly events, highest seven days | 56.4-75.2 | 44.9-51.5 | 46.2-53.3 |
+| Longest gap between income-raising events after hour 72 | 29.4-46.4 h | 37.8-52.7 h | 29.3-48.0 h |
+| Generator levels left on day 29 | 14-43 | 36-48 | 24-66 |
+| Most colonies short of power at a day's end: days 0-3 / day 4 on / last day | 0-3 / 1-2 / 0 | 1-4 / 0-2 / 0 | 2-4 / 1-3 / 0-1 |
+| Bank / (12 h production + next sink), highest from day 10 | 0.42-0.78 | 0.59-2.48 | 0.80-3.69 |
+| Expansions done by day 29 | 0-6 | 2-6 | 0-3 |
+| Deepest sector (0-based), day 7 / day 29 | 9 / 34-36 | 2-3 / 9-11 | 1 / 5-6 |
+
+Target curve (opening player, 8 days): first sale 17-21 s, x1.0-1.3 at 1 minute, x11.6-15.4 at 10,
+x97.5-118.9 at 60, day 1 x190-215, day 7 x1,289-1,780 (band 1,100-2,300); every first-hour and day-1
+band passes unchanged.
+
+**Deep-space trade, measured, and why it ships off.** Engaged players open sector 34-36 by day 29, not
+the 22-26 of the v0.29 pace, so the factor compounds 30 times or more:
+
+| `SectorDepthPermille`, free sectors | Day 7 multiple (band 1,100-2,300) | Engaged day 29 (band 40-300M/h) | Other bands failing |
+|---|---|---|---|
+| 1080, 3 (design) | 2,502-3,675x | 1,973-2,972M | station 15 before day 14, every level bought by day 20, data above 2M, bank band |
+| 1040, 3 | 1,803-2,723x | 435-809M | as above |
+| 1040, 5 | 1,470-2,250x | 424-779M | as above |
+| 1040, 5, `LadderGrowthPermille` 1450 | 1,593-2,489x | 385-631M | as above |
+| 1000 (off) | 1,289-1,780x | 55-156M | none of the designed ones except the three below |
+
+`ExpansionPermille` 50 changes nothing in the month (the first Expansion comes on day 19-28). With the
+factor off `TheMonthKeepsGrowing` (engaged day 29 at least 3x day 7) still passes at 6.5-9.7x.
+
+**Three designed band parts the shipped rules miss.** Each is its own test, asserted as designed and
+skipped with these numbers (v0.30.0's precedent for its verb bands); the rest of each band runs:
+- `TheBankStaysUnderTwelveHoursOfProductionPlusTheNextSink` (the bank band of
+  `MegaprojectsAreTheLateGameCreditSink` and the build queue's): casual up to 2.48 (seed 99, 647M on day
+  15) and daily up to 3.69 (seed 2026: 747M on day 19 while saving 2.2 hours for station 15 at 706M,
+  with a 4.5M megaproject stage the cheapest sink; then 0.7-2.1B on days 27-29). The probe never measured
+  the sink term (its bank / 12 h was up to 5.8 for daily players). `LadderGrowthPermille` 1500 gets casual
+  to 1.40 and fails `TheLadderLastsTheMonth` and `IncomeClimbsAllMonth`.
+- `NoRunEndsADayWithMoreThanTwoColoniesShortOfPower` (the every-day half of
+  `GeneratorsAreBoughtBecauseTheyAreNeeded`): 3-4 colonies end some of days 0-3 short of power, where
+  levels 1-10 are the v0.29 rules (as before v0.31.0); from day 4 on at most 2 engaged and casual, 3 daily.
+- `ADailyPlayerQueuesTerraformingStagesToo` (the terraforming half of the build queue's queue-use check,
+  v0.24.0): the daily player (seed 2026) queues 9 megaproject stages but 1 terraforming stage, because
+  terraforming stages cost x3 from station 10 (its fourth stage is 761M on day 19); it still terraforms
+  5 worlds by day 29, starting stages directly. Tried: `LadderGrowthPermille` 1450 (2 and 0), 1500 (1 and
+  2, fails the ladder and income bands), `SinkScaleFromStation` 0 (7 and 1), `SinkPricePermille` 2000
+  (passes it, fails `IncomeClimbsAllMonth` at 1.36 day 29 / day 21 on seed 7).
+
+Station first (reported): engaged first level 25 on day 18.1-28.9, bank / (12 h + sink) 0.29-0.79.
+
 ## The bands (`PacingTests`, `TargetCurveTests`)
 
 Changed bands keep their v0.29 form for a config without the v0.31.0 rules (`PacingTests.ClimbRules`:
@@ -345,10 +416,11 @@ numbers, every band's measures (min-max per profile) and which bands pass.
   Climb all (the bot buys level by level), the bank band with the sink term, weekly event shares, Apex
   at 120 minutes, quick levels (audit 8) and deep-space trade (audit 7). The real report measures all
   of them except Climb all and the rate floor, which the bot never uses.
-- **Deep-space trade is uncapped and unprobed.** On the v0.29 exploration pace an engaged player is in
-  sector 22-26 by day 29, which at x1.08 a sector would be about x4.7-6.3 on every sale. It can push the
-  day-7 multiple, the day-29 ceiling (300M) and the reward shares; it ships off if no setting in the
-  tuning order passes every band.
+- **Deep-space trade ships off.** Engaged players reach sector 34-36 by day 29; at 1040-1080 the day-7
+  multiple and the day-29 ceiling fail (measured above). An uncapped axis that fits these bands needs a
+  different shape (a smaller step, a later start or a taper), which is a design decision, not a lever.
+- **Three skipped band parts** (measured above): the bank band, colonies short of power in the opening,
+  and the daily player's terraforming queue. The lead decides whether to ship with them reported.
 - **Little slack in day 29 / day 21** (probe minimum 1.48 against 1.4): the first lever is
   `ExpansionPermille` 50.
 - **Two engaged seeds reach level 25 only in month two** (probe), intended; Apex is outside the

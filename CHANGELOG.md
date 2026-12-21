@@ -16,7 +16,6 @@ Climb past 10. Your colonies, haulers and command station keep growing all month
 - A bar on every building's card shows how far it has climbed and what the next tier gives, for example "Lv 17/25, next at Lv 20: Mantle Drill". The level number clicks in when a level lands while you watch.
 - Haulers go up to level 12. Level 12 is the Titan Hull and doubles a hauler's cargo again.
 - The command station goes up to level 15. At level 10 ore and alloy sell for twice as much, each level after that adds 10 percent, and at level 15 they sell for four times as much. Levels 12 and 15 each add a hauler bay.
-- Deep-space trade: from the fourth sector of the galaxy on, every new sector your expeditions open sells ore and alloy for 8 percent more, with no ceiling. The station card shows how far out you trade, and a banner marks each new sector.
 - Station eras at levels 6, 10 and 15. A card names the new era, and See it flies you home to watch the view widen, the station grow and new traffic lanes appear. With Calm mode on you get a short banner instead.
 - A teal banner celebrates the first time you reach each named breakpoint and shows how much your income rose. Breakpoints reached while you were away are listed when you come back.
 - Climb all: one button buys every next tier you can afford, cheapest first.

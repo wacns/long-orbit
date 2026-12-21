@@ -474,8 +474,8 @@ namespace LongOrbit.Core.Tests
         }
 
         // ------------------------------------------------------------------ v0.31.0 "Climb past 10"
-        // These need the v0.31.0 rules (Part A): with the seam's stubs the setup checks fail first,
-        // and each says which rule it waits for.
+        // These read the v0.31.0 rules (ladders, power past 10, the sale steps, Expansions, Climb all);
+        // each setup check says which rule it relies on.
 
         /// <summary>The colony's Extractor taken past the old ceiling (a test state) and the plan rebuilt.</summary>
         private static Game WithExtractorAt(int level, out long now, out Colony colony)
