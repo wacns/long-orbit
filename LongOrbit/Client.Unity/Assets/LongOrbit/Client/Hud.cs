@@ -134,6 +134,11 @@ namespace LongOrbit.Client
             _verbDock = Add(spacer, "verb-dock");
             BuildVerbDock();
             _always.Add(UpdateVerbs);
+            // v0.31.0: the era machine (Hud.Era) and deep-space trade's sector banner (Hud.Station side, Hud.Era).
+            // The scripted checks hold the era ceremony from the first frame; only RunLadders releases it.
+            HoldEraCeremony = app.SmokeMode;
+            _always.Add(UpdateEra);
+            _always.Add(UpdateSectorDepth);
         }
 
         /// <summary>
@@ -847,8 +852,12 @@ namespace LongOrbit.Client
             UpdateLabels();
         }
 
+        /// <summary>Rebuilds of the HUD so far (v0.31.0: the click-in compares a sheet with the one drawn by the rebuild before).</summary>
+        private int _rebuilds;
+
         private void Rebuild()
         {
+            _rebuilds++;
             _live.Clear();
             BuildContract();
             BuildTabs();
@@ -1126,7 +1135,7 @@ namespace LongOrbit.Client
             foreach (var m in G.State.Missions) if (m.State != MissionState.Traveling) fleet++;
             foreach (var a in G.State.Anomalies) if (a.Status == AnomalyStatus.Ready) fleet++;
             ShowBadge(Tab.Fleet, fleet);
-            ShowBadge(Tab.Command, CommandClaimables());
+            ShowBadge(Tab.Command, CommandClaimablesCached());   // Hud.Collect (v0.31.0: kept 5 s)
             // v0.29.1: upgrades affordable at x1 that add credits, past the count last seen there (Hud.Upgrades).
             ShowBadge(Tab.Colonies, ColoniesBadgeCount());
         }
@@ -1145,6 +1154,8 @@ namespace LongOrbit.Client
                 command += EventClaimables(G.CurrentEvent());
                 command += EventClaimables(G.LastEvent());
             }
+            // v0.31.0: the commissions ready on the board, which Collect all claims too (Hud.Collect).
+            if (G.InCommissions) command += G.CommissionsReady();
             return command;
         }
 
@@ -1693,15 +1704,9 @@ namespace LongOrbit.Client
 
             var fdef = G.Config.Facilities[f.Type];
             Text(sheet, f.Level > 0 ? Strings.F("hud.slot.title_level", Strings.FacilityName(f.Type), f.Level) : Strings.FacilityName(f.Type), "h2");
-            // v0.29.1: the ladder to the next breakpoint, at the top of the card (Hud.Upgrades).
-            Ladder ladder;
-            if (FacilityLadder(colonyId, slot, out ladder))
-            {
-                // The title already gives the level, so the ladder shows only the pips and the line.
-                var ladderRow = BuildLadder(sheet, ladder, false);
-                ladderRow.name = "facility-ladder";
-                BuildFacilityLadderCost(ladderRow, colonyId, slot, _buyAmount);
-            }
+            // v0.31.0: the ladder bar (Hud.Ladder) where v0.29.1 drew its ladder, at the top of the card,
+            // also at the top of the ladder: every level to the ceiling, the next breakpoint and its tier's gain.
+            if (f.Level > 0 || f.UpgradeEndMs > 0) FacilityLadderBar(sheet, colonyId, slot, f.Type);
             Text(sheet, Strings.FacilityBlurb(f.Type), "sub");
 
             if (f.UpgradeEndMs > 0)
@@ -2019,6 +2024,7 @@ namespace LongOrbit.Client
             // v0.29.0: while the starting hauler waits for its first launch, its card shows only the
             // launch, and the buy amounts wait too (nothing else on the tab buys levels yet).
             var launchable = G.LaunchableHauler();
+            if (launchable == null) ClimbAllButton(sheet);   // Hud.Ladder (v0.31.0): every next tier at once, hauler tiers too
             if (launchable == null) BuildBuyAmount(sheet);   // Hud.Buy
             int haulerNumber = 0, scoutNumber = 0, vesselNumber = 0;
             foreach (var ship in G.State.Ships)
@@ -2063,14 +2069,8 @@ namespace LongOrbit.Client
                     BuildLaunchControl(card, ship, haulerNumber);   // Hud.Buy: the launch alone, no route editor, upgrade or warning
                     continue;
                 }
-                // v0.29.1: the ladder to the hauler's next breakpoint, at the top of the card (Hud.Upgrades).
-                Ladder ladder;
-                if (HaulerLadder(shipId, out ladder))
-                {
-                    var ladderRow = BuildLadder(card, ladder, false);
-                    ladderRow.name = "hauler-ladder-" + haulerNumber;
-                    BuildHaulerLadderCost(ladderRow, shipId, _buyAmount);
-                }
+                // v0.31.0: the ladder bar (Hud.Ladder) where v0.29.1 drew its ladder, at the top of the card.
+                if (ship.Level > 0) HaulerLadderBar(card, shipId, haulerNumber);
                 if (route == null) Text(card, Strings.T("hud.fleet.no_route"), "sub warn");
                 else
                 {
@@ -2316,7 +2316,18 @@ namespace LongOrbit.Client
             var title = Add(head, "row-left grow");
             Text(title, Strings.T("hud.station.title"), "h2");
             Text(title, Strings.F("hud.station.level", level, max), "chip");
+            // v0.31.0: the station's era ("Citadel Era, next era at Lv 15"; the name alone in the last one).
+            int nextEra = NextEraLevel(level);
+            var eraLine = Text(card, nextEra > 0 ? Strings.F("hud.station.era", Strings.EraName(G.StationEra()), nextEra) : Strings.EraName(G.StationEra()), "sub");
+            eraLine.name = "station-era";
             Text(card, Strings.F("hud.station.now", StationSummary(level)), "sub");
+            // Audit 7: deep-space trade, once a sector past the free ones is open ("sector 5, sales +17%").
+            long depth = G.SectorDepthPermilleNow();
+            if (depth > 1000)
+            {
+                var deep = Text(card, Strings.F("hud.station.sector_depth", G.DeepestSector() + 1, (depth - 1000) / 10), "sub good");
+                deep.name = "station-sector-depth";
+            }
 
             if (level >= max)
             {
@@ -2335,6 +2346,13 @@ namespace LongOrbit.Client
 
             Text(card, Strings.F(G.StationUpgrading() ? "hud.station.will_give" : "hud.station.gives", target), "body");
             foreach (string line in StationGains(level, target)) Text(card, line, "sub good");
+            // v0.31.0: the next sale step, while one is ahead past the level this upgrade reaches.
+            int nextSale = G.NextStationSaleLevel();
+            if (nextSale > target)
+            {
+                var saleLine = Text(card, Strings.F("hud.station.next_sale", nextSale), "sub");
+                saleLine.name = "station-next-sale";
+            }
 
             long credits = G.Config.StationUpgradeCredits(target), alloy = G.Config.StationUpgradeAlloy(target);
             var up = G.StationUpgrading()
@@ -2343,6 +2361,54 @@ namespace LongOrbit.Client
                     () => _app.Run(G.UpgradeStation(Now), Sfx.Confirm));
             EnableWhen(up, () => !G.StationUpgrading() && CanPay(credits, alloy, 0));
             ReasonLine(card, () => G.StationUpgrading() ? "" : NeedText(credits, alloy, 0));
+        }
+
+        /// <summary>The next station level that starts an era (GameConfig.StationEraLevels), or 0 in the last era.</summary>
+        private int NextEraLevel(int level)
+        {
+            int next = 0;
+            var levels = G.Config.StationEraLevels;
+            if (levels != null)
+                foreach (int l in levels)
+                    if (l > level && l <= G.Config.StationMaxLevel && (next == 0 || l < next)) next = l;
+            return next;
+        }
+
+        // ------------------------------------------------------------------ deep-space trade (audit 7)
+
+        /// <summary>The game the sector baseline belongs to, and deep-space trade there when it was adopted or last rose.</summary>
+        private Game _sectorGame;
+        private long _sectorDepthSeen;
+
+        /// <summary>Sector banners queued so far. Used by the scripted smoke run.</summary>
+        public int SectorBannersQueued { get; private set; }
+
+        /// <summary>
+        /// One of the _always actions (audit 7): when a Game is adopted (startup, a load, a new game,
+        /// the scripted run's SmokeLoadState) deep-space trade is recorded as it stands; whenever it
+        /// rises above that, a jump into a counted sector, the sector banner says what each new sector
+        /// adds ("New sector: sales +8%", from GameConfig.SectorDepthPermille) through the banner queue.
+        /// </summary>
+        private void UpdateSectorDepth()
+        {
+            if (_app == null || G == null) return;
+            long depth = G.SectorDepthPermilleNow();
+            if (!ReferenceEquals(_sectorGame, G))
+            {
+                _sectorGame = G;
+                _sectorDepthSeen = depth;
+                return;
+            }
+            if (depth <= _sectorDepthSeen)
+            {
+                if (depth < _sectorDepthSeen) _sectorDepthSeen = depth;   // a Refit or a rules switch lowered it: the new baseline
+                return;
+            }
+            _sectorDepthSeen = depth;
+            int step = (G.Config.SectorDepthPermille - 1000) / 10;
+            if (step <= 0) return;
+            SectorBannersQueued++;
+            QueueKind(new BannerEntry { Kind = BannerKind.Sector, Title = Strings.F("hud.banner.sector_depth", step) });   // Hud.Banner
         }
 
         /// <summary>One line on what the station does at a level.</summary>
@@ -2357,6 +2423,12 @@ namespace LongOrbit.Client
         private List<string> StationGains(int level, int target)
         {
             var lines = new List<string>();
+            // v0.31.0: the sale step at the target level ("Ore and alloy sell for x2.2"), and at the
+            // sinks' level the price step that comes with it, said before the player buys it.
+            int saleNow = G.StationSalePermille(level), saleNext = G.StationSalePermille(target);
+            if (saleNext != saleNow) lines.Add(Strings.F("hud.station.gain_sale", Multiple(saleNext)));
+            if (G.Config.SinkScaleFromStation > 0 && target == G.Config.SinkScaleFromStation && level < target && G.Config.SinkPricePermille > 1000)
+                lines.Add(Strings.T("hud.station.gain_sinks"));
             lines.Add(Strings.F("hud.station.gain_storage", Format.Amount(G.StationCap(Res.Ore, target), Res.Ore), Format.Amount(G.StationCap(Res.Ore, level), Res.Ore),
                                 Format.Amount(G.StationCap(Res.Alloy, target), Res.Alloy), Format.Amount(G.StationCap(Res.Alloy, level), Res.Alloy)));
             lines.Add(Strings.F("hud.station.gain_docking", Format.Percent(G.StationRouteCutPermille(target)), Format.Percent(G.StationRouteCutPermille(level))));
@@ -2503,7 +2575,8 @@ namespace LongOrbit.Client
 
         /// <summary>
         /// The one overlay slot. When several want it: the introduction, then the welcome-back
-        /// summary, then a story card, then the Handbook, then the credits (Hud.Story, Hud.Help, Hud.Credits),
+        /// summary, then the Refit card (v0.31.0, Hud.Refit), then a story card, then the Handbook,
+        /// then the credits (Hud.Story, Hud.Help, Hud.Credits), then the era card (v0.31.0, Hud.Era),
         /// and last a reveal card (Hud.Reveal), which waits for all of them.
         /// </summary>
         private void BuildModal()
@@ -2512,9 +2585,11 @@ namespace LongOrbit.Client
             _modalHost.pickingMode = OverlayOpen ? PickingMode.Position : PickingMode.Ignore;
             if (_introPage >= 0) BuildIntro();
             else if (_app.OfflineReport != null) BuildAway(_app.OfflineReport);
+            else if (_app.PendingRefit != null) BuildRefit(_app.PendingRefit);   // Hud.Refit
             else if (_storyCard >= 0) BuildStoryCard(_storyCard);
             else if (_helpOpen) BuildHelp();
             else if (_creditsOpen) BuildCredits();   // Hud.Credits
+            else if (EraCardOpen) BuildEraCard();   // Hud.Era
             else if (_revealShowing >= 0) BuildReveal(_revealShowing);   // Hud.Reveal
         }
 
@@ -2554,6 +2629,13 @@ namespace LongOrbit.Client
                 }
             }
             AwayVerbRows(modal);   // Hud.Verbs (v0.30.0): drift caches waiting and Overdrive charges banked
+            AwayBreakpoints(modal, report);   // Hud.Ladder (v0.31.0): the ladder breakpoints reached while away
+            // v0.31.0: an older save's time away was settled before the Refit (its card comes next).
+            if (_app.PendingRefit != null && _app.PendingRefit.AwayCountedBefore)
+            {
+                var note = Text(modal, Strings.T("hud.refit.away_note"), "sub");
+                note.name = "away-refit-note";
+            }
             if (report.CapReached)
                 Text(modal, Strings.F("hud.away.cap", Format.Duration(report.ProductionTicks * Units.TickMs)), "sub warn");
             // Once, on the first return where production did not pause (story beat 10).
@@ -2563,6 +2645,7 @@ namespace LongOrbit.Client
             Btn(modal, "offline-ok", Strings.T("hud.away.continue"), "btn-primary", () =>
             {
                 if (awayLine) G.MarkStory(Story.Away);
+                MarkAwayBreakpointsSeen(report);   // Hud.Ladder: no banner follows the ones listed
                 _app.OfflineReport = null;
                 _overlayClosedAt = Time.unscaledTime;
                 _app.StructureVersion++;

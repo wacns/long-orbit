@@ -37,12 +37,13 @@ namespace LongOrbit.Client
     /// seen there. Rows worth nothing now (a Generator in a colony with power enough) stay dimmed
     /// even when they can be paid, though their button still buys.
     ///
-    /// The ladder (five pips, "2 levels to TWIN DRILLS: x2 ore, x2 ore cargo") sits at the top of
-    /// the facility and hauler cards, where it also says what every level to the breakpoint costs
-    /// while the selected amount does not reach it ("for 380"), and in each row. Its pips count the
-    /// levels built, as the card's title does; a breakpoint paid for reads "Building TWIN DRILLS". Its pips are VisualElements (.ladder-pip, .ladder-pip-on):
-    /// the HUD fonts have no filled or hollow circle glyph. With Status markers the count is also
-    /// written ("3/5"), so it is never told by colour alone.
+    /// v0.31.0: the ladder at the top of the facility and hauler cards is the ladder bar (Hud.Ladder):
+    /// every level up to the ceiling as a pip, in segments ending at each breakpoint, with "next at
+    /// Lv 20: Mantle Drill", the next tier's gain and what every level to the breakpoint costs while
+    /// the selected amount does not reach it ("for 380", kept current in place, BuildLadderCost).
+    /// Each row here shows the same pips and the same next-breakpoint line. The pips are
+    /// VisualElements (the HUD fonts have no filled or hollow circle glyph); the text rows say the
+    /// level and the next breakpoint, so they are never told by colour alone.
     /// </summary>
     public sealed partial class Hud
     {
@@ -117,18 +118,27 @@ namespace LongOrbit.Client
             return count > _upgradeBadgeSeen ? count : 0;
         }
 
-        /// <summary>The ladder line of a facility card ("2 levels to TWIN DRILLS: x2 ore, x2 ore cargo", "Building TWIN DRILLS", "Top of the ladder"); null without a ladder.</summary>
+        /// <summary>
+        /// The ladder bar's text row of a facility card (v0.31.0: "next at Lv 5: Twin Drills", or "Top of
+        /// the ladder"); null without a facility there, or for a kind without breakpoints below its ceiling.
+        /// </summary>
         public string FacilityLadderText(int colonyId, int slot)
         {
-            Ladder l;
-            return FacilityLadder(colonyId, slot, out l) ? l.Text : null;
+            if (_app == null || G == null) return null;
+            var l = G.FacilityLadder(colonyId, slot);
+            if (l.MaxLevel <= 0) return null;
+            string text = LadderTextRow(l);
+            return string.IsNullOrEmpty(text) ? null : text;
         }
 
-        /// <summary>The ladder line of a hauler card; null without a ladder.</summary>
+        /// <summary>The ladder bar's text row of a hauler card; null when it is not a hauler.</summary>
         public string HaulerLadderText(int shipId)
         {
-            Ladder l;
-            return HaulerLadder(shipId, out l) ? l.Text : null;
+            if (_app == null || G == null) return null;
+            var l = G.HaulerLadder(shipId);
+            if (l.MaxLevel <= 0) return null;
+            string text = LadderTextRow(l);
+            return string.IsNullOrEmpty(text) ? null : text;
         }
 
         /// <summary>A price as the HUD writes it ("380 credits"), for the scripted smoke run.</summary>
@@ -145,103 +155,6 @@ namespace LongOrbit.Client
         public VisualElement Element(string name) { return _root != null ? _root.Q(name) : null; }
 
         // ------------------------------------------------------------------ the ladder
-
-        /// <summary>
-        /// A ladder: the level built, the next breakpoint (0 at the top), the pips filled and in all
-        /// (the built levels of the current stretch between breakpoints; full at the top and while
-        /// a breakpoint paid for is under construction), and its line.
-        /// </summary>
-        private struct Ladder
-        {
-            public int From, Breakpoint, Filled, Total;
-            public bool Building;
-            public string Text;
-        }
-
-        /// <summary>
-        /// The ladder of a facility. The pips count the levels built (as the card's title does); the
-        /// line counts the levels still to buy to the next breakpoint, from the last level paid for.
-        /// A breakpoint already paid for but still being built reads "Building TWIN DRILLS" over
-        /// full pips. False when the facility is missing, nothing is paid for yet, or its kind has
-        /// no breakpoints (a Depot).
-        /// </summary>
-        private bool FacilityLadder(int colonyId, int slot, out Ladder l)
-        {
-            l = default(Ladder);
-            if (_app == null || G == null) return false;
-            var c = G.FindColony(colonyId);
-            var f = c != null ? G.FindFacility(c, slot) : null;
-            if (f == null) return false;
-            int paid = G.FacilityLevelPaid(colonyId, slot), built = f.Level;
-            if (paid <= 0 || !GameConfig.HasBreakpoints(f.Type)) return false;
-            var bps = G.Config.FacilityBreakpoints;
-            // The lowest breakpoint paid for and not built yet.
-            int building = 0;
-            if (bps != null)
-                foreach (int b in bps)
-                    if (G.IsFacilityBreakpoint(f.Type, b) && b > built && b <= paid && (building == 0 || b < building)) building = b;
-            int bp = building > 0 ? building : G.NextFacilityBreakpoint(f.Type, paid);
-            int prev = 0, before = 0;
-            if (bps != null)
-            {
-                foreach (int b in bps) if (G.IsFacilityBreakpoint(f.Type, b) && b <= built && b > prev) prev = b;
-                foreach (int b in bps) if (G.IsFacilityBreakpoint(f.Type, b) && b < prev && b > before) before = b;
-            }
-            FillLadder(ref l, built, paid, bp, building > 0, prev, before,
-                       bp > 0 ? Strings.BreakpointName(f.Type, bp).ToUpperInvariant() : null, Strings.BreakpointEffect(f.Type));
-            return true;
-        }
-
-        /// <summary>The ladder of a hauler (its levels are bought at once, so built and paid are the same). False when the ship is missing, not a hauler or has no level.</summary>
-        private bool HaulerLadder(int shipId, out Ladder l)
-        {
-            l = default(Ladder);
-            if (_app == null || G == null) return false;
-            var ship = G.FindShip(shipId);
-            if (ship == null || ship.Role != ShipRole.Hauler || ship.Level <= 0) return false;
-            int from = ship.Level;
-            int bp = G.NextHaulerBreakpoint(from);
-            int prev = 0, before = 0;
-            var bps = G.Config.HaulerBreakpoints;
-            if (bps != null)
-            {
-                foreach (int b in bps) if (G.IsHaulerBreakpoint(b) && b <= from && b > prev) prev = b;
-                foreach (int b in bps) if (G.IsHaulerBreakpoint(b) && b < prev && b > before) before = b;
-            }
-            FillLadder(ref l, from, from, bp, false, prev, before, bp > 0 ? Strings.HaulerBreakpointName(bp).ToUpperInvariant() : null, Strings.HaulerBreakpointEffect());
-            return true;
-        }
-
-        /// <summary>
-        /// The pips and line: below the next breakpoint, the levels built since the last one reached
-        /// (or since 0) out of the stretch to the next, and the levels still to buy with what the
-        /// breakpoint does; while it is being built, the stretch full; at the top, the last stretch, full.
-        /// </summary>
-        private static void FillLadder(ref Ladder l, int built, int paid, int bp, bool building, int prev, int before, string name, string effect)
-        {
-            l.From = built;
-            l.Breakpoint = bp;
-            l.Building = building;
-            if (building)
-            {
-                l.Total = Math.Max(1, bp - prev);
-                l.Filled = l.Total;
-                l.Text = Strings.F("hud.ladder.building", name);
-            }
-            else if (bp > 0)
-            {
-                l.Filled = Math.Max(0, built - prev);
-                l.Total = bp - prev;
-                int left = bp - paid;
-                l.Text = left == 1 ? Strings.F("hud.ladder.to_breakpoint_one", name, effect) : Strings.F("hud.ladder.to_breakpoint", left, name, effect);
-            }
-            else
-            {
-                l.Total = Math.Max(0, prev - before);
-                l.Filled = l.Total;
-                l.Text = Strings.T("hud.ladder.top");
-            }
-        }
 
         /// <summary>
         /// On a facility or hauler card, after the ladder line: what every level to the next
@@ -313,30 +226,6 @@ namespace LongOrbit.Client
             });
         }
 
-        /// <summary>
-        /// The ladder row, in gold: "Lv 3" (when <paramref name="withLevel"/>), the pips, the count in
-        /// words with Status markers ("3/5"), then the line. It wraps at the larger text sizes.
-        /// </summary>
-        private VisualElement BuildLadder(VisualElement parent, Ladder l, bool withLevel)
-        {
-            var row = Add(parent, "ladder");
-            row.pickingMode = PickingMode.Ignore;
-            if (withLevel) Text(row, Strings.F("hud.ladder.level", l.From), "ladder-level");
-            if (l.Total > 0)
-            {
-                var pips = Add(row, "ladder-pips");
-                pips.pickingMode = PickingMode.Ignore;
-                for (int i = 0; i < l.Total; i++)
-                {
-                    var pip = Add(pips, i < l.Filled ? "ladder-pip ladder-pip-on" : "ladder-pip");
-                    pip.pickingMode = PickingMode.Ignore;
-                }
-                if (Settings.StatusMarkers) Text(row, Strings.F("hud.ladder.pips_text", l.Filled, l.Total), "ladder-count");
-            }
-            Text(row, l.Text, "ladder-text");
-            return row;
-        }
-
         // ------------------------------------------------------------------ the segments
 
         /// <summary>
@@ -380,6 +269,7 @@ namespace LongOrbit.Client
         /// <summary>The Upgrades view under the segments: the amount row, then the rows (or one line when there are none).</summary>
         private void BuildUpgradesView(VisualElement sheet)
         {
+            ClimbAllButton(sheet);   // Hud.Ladder (v0.31.0): every next tier at once, at the top of the view
             BuildBuyAmount(sheet);   // Hud.Buy: plain "Next" here
             Text(sheet, Strings.T("hud.upgrades.order"), "sub upgrades-order");
             RefreshUpgradeRows(!_sheetKeepScroll);
@@ -510,8 +400,7 @@ namespace LongOrbit.Client
             var words = Add(open, "upgrade-words");
             words.pickingMode = PickingMode.Ignore;
 
-            Ladder ladder;
-            bool hasLadder;
+            Game.Ladder ladder;
             Route route = null;
             if (r.Hauler)
             {
@@ -519,15 +408,24 @@ namespace LongOrbit.Client
                 route = G.FindRouteByShip(r.ShipId);
                 if (route == null) Text(words, Strings.T("hud.upgrades.no_route"), "sub warn upgrade-where");
                 else Text(words, G.LocName(route.FromLoc), "sub upgrade-where");
-                hasLadder = HaulerLadder(r.ShipId, out ladder);
+                ladder = G.HaulerLadder(r.ShipId);
             }
             else
             {
                 Text(words, Strings.F("hud.upgrades.facility", Strings.FacilityName(facility.Type), facility.Level), "h2 upgrade-title");
                 Text(words, G.BodyName(r.BodyId), "sub upgrade-where");
-                hasLadder = FacilityLadder(r.ColonyId, r.Slot, out ladder);
+                ladder = G.FacilityLadder(r.ColonyId, r.Slot);
             }
-            if (hasLadder) BuildLadder(words, ladder, false);
+            // v0.31.0: the same pips as the card's ladder bar (every level to the ceiling, in segments), and its next breakpoint.
+            bool hasLadder = ladder.MaxLevel > 0 && (r.Hauler || GameConfig.HasBreakpoints(facility.Type));
+            if (hasLadder)
+            {
+                var mini = Add(words, "ladder-bar ladder-bar--row");
+                mini.pickingMode = PickingMode.Ignore;
+                LadderPips(mini, ladder, r.Hauler ? FacilityType.None : facility.Type, r.Hauler);
+                string next = LadderTextRow(ladder);
+                if (!string.IsNullOrEmpty(next)) Text(mini, next, "ladder-next");
+            }
 
             var q = r.Hauler ? G.QuoteHaulerBuy(r.ShipId, amount) : G.QuoteFacilityBuy(r.ColonyId, r.Slot, amount);
             // The hauler waiting for its first launch is launched, not upgraded (as on its Fleet card).

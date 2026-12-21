@@ -67,9 +67,13 @@ namespace LongOrbit.Client
             if (!_app.Ready) yield break;
 
             _playing = true;
+            // v0.31.0: every phase holds the era ceremony (no era card or banner over a pinned screen);
+            // only RunLadders releases it.
+            _app.Hud.HoldEraCeremony = true;
             IEnumerator script = _app.Smoke == SmokePhase.Save ? RunSave()
                 : _app.Smoke == SmokePhase.Load ? RunLoad()
                 : _app.Smoke == SmokePhase.Recover ? RunRecover()
+                : _app.Smoke == SmokePhase.Refit ? RunRefitFile()   // SmokeRunner.Ladders (v0.31.0)
                 : Run();
             while (script.MoveNext()) yield return script.Current;
         }
@@ -767,12 +771,14 @@ namespace LongOrbit.Client
             {
                 var reward = Milestones.Find(milestone);
                 string claimButton = "milestone-claim-" + milestone;
+                // v0.31.0 (changed on purpose): the claim pays the reward fixed at the unlock (Game.MilestoneRewardCredits).
+                long rewardCredits = G.MilestoneRewardCredits(milestone);
                 long credits0 = G.State.Credits, data0 = G.State.ResearchData;
                 Check(hud.Has(claimButton), "the reached milestone has a Claim button (" + claimButton + ")");
                 Check(hud.Click(claimButton), "Claim button claims milestone " + milestone + " (" + Strings.MilestoneName(milestone) + ")");
                 Check(G.IsMilestoneClaimed(milestone), "milestone " + milestone + " is claimed");
                 // Claiming settles first, so income may arrive too: at least the reward.
-                Check(G.State.Credits >= credits0 + reward.RewardCredits * Units.Credits && G.State.ResearchData >= data0 + reward.RewardData * Units.Data,
+                Check(G.State.Credits >= credits0 + rewardCredits * Units.Credits && G.State.ResearchData >= data0 + reward.RewardData * Units.Data,
                       "the milestone reward was granted");
                 yield return Frames(2);
                 Check(!hud.Has(claimButton), "the Claim button is gone after claiming");
@@ -809,6 +815,8 @@ namespace LongOrbit.Client
             yield return RunTapLaunch();      // SmokeRunner.Buy (v0.29.0 review): "Launch now" on that new game
             yield return RunSceneLaunch();    // SmokeRunner.Verbs (v0.30.0, Audit 17): hold to launch on the ship, on a fresh fixed-seed game
             yield return RunAudioRouting();   // SmokeRunner.Audio (v0.30.0 review): the sound priority, the buy sound and its pitch, Calm stingers
+            yield return RunLadders();        // SmokeRunner.Ladders (v0.31.0): ladders, eras, scaled rewards, the board, Climb all, Expansions; last, on that throwaway game
+            yield return RunRefit();          // SmokeRunner.Ladders (v0.31.0): older saves refitted, in memory
             _summary = "loop finished in " + Format.Duration(loopMs) + " of game time";
         }
 
@@ -2084,6 +2092,7 @@ namespace LongOrbit.Client
             string file = _app.Smoke == SmokePhase.Save ? "result_save.json"
                 : _app.Smoke == SmokePhase.Load ? "result_load.json"
                 : _app.Smoke == SmokePhase.Recover ? "result_recover.json"
+                : _app.Smoke == SmokePhase.Refit ? "result_refit.json"
                 : "smoke_result.json";
             File.WriteAllText(Path.Combine(OutputDir, file), sb.ToString());
             Application.Quit(passed ? 0 : 1);

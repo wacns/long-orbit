@@ -98,7 +98,24 @@ namespace LongOrbit.Client
             });
             Text(item, Strings.MilestoneGoal(def), "sub");
             PerkLine(item, def);
-            RewardChips(item, def.RewardCredits, 0, def.RewardData);
+            // v0.31.0: the reward fixed at the first command after the unlock, and "30 min of income" when it grows with income.
+            var chips = RewardChips(item, G.MilestoneRewardCredits(id), 0, def.RewardData);
+            int minutes = RewardMinutesShown(id);
+            if (minutes > 0)
+            {
+                var chip = Text(chips, Strings.F("hud.reward.minutes", minutes), "chip reward-minutes");
+                chip.name = "milestone-minutes-" + id;
+            }
+        }
+
+        /// <summary>
+        /// The minutes of income a milestone's reward is worth (v0.31.0, "30 min of income"): shown when
+        /// it has any and the game is old enough for rewards to grow (the reward ramp above 0); else 0.
+        /// </summary>
+        private int RewardMinutesShown(int id)
+        {
+            int minutes = G.MilestoneRewardMinutes(id);
+            return minutes > 0 && G.RewardRampPermille(Now) > 0 ? minutes : 0;
         }
 
         /// <summary>

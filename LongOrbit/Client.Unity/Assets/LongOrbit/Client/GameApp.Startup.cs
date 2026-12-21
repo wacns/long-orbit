@@ -520,6 +520,7 @@ namespace LongOrbit.Client
             RecoveredFromBackup = false;
             LoadedFingerprint = null;
             OfflineReport = null;
+            PendingRefit = null;
             ViewSystem = 0; SelectedBody = -1; FocusedBody = -1; SelectedSlot = -1; StationSelected = false; SelectedAnomaly = -1; Tab = Tab.Map;
             GalaxyOpen = false; SelectedStar = -1;
             _savedRevision = -1;

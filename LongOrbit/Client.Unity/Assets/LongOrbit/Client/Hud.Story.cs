@@ -68,10 +68,13 @@ namespace LongOrbit.Client
         /// </summary>
         private int _overlayOpening, _overlayRevealed = -1;
 
-        /// <summary>True while the introduction, the welcome-back summary, a story card, the Handbook or the credits cover the HUD.</summary>
+        /// <summary>
+        /// True while the introduction, the welcome-back summary, a story card, the Handbook or the
+        /// credits cover the HUD; v0.31.0 also the Refit card (Hud.Refit) and the era card (Hud.Era).
+        /// </summary>
         public bool OverlayOpen
         {
-            get { return _introPage >= 0 || (_app != null && _app.OfflineReport != null) || _storyCard >= 0 || _helpOpen || _creditsOpen; }
+            get { return _introPage >= 0 || (_app != null && _app.OfflineReport != null) || _storyCard >= 0 || _helpOpen || _creditsOpen || EraCardOpen || RefitOpen; }
         }
 
         public bool IntroOpen { get { return _introPage >= 0; } }

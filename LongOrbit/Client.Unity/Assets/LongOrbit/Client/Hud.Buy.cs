@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using LongOrbit.Core;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -161,23 +162,14 @@ namespace LongOrbit.Client
 
         private static string WithGain(string title, int percent) { return percent > 0 ? Strings.F("hud.buy.gain", title, percent) : title; }
 
-        /// <summary>
-        /// The next breakpoint in one line: its name, level and effect, and, when it is more than one
-        /// level away, how many levels and what they cost in total. Null when none is left.
-        /// </summary>
-        private string BreakpointLine(string name, int level, string effect, int levelsLeft, long credits, long alloy)
-        {
-            if (levelsLeft <= 1) return Strings.F("hud.breakpoint.next", name, level, effect);
-            return Strings.F("hud.breakpoint.next_cost", name, level, effect, levelsLeft, Cost(credits, alloy, 0));
-        }
-
         // ------------------------------------------------------------------ facility upgrade
 
         /// <summary>
         /// The facility sheet's upgrade for the selected amount: the amount row (its Next chip named
         /// after the breakpoint it reaches), the "act-upgrade" button for the levels the quote covers
         /// (also while an upgrade runs: buying queues behind it) and the queued levels. The next
-        /// breakpoint is the ladder at the top of the card (BuildSlot).
+        /// breakpoint is the ladder bar at the top of the card (BuildSlot, Hud.Ladder). v0.31.0: under
+        /// the button, the power warning while the quote would slow the colony (PowerShortLine).
         /// </summary>
         private void BuildFacilityBuy(VisualElement sheet, int colonyId, int slot, Facility f, FacilityDef fdef)
         {
@@ -216,6 +208,8 @@ namespace LongOrbit.Client
                 });
                 // The whole price of the amount shown, so Next greyed out by its total still says why.
                 ReasonLine(sheet, () => NeedText(shown.Credits, shown.Alloy, 0));
+                // v0.31.0: past 10 a producer draws more power; say so before the buy slows the colony.
+                PowerShortLine(sheet, colonyId, slot, () => shown.TargetLevel);   // Hud.Ladder
             }
             else
             {
@@ -233,19 +227,13 @@ namespace LongOrbit.Client
         }
 
         /// <summary>
-        /// A facility's next-breakpoint line, counted from the last level paid for; null when it has
-        /// none left (or is not built). Read by the scripted smoke run; since v0.29.1 the card shows
-        /// the ladder instead (FacilityLadderText).
+        /// A facility's next-breakpoint line: since v0.31.0 the ladder bar's text row ("next at Lv 20:
+        /// Mantle Drill", counted from the last level paid for, or "Top of the ladder"); null when
+        /// there is no facility (or no breakpoint below its ceiling). Read by the scripted smoke run.
         /// </summary>
         public string FacilityBreakpointText(int colonyId, int slot)
         {
-            var c = G.FindColony(colonyId);
-            var f = c != null ? G.FindFacility(c, slot) : null;
-            int from = G.FacilityLevelPaid(colonyId, slot);
-            int bp = f != null && from > 0 ? G.NextFacilityBreakpoint(f.Type, from) : 0;
-            if (bp <= 0) return null;
-            var toBp = bp - from > 1 ? G.QuoteFacilityUpgrade(colonyId, slot, bp - from) : default(Game.BuyQuote);
-            return BreakpointLine(Strings.BreakpointName(f.Type, bp), bp, Strings.BreakpointEffect(f.Type), bp - from, toBp.Credits, toBp.Alloy);
+            return FacilityLadderText(colonyId, slot);   // Hud.Upgrades
         }
 
         // ------------------------------------------------------------------ hauler upgrade
@@ -295,13 +283,16 @@ namespace LongOrbit.Client
         /// view). Reaching its breakpoint is the same moment as a facility's: the breakpoint banner,
         /// which brings the breakpoint sound (the reward sound at half volume in Calm mode), the
         /// flash and the income roll as it shows (Hud.Banner), instead of a toast. If the banner has
-        /// to wait behind another, the tap gets the plain confirm now.
+        /// to wait behind another, the tap gets the plain confirm now. v0.31.0: the hauler's Lv 12
+        /// (Titan Hull) is a ladder breakpoint instead (Hud.Ladder, LadderAnnounce: the ladder banner
+        /// the first time in this save, else one toast line with Sfx.Ladder).
         /// </summary>
         private void BuyHaulerLevels(int shipId, int target, int haulerNumber)
         {
             var ship = G.FindShip(shipId);
             int bp = ship != null ? G.NextHaulerBreakpoint(ship.Level) : 0;
             bool reaches = bp > 0 && target >= bp;
+            bool atOnce = BannerSlotEmpty();
             var result = G.UpgradeHaulerTo(shipId, target, Now);
             if (!reaches || result != Err.Ok)
             {
@@ -312,7 +303,24 @@ namespace LongOrbit.Client
             // v0.30.0: a breakpoint is felt as well as heard, when its banner shows (Hud.Banner BreakpointMoment).
             // The Next strip must not add its own sound for a goal this reached: the banner's (or the buy sound) is it.
             NoteActionSound();
+            if (bp == HaulerLadderLevel)
+            {
+                var notice = new BreakpointNotice { ColonyId = -1, Slot = shipId, Type = FacilityType.None, Level = HaulerLadderLevel };
+                bool banner = LadderAnnounce(new List<BreakpointNotice> { notice }, true);
+                if (banner && !atOnce) AudioDirector.Fx(Sfx.Buy);
+                return;
+            }
             if (!HaulerBreakpointBanner(bp, haulerNumber)) AudioDirector.Fx(Sfx.Buy);
+        }
+
+        /// <summary>The hauler level that is a ladder breakpoint (v0.31.0, Titan Hull), as the interface fixes it.</summary>
+        private const int HaulerLadderLevel = 12;
+
+        /// <summary>True when nothing is in or waiting for the banner slot and no overlay covers it: a banner queued now shows at once.</summary>
+        private bool BannerSlotEmpty()
+        {
+            return !BannerShown && !BreakpointBannerShown && _bannerQueue.Count == 0 && _bannerPending.Count == 0
+                   && !OverlayOpen && (_bannerHost == null || _bannerHost.childCount == 0);
         }
 
         /// <summary>The cargo bonus a hauler's route gets from the breakpoints at its pick-up, at any hauler level; nothing without a bonus.</summary>

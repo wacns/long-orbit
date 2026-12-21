@@ -416,7 +416,9 @@ namespace LongOrbit.Client
             yield return Shot("33b_collect_all");
             G.Settle(_app.NowMs, true);
             long credits0 = G.State.Credits, rewardCredits = 0;
-            foreach (var def in Milestones.All) if (G.MilestoneClaimable(def.Id)) rewardCredits += def.RewardCredits;
+            // v0.31.0 (changed on purpose): a milestone pays the reward fixed at its unlock (Game.MilestoneRewardCredits),
+            // which grows with income once the game is a few hours old, so that is what the sum adds.
+            foreach (var def in Milestones.All) if (G.MilestoneClaimable(def.Id)) rewardCredits += G.MilestoneRewardCredits(def.Id);
             Check(hud.Click("collect-all"), "Collect all can be pressed");
             int left = G.CountClaimableMilestones();
             foreach (var ev in new[] { G.CurrentEvent(), G.LastEvent() })
