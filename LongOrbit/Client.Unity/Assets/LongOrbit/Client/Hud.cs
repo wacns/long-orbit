@@ -127,6 +127,8 @@ namespace LongOrbit.Client
             _always.Add(UpdateReveals);
             _always.Add(UpdatePeek);
             _always.Add(UpdateBanner);
+            // v0.29.1: the Upgrades view's row set and the guide's colony target (Hud.Upgrades).
+            _always.Add(UpdateUpgradesView);
         }
 
         /// <summary>
@@ -318,6 +320,99 @@ namespace LongOrbit.Client
             return b;
         }
 
+        /// <summary>
+        /// A buy button drawn from a quote that can move while it is on screen (v0.29.1, Audit 6):
+        /// its title, price chips (credits, alloy and, with <see cref="QuoteView.Time"/>, the build
+        /// time) and their red "cannot pay" state are updated in place (ShowQuote, UpdateQuoteShort),
+        /// so a moving price never rebuilds the sheet under the player's thumb. Every chip is built
+        /// once and hidden while its amount is 0; nothing here adds to the per-frame list, so the
+        /// caller's one callback per button drives it.
+        /// </summary>
+        private sealed class QuoteView
+        {
+            public Button Button;
+            public Label Title;
+            public VisualElement CreditsChip, AlloyChip, TimeChip, FreeChip;
+            public Label CreditsVal, AlloyVal, TimeVal, FreeVal;
+            public bool Time;
+            public long Credits = -1, Alloy = -1, Ms = -1;
+            public bool CreditsShort, AlloyShort;
+        }
+
+        private QuoteView QuoteButton(VisualElement parent, string name, string classes, bool withTime, Action onClick)
+        {
+            var v = new QuoteView { Time = withTime };
+            v.Button = Btn(parent, name, "", "btn-option " + classes, onClick);
+            v.Title = Text(v.Button, "", "opt-title");
+            var row = Add(v.Button, "chips");
+            row.pickingMode = PickingMode.Ignore;
+            v.CreditsChip = Chip(row, Res.Credits, 0, "chip-cost");
+            v.CreditsVal = v.CreditsChip.Q<Label>(className: "chip-val");
+            v.AlloyChip = Chip(row, Res.Alloy, 0, "chip-cost");
+            v.AlloyVal = v.AlloyChip.Q<Label>(className: "chip-val");
+            if (withTime)
+            {
+                v.TimeChip = Add(row, "chip-cost chip-time");
+                v.TimeChip.pickingMode = PickingMode.Ignore;
+                var icon = HudIcons.Make(IconId.Timer, 28f, HudSkin.TextMid, IconMidAccent);
+                icon.AddToClassList("chip-icon");
+                v.TimeChip.Add(icon);
+                v.TimeVal = Text(v.TimeChip, "", "chip-val");
+            }
+            v.FreeChip = Add(row, "chip-cost");
+            v.FreeChip.pickingMode = PickingMode.Ignore;
+            v.FreeVal = Text(v.FreeChip, Strings.T("hud.cost.free"), "chip-val");
+            ChipShown(v.CreditsChip, v.CreditsVal, false);
+            ChipShown(v.AlloyChip, v.AlloyVal, false);
+            if (v.TimeChip != null) ChipShown(v.TimeChip, v.TimeVal, false);
+            ChipShown(v.FreeChip, v.FreeVal, false);
+            return v;
+        }
+
+        private static void ShowQuote(QuoteView v, string title, Game.BuyQuote q) { ShowQuote(v, title, q.Credits, q.Alloy, q.Ms); }
+
+        /// <summary>Draws a title and a price on a QuoteButton; only what changed is touched.</summary>
+        private static void ShowQuote(QuoteView v, string title, long credits, long alloy, long ms)
+        {
+            if (v.Title.text != title) v.Title.text = title;
+            if (credits != v.Credits)
+            {
+                v.Credits = credits;
+                if (credits > 0) v.CreditsVal.text = Format.Compact(credits, 1);
+                ChipShown(v.CreditsChip, v.CreditsVal, credits > 0);
+            }
+            if (alloy != v.Alloy)
+            {
+                v.Alloy = alloy;
+                if (alloy > 0) v.AlloyVal.text = Format.Compact(alloy, 1);
+                ChipShown(v.AlloyChip, v.AlloyVal, alloy > 0);
+            }
+            if (v.TimeChip != null && ms != v.Ms)
+            {
+                v.Ms = ms;
+                if (ms > 0) v.TimeVal.text = Format.Duration(ms);
+                ChipShown(v.TimeChip, v.TimeVal, ms > 0);
+            }
+            ChipShown(v.FreeChip, v.FreeVal, credits <= 0 && alloy <= 0);
+        }
+
+        /// <summary>Shows or hides a chip and its value (the value too, so a hidden chip's text never counts as shown).</summary>
+        private static void ChipShown(VisualElement chip, Label value, bool shown)
+        {
+            var display = shown ? DisplayStyle.Flex : DisplayStyle.None;
+            if (chip.style.display != display) chip.style.display = display;
+            if (value != null && value.style.display != display) value.style.display = display;
+        }
+
+        /// <summary>Per frame: the price chips of a QuoteButton turn red while that amount cannot be paid (as CostChips).</summary>
+        private void UpdateQuoteShort(QuoteView v)
+        {
+            bool c = v.Credits > 0 && G.State.Credits < v.Credits * Units.Credits;
+            if (c != v.CreditsShort) { v.CreditsShort = c; v.CreditsChip.EnableInClassList("chip-short", c); }
+            bool a = v.Alloy > 0 && G.State.Station.Alloy < v.Alloy * Units.Alloy;
+            if (a != v.AlloyShort) { v.AlloyShort = a; v.AlloyChip.EnableInClassList("chip-short", a); }
+        }
+
         /// <summary>The icon colours for a row on a button of these classes: dark on the filled buttons, light elsewhere.</summary>
         private static Color IconTone(string classes)
         {
@@ -341,6 +436,8 @@ namespace LongOrbit.Client
             toggle = Btn(sheet, "details-toggle", Strings.T(_detailsOpen ? "hud.common.hide_details" : "hud.common.details"), "btn-small btn-ghost details-toggle", () =>
             {
                 _detailsOpen = !_detailsOpen;
+                // Shown in place, no rebuild: the next rebuild of this sheet keeps its scroll.
+                _sheetKeyDetails = _detailsOpen;
                 if (_sheetBody != null) _sheetBody.EnableInClassList("details-open", _detailsOpen);
                 toggle.text = Strings.T(_detailsOpen ? "hud.common.hide_details" : "hud.common.details");
             });
@@ -571,10 +668,12 @@ namespace LongOrbit.Client
         }
 
         /// <summary>
-        /// One balance: its icon ("res-icon-ore"), then the value in pure white over its caption, both
-        /// left-aligned right beside the icon, in a box a quarter of the bar wide that the icon holds
-        /// the left of, so a changing number never moves its icon or the others. The value rolls to
-        /// each new amount (it snaps with Reduced motion).
+        /// One balance: its icon ("res-icon-ore"), then the value ("res-val-ore") in pure white over
+        /// its caption ("res-cap-ore"), both left-aligned right beside the icon, in a box a quarter of
+        /// the bar wide that the icon holds the left of, so a changing number never moves its icon or
+        /// the others. The value rolls to each new amount (it snaps with Reduced motion). Ore and
+        /// alloy sell when they dock, so their stock is mostly 0: while it is, and something makes
+        /// them, the slot shows how fast instead (FlowSlot, v0.29.1).
         /// </summary>
         private void Resource(VisualElement bar, Res res, string id, string caption, Func<long> value)
         {
@@ -587,6 +686,7 @@ namespace LongOrbit.Client
             item.Add(icon);
             var col = Add(item, "res-col");
             var val = Text(col, "0", "res-val");
+            val.name = "res-val-" + id;
             if (res == Res.Credits || res == Res.Alloy)
             {
                 // The rate under the credits (per second) and the alloy (per minute), v0.28.0. The HUD's
@@ -597,8 +697,89 @@ namespace LongOrbit.Client
                 rate.name = res == Res.Credits ? "income-rate" : "alloy-rate";
                 rate.style.visibility = Visibility.Hidden;
             }
-            Text(col, caption, "res-cap");
-            _always.Add(HudMotion.Roll(val, value, v => Format.Amount(v, res)));
+            var cap = Text(col, caption, "res-cap");
+            cap.name = "res-cap-" + id;
+            if (res == Res.Ore || res == Res.Alloy) _always.Add(FlowSlot(res, val, cap, caption, value));
+            else _always.Add(HudMotion.Roll(val, value, v => Format.Amount(v, res)));
+        }
+
+        /// <summary>
+        /// The per-frame updater of the ore or alloy slot. While the station holds none of it and any
+        /// finished Extractor (ore) or Refinery (alloy) runs, the value reads the empire's rate,
+        /// "+1.2/s" (or "+12/min" when the rate per second rounds to 0), over "mined" or "refined":
+        /// the sum over the colonies of what the colony cards show (ColonyPlan.LastExtract or
+        /// LastRefineOut, the last tick's work). Otherwise the stock rolls as before. A switch back to
+        /// the stock starts a fresh roller, so it never keeps the rate's text.
+        /// </summary>
+        private Action FlowSlot(Res res, Label val, Label cap, string stockCaption, Func<long> stock)
+        {
+            string flowCaption = Strings.T(res == Res.Ore ? "hud.res.mined" : "hud.res.refined");
+            Action roll = null;
+            bool flow = false, first = true;
+            long shownRate = -1;
+            return () =>
+            {
+                long rate;
+                bool showFlow = FlowPerSecond(res, out rate) && stock() == 0;
+                if (first || showFlow != flow)
+                {
+                    first = false;
+                    flow = showFlow;
+                    cap.text = flow ? flowCaption : stockCaption;
+                    val.EnableInClassList("res-val-flow", flow);
+                    shownRate = -1;
+                    if (!flow)
+                    {
+                        // A fresh roller shows the stock at once (it writes over an empty label).
+                        val.text = "";
+                        roll = HudMotion.Roll(val, stock, v => Format.Amount(v, res));
+                    }
+                }
+                if (!flow) { roll(); return; }
+                if (rate == shownRate) return;
+                shownRate = rate;
+                string text = FlowText(rate, res);
+                if (val.text != text) val.text = text;
+            };
+        }
+
+        /// <summary>
+        /// Internal ore (or alloy) per second the colonies made in the last tick, and whether any
+        /// finished Extractor (or Refinery) runs at all. Reads the economy plan; allocates nothing.
+        /// </summary>
+        private bool FlowPerSecond(Res res, out long perSecond)
+        {
+            perSecond = 0;
+            bool runs = false;
+            var plan = G.Plan;
+            if (plan == null) return false;
+            foreach (var c in G.State.Colonies)
+            {
+                var p = plan.FindColony(c.Id);
+                if (p == null) continue;
+                if (res == Res.Ore)
+                {
+                    if (p.ExtractRate > 0) runs = true;
+                    perSecond += p.LastExtract;
+                }
+                else
+                {
+                    if (p.RefineOutRate > 0) runs = true;
+                    perSecond += p.LastRefineOut;
+                }
+            }
+            perSecond = perSecond * 1000 / Units.TickMs;
+            return runs;
+        }
+
+        /// <summary>"+1.2/s", or "+12/min" when the rate per second would read 0.</summary>
+        private static string FlowText(long perSecond, Res res)
+        {
+            long scale = Units.Scale(res);
+            // Format.Compact shows tenths: below a tenth of a unit a second it would read 0.
+            if (perSecond * 10 >= scale) return Strings.F("hud.res.flow", Format.Compact(perSecond, scale));
+            long perMinute = perSecond > long.MaxValue / 60 ? long.MaxValue : perSecond * 60;
+            return Strings.F("hud.res.flow_min", Format.Compact(perMinute, scale));
         }
 
         // ------------------------------------------------------------------ frame loop
@@ -935,6 +1116,8 @@ namespace LongOrbit.Client
             foreach (var a in G.State.Anomalies) if (a.Status == AnomalyStatus.Ready) fleet++;
             ShowBadge(Tab.Fleet, fleet);
             ShowBadge(Tab.Command, CommandClaimables());
+            // v0.29.1: upgrades affordable at x1 (Hud.Upgrades), on the Colonies tab and its Upgrades view.
+            ShowBadge(Tab.Colonies, ColoniesTabHidden() ? 0 : CountAffordableUpgrades());
         }
 
         /// <summary>
@@ -987,8 +1170,19 @@ namespace LongOrbit.Client
             // What the sheet shows: a different tab or selection plays the entrance (Sheet()).
             int a = (int)_app.Tab * 4 + (_app.GalaxyOpen ? 1 : 0), b = _app.SelectedStar, c = _app.FocusedBody, d = _app.SelectedAnomaly,
                 e = _app.SelectedBody, f = _app.SelectedSlot;
+            // v0.29.1: the Colonies tab opens on Upgrades when an upgrade can be paid (Hud.Upgrades), before the key is read.
+            if (_app.Tab == Tab.Colonies && a != _sheetKey[0]) DefaultColoniesSegment();
             _sheetNew = a != _sheetKey[0] || b != _sheetKey[1] || c != _sheetKey[2] || d != _sheetKey[3] || e != _sheetKey[4] || f != _sheetKey[5];
             _sheetKey[0] = a; _sheetKey[1] = b; _sheetKey[2] = c; _sheetKey[3] = d; _sheetKey[4] = e; _sheetKey[5] = f;
+            // The scroll is kept when the same sheet is rebuilt (a buy, a finished job, an amount
+            // chip): same tab and selection, same details state and the same Colonies segment. The
+            // details and segment are not part of _sheetNew, which also opens the sheet at Half.
+            int segment = _app.Tab == Tab.Colonies ? (int)_coloniesSegment : -1;
+            _sheetKeepScroll = !_sheetNew && _detailsOpen == _sheetKeyDetails && segment == _sheetKeySegment;
+            _sheetKeyDetails = _detailsOpen;
+            _sheetKeySegment = segment;
+            // A new sheet opens with the default buy amount until the player has chosen one (Hud.Buy).
+            DefaultBuyAmount(_sheetNew);
             switch (_app.Tab)
             {
                 case Tab.Colonies: BuildColonies(Sheet()); break;
@@ -1012,6 +1206,13 @@ namespace LongOrbit.Client
 
         private readonly int[] _sheetKey = { -1, -1, -1, -1, -1, -1 };
         private bool _sheetNew;
+        /// <summary>The rest of the sheet key (v0.29.1): the details state and the Colonies segment (-1 off the Colonies tab).</summary>
+        private bool _sheetKeyDetails;
+        private int _sheetKeySegment = -2;
+        /// <summary>This build is the same sheet as the last one: its scroll offset is kept.</summary>
+        private bool _sheetKeepScroll;
+        /// <summary>Counts sheet builds, so a scroll restore scheduled for an older build does nothing.</summary>
+        private int _sheetBuildCount;
         /// <summary>
         /// The bottom sheet, kept for the whole run: its frame, scroll view and body stay, and only the
         /// body's content is rebuilt. It is taken out of the sheet host whenever no sheet is shown
@@ -1039,10 +1240,23 @@ namespace LongOrbit.Client
                 _sheetBody.AddToClassList("sheet-body");
                 _sheetScroll.Add(_sheetBody);
             }
+            // v0.29.1: the same sheet rebuilt (a buy, a finished job) keeps its scroll; a new tab,
+            // selection, details state or Colonies segment starts at the top, as it always has.
+            // Cards that want to stay in view (the guide's target) still scroll to themselves later.
+            bool keep = _sheetKeepScroll;
+            Vector2 saved = keep ? _sheetScroll.scrollOffset : Vector2.zero;
             _sheetBody.Clear();
             _sheetBody.EnableInClassList("details-open", _detailsOpen);
-            // A rebuilt sheet starts at its top, as it always has (cards that want to stay in view scroll to themselves).
-            _sheetScroll.scrollOffset = Vector2.zero;
+            int build = ++_sheetBuildCount;
+            if (!keep || saved.sqrMagnitude <= 0f) _sheetScroll.scrollOffset = Vector2.zero;
+            else
+            {
+                // Set again a frame later, after the new content's layout (a shorter body for one
+                // frame must not clamp it); a newer build in between wins.
+                var scroll = _sheetScroll;
+                scroll.scrollOffset = saved;
+                scroll.schedule.Execute(() => { if (build == _sheetBuildCount) scroll.scrollOffset = saved; }).ExecuteLater(0);
+            }
             if (_sheet.parent != _sheetHost) _sheetHost.Add(_sheet);
             if (_sheetNew)
             {
@@ -1468,6 +1682,9 @@ namespace LongOrbit.Client
 
             var fdef = G.Config.Facilities[f.Type];
             Text(sheet, f.Level > 0 ? Strings.F("hud.slot.title_level", Strings.FacilityName(f.Type), f.Level) : Strings.FacilityName(f.Type), "h2");
+            // v0.29.1: the ladder to the next breakpoint, at the top of the card (Hud.Upgrades).
+            Ladder ladder;
+            if (FacilityLadder(colonyId, slot, out ladder)) BuildLadder(sheet, ladder, true).name = "facility-ladder";
             Text(sheet, Strings.FacilityBlurb(f.Type), "sub");
 
             if (f.UpgradeEndMs > 0)
@@ -1541,6 +1758,13 @@ namespace LongOrbit.Client
 
         private void BuildColonies(VisualElement sheet)
         {
+            // v0.29.1: Colonies or Upgrades (Hud.Upgrades), always at the top of the tab.
+            BuildColoniesSegments(sheet);
+            if (_coloniesSegment == ColoniesSegment.Upgrades)
+            {
+                BuildUpgradesView(sheet);
+                return;
+            }
             Text(sheet, Strings.T("hud.colonies.title"), "h1");
             Text(sheet, Strings.F("hud.colonies.slots", G.State.Colonies.Count, G.MaxColonies()), "sub");
             if (G.State.Colonies.Count == 0)
@@ -1822,6 +2046,9 @@ namespace LongOrbit.Client
                     BuildLaunchControl(card, ship, haulerNumber);   // Hud.Buy: the launch alone, no route editor, upgrade or warning
                     continue;
                 }
+                // v0.29.1: the ladder to the hauler's next breakpoint, at the top of the card (Hud.Upgrades).
+                Ladder ladder;
+                if (HaulerLadder(shipId, out ladder)) BuildLadder(card, ladder, true).name = "hauler-ladder-" + haulerNumber;
                 if (route == null) Text(card, Strings.T("hud.fleet.no_route"), "sub warn");
                 else
                 {

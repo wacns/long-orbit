@@ -1034,3 +1034,84 @@
 .root.hc .banner-breakpoint { background-color: rgb(4, 14, 22); border-width: 3px; border-color: rgb(130, 255, 236); }
 .root.hc .banner-breakpoint .banner-eyebrow { color: rgb(130, 255, 236); }
 .root.hc .banner-breakpoint .banner-title { color: rgb(255, 255, 255); }
+
+/* v0.29.1 "Hands on", HUD buying and the sheet (Part A): the Colonies segments, the Upgrades rows, the
+   breakpoint ladder and the ore/alloy rate in the resource bar. */
+
+/* The ore or alloy slot showing a rate ("+1.2/s mined"): a little smaller than a balance, so "+1.2K/min" fits a quarter of the bar. */
+.res-val-flow { font-size: 26px; color: rgb(255, 236, 190); }
+
+/* Colonies | Upgrades at the top of the Colonies tab: two equal halves of one control. */
+.seg-row { margin-bottom: 6px; }
+.root .seg { margin-top: 0; }
+.root .seg-last { margin-right: 0; }
+
+/* One Upgrades row: the tappable icon and words, then the buy button. Lit when it can be paid, dimmed (still tappable) when not. */
+.upgrade-row {
+    flex-direction: row;
+    align-items: center;
+    background-color: rgba(20, 26, 68, 0.92);
+    border-radius: 12px;
+    border-width: 1px;
+    border-color: rgba(120, 150, 255, 0.30);
+    padding: 8px 12px 8px 14px;
+    margin-top: 10px;
+}
+
+.upgrade-open {
+    flex-direction: row;
+    align-items: center;
+    flex-grow: 1;
+    flex-shrink: 1;
+    min-width: 0;
+    min-height: 88px;
+}
+
+.upgrade-icon { margin-right: 14px; flex-shrink: 0; }
+.upgrade-words { flex-grow: 1; flex-shrink: 1; min-width: 0; align-items: flex-start; }
+.upgrade-title { font-size: 28px; white-space: normal; }
+.upgrade-where { font-size: 22px; }
+.root .upgrade-buy { flex-shrink: 0; min-width: 168px; max-width: 46%; margin: 0 0 0 12px; align-items: center; }
+.root .upgrade-buy .opt-title { -unity-text-align: middle-center; }
+
+.row-affordable { border-color: rgb(53, 208, 200); border-left-width: 4px; }
+.row-dim { background-color: rgba(14, 18, 50, 0.90); }
+.row-dim .upgrade-icon { opacity: 0.6; }
+.row-dim .upgrade-title { color: rgb(200, 206, 240); }
+
+/* The ladder to the next breakpoint, in gold: "Lv 3", the pips, then "2 levels to TWIN DRILLS x2". Wraps at the larger text sizes. */
+.ladder {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    margin: 6px 0 4px 0;
+}
+
+.ladder-level { font-size: 24px; -unity-font-style: bold; color: rgb(255, 214, 107); margin: 0 12px 0 0; padding: 0; }
+.ladder-pips { flex-direction: row; align-items: center; margin: 0 12px 0 0; }
+.ladder-pip {
+    width: 16px;
+    height: 16px;
+    border-radius: 8px;
+    border-width: 2px;
+    border-color: rgb(255, 214, 107);
+    background-color: rgba(0, 0, 0, 0);
+    margin-right: 5px;
+}
+.ladder-pip-on { background-color: rgb(255, 214, 107); }
+.ladder-count { font-size: 22px; color: rgb(255, 214, 107); margin: 0 12px 0 0; padding: 0; }
+.ladder-text { font-size: 22px; color: rgb(255, 226, 150); white-space: normal; margin: 0; padding: 0; flex-shrink: 1; }
+
+/* High contrast: solid borders, brighter gold, white text; the dimmed rows stay readable. */
+.root.hc .res-val-flow { color: rgb(255, 255, 255); }
+.root.hc .upgrade-row { background-color: rgb(22, 27, 62); border-width: 3px; border-color: rgba(214, 220, 255, 0.85); }
+.root.hc .row-affordable { border-color: rgb(130, 255, 246); border-left-width: 6px; }
+.root.hc .row-dim { background-color: rgb(14, 17, 44); }
+.root.hc .row-dim .upgrade-icon { opacity: 1; }
+.root.hc .row-dim .upgrade-title, .root.hc .upgrade-title { color: rgb(255, 255, 255); }
+.root.hc .upgrade-icon { opacity: 1; }
+.root.hc .ladder-level, .root.hc .ladder-count { color: rgb(255, 224, 140); }
+.root.hc .ladder-text { color: rgb(255, 255, 255); }
+.root.hc .ladder-pip { border-width: 3px; border-color: rgb(255, 224, 140); }
+.root.hc .ladder-pip-on { background-color: rgb(255, 224, 140); }
+.root.hc .seg-on { border-color: rgb(255, 255, 255); }

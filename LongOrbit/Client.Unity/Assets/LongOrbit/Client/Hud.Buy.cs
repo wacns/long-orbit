@@ -13,21 +13,43 @@ namespace LongOrbit.Client
     ///   past the next breakpoint. The amount is a HUD choice only, never saved; buying more levels
     ///   than one queues them behind the running job. A button buys exactly the level it names
     ///   (Game.UpgradeFacilityTo / UpgradeHaulerTo), whatever arrived since it was drawn;
-    /// - the gain of a level in percent, the breakpoint a buy reaches named on its button, and the
-    ///   next breakpoint of a facility or hauler in one line, with what it costs to get there;
+    /// - the gain of a level in percent and the breakpoint a buy reaches named on its button;
     /// - the first hauler's launch: hold "hauler-launch-N" for 0.6 s, or press "hauler-launch-tap-N"
     ///   once, or use keyboard/switch access (NavigationSubmit launches at once). The autopilot
     ///   launches it by itself when its countdown runs out. While it waits, its card shows only the
     ///   launch. The hold survives a rebuild of the panel (a finished job, a toast) for as long as
-    ///   the finger stays down.
+    ///   the finger stays down. A press let go too soon wobbles the control and says "Keep holding,
+    ///   or tap Launch now" for 2.5 s (v0.29.1).
     /// Every price shown comes from the rules' quote, worked out again every frame (one quote per
     /// button per frame, with no allocation), so the button is only enabled while the amount it
-    /// names can be paid, and the panel is rebuilt when that amount or its price changes.
+    /// names can be paid. v0.29.1: a quote that moves (Max follows the credits) updates the button's
+    /// title, price chips and reason line in place; the panel is rebuilt only when the button's
+    /// kind changes (an upgrade appears or there is none left), so the sheet keeps its scroll.
+    /// v0.29.1 also: the ladder at the top of the facility and hauler cards (Hud.Upgrades), the Next
+    /// chip named after the breakpoint it reaches ("To Twin Drills"), the default amount of a
+    /// facility sheet, a wobble and "Keep holding, or tap Launch now" after a press on the hold
+    /// control too short to launch, and a hauler breakpoint bought announced by its banner.
     /// </summary>
     public sealed partial class Hud
     {
-        /// <summary>The selected buy amount.</summary>
-        private BuyAmount _buyAmount = BuyAmount.One;
+        /// <summary>The selected buy amount, as last set by the player or a default.</summary>
+        private BuyAmount _buyAmountValue = BuyAmount.One;
+        /// <summary>True once the player chose an amount in this session (never saved): no default replaces it after that.</summary>
+        private bool _buyAmountChosen;
+
+        /// <summary>
+        /// The selected buy amount. Assigning it is an explicit choice (an amount chip, a breakpoint
+        /// goal of the Next strip, Hud.Next): it wins over the default for the rest of the session.
+        /// The default (DefaultBuyAmount) writes the backing field instead.
+        /// </summary>
+        private BuyAmount _buyAmount
+        {
+            get { return _buyAmountValue; }
+            set { _buyAmountValue = value; _buyAmountChosen = true; }
+        }
+
+        /// <summary>A breakpoint at most this many levels above the level paid for makes Next the default of a facility sheet.</summary>
+        private const int DefaultNextWithin = 4;
 
         /// <summary>How long the launch control has to be held.</summary>
         private const float LaunchHoldSeconds = 0.6f;
@@ -36,33 +58,75 @@ namespace LongOrbit.Client
 
         // ------------------------------------------------------------------ buy amount
 
-        /// <summary>The row of the three buy amounts. Changing it rebuilds the panel.</summary>
-        private void BuildBuyAmount(VisualElement parent)
+        /// <summary>The row of the three buy amounts, with a plain "Next". Changing it rebuilds the panel.</summary>
+        private void BuildBuyAmount(VisualElement parent) { BuildBuyAmount(parent, null); }
+
+        /// <summary>
+        /// The row of the three buy amounts. <paramref name="nextLabel"/> names the Next chip (a
+        /// facility sheet with a breakpoint ahead: "To Twin Drills"); null for a plain "Next" (the
+        /// Fleet tab and the Upgrades view). Changing the amount rebuilds the panel (the sheet keeps
+        /// its scroll).
+        /// </summary>
+        private void BuildBuyAmount(VisualElement parent, string nextLabel)
         {
             var row = Add(parent, "row");
-            BuyAmountButton(row, "buy-amount-1", "hud.buy.x1", BuyAmount.One);
-            BuyAmountButton(row, "buy-amount-next", "hud.buy.next", BuyAmount.Next);
-            BuyAmountButton(row, "buy-amount-max", "hud.buy.max", BuyAmount.Max);
+            BuyAmountButton(row, "buy-amount-1", Strings.T("hud.buy.x1"), BuyAmount.One);
+            BuyAmountButton(row, "buy-amount-next", nextLabel ?? Strings.T("hud.buy.next"), BuyAmount.Next);
+            BuyAmountButton(row, "buy-amount-max", Strings.T("hud.buy.max"), BuyAmount.Max);
         }
 
-        private void BuyAmountButton(VisualElement row, string name, string key, BuyAmount amount)
+        private void BuyAmountButton(VisualElement row, string name, string text, BuyAmount amount)
         {
             bool selected = _buyAmount == amount;
-            string label = Strings.T(key);
+            string label = text;
             // The choice is never told by colour alone: with status markers the selected one is marked in words too.
             if (selected && Settings.StatusMarkers) label = Strings.F("hud.buy.selected", label);
             Btn(row, name, label, (selected ? "btn-primary" : "btn-ghost") + " btn-small btn-flex", () =>
             {
+                // A tap on the amount a default picked is a choice too.
+                _buyAmountChosen = true;
                 if (_buyAmount == amount) return;
                 _buyAmount = amount;
                 _app.StructureVersion++;
             });
         }
 
-        /// <summary>True when two quotes would draw the same button.</summary>
+        /// <summary>
+        /// The amount a new sheet opens with while the player has not chosen one in this session:
+        /// on a facility sheet Next, when its breakpoint is at most four levels above the level paid
+        /// for and the whole Next quote can be paid now (Next is all or nothing, so an unaffordable
+        /// default would stall the first upgrade); x1 everywhere else. Never Next while a guide step
+        /// is up (its instructions assume x1) or in the scripted checks (they set the amount
+        /// themselves). Called by BuildSheet with <paramref name="newSheet"/> for a new sheet key;
+        /// on a rebuild of the same sheet it only takes a default Next back to x1 once Next no longer
+        /// qualifies (its breakpoint bought, or no longer affordable), never the other way. Writes
+        /// the backing field, so it is not taken for the player's choice. Not saved.
+        /// </summary>
+        private void DefaultBuyAmount(bool newSheet)
+        {
+            if (_buyAmountChosen) return;
+            if (!newSheet && _buyAmountValue != BuyAmount.Next) return;
+            var pick = BuyAmount.One;
+            var guide = GuideNow;
+            bool guided = guide != null && (guide.Kind != GuideKind.None || !string.IsNullOrEmpty(guide.Hint));
+            if (!_app.SmokeMode && !guided && _app.Tab == Tab.Map && !_app.GalaxyOpen && _app.FocusedBody >= 0 && _app.SelectedSlot >= 0)
+            {
+                var colony = G.FindColonyOnBody(_app.FocusedBody);
+                var f = colony != null ? G.FindFacility(colony, _app.SelectedSlot) : null;
+                if (f != null)
+                {
+                    int paid = G.FacilityLevelPaid(colony.Id, f.Slot);
+                    int bp = paid > 0 ? G.NextFacilityBreakpoint(f.Type, paid) : 0;
+                    if (bp > 0 && bp - paid <= DefaultNextWithin && G.QuoteFacilityBuy(colony.Id, f.Slot, BuyAmount.Next).Affordable) pick = BuyAmount.Next;
+                }
+            }
+            if (newSheet || pick == BuyAmount.One) _buyAmountValue = pick;
+        }
+
+        /// <summary>True when two quotes would draw the same button (title, price and time).</summary>
         private static bool SameQuote(Game.BuyQuote a, Game.BuyQuote b)
         {
-            return a.Levels == b.Levels && a.TargetLevel == b.TargetLevel && a.Credits == b.Credits && a.Alloy == b.Alloy;
+            return a.Levels == b.Levels && a.TargetLevel == b.TargetLevel && a.Credits == b.Credits && a.Alloy == b.Alloy && a.Ms == b.Ms;
         }
 
         /// <summary>Paid levels waiting behind the running upgrade.</summary>
@@ -109,43 +173,68 @@ namespace LongOrbit.Client
         // ------------------------------------------------------------------ facility upgrade
 
         /// <summary>
-        /// The facility sheet's upgrade for the selected amount: the amount row, the "act-upgrade"
-        /// button for the levels the quote covers (also while an upgrade runs: buying queues behind
-        /// it), the queued levels and the next breakpoint.
+        /// The facility sheet's upgrade for the selected amount: the amount row (its Next chip named
+        /// after the breakpoint it reaches), the "act-upgrade" button for the levels the quote covers
+        /// (also while an upgrade runs: buying queues behind it) and the queued levels. The next
+        /// breakpoint is the ladder at the top of the card (BuildSlot).
         /// </summary>
         private void BuildFacilityBuy(VisualElement sheet, int colonyId, int slot, Facility f, FacilityDef fdef)
         {
-            BuildBuyAmount(sheet);
-            var amount = _buyAmount;
+            var type = f.Type;
             int from = G.FacilityLevelPaid(colonyId, slot);
+            int bp = from > 0 ? G.NextFacilityBreakpoint(type, from) : 0;
+            BuildBuyAmount(sheet, bp > 0 ? Strings.F("hud.buy.to_breakpoint", Strings.BreakpointName(type, bp)) : null);
+            var amount = _buyAmount;
             var q = G.QuoteFacilityBuy(colonyId, slot, amount);
             if (q.Levels > 0)
             {
-                int target = q.TargetLevel;
-                var up = CostButton(sheet, "act-upgrade", FacilityBuyTitle(f.Type, from, q), q.Credits, q.Alloy, 0, q.Ms, "btn-amber",
-                                    () => _app.Run(G.UpgradeFacilityTo(colonyId, slot, target, Now)));
-                up.SetEnabled(q.Affordable);
                 var shown = q;
+                // The button buys exactly the level it names now, whatever arrived since (Game.UpgradeFacilityTo).
+                var up = QuoteButton(sheet, "act-upgrade", "btn-amber", true, () => _app.Run(G.UpgradeFacilityTo(colonyId, slot, shown.TargetLevel, Now)));
+                ShowQuote(up, FacilityBuyTitle(type, from, q), q);
+                up.Button.SetEnabled(q.Affordable);
+                bool kindChanged = false;
                 // One quote per frame: it enables the button, and a quote that moved (Max follows the
-                // credits; a finished level or research moves every price) rebuilds the panel.
+                // credits; research moves every price) is drawn on the same button. Only a button
+                // with nothing left to buy rebuilds the panel.
                 _live.Add(() =>
                 {
                     var now = G.QuoteFacilityBuy(colonyId, slot, amount);
-                    SetEnabledLive(up, now.Affordable);
-                    if (!SameQuote(now, shown)) _app.StructureVersion++;
+                    if (now.Levels <= 0)
+                    {
+                        if (!kindChanged) { kindChanged = true; _app.StructureVersion++; }
+                        return;
+                    }
+                    if (!SameQuote(now, shown))
+                    {
+                        shown = now;
+                        ShowQuote(up, FacilityBuyTitle(type, G.FacilityLevelPaid(colonyId, slot), now), now);
+                    }
+                    SetEnabledLive(up.Button, now.Affordable);
+                    UpdateQuoteShort(up);
                 });
                 // The whole price of the amount shown, so Next greyed out by its total still says why.
-                PayReason(sheet, q.Credits, q.Alloy, 0);
+                ReasonLine(sheet, () => NeedText(shown.Credits, shown.Alloy, 0));
+            }
+            else
+            {
+                // Nothing to buy now (every level paid for): an upgrade that becomes possible again brings the button back.
+                bool kindChanged = false;
+                _live.Add(() =>
+                {
+                    if (kindChanged || G.QuoteFacilityBuy(colonyId, slot, amount).Levels <= 0) return;
+                    kindChanged = true;
+                    _app.StructureVersion++;
+                });
             }
             int queued = Queued(f);
             if (queued > 0) Text(sheet, Strings.F("hud.buy.queued", queued), "sub");
-            string line = FacilityBreakpointText(colonyId, slot);
-            if (line != null) Text(sheet, line, "sub");
         }
 
         /// <summary>
         /// A facility's next-breakpoint line, counted from the last level paid for; null when it has
-        /// none left (or is not built). Also read by the scripted smoke run.
+        /// none left (or is not built). Read by the scripted smoke run; since v0.29.1 the card shows
+        /// the ladder instead (FacilityLadderText).
         /// </summary>
         public string FacilityBreakpointText(int colonyId, int slot)
         {
@@ -162,41 +251,56 @@ namespace LongOrbit.Client
 
         /// <summary>
         /// A hauler card's upgrade for the selected amount ("hauler-upgrade-N" in the card's button
-        /// row) and its next breakpoint. Buying a breakpoint level is a reward moment: a toast that
-        /// names it, the reward sound and a flare (none in Calm mode or the scripted run).
+        /// row), drawn in place as its quote moves. The next breakpoint is the ladder at the top of
+        /// the card (BuildFleet). Buying a breakpoint level is a reward moment: the reward sound and
+        /// the breakpoint banner (Hud.Banner).
         /// </summary>
         private void BuildHaulerBuy(VisualElement buttons, VisualElement card, Ship ship, int haulerNumber)
         {
-            int shipId = ship.Id, from = ship.Level;
+            int shipId = ship.Id;
             var amount = _buyAmount;
             var q = G.QuoteHaulerBuy(shipId, amount);
-            int bp = G.NextHaulerBreakpoint(from);
             if (q.Levels > 0)
             {
-                int target = q.TargetLevel;
-                bool reaches = bp > 0 && target >= bp;
-                var up = CostButton(buttons, "hauler-upgrade-" + haulerNumber, HaulerBuyTitle(from, q), q.Credits, q.Alloy, 0, 0,
-                                    "btn-amber btn-small btn-flex", () =>
-                                    {
-                                        if (!_app.Run(G.UpgradeHaulerTo(shipId, target, Now), reaches ? Sfx.Reward : Sfx.Confirm) || !reaches) return;
-                                        Toast(Strings.F("hud.breakpoint.hauler_reached", Strings.HaulerBreakpointName(bp), haulerNumber));
-                                        if (!Still && !Settings.CalmMode) HudMotion.Flare(_resbar, HudSkin.Gold);
-                                    });
-                up.SetEnabled(HasColony() && q.Affordable);
                 var shown = q;
+                var up = QuoteButton(buttons, "hauler-upgrade-" + haulerNumber, "btn-amber btn-small btn-flex", false,
+                                     () => BuyHaulerLevels(shipId, shown.TargetLevel, haulerNumber));
+                ShowQuote(up, HaulerBuyTitle(ship.Level, q), q);
+                up.Button.SetEnabled(HasColony() && q.Affordable);
+                bool kindChanged = false;
                 _live.Add(() =>
                 {
                     var now = G.QuoteHaulerBuy(shipId, amount);
-                    SetEnabledLive(up, HasColony() && now.Affordable);
-                    if (!SameQuote(now, shown)) _app.StructureVersion++;
+                    if (now.Levels <= 0)
+                    {
+                        if (!kindChanged) { kindChanged = true; _app.StructureVersion++; }
+                        return;
+                    }
+                    if (!SameQuote(now, shown))
+                    {
+                        shown = now;
+                        var s = G.FindShip(shipId);
+                        ShowQuote(up, HaulerBuyTitle(s != null ? s.Level : 0, now), now);
+                    }
+                    SetEnabledLive(up.Button, HasColony() && now.Affordable);
+                    UpdateQuoteShort(up);
                 });
-                PayReason(card, q.Credits, q.Alloy, 0);
+                ReasonLine(card, () => NeedText(shown.Credits, shown.Alloy, 0));
             }
-            if (bp > 0)
-            {
-                var toBp = bp - from > 1 ? G.QuoteHaulerUpgrade(shipId, bp - from) : default(Game.BuyQuote);
-                Text(card, BreakpointLine(Strings.HaulerBreakpointName(bp), bp, Strings.HaulerBreakpointEffect(), bp - from, toBp.Credits, toBp.Alloy), "sub");
-            }
+        }
+
+        /// <summary>
+        /// Buys a hauler's levels up to <paramref name="target"/> (the Fleet card and the Upgrades
+        /// view). Reaching its breakpoint is a reward moment: the reward sound and the breakpoint
+        /// banner (Hud.Banner, which keeps Calm mode and Reduced motion), instead of a toast.
+        /// </summary>
+        private void BuyHaulerLevels(int shipId, int target, int haulerNumber)
+        {
+            var ship = G.FindShip(shipId);
+            int bp = ship != null ? G.NextHaulerBreakpoint(ship.Level) : 0;
+            bool reaches = bp > 0 && target >= bp;
+            if (!_app.Run(G.UpgradeHaulerTo(shipId, target, Now), reaches ? Sfx.Reward : Sfx.Confirm) || !reaches) return;
+            HaulerBreakpointBanner(bp, haulerNumber);
         }
 
         /// <summary>The cargo bonus a hauler's route gets from the breakpoints at its pick-up, at any hauler level; nothing without a bonus.</summary>
@@ -243,7 +347,7 @@ namespace LongOrbit.Client
         private Game _launchHoldGame;
         /// <summary>The hold button now on screen: only its own Leave cancels the hold.</summary>
         private Button _launchHoldButton;
-        /// <summary>Time.unscaledTime until which "Keep holding to launch" shows.</summary>
+        /// <summary>Time.unscaledTime until which "Keep holding, or tap Launch now" shows.</summary>
         private float _keepHoldingUntil = -1f;
 
         /// <summary>
@@ -257,11 +361,20 @@ namespace LongOrbit.Client
             root.RegisterCallback<PointerCancelEvent>(e => EndLaunchHold(false), TrickleDown.TrickleDown);
         }
 
+        /// <summary>The wobble of a hold control released too early (HudMotion.Shake): 2 units, 0.15 s.</summary>
+        private const float ShortTapShakePixels = 2f, ShortTapShakeSeconds = 0.15f;
+
         private void EndLaunchHold(bool released)
         {
             var state = _launchHold;
             if (state == null || state.Done || state.StartedAt < 0f) return;
-            if (released && Time.unscaledTime - state.StartedAt < LaunchHoldSeconds) _keepHoldingUntil = Time.unscaledTime + KeepHoldingSeconds;
+            if (released && Time.unscaledTime - state.StartedAt < LaunchHoldSeconds)
+            {
+                _keepHoldingUntil = Time.unscaledTime + KeepHoldingSeconds;
+                // The control answers the short tap: a small wobble (none with Reduced motion, none in the scripted run).
+                var hold = _launchHoldButton;
+                if (!Still && hold != null && hold.panel != null) HudMotion.Shake(hold, ShortTapShakePixels, ShortTapShakeSeconds);
+            }
             state.StartedAt = -1f;
         }
 
@@ -322,7 +435,7 @@ namespace LongOrbit.Client
                 float t = state.Fill();
                 return Settings.ReducedMotion ? t : 1f - (1f - t) * (1f - t);
             });
-            var keep = Text(card, Strings.T("hud.launch.keep_holding"), "sub warn");
+            var keep = Text(card, Strings.T("hud.launch.keep_holding_tap"), "sub warn");
             keep.name = "hauler-launch-hint-" + haulerNumber;
             keep.style.display = DisplayStyle.None;
             _live.Add(() =>
@@ -376,7 +489,7 @@ namespace LongOrbit.Client
             return state.Done;
         }
 
-        /// <summary>True while "Keep holding to launch" shows. Used by the scripted smoke run.</summary>
+        /// <summary>True while "Keep holding, or tap Launch now" shows. Used by the scripted smoke run.</summary>
         public bool KeepHoldingShown { get { return Time.unscaledTime < _keepHoldingUntil; } }
 
         /// <summary>True when a button with this name is in the HUD and can be pressed. Used by the scripted smoke run.</summary>
