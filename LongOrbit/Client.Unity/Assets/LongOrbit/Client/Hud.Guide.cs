@@ -74,9 +74,12 @@ namespace LongOrbit.Client
             bool enabled = _guideButton != null && _guideButton.enabledSelf;
             // A tab that appears or hides (v0.28.0 reveals) changes where the guide may point.
             int hidden = GuideHiddenTabs();
+            // v0.30.0: the scene launch ring coming and going moves the launch step between it and the Fleet tab.
+            bool ring = LaunchRingShown;
             if (_guideVersion != _builtVersion || _guideContract != contract || _guideReady != ready || _guideOn != on || _guideEnabled != enabled
-                || _guideHiddenTabs != hidden)
+                || _guideHiddenTabs != hidden || _guideLaunchRing != ring)
             {
+                _guideLaunchRing = ring;
                 _guideVersion = _builtVersion;
                 _guideContract = contract;
                 _guideReady = ready;
@@ -90,6 +93,7 @@ namespace LongOrbit.Client
         }
 
         private int _guideHiddenTabs;
+        private bool _guideLaunchRing;
         private static readonly string[] GuideTabIds = { "map", "colonies", "fleet", "research", "command" };
         private readonly VisualElement[] _guideTabButtons = new VisualElement[5];
 
@@ -151,6 +155,7 @@ namespace LongOrbit.Client
                 RouteTo = _routeTo,
                 RouteRes = _routeRes,
                 HiddenTabs = GuideHiddenTabs(),
+                LaunchRingShown = LaunchRingShown,
             };
         }
 

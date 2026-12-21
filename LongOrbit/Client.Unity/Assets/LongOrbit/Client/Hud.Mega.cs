@@ -110,7 +110,7 @@ namespace LongOrbit.Client
                 long credits = G.MegaStageCredits(stage), alloy = G.MegaStageAlloy(stage), data = G.MegaStageData(stage);
                 var start = CostButton(item, "mega-start-" + id, Strings.F("hud.mega.start_title", stage), credits, alloy, data, G.MegaStageMs(stage), "btn-amber btn-small", () =>
                 {
-                    if (_app.Run(G.StartMegaproject(id, Now))) _megaBackInView = true;
+                    if (_app.Run(G.StartMegaproject(id, Now), Sfx.Buy)) _megaBackInView = true;
                 });
                 EnableWhen(start, () => G.ActiveMegaproject() == null && CanPay(credits, alloy, data));
                 // A stage that started meanwhile greys it out until the card is rebuilt.
@@ -130,7 +130,7 @@ namespace LongOrbit.Client
             long qc = next.Credits, qa = next.Alloy, qd = next.Data;
             var queue = CostButton(item, "mega-queue-" + id, Strings.F("hud.mega.queue_title", nextStage), qc, qa, qd, next.EndMs - next.StartMs, "btn-amber btn-small", () =>
             {
-                if (_app.Run(G.QueueMegaproject(id, Now))) _megaBackInView = true;
+                if (_app.Run(G.QueueMegaproject(id, Now), Sfx.Buy)) _megaBackInView = true;
             });
             string fullText = Strings.F("hud.queue.full", G.BuildQueueLimit());
             EnableWhen(queue, () => !G.QueueFull(BuildKind.Megaproject) && CanPay(qc, qa, qd));

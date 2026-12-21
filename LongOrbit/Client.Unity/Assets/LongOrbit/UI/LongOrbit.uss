@@ -1118,3 +1118,264 @@
 .root.hc .ladder-pip { border-width: 3px; border-color: rgb(255, 224, 140); }
 .root.hc .ladder-pip-on { background-color: rgb(255, 224, 140); }
 .root.hc .seg-on { border-color: rgb(255, 255, 255); }
+
+/* ---------- v0.30.0 "Something to catch": the verb dock (Hud.Verbs), catch pops, the golden banner,
+   coach marks and the scene launch ring. Sizes are panel units at the 1080 reference: every touch
+   target is at least 88 (about 44 pt) at Normal text and scales with the text size like the rest.
+   Selectors start with .root so they win over the default theme's button rules. Amber is Overdrive. */
+
+.verb-dock {
+    position: absolute;
+    right: 12px;
+    bottom: 12px;
+    flex-direction: column;
+    align-items: flex-end;
+}
+
+.verb-row {
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-end;
+    margin-top: 12px;
+}
+
+.verb-row--chip { margin-top: 0; }
+
+/* The catch chip: teal glass, the kind's icon, its name, the range, the time left and one note line. */
+.root .catch-chip {
+    flex-direction: row;
+    align-items: center;
+    max-width: 640px;
+    margin: 0;
+    padding: 10px 20px 10px 14px;
+    border-radius: 20px;
+    border-width: 2px;
+    border-color: rgb(95, 240, 230);
+    background-color: rgba(14, 52, 68, 0.95);
+    color: rgb(255, 255, 255);
+    -unity-text-align: middle-left;
+    white-space: normal;
+    transition-property: border-color, background-color;
+    transition-duration: 0.2s;
+}
+
+.root .catch-chip:hover { background-color: rgba(18, 66, 84, 0.96); }
+.root .catch-chip:active { background-color: rgba(28, 92, 112, 0.97); }
+.root .catch-chip:disabled { opacity: 1; }
+
+.catch-icon { margin-right: 14px; }
+.catch-col { flex-direction: column; flex-shrink: 1; min-width: 0; }
+.catch-kind { font-size: 29px; -unity-font-style: bold; color: rgb(255, 255, 255); margin: 0; padding: 0; white-space: nowrap; }
+.catch-range { font-size: 24px; -unity-font-style: bold; color: rgb(255, 214, 107); margin: 2px 0 0 0; padding: 0; white-space: nowrap; }
+.catch-time { font-size: 22px; color: rgb(130, 255, 246); margin: 2px 0 0 0; padding: 0; white-space: nowrap; }
+.catch-note { font-size: 21px; color: rgb(214, 226, 255); margin: 2px 0 0 0; padding: 0; white-space: normal; }
+
+/* The Golden Derelict: gold glass. */
+.root .catch-chip--golden { border-color: rgb(255, 214, 107); border-width: 3px; background-color: rgba(52, 40, 8, 0.96); }
+.root .catch-chip--golden:hover { background-color: rgba(66, 52, 12, 0.97); }
+
+/* Calm mode: quiet indigo glass, no countdown. */
+.root .catch-chip--calm { border-color: rgba(120, 150, 255, 0.45); background-color: rgba(20, 26, 68, 0.94); }
+
+/* A hauler on its way: a plain line, not pressable. */
+.root .catch-chip--flying { border-color: rgba(120, 150, 255, 0.35); background-color: rgba(14, 18, 50, 0.92); }
+.root .catch-chip--flying .catch-kind { font-size: 25px; color: rgb(214, 226, 255); }
+
+/* The Drift Cache button: round, the crate icon and the count as a badge. */
+.root .cache-button {
+    margin: 0 12px 0 0;
+    padding: 0;
+    border-radius: 48px;
+    border-width: 2px;
+    border-color: rgba(150, 205, 255, 0.75);
+    background-color: rgba(20, 26, 68, 0.95);
+    align-items: center;
+    justify-content: center;
+}
+
+.root .cache-button:hover { background-color: rgba(30, 38, 92, 0.96); }
+
+.cache-badge {
+    position: absolute;
+    top: -6px;
+    right: -6px;
+    min-width: 38px;
+    height: 38px;
+    padding: 0 8px;
+    border-radius: 19px;
+    background-color: rgb(255, 214, 107);
+    color: rgb(46, 32, 0);
+    font-size: 22px;
+    -unity-font-style: bold;
+    -unity-text-align: middle-center;
+    margin: 0;
+}
+
+/* Fire beside the ring: amber outline. */
+.root .od-tap {
+    margin: 0 12px 0 0;
+    padding: 0 18px;
+    border-radius: 16px;
+    border-width: 2px;
+    border-color: rgb(255, 182, 64);
+    background-color: rgba(40, 28, 8, 0.95);
+    color: rgb(255, 214, 140);
+    font-size: 28px;
+    -unity-font-style: bold;
+    -unity-text-align: middle-center;
+}
+
+.root .od-tap:hover { background-color: rgba(60, 42, 10, 0.96); }
+.root .od-tap:active { background-color: rgba(84, 58, 14, 0.97); }
+
+.od-col { flex-direction: column; align-items: center; }
+
+/* The ring: its 12 segments are drawn by Hud.Verbs; here only the disc behind them and the states. */
+.root .od-ring {
+    margin: 0;
+    padding: 0;
+    border-radius: 64px;
+    border-width: 2px;
+    border-color: rgba(120, 150, 255, 0.30);
+    background-color: rgba(8, 11, 32, 0.92);
+    align-items: center;
+    justify-content: center;
+    transition-property: border-color, background-color;
+    transition-duration: 0.4s;
+}
+
+.root .od-ring:hover { background-color: rgba(14, 18, 50, 0.94); }
+.root .od-ring--ready { border-color: rgba(255, 182, 64, 0.70); border-width: 3px; background-color: rgba(52, 36, 8, 0.94); }
+.root .od-ring--glow { border-color: rgb(255, 224, 150); background-color: rgba(84, 58, 12, 0.96); }
+.root .od-ring--active { border-color: rgb(255, 182, 64); border-width: 3px; background-color: rgba(70, 44, 6, 0.95); }
+
+.od-centre { font-size: 30px; -unity-font-style: bold; color: rgb(255, 255, 255); -unity-text-align: middle-center; margin: 0; padding: 0; white-space: nowrap; }
+.od-centre--active { color: rgb(255, 182, 64); }
+
+.od-pips { flex-direction: row; align-items: center; justify-content: center; margin-top: 6px; min-height: 24px; }
+.od-pip { width: 16px; height: 16px; border-radius: 8px; margin: 0 4px; background-color: rgba(255, 255, 255, 0.22); }
+.od-pip--on { background-color: rgb(255, 182, 64); }
+.od-pip-text { font-size: 19px; -unity-font-style: bold; color: rgb(255, 182, 64); margin: 0 0 0 6px; padding: 0; }
+
+/* The Overdrive vignette: an amber inner border round the whole screen (opacity set by Hud.Verbs). */
+.od-vignette { border-width: 6px; border-color: rgba(255, 182, 64, 0.55); }
+
+/* The spark from a boosted docking pop to the ring. */
+.od-spark { position: absolute; width: 14px; height: 14px; border-radius: 7px; background-color: rgb(255, 182, 64); translate: -50% -50%; }
+
+/* Station pops (catch payouts): the amount over its size line. Hud.Feel sets their sizes (pop-catch
+   1.3x, pop-catch--tier3 1.6x); their colours are here. pop-boost is a docking pop while sales are boosted. */
+.station-pop { flex-direction: column; align-items: center; }
+.station-pop-sub { -unity-font-style: bold; }
+.root .pop-catch > .wl-title { color: rgb(255, 214, 107); }
+.root .pop-catch > .station-pop-sub { color: rgb(255, 236, 190); }
+.root .pop-catch--golden > .wl-title { color: rgb(255, 228, 150); -unity-text-outline-width: 2px; -unity-text-outline-color: rgba(60, 36, 0, 0.9); }
+.root .pop-catch--tier3 > .wl-title { -unity-text-outline-width: 2px; }
+.root .pop-boost { color: rgb(255, 182, 64); }
+
+/* The income readouts while sales are boosted: amber, with the multiplier after the rate. */
+.root .peek-income--boost { color: rgb(255, 182, 64); }
+.root .peek-income-col--boost { width: auto; min-width: 112px; }
+
+/* The peek strip's catch pill: in the Horizon slot's place while the dock cannot show. */
+.root .peek-catch {
+    flex-direction: row;
+    align-items: center;
+    flex-shrink: 0;
+    min-height: 88px;
+    margin: 4px 0 4px 6px;
+    padding: 4px 16px 4px 10px;
+    border-radius: 14px;
+    border-width: 2px;
+    border-color: rgb(95, 240, 230);
+    background-color: rgba(14, 52, 68, 0.95);
+    color: rgb(255, 255, 255);
+}
+
+.peek-catch-icon { margin-right: 8px; }
+.peek-catch-text { font-size: 24px; -unity-font-style: bold; color: rgb(255, 255, 255); margin: 0; padding: 0; white-space: nowrap; }
+
+/* The Golden Derelict banner: the milestone banner in gold glass. */
+.root .banner--golden { border-color: rgb(255, 224, 140); background-color: rgba(52, 40, 8, 0.96); }
+
+/* Coach marks: a small teal callout with an arrow at its anchor and "Got it". */
+.coach {
+    position: absolute;
+    width: 560px;
+    max-width: 92%;
+    padding: 18px 22px 14px 22px;
+    border-radius: 16px;
+    border-width: 2px;
+    border-color: rgb(95, 240, 230);
+    background-color: rgba(14, 52, 68, 0.97);
+}
+
+.coach-text { font-size: 26px; color: rgb(255, 255, 255); white-space: normal; margin: 0; padding: 0; }
+.root .coach-ok { align-self: flex-end; margin-top: 12px; }
+.coach-arrow { position: absolute; width: 44px; height: 22px; }
+
+/* The Welcome-back rows for caches and charges. */
+.away-verb-row { align-items: center; }
+
+/* A catch milestone's perk under its goal. */
+.milestone-perk { margin-top: 2px; }
+
+/* The scene launch ring: drawn by Hud.Verbs over the waiting hauler; its holder is moved, never laid out. */
+.launch-ring-host { position: absolute; left: 0; top: 0; }
+
+.root .launch-ring {
+    margin: 0;
+    padding: 0;
+    border-width: 0;
+    border-radius: 96px;
+    background-color: rgba(0, 0, 0, 0);
+}
+
+.root .launch-ring:hover { background-color: rgba(95, 240, 230, 0.08); }
+
+.launch-ring-hint {
+    position: absolute;
+    top: 100%;
+    left: 50%;
+    translate: -50% 0;
+    margin-top: 6px;
+    padding: 4px 14px;
+    border-radius: 12px;
+    background-color: rgba(10, 14, 40, 0.88);
+    font-size: 24px;
+    -unity-font-style: bold;
+    color: rgb(255, 255, 255);
+    white-space: nowrap;
+}
+
+.launch-ring-hint--keep { color: rgb(255, 214, 107); }
+
+.root.reduced-motion .catch-chip, .root.reduced-motion .od-ring { transition-duration: 0s; }
+
+/* v0.30.0 in high contrast: opaque chips, white 3-unit borders, white text (the ring's segments are
+   drawn white on dark by Hud.Verbs). */
+.root.hc .catch-chip { background-color: rgb(6, 8, 26); border-width: 3px; border-color: rgb(255, 255, 255); }
+.root.hc .catch-chip--golden { border-color: rgb(255, 224, 140); background-color: rgb(40, 30, 6); }
+.root.hc .catch-chip--calm { border-color: rgb(214, 220, 255); }
+.root.hc .catch-kind, .root.hc .catch-range, .root.hc .catch-time, .root.hc .catch-note { color: rgb(255, 255, 255); }
+.root.hc .cache-button { background-color: rgb(6, 8, 26); border-width: 3px; border-color: rgb(255, 255, 255); }
+.root.hc .cache-badge { background-color: rgb(255, 255, 255); color: rgb(0, 0, 0); border-width: 2px; border-color: rgb(0, 0, 0); }
+.root.hc .od-tap { background-color: rgb(6, 8, 26); border-width: 3px; border-color: rgb(255, 255, 255); color: rgb(255, 255, 255); }
+.root.hc .od-ring { background-color: rgb(6, 8, 26); border-width: 3px; border-color: rgba(214, 220, 255, 0.85); }
+.root.hc .od-ring--ready, .root.hc .od-ring--glow, .root.hc .od-ring--active { border-color: rgb(255, 224, 140); }
+.root.hc .od-centre { color: rgb(255, 255, 255); }
+.root.hc .od-centre--active { color: rgb(255, 224, 140); }
+.root.hc .od-pip { background-color: rgb(60, 64, 90); border-width: 2px; border-color: rgb(255, 255, 255); }
+.root.hc .od-pip--on { background-color: rgb(255, 255, 255); }
+.root.hc .od-pip-text { color: rgb(255, 255, 255); }
+.root.hc .od-vignette { border-color: rgba(255, 224, 140, 0.9); }
+.root.hc .peek-income--boost { color: rgb(255, 224, 140); }
+.root.hc .peek-catch { background-color: rgb(22, 27, 62); border-width: 3px; border-color: rgb(255, 255, 255); }
+.root.hc .peek-catch-text { color: rgb(255, 255, 255); }
+.root.hc .banner--golden { background-color: rgb(40, 30, 6); border-color: rgb(255, 224, 140); }
+.root.hc .coach { background-color: rgb(6, 8, 26); border-width: 3px; border-color: rgb(255, 255, 255); }
+.root.hc .coach-text { color: rgb(255, 255, 255); }
+.root.hc .launch-ring-hint { background-color: rgb(6, 8, 26); border-width: 3px; border-color: rgb(255, 255, 255); color: rgb(255, 255, 255); }
+.root.hc .launch-ring-hint--keep { color: rgb(255, 224, 140); }
+.root.hc .catch-icon, .root.hc .cache-icon, .root.hc .peek-catch-icon { opacity: 1; }
+.root.hc .pop-catch > .wl-title, .root.hc .pop-catch > .station-pop-sub, .root.hc .pop-boost { color: rgb(255, 255, 255); -unity-text-outline-width: 2px; -unity-text-outline-color: rgb(0, 0, 0); }

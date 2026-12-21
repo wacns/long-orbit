@@ -176,6 +176,13 @@ namespace LongOrbit.Client
             if (_revealShowing >= 0 || _revealQueue.Count == 0) return;
             if (OverlayOpen || IntroOpen || StoryCardShown >= 0 || HandbookOpen) return;
             if (Time.frameCount - _revealQueuedFrame < RevealSettleFrames || FeelPlateBody >= 0) return;
+            // v0.30.0: a reveal card never covers a live Transient (at most 25 s) or its payout (6 s).
+            // A cache offer does not hold it back: that can stay up for hours.
+            if (VerbsShown)
+            {
+                var transient = G.CurrentTransient();
+                if ((transient.Live && !transient.FromCache) || G.CatchInFlight) return;
+            }
             int kind = _revealQueue[0];
             _revealQueue.RemoveAt(0);
             // A rule that turned false again meanwhile (Start over) has nothing to show.

@@ -10,7 +10,8 @@ namespace LongOrbit.Client
     ///
     /// The strip ("peek", about 64 units tall at Normal text) holds the credits icon with the income
     /// readout ("peek-income"), the Next strip's host ("next-host", whose children belong to the
-    /// HUD's Next part) and the sheet toggle ("sheet-toggle"). It is built once in Init and never
+    /// HUD's Next part), the catch pill ("peek-catch", v0.30.0: a live Transient while the verb dock
+    /// cannot show; it takes the Horizon slot's place) and the sheet toggle ("sheet-toggle"). It is built once in Init and never
     /// rebuilt, so the host and the label the Next part fills stay the same elements. It steps aside
     /// while an overlay or the introduction is up.
     ///
@@ -82,6 +83,9 @@ namespace LongOrbit.Client
             // The Next part fills this; the HUD never adds or removes its children.
             _nextHost = Add(_peek, "next-strip");
             _nextHost.name = "next-host";
+
+            // v0.30.0: the catch pill (Hud.Verbs), hidden until a live Transient cannot be caught from the dock.
+            BuildPeekCatch();
 
             _sheetToggle = Btn(_peek, "sheet-toggle", Strings.T("hud.peek.open"), "btn-small btn-ghost btn-inline sheet-toggle", CycleSheet);
 
@@ -246,6 +250,8 @@ namespace LongOrbit.Client
                 if (slot.resolvedStyle.display == DisplayStyle.None) continue;
                 if (!Inside(slot, strip)) return false;
             }
+            // v0.30.0: the catch pill, while it stands in for the Horizon slot.
+            if (_peekCatch != null && _peekCatch.resolvedStyle.display != DisplayStyle.None && !Inside(_peekCatch, strip)) return false;
             return true;
         }
 

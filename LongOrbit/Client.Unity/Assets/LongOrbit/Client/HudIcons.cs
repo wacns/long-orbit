@@ -6,7 +6,7 @@ using UnityEngine.UIElements;
 namespace LongOrbit.Client
 {
     /// <summary>Every HUD icon. Order is part of the contract.</summary>
-    public enum IconId { Credits, Ore, Alloy, Data, Map, Colonies, Fleet, Research, Command, Survey, Outpost, Colony, Alert, Locked, Check, Ready, Chevron, Info, Timer, Power, Ship, Station, Star, Planet, Anomaly, Megaproject, Event, Queue, Terraform, Settings, Reward, Close }
+    public enum IconId { Credits, Ore, Alloy, Data, Map, Colonies, Fleet, Research, Command, Survey, Outpost, Colony, Alert, Locked, Check, Ready, Chevron, Info, Timer, Power, Ship, Station, Star, Planet, Anomaly, Megaproject, Event, Queue, Terraform, Settings, Reward, Close, Comet, Overdrive, Cache }
 
     /// <summary>
     /// Two-tone vector icons drawn in code with Painter2D (no files), so they are sharp at every
@@ -442,6 +442,24 @@ namespace LongOrbit.Client
                     break;
                 case IconId.Close:
                     Begin(); M(6f, 6f); L(18f, 18f); M(18f, 6f); L(6f, 18f); LineA(3f);
+                    break;
+                case IconId.Comet:
+                    // v0.30.0, a Transient: a bright head with three tapering tail strokes behind it.
+                    Begin(); M(12.6f, 7.4f); L(2.5f, 15.5f); L(14.4f, 10.4f); Z(); FillB();
+                    Begin(); M(14.2f, 9.6f); L(5.5f, 21f); L(16.6f, 12.2f); Z(); FillB();
+                    Begin(); M(15.8f, 11.6f); L(11f, 22f); L(18.2f, 13.6f); Z(); FillB();
+                    Begin(); Circle(16.5f, 7.5f, 5.2f); FillA();
+                    Begin(); Circle(15.2f, 6.2f, 1.8f); CutB();
+                    break;
+                case IconId.Overdrive:
+                    // v0.30.0, Overdrive: a ring with a lightning chevron through it.
+                    Begin(); Circle(12f, 12f, 10f); Circle(12f, 12f, 7.2f); FillA(FillRule.OddEven);
+                    Begin(); M(13.6f, 3.5f); L(7f, 13.2f); L(11.4f, 13.2f); L(10.2f, 20.5f); L(17f, 10.6f); L(12.6f, 10.6f); Z(); FillB();
+                    break;
+                case IconId.Cache:
+                    // v0.30.0, a Drift Cache: a hexagonal crate with its bands.
+                    Begin(); Poly(12f, 12f, 6, 10f, 0f, 30f); FillA();
+                    Begin(); M(12f, 12f); L(12f, 21.5f); M(12f, 12f); L(3.6f, 7.2f); M(12f, 12f); L(20.4f, 7.2f); CutLineB(1.6f);
                     break;
             }
         }
