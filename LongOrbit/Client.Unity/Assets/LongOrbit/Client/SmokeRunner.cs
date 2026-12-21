@@ -803,8 +803,10 @@ namespace LongOrbit.Client
             var missingKeys = hud.FindMissingKeys();
             Check(missingKeys.Count == 0, "no missing string keys on the final screen" + (missingKeys.Count > 0 ? " (" + string.Join(", ", missingKeys) + ")" : ""));
 
+            yield return RunVerbs();          // SmokeRunner.Verbs (v0.30.0): Transients and Overdrive on the late game, after the closing checks
             yield return RunStoryOpening();   // SmokeRunner.Story: Start over and the introduction, on a new game
             yield return RunTapLaunch();      // SmokeRunner.Buy (v0.29.0 review): "Launch now" on that new game
+            yield return RunSceneLaunch();    // SmokeRunner.Verbs (v0.30.0, Audit 17): hold to launch on the ship, on a fresh fixed-seed game
             _summary = "loop finished in " + Format.Duration(loopMs) + " of game time";
         }
 
@@ -1646,18 +1648,35 @@ namespace LongOrbit.Client
         private GraphicsQuality _quality0;
         private TextSize _textSize0;
         private bool _contrast0, _markers0;
+        private bool _calm0, _autoFire0;   // v0.30.0
+        private int _music0;
+
+        /// <summary>The ambience loops the director layers (v0.30.0): three, of 7, 11 and 13 seconds.</summary>
+        private const int AmbienceLoopCount = 3;
 
         /// <summary>Every synthesised clip exists and has samples, and something can hear them.</summary>
         private void CheckSounds()
         {
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
             bool ok = SoundBank.Built && SoundBank.Ambience != null && SoundBank.Ambience.samples > 0;
             for (int i = 0; i < SoundBank.SfxCount; i++)
             {
                 var clip = SoundBank.Get((Sfx)i);
                 if (clip == null || clip.samples <= 0) ok = false;
             }
-            Check(ok, "all " + SoundBank.SfxCount + " sounds and the ambience loop were synthesised ("
-                      + SoundBank.BuildMs.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " ms)");
+            // v0.30.0 (Audit 10): the ambience is three loops of different lengths, so it never repeats audibly.
+            var loops = SoundBank.AmbienceLoops;
+            string lengths = "";
+            if (loops == null || loops.Length != AmbienceLoopCount) ok = false;
+            else
+                foreach (var loop in loops)
+                {
+                    if (loop == null || loop.samples <= 0) { ok = false; continue; }
+                    lengths += (lengths.Length > 0 ? ", " : "") + loop.length.ToString("0.0", inv) + " s";
+                }
+            Check(ok, "all " + SoundBank.SfxCount + " sounds and the ambience loops were synthesised ("
+                      + SoundBank.BuildMs.ToString("0.0", inv) + " ms; " + (loops != null ? loops.Length : 0) + " loops: " + lengths + ")");
+            Check(AudioDirector.GainCount == SoundBank.SfxCount, "every sound has its place in the mix (" + AudioDirector.GainCount + " gains for " + SoundBank.SfxCount + " sounds)");
             Check(AudioDirector.I != null, "audio director is running");
             Check(FindAnyObjectByType<AudioListener>() != null, "an audio listener exists");
         }
@@ -1830,6 +1849,9 @@ namespace LongOrbit.Client
             _textSize0 = Settings.TextSize;
             _contrast0 = Settings.HighContrast;
             _markers0 = Settings.StatusMarkers;
+            _calm0 = Settings.CalmMode;
+            _autoFire0 = Settings.OverdriveAutoFire;
+            _music0 = Settings.MusicVolume;
             _settingsTaken = true;
         }
 
@@ -1845,6 +1867,9 @@ namespace LongOrbit.Client
             Settings.TextSize = _textSize0;
             Settings.HighContrast = _contrast0;
             Settings.StatusMarkers = _markers0;
+            Settings.CalmMode = _calm0;
+            Settings.OverdriveAutoFire = _autoFire0;
+            Settings.MusicVolume = _music0;
         }
 
         // ------------------------------------------------------------------ save, quit, relaunch

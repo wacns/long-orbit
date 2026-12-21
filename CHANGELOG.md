@@ -3,6 +3,37 @@
 Every release is listed here, newest first. The text under a version heading becomes that
 release's notes on GitHub.
 
+## v0.30.0 - 2026-12-21
+
+Something to catch: things now drift through your system for you to catch, and your station can go into Overdrive.
+
+### What's Changed
+
+- Transients. Every 3 to 5 minutes something drifts through your home system for 20 seconds: an ice comet, a pulsar echo, a trade convoy or a derelict. Tap it, or the chip at the side of the screen, and your nearest hauler flies out to fetch it without leaving its route. It docks a few seconds later with the reward.
+  - Comets bring credits, pulsar echoes bring research data, derelicts bring alloy, and a trade convoy doubles what every sale pays for a few minutes.
+  - Every Transient has a hidden size. Most are ordinary, a quarter are a Rich find worth three times as much, and one in twenty is a Motherlode worth ten times as much. You see which when the hauler docks.
+  - Your first catch is always a comet. The first catch after half an hour pays double.
+  - Your 8th catch is a Golden Derelict, worth ten minutes of income, and then every 40th. The chip counts down to it, and the golden itself always drifts in live.
+  - The true odds are in the Handbook.
+- Drift caches. A Transient you miss leaves a drift cache with part of its reward. Up to three wait for you, while you play or while you are away. Open them with one tap, or, after half an hour without a catch, send a hauler for the oldest one and get all of it, doubled.
+- Overdrive. From your first breakpoint, a gauge at the side of the screen fills while your haulers deliver. When it is full, hold it for a moment, or press Fire, and every sale pays five times as much for 30 seconds. Charges bank, up to three, and never run down; firing again during Overdrive adds 30 seconds, so you can spend them all at once. Inside a trade convoy's window, Overdrive pays ten times as much.
+- Catch milestones: Spotter, Comet Chaser, Salvager and Long Watch. Each makes the catching better: Transients stay longer, catches pay more, Overdrive lasts longer.
+- Overdrive auto-fire in Settings spends charges as soon as they are ready, and spends banked charges together when you come back.
+- Music. Once Transients or Overdrive arrive, a soft synthesised music bed plays under the game: slow pad notes at changing gaps, so it never loops in a way you can hear. Overdrive plays its own 30-second phrase on top while it runs, and the bed steps back for it. Music has its own volume in Settings.
+- Sound. The space ambience is now three loops of different lengths layered together, so it no longer repeats every few seconds. Buying, finished levels, research, jumps and tier-ups each have a sound of their own, and quick repeats of the same sound vary a little in pitch. When several things finish together you hear the one that matters most.
+- Haptics on Android: a light tick when a hauler docks, and a firmer one on a catch, a breakpoint and a completed hold. It has its own setting, on by default, and stays off in Calm mode.
+- Your first hauler can now be launched from the system view too: press and hold the ring on the ship itself. The guide points there first and names the Fleet tab as the other way. Hold to launch and Launch now on the Fleet tab work as before, and a press too short says to keep holding.
+- Your income readout shows the Overdrive multiplier while it runs; the times on the Next strip stay honest and do not jump.
+- Welcome back now tells you about drift caches and banked Overdrive charges, with a button to open the caches.
+- Calm mode keeps Transients, but quiet and still, and lets Overdrive fire by itself without the glow; the music bed plays at half its level. Reduced motion keeps Transients still and the Overdrive glow steady. High contrast and the text sizes cover everything new, and a live Transient can be caught from the strip above the tabs when a panel is open.
+- Saves from earlier versions load as before. If you already have two haulers and a breakpoint, both features are ready when you open the game, with your first drift caches waiting and a short explanation of each.
+
+### Scripted checks
+
+New checks in SmokeRunner.Verbs, after the closing checks of the full run: a drift cache caught on return and the rest opened; a Transient appearing with its chip, its coach mark and its object in the system view; catches by tapping the object, by the chip and from the strip with a full sheet; the hauler's detour and the reward pop; Larger text; Reduced motion holding the Transient still; Overdrive by hold and by the Fire button, multiplying sale prices by five for exactly 30 seconds with amber trails, the vignette and the music, stacking banked charges, and the scene budget with a Transient on screen; Calm mode; the Golden Derelict banner and sound; the new Settings rows; the Handbook odds; a migrated save explaining both features once; every sound played once with a clip of its own, the music bed playing after the first catch and at half its level in Calm mode. After the Start-over checks, a fresh game's first hauler is launched by holding the ring on the ship in the system view, after a short press that launches nothing. New shots 36_transient_live, 36a_catch_flight, 36b_catch_pop, 36c_launch_ring, 37_overdrive_ready, 37a_overdrive_burn, 37b_drift_caches, 37c_golden and 37d_settings_music.
+
+Checks changed on purpose: the sound check now counts 16 sounds and also requires the three ambience loops and a mix level for every sound; shots of the Settings card show the new Music row. The full list is in `LongOrbit/docs/CHECKS.md` in the repository.
+
 ## v0.29.0 - 2026-12-21
 
 A quicker start, and levels worth working towards.
