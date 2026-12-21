@@ -355,7 +355,7 @@ namespace LongOrbit.Client
             G.State.Credits += 2 * one.Credits * Units.Credits;
             G.State.Station.Alloy += 2 * one.Alloy * Units.Alloy;
             Check(G.UpgradeFacilityTo(_ladderColony, _ladderSlot, 15, _app.NowMs) == Err.Ok, "repeat: the Extractor is bought to Lv 15 again");
-            int toasts0 = hud.LadderToasts, banners0 = hud.LadderBannersQueued, ladder0 = AudioDirector.RequestCount(Sfx.Ladder);
+            int toasts0 = hud.LadderToasts, banners0 = hud.LadderBannersQueued, ladder0 = AudioDirector.RequestCount(Sfx.Ladder), level0 = AudioDirector.RequestCount(Sfx.LevelDone);
             _app.DebugOffsetMs += fx.UpgradeEndMs - _app.NowMs + 1000;
             yield return PollSeconds(() => hud.LadderToasts > toasts0, 3f);
             string toast = Strings.F("hud.ladder.toast", Strings.BreakpointName(FacilityType.Extractor, 15), G.BodyName(_ladderBody));
@@ -363,6 +363,7 @@ namespace LongOrbit.Client
             Check(_polled && hud.ToastShows(toast), "a name reached before is one toast line (\"" + toast + "\")");
             Check(hud.LadderBannersQueued == banners0 && !hud.LadderBannerShown, "and no ladder banner");
             Check(AudioDirector.RequestCount(Sfx.Ladder) == ladder0 + 1, "the toast brings the ladder stinger at once");
+            Check(AudioDirector.RequestCount(Sfx.LevelDone) == level0, "one sound for the report: the ladder stinger outranks the level's own (GameApp.Announce priority)");
             yield return new WaitForSecondsRealtime(3.5f);   // the toast goes
         }
 
