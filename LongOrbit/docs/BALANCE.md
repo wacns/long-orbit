@@ -87,6 +87,22 @@ measured again here. Every number below is the final rules (rules version 16) un
   (350 s: Active 6.05 on seed 2026) and the shortest that keeps the income multiple at minute 60 inside
   70-140 (330 s: seed 99 at 140.2). Any
   later change to the opening may move either; the 100-seed numbers below say how much room there is.
+  **The TargetCurve ceiling now has about 1% of margin:** seed 99's player without the verbs is at 138.8
+  against 140 (`TargetCurveTests.IncomeIsAboutAHundredTimesR0AtSixtyMinutes`), so any later change that
+  speeds the opening up slightly breaks it there. The players who use the verbs already pass 140 on some
+  seeds (seed 99 Distracted 140.4; on 100 seeds, below); design 5.2 item 1 gates only the player without
+  the verbs, so that is lost margin, not a failed band. If margin is wanted, close the minute 48-63
+  silence with a moment that adds no income (a research or story beat with no economic effect) rather
+  than by shortening Orbital Platforms again.
+- What the shorter Orbital Platforms costs the player who leaves the verbs alone (identical with the
+  verbs off, so this is Orbital Platforms alone): the research pulls its 120 alloy and the gas-giant
+  spending into the first hour, so **credits earned by minute 60 are 0.96 of v0.30.0** (`EarnedAt(60)`,
+  band seeds 0.945-0.963; 100 seeds mean 0.963, min 0.938, below 1 on 94 of 100). It is made up within
+  the day: the minute-60 income multiple is up about 10%, production on day 0 is 1.058 and on day 1
+  1.041 of v0.30.0 (30 month seeds), and days 1-29 come to 1.002 (min 0.947, the 30-day player's own
+  path; session redraws alone reach 0.943). The Idle player, who never catches, is ahead of the v0.30.0
+  player (who had no verbs) on every measure: `EarnedAt(60)` mean 1.217 (below 1 on 1 of 100, 0.984),
+  day 1 1.068, days 1-29 1.042 (min 0.968).
 - Saves: no new field and no migration. A v0.30.0 save (save version 3, rules 15, the verbs off) gets
   both verbs on load if it has earned them, anchored at its last settlement, and the time away banks
   Drift Caches as usual (OverdriveTests.AV030SaveWithTheVerbsOffGetsThemOnLoad). A research project
@@ -121,10 +137,17 @@ Compounded (reported, not asserted): credits earned by minute 60, Active/Idle 1.
 | 6. first fire outside 9-20 | 4 | 4 | 4 (earliest 8.7) |
 | 7. data over 1.8 | 2 | 3 | 2 (max 2.32) |
 | income multiple at 60 above 140 (None) | 0 (max 136.7) | 0 | 4 (max 149.6) |
+| same, Idle / Active / Distracted (not gated) | 0 / 0 / 1 (max 140.4) | | 4 / 11 / 14 (max 147.8, 155.6, 154.9) |
+| mean income multiple at 60, None / Distracted | 108.0 / 104.9 | | 118.3 / 121.9 |
 
 So the shorter Orbital Platforms closes the opening's silence on almost every seed, and costs some
 margin elsewhere: band 2's tail goes from 4 to 13 seeds in 100 (its median from 1.29 to 1.32, the
-design's estimate being 1.36), and 4 seeds in 100 pass 140 at minute 60. Band 2 per seed is mostly the
+design's estimate being 1.36), and 4 seeds in 100 pass 140 at minute 60 for the player without the
+verbs, 11 for Active and 14 for Distracted; the mean multiple moves away from the "about 100x" target
+(None 108 -> 118). These 100-seed numbers come from `VerbBandTests.WideSeeds`
+(`LONGORBIT_VERB_WIDE`, variants "derelict=90,op=900;base"). A review measured another 100 seeds
+(5000 + 104729 i) and found the same picture: None above 140 on 5 (1 under v0.30.0), Active 7,
+Distracted 12. Band 2 per seed is mostly the
 luck of the size rolls (with every size at its expectation, 60 of 60 other seeds passed, measured with
 the v0.30.0 numbers); the measured
 lever for its tail is the Motherlode multiplier: x6 instead of x10 leaves 3 of 100 outside (median
@@ -136,8 +159,11 @@ It was not adopted: the band seeds pass with room, and the Motherlode is the jac
 **Band 8, the month (VerbBandTests.TheMonthMovesLittle).** Was: on each of the five seeds, Idle/None and
 Active/None production on days 1, 7 and 29 in [0.97, 1.12], and the mean over seeds and days at least
 1.00. Now: each day's ratio as the mean over 30 seeds (the five band seeds first, then 1000 + 7919 i) in
-[0.97, 1.12], and for each play the mean of its three day means at least 1.00; the per-seed tail is
-printed. Why:
+[0.97, 1.12], and for each play the mean of its three day means at least 1.00; and, added after the
+v0.30.1 review, **a loose per-seed floor on the month**: on every month seed, Idle/None and Active/None
+production over days 1-29 at least 0.93, where a seed below 0.96 counts as the median of three runs with
+its first Transient 0, 1 and 2 s later (`TransientFirstDelaySeconds` 30, 31, 32; None does not depend
+on it). Why:
 
 - With no verbs and no rule changed, redrawing only the times of the simulated player's sessions
   (`PacingNoise.SessionSalt`) puts 7 of 30 seeds outside [0.97, 1.12] on day 1 and 11 of 30 on day 7
@@ -151,17 +177,42 @@ printed. Why:
   seed 7's from 0.944 to 1.01-1.02.
 - The old noise check (1% and 5% more starting credits) said nothing: the first purchases round the
   difference away, and three of five seeds came out identical. `NoiseFloor` now uses session redraws and
-  a one-off gift of 1 or 5 minutes of income at hour 30.
+  a one-off gift of 1 or 5 minutes of income at hour 30. The two kinds of noise differ a lot. A gift
+  barely moves the month: 1 minute of income gives standard deviation 0.004 on day 29 and 0.006 over
+  days 1-29 (lowest 0.984 and 0.978), 5 minutes 0.012 and 0.016 (lowest 0.978 and 0.963), and neither
+  puts a seed outside [0.97, 1.12] on day 1 or day 29. Session redraws move it more: 0.020 on day 29 and
+  0.024 over days 1-29, lowest 0.943, 3 of 30 seeds below 0.97 over the month.
+- Why a floor per seed: the means alone would pass a change that cost a few seeds 10-15% of their month.
+  The floor has to tell schedule chaos from a steady deficit, and the 1-2 s shift does: Active 16838 is
+  0.842, 1.018 and 1.029 over days 1-29 at the three delays (chaos: median 1.018), while the steady
+  deficits do not move: Active 183137 0.942 / 0.938 / 0.949, Active seed 7 0.958 / 0.951 / 0.951, Idle
+  seed 7 0.958 at all three and Idle 16838 0.950 at all three (credits earned with the verb payouts:
+  0.964-0.978 for these). 0.93 leaves those about 1% of room and fails anything that costs a seed 7% or
+  more. A review also found an extra seed, 86753, behaving like 16838 (0.899 -> 1.01 when shifted).
 
 Measured (30 seeds): Idle/None mean 1.027 (day 1), 1.049 (day 7), 1.028 (day 29), 1.041 over days
 1-29; Active/None 1.030, 1.044, 1.019, and 1.033. Outside [0.97, 1.12]: Idle 3, 7 and 2 seeds; Active
 2, 6 and 6. **What is not explained away:** on day 29 the verbs scatter more than the session redraws
 (standard deviation 0.044 Idle and 0.060 Active against 0.020), the lowest seeds are Active 0.829
-(16838), 0.942 (183137) and 0.956 (seed 7), and the highest Idle 1.207 (40595). In the traces the low
-ones come with the simulated player leaving hauler slots empty with millions banked, or settling a
-different seventh world; that is its greedy buying, not a rule, but a real player could take the same
-path. Over days 1-29 no seed loses more than 16% (Active 0.842) and the mean gains 3-4%, as the design
-hoped.
+(16838), 0.942 (183137) and 0.956 (seed 7), and the highest Idle 1.207 (40595). Over days 1-29 the
+standard deviation is 0.055 Idle and 0.067 Active (0.057 with 16838 at its shifted 1.018), against
+0.024 for session redraws and 0.006-0.016 for the gifts, so the scatter is not all noise. It is two
+different things:
+
+- *Schedule chaos* (Active 16838; the review's 86753): one Transient landing a second earlier or later
+  sends the 30-day player down another path. The shifted median removes it.
+- *Steady deficits of 3-6%* (Active 183137 and seed 7, Idle seed 7 and 16838), unchanged by the shift.
+  The traces show the simulated player's purchase rules, not a rule of the game. Active 183137 ends the
+  month with six haulers against None's seven and 61M banked: the simulated player buys a hauler only
+  when a route it wants has none (an ore store full, or an alloy hauler at its top level and capacity),
+  and on that path the condition never came up. Seed 7 (Idle and Active) has the same seven colonies at
+  the same hour as None and more facility levels (340 against 320) and terraforming stages (20 against
+  19) by day 29, yet 7% less ore and alloy: it put its levels and terraforming into other worlds first.
+  A real player could take either path. Changing the simulated player's hauler rule would move every
+  30-day table in this file, so it is left as a lead for the next balance pass, not done here.
+
+Over days 1-29 no seed loses more than 16% (Active 0.842, the chaos seed; the lowest shifted median is Active 183137's 0.942) and the
+mean gains 3-4%, as the design hoped.
 
 **The megaproject checks of the 30-day bands (PacingTests.MegaprojectsAreTheLateGameCreditSink).** The
 shorter Orbital Platforms finishes before the 30-day player's first session ends (from 600 s down, the
@@ -187,10 +238,15 @@ under the v0.30.0 rules:
 **Band 4 and band 2 are unchanged.** Band 4 passes as written once the opening's silence is gone. The
 edge of band 2 is `PacingResult.Edge`, which leaves the market value of the verbs' alloy sold by hand
 out of the base (the v0.30.0 measurement note, next section): the design's formula as written
-(`EdgeWithHandSales`, kept as a report line) counts a Derelict's alloy as base economy on both sides and
-reads 0.995 on seed 99, which would make a player who catches everything earn a smaller edge than one
-who catches nothing (seed 99's corrected Active base is 302.8K against Idle's 306.8K; the raw one is
-576K). The cap at the alloy sold by hand never binds.
+(`EdgeWithHandSales`, kept as a report line) counts a Derelict's alloy as base economy on both sides,
+which makes a player who catches everything look as if they earned a smaller edge than one who catches
+nothing (seed 99's corrected Active base is 302.8K against Idle's 306.8K; the raw one is 576K). **On
+the design's formula band 2 fails on two of the five band seeds, not one:** 1.294, 1.343, 1.071
+(12345), 0.995 (99), 1.173. On 100 other seeds (1000 + 7919 i) the raw formula is below 1.15 on 11 (min
+1.035) and above 1.50 on 6; the corrected one is outside on 13 (5 low, min 1.079; 8 high, max 1.580).
+The review's 100 seeds (5000 + 104729 i) gave 12 below 1.15 on the raw formula (min 1.011) against 5
+outside on the corrected one (1 low, 4 high, max 1.624). The correction is conservative: it counts only
+verb alloy actually sold, and the cap at the alloy sold by hand never binds.
 
 ## The 30-day player with the new rules
 
@@ -203,7 +259,11 @@ v0.30.0 rules already give under session redraws and one-minute gifts (9-14).
 ## Remaining concerns (v0.30.1)
 
 - The day-29 tail of the month (above): about one seed in five ends the month outside [0.97, 1.12] with
-  the verbs, mostly through the simulated player's purchases. Watch real players' month-one curves.
+  the verbs, mostly through the simulated player's purchases. Four seeds carry a steady 3-6% deficit
+  over days 1-29 (now floored at 0.93 per seed). Watch real players' month-one curves. The simulated
+  player's need-only hauler buying is a candidate simulator fix for the next balance pass.
+- The TargetCurve ceiling at minute 60 has about 1% of margin on seed 99 (138.8 against 140), and the
+  players who use the verbs pass it on 11-14 of 100 seeds (not gated).
 - Orbital Platforms at 340 s sits between two failures on the band seeds; 4 of 100 other seeds pass the
   minute-60 multiple of 140, and band 2's tail on other seeds grew to 13 in 100 (Motherlode x6 is the
   measured lever).

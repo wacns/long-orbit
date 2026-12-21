@@ -24,10 +24,11 @@ namespace LongOrbit.Core.Tests.Pacing
     /// minutes 48-63 that a faster player reached inside the hour (band 4: Orbital Platforms 900 -> 340
     /// s), and the month band asked single days of single seeds for what only a mean over many seeds
     /// can show (band 8, restated on 30 seeds with the reasons at TheMonthMovesLittle).
-    /// SweepVerbs and NoiseFloor rewrite the numbers when asked:
+    /// SweepVerbs, NoiseFloor and WideSeeds rewrite the numbers when asked:
     ///   $env:LONGORBIT_VERB_SWEEP = "$PWD\sweep.txt"; $env:LONGORBIT_VERB_VARIANTS = "base;comet=90;stack=1"
     ///   dotnet test Tests\LongOrbit.Core.Tests --filter SweepVerbs
     ///   $env:LONGORBIT_VERB_NOISE = "$PWD\noise.txt"; dotnet test Tests\LongOrbit.Core.Tests --filter NoiseFloor
+    ///   $env:LONGORBIT_VERB_WIDE = "$PWD\wide.txt"; dotnet test Tests\LongOrbit.Core.Tests --filter WideSeeds
     /// </summary>
     public class VerbBandTests
     {
@@ -245,7 +246,15 @@ namespace LongOrbit.Core.Tests.Pacing
         /// the verb runs are identical to None, and the Active run of seed 16838 goes from 0.829 on day
         /// 29 to 1.013 when its Transient schedule starts one second later. The mean over 30 seeds is
         /// what the verbs do to the month. Day 29 scatters more than the session redraws do (standard
-        /// deviation 0.04-0.06 against 0.02), so the per-seed tail is printed and recorded, not gated.
+        /// deviation 0.04-0.06 against 0.02), so the per-seed tail is printed and recorded.
+        ///
+        /// Since the v0.30.1 review, the month of each seed is gated too, loosely: days 1-29 production
+        /// against None at least MonthSeedFloor (0.93) on every month seed. A seed below MonthShiftBelow
+        /// (0.96) is run again with its first Transient 1 and 2 s later (TransientFirstDelaySeconds 31,
+        /// 32; None does not depend on it) and the median of the three counts: that removes the
+        /// schedule chaos (Active 16838: 0.842, 1.018, 1.029) and keeps a steady deficit (Active 183137:
+        /// 0.942, 0.938, 0.949), so a play that costs some seeds 10-15% of a month fails here even when
+        /// the 30-seed means pass.
         /// </summary>
         [Fact]
         public void TheMonthMovesLittle()
@@ -270,10 +279,57 @@ namespace LongOrbit.Core.Tests.Pacing
                     lines.Add(line);
                     Assert.True(mean >= 0.97 && mean <= 1.12, line);
                 }
-                var cum = Enumerable.Range(0, n).Select(i => Enumerable.Range(1, 29).Sum(d => (double)m[play][i].DayStats[d].Produced) / Enumerable.Range(1, 29).Sum(d => (double)m[0][i].DayStats[d].Produced)).ToArray();
+                var cum = Enumerable.Range(0, n).Select(i => MonthProduced(m[play][i]) / MonthProduced(m[0][i])).ToArray();
+                var earned = Enumerable.Range(0, n).Select(i => MonthEarned(m[play][i]) / MonthEarned(m[0][i])).ToArray();
                 _out.WriteLine(who + "/None production days 1-29 over " + n + " seeds: mean " + F(cum.Average()) + ", min " + F(cum.Min()) + ", max " + F(cum.Max()));
+                _out.WriteLine(who + "/None credits earned days 1-29 (verb payouts included) over " + n + " seeds: mean " + F(earned.Average()) + ", min " + F(earned.Min()) + ", max " + F(earned.Max()));
                 Assert.True(sum / 3 >= 1.00, who + " mean " + F(sum / 3) + Environment.NewLine + string.Join(Environment.NewLine, lines));
+
+                // Per seed: a month that ends low is run again with its Transient schedule 1 and 2 s later.
+                var low = Enumerable.Range(0, n).Where(i => cum[i] < MonthShiftBelow).ToArray();
+                int ppl = play;
+                System.Threading.Tasks.Parallel.For(0, low.Length * 2, k => ShiftedMonth(ppl, low[k / 2], 1 + k % 2));
+                var fails = new List<string>();
+                foreach (int i in low)
+                {
+                    var three = new[] { cum[i], MonthProduced(ShiftedMonth(play, i, 1)) / MonthProduced(m[0][i]), MonthProduced(ShiftedMonth(play, i, 2)) / MonthProduced(m[0][i]) };
+                    var e3 = new[] { earned[i], MonthEarned(ShiftedMonth(play, i, 1)) / MonthEarned(m[0][i]), MonthEarned(ShiftedMonth(play, i, 2)) / MonthEarned(m[0][i]) };
+                    double median = three.OrderBy(x => x).ElementAt(1);
+                    string line = who + "/None seed " + MonthSeeds[i] + " days 1-29, first Transient +0/+1/+2 s: production " + string.Join(" / ", three.Select(F)) + " (median " + F(median) + "), earned " + string.Join(" / ", e3.Select(F));
+                    _out.WriteLine(line);
+                    if (median < MonthSeedFloor) fails.Add(line);
+                }
+                Assert.True(fails.Count == 0, string.Join(Environment.NewLine, fails));
             }
+        }
+
+        /// <summary>A month seed whose days 1-29 production against None is below this is run again with its schedule shifted (TheMonthMovesLittle).</summary>
+        private const double MonthShiftBelow = 0.96;
+        /// <summary>
+        /// The floor on a month seed's days 1-29 production against None, as the median of its three
+        /// schedules (TheMonthMovesLittle). The steady deficits are 0.94-0.96 (Active 183137 0.942, seed
+        /// 7 0.951; Idle 16838 0.950, seed 7 0.958); a play that cost some seeds 7% or more fails.
+        /// </summary>
+        private const double MonthSeedFloor = 0.93;
+
+        private static double MonthProduced(PacingResult r) { return Enumerable.Range(1, 29).Sum(d => (double)r.DayStats[d].Produced); }
+        private static double MonthEarned(PacingResult r) { return Enumerable.Range(1, 29).Sum(d => (double)r.DayStats[d].Earned); }
+
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, PacingResult> ShiftedMonths = new System.Collections.Concurrent.ConcurrentDictionary<string, PacingResult>();
+
+        /// <summary>
+        /// The month run of a play (1 Idle, 2 Active) on MonthSeeds[i] with the first Transient
+        /// <paramref name="shift"/> seconds later (TransientFirstDelaySeconds): the same rules, another
+        /// Transient schedule. The None run does not depend on it (it never catches or opens anything).
+        /// </summary>
+        private static PacingResult ShiftedMonth(int play, int i, int shift)
+        {
+            return ShiftedMonths.GetOrAdd(play + "/" + i + "/" + shift, _ =>
+            {
+                var c = V030.Config();
+                c.TransientFirstDelaySeconds += shift;
+                return PacingSim.Run(MonthSeeds[i], 30, PlayerProfile.Engaged, c, false, PacingBot.Current, play == 1 ? VerbPlay.Idle : VerbPlay.Active);
+            });
         }
 
         [Fact]
@@ -347,6 +403,10 @@ namespace LongOrbit.Core.Tests.Pacing
                 sb.AppendLine("  band 4 Distr   " + all(i => dis[i].LongestMomentGap(1, 60, out from, false)));
                 sb.AppendLine("  band 4 None    " + all(i => non[i].LongestMomentGap(1, 60, out from, false)));
                 sb.AppendLine("  x60 None       " + all(i => non[i].MultipleAt(60, 5)));
+                sb.AppendLine("  x60 Idle       " + all(i => idle[i].MultipleAt(60, 5)));
+                sb.AppendLine("  x60 Active     " + all(i => act[i].MultipleAt(60, 5)));
+                sb.AppendLine("  x60 Distr      " + all(i => dis[i].MultipleAt(60, 5)));
+                sb.AppendLine("  EarnedAt(60) None " + all(i => non[i].EarnedAt(60)));
                 if (month)
                     foreach (int d in new[] { 1, 7, 29 })
                     {
@@ -393,6 +453,69 @@ namespace LongOrbit.Core.Tests.Pacing
                 }
             }
             return c;
+        }
+
+        /// <summary>
+        /// The opening bands on 100 other seeds (1000 + 7919 i; the band seeds are not among them), for
+        /// each variant of LONGORBIT_VERB_VARIANTS (as SweepVerbs), written to LONGORBIT_VERB_WIDE: the
+        /// share outside bands 2 (both edges), 3, 4 and 7, the income multiple at minute 60 of every
+        /// player against the TargetCurve ceiling of 140, and the None player's credits earned by minute
+        /// 60 against the first variant's. docs/BALANCE.md's 100-seed numbers (v0.30.1) come from it.
+        /// </summary>
+        [Fact]
+        public void WideSeeds()
+        {
+            string path = Environment.GetEnvironmentVariable("LONGORBIT_VERB_WIDE");
+            if (string.IsNullOrEmpty(path)) return;
+            string list = Environment.GetEnvironmentVariable("LONGORBIT_VERB_VARIANTS");
+            var variants = (string.IsNullOrEmpty(list) ? "base" : list).Split(';');
+            var seeds = Enumerable.Range(0, 100).Select(i => 1000 + 7919L * i).ToArray();
+            var plays = new[] { VerbPlay.None, VerbPlay.Idle, VerbPlay.Active, VerbPlay.Distracted };
+            int n = seeds.Length, np = plays.Length;
+            var runs = new PacingResult[variants.Length, np, n];
+            System.Threading.Tasks.Parallel.For(0, variants.Length * np * n, k =>
+            {
+                int v = k / (np * n), p = k / n % np, i = k % n;
+                runs[v, p, i] = PacingSim.RunOpening(seeds[i], 1, PlayerProfile.Engaged, Variant(variants[v]), false, plays[p]);
+            });
+            Func<IEnumerable<double>, string> stats = xs =>
+            {
+                var a = xs.OrderBy(x => x).ToArray();
+                return "min " + F(a[0]) + ", median " + F(a[a.Length / 2]) + ", mean " + F(a.Average()) + ", max " + F(a[a.Length - 1]);
+            };
+            var sb = new StringBuilder("seeds 1000 + 7919 i, i = 0..99" + Environment.NewLine);
+            for (int v = 0; v < variants.Length; v++)
+            {
+                int vv = v;
+                Func<int, int, PacingResult> r = (p, i) => runs[vv, p, i];
+                sb.AppendLine("== " + variants[v]);
+                var edge = Enumerable.Range(0, n).Select(i => r(2, i).Edge(0, 60) / r(1, i).Edge(0, 60)).ToArray();
+                var raw = Enumerable.Range(0, n).Select(i => r(2, i).EdgeWithHandSales(0, 60) / r(1, i).EdgeWithHandSales(0, 60)).ToArray();
+                sb.AppendLine("  band 2 A/I edge: below 1.15 on " + edge.Count(x => x < 1.15) + ", above 1.50 on " + edge.Count(x => x > 1.50) + "; " + stats(edge));
+                sb.AppendLine("  band 2 A/I edge, raw formula (hand sales as base): below 1.15 on " + raw.Count(x => x < 1.15) + ", above 1.50 on " + raw.Count(x => x > 1.50) + "; " + stats(raw));
+                var idle = Enumerable.Range(0, n).Select(i => r(1, i).Edge(0, 60)).ToArray();
+                sb.AppendLine("  band 3 Idle edge: outside [1.05, 1.50] on " + idle.Count(x => x < 1.05 || x > 1.50) + "; " + stats(idle));
+                double from;
+                for (int p = 0; p < np; p++)
+                {
+                    int pp = p;
+                    var gap = Enumerable.Range(0, n).Select(i => r(pp, i).LongestMomentGap(1, 60, out from, false)).ToArray();
+                    var x60 = Enumerable.Range(0, n).Select(i => r(pp, i).MultipleAt(60, 5)).ToArray();
+                    sb.AppendLine("  " + plays[p].ToString().PadRight(10) + " band 4 gap over 6 on " + gap.Count(x => x > 6) + " (" + stats(gap) + "); x60 above 140 on "
+                                  + x60.Count(x => x > 140) + " (" + stats(x60) + ")");
+                }
+                var data = Enumerable.Range(0, n).Select(i => r(2, i).DataAt(60) / (double)Math.Max(1, r(1, i).DataAt(60))).ToArray();
+                sb.AppendLine("  band 7 data A/I over 1.8 on " + data.Count(x => x > 1.8) + "; " + stats(data));
+                if (v > 0)
+                {
+                    var earned = Enumerable.Range(0, n).Select(i => r(0, i).EarnedAt(60) / (double)runs[0, 0, i].EarnedAt(60)).ToArray();
+                    sb.AppendLine("  None EarnedAt(60) against " + variants[0] + ": below 1 on " + earned.Count(x => x < 1) + "; " + stats(earned));
+                    // Against the first variant's None: v0.30.0 shipped the verbs off, so its players were all that one.
+                    var earnedIdle = Enumerable.Range(0, n).Select(i => r(1, i).EarnedAt(60) / (double)runs[0, 0, i].EarnedAt(60)).ToArray();
+                    sb.AppendLine("  Idle EarnedAt(60) against " + variants[0] + " None: below 1 on " + earnedIdle.Count(x => x < 1) + "; " + stats(earnedIdle));
+                }
+            }
+            File.WriteAllText(path, sb.ToString());
         }
 
         /// <summary>

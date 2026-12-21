@@ -36,10 +36,6 @@ namespace LongOrbit.Core.Tests.Pacing
     }
 
     /// <summary>
-    /// How the simulated player uses Transients and Overdrive (v0.30.0). None leaves both alone (the
-    /// v0.29 player; every existing band and the baseline report use it).
-    /// </summary>
-    /// <summary>
     /// A perturbation of the simulated player that changes no rule of the game (v0.30.1), for the noise
     /// floor of the month bands: the same rules played with another draw of the session times, or with
     /// a small gift of credits once. A band whose per-seed result moves this much under such a change
@@ -54,6 +50,10 @@ namespace LongOrbit.Core.Tests.Pacing
         public int GiftMinutes;
     }
 
+    /// <summary>
+    /// How the simulated player uses Transients and Overdrive (v0.30.0). None leaves both alone (the
+    /// v0.29 player; every existing band and the baseline report use it).
+    /// </summary>
     public enum VerbPlay
     {
         /// <summary>Never catches, opens or fires.</summary>

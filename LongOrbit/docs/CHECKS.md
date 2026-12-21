@@ -30,6 +30,27 @@ Checks changed on purpose:
   checks read the amount fixed at the catch, so they are unchanged.
 - Not yet run in Unity for v0.30.1: these expectations come from the code, not from a scripted run.
 
+After the v0.30.1 review (client):
+- New in RunVerbs, section 9, after shot 37_overdrive_ready: a Transient arriving while the Overdrive
+  coach mark is up closes it without marking it seen ("a Transient arriving under the Overdrive coach
+  mark closes it, not marked seen"), a tap at the catch chip's centre then reaches the chip
+  (Hud.CatchChipTakesTaps, a panel pick: "with that coach mark closed a tap on the catch chip reaches the
+  chip"), and the coach mark opens again once that Transient has gone. The coach used to close only on
+  a fire or Got it, and its card sits over the dock's chip row. The hold-to-fire checks that follow are
+  unchanged; the game is one Transient slot (3-5 minutes) further on when they run.
+- Calm mode: the Settings auto-fire row reads On and cannot be pressed (it looks four times a second,
+  like the haptics row), and auto-fire in Calm mode plays no Overdrive sound and shows no toast (design:
+  only the readout's multiplier). VerbsCalm's checks are unchanged. Expected to change: shot
+  37d_settings_music (the auto-fire note gains "Always on in Calm mode."), and any shot of the
+  Accessibility card that shows the verbs' Calm mode note ("fires by itself, without the glow or a
+  sound").
+- Research card: the time chip and the bar of a project under way are measured against the longest
+  time left seen this session when that is more than the definition's time (a v0.30.0 save that started
+  Orbital Platforms at 900 s keeps its end time). Shots unchanged: for any project started under the
+  current rules the span is the definition's time.
+- Milestone 44 is renamed "Star Catcher" (was "Long Watch", the name of research 19). A shot of the Empire
+  card with the catch milestones shows the new name; VerbStringsTests pins it.
+
 Rules tests (LongOrbit.Core.Tests):
 - OverdriveTests: TheVerbsShipSwitchedOff became TheVerbsShipSwitchedOn (the default unlocks both; the
   same game with the switches off never does); SwitchingTheVerbsOnUnlocksThemAtTheNextSettlement now
@@ -39,6 +60,10 @@ Rules tests (LongOrbit.Core.Tests):
 - Rules version pins 15 -> 16 (OverdriveTests, BuildQueueTests); OrbitalTests pins Orbital Platforms at 340 s.
 - VerbBandTests: bands 2, 4 and 8 un-skipped. Band 8 (TheMonthMovesLittle) asserts the mean over 30 seeds
   and prints the per-seed tail; NoiseFloor now uses session redraws and income gifts (PacingNoise).
+  After the review it also floors every month seed: days 1-29 production against None at least 0.93,
+  a seed below 0.96 taken as the median of three runs with its first Transient 0, 1 and 2 s later
+  (docs/BALANCE.md, band 8). New measuring aid WideSeeds (LONGORBIT_VERB_WIDE): the opening bands on
+  100 other seeds; SweepVerbs also prints every player's minute-60 multiple.
 - PacingTests.MegaprojectsAreTheLateGameCreditSink: the ten stages are the median of the run and four
   session redraws, and the bank limit after day 10 is 50M or 1.2 times the next stage's price
   (docs/BALANCE.md, v0.30.1).
