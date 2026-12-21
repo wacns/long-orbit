@@ -212,7 +212,11 @@ namespace LongOrbit.Core
         //     and several levels bought at once (docs/BALANCE.md).
         // 15: Transients and Overdrive (v0.30.0): things drifting through the home system to catch,
         //     Drift Caches, Overdrive and the Trade Window, and the catch milestones (docs/BALANCE.md).
-        public int RulesVersion = 15;
+        // 16: climb past 10 (v0.31.0): facility levels to 25 (+10% a level, x1.5 at 15/20/25), power past 10,
+        //     haulers to 12, the station to 15 with its sale steps, eras, Expansions, the commission board,
+        //     milestone rewards fixed at unlock, deep-space trade, quick levels past 10, and the Refit for
+        //     older saves (docs/BALANCE.md).
+        public int RulesVersion = 16;
         /// <summary>
         /// The rules version of "Climb past 10" (v0.31.0). A save with progress whose RulesVersion is
         /// below it, read before FromState records the current rules, is refitted once (Game.Refit.cs).
@@ -315,8 +319,8 @@ namespace LongOrbit.Core
         // Extractor (ore) or Refinery (alloy) at a breakpoint also multiplies the cargo of every
         // hauler on a route from its colony, so both links of the supply line grow together.
         // Depots have none. An empty list turns them off (the v0.27 rules, for the pacing report).
-        public int[] FacilityBreakpoints = { 5, 10 };
-        public int[] HaulerBreakpoints = { 4, 8 };
+        public int[] FacilityBreakpoints = { 5, 10, 15, 20, 25 };   // v0.31.0: 15, 20 and 25 (the ladder past 10)
+        public int[] HaulerBreakpoints = { 4, 8, 12 };              // v0.31.0: 12 (Titan Hull)
         public int BreakpointPermille = 2000;
         /// <summary>
         /// The share (permille) of a facility's or hauler's growth per level that is kept after its
@@ -331,7 +335,7 @@ namespace LongOrbit.Core
         // 120), so Twin Holds comes in the first minutes.
         public long HaulerBaseCapacity = 60;
         public int HaulerCapacityGrowthPermille = 250;
-        public int HaulerMaxLevel = 8;
+        public int HaulerMaxLevel = 12;   // v0.31.0 (was 8)
         public long HaulerUpgradeBaseCost = 120;
         public long HaulerBuyBaseCost = 400;
         public long HaulerBuyAlloyPerExtra = 40;
@@ -358,7 +362,7 @@ namespace LongOrbit.Core
         // From level 7 the credits grow by StationSteepGrowthPermille as well (v0.14.0): levels 2-6
         // keep their first-session prices, level 10 costs about 21M instead of 165K (under ten
         // minutes of a built-up economy), a goal for the second week rather than the first evening.
-        public int StationMaxLevel = 10;
+        public int StationMaxLevel = 15;   // v0.31.0 (was 10): levels 11-15 on the station ladder
         public long StationBaseCredits = 1500;
         public int StationCreditGrowthPermille = 1800;
         public int StationSteepFromLevel = 6;
@@ -666,19 +670,19 @@ namespace LongOrbit.Core
             {
                 Type = FacilityType.Generator, Name = "Generator", Blurb = "Powers every other facility. Stronger under a bright sun.",
                 BaseCostCredits = 60, CostGrowthPermille = 1500, BaseAlloyCost = 6, AlloyFromLevel = 6, BuildSeconds = 5,
-                PowerUse = 0, BaseRate = 10_000, OutputGrowthPermille = 250, MaxLevel = 10,
+                PowerUse = 0, BaseRate = 10_000, OutputGrowthPermille = 250, MaxLevel = 25,   // v0.31.0 (was 10)
             });
             c.AddFacility(new FacilityDef
             {
                 Type = FacilityType.Extractor, Name = "Extractor", Blurb = "Digs ore out of the crust. Richer worlds yield more.",
                 BaseCostCredits = 90, CostGrowthPermille = 1300, BaseAlloyCost = 8, AlloyFromLevel = 6, BuildSeconds = 8,
-                PowerUse = 4_000, BaseRate = 1_000, OutputGrowthPermille = 160, MaxLevel = 10,
+                PowerUse = 4_000, BaseRate = 1_000, OutputGrowthPermille = 160, MaxLevel = 25,   // v0.31.0 (was 10)
             });
             c.AddFacility(new FacilityDef
             {
                 Type = FacilityType.Refinery, Name = "Refinery", Blurb = "Smelts 2 ore into 1 alloy.",
                 BaseCostCredits = 280, CostGrowthPermille = 1300, BaseAlloyCost = 10, AlloyFromLevel = 6, BuildSeconds = 15,
-                PowerUse = 6_000, BaseRate = 800, OutputGrowthPermille = 160, MaxLevel = 10,
+                PowerUse = 6_000, BaseRate = 800, OutputGrowthPermille = 160, MaxLevel = 25,   // v0.31.0 (was 10)
             });
             c.AddFacility(new FacilityDef
             {
@@ -698,7 +702,7 @@ namespace LongOrbit.Core
             {
                 Type = FacilityType.Harvester, Name = "Gas Harvester", Blurb = "Skims gases from a gas giant's atmosphere and sells them for credits. Gas giants only.",
                 BaseCostCredits = 450, CostGrowthPermille = 1300, BaseAlloyCost = 20, AlloyFromLevel = 1, BuildSeconds = 30,
-                PowerUse = 8_000, BaseRate = 3 * Units.Credits, OutputGrowthPermille = 225, MaxLevel = 10,
+                PowerUse = 8_000, BaseRate = 3 * Units.Credits, OutputGrowthPermille = 225, MaxLevel = 25,   // v0.31.0 (was 10)
             });
 
             // Research ids are stored in saves: never renumber or remove one, and keep its meaning.

@@ -45,6 +45,8 @@ namespace LongOrbit.Core
                 StoryVersion = Story.CurrentVersion,
                 // The starting hauler waits for the player's launch, with the Autopilot as the fallback (Game.Opening.cs).
                 LaunchPending = config.AutopilotDelaySeconds > 0,
+                // The first era's moment needs no ceremony (v0.31.0, Game.Ladders.cs).
+                EraShown = 1,
             };
             s.Ships.Add(new Ship { Id = s.NextId++, Role = ShipRole.Scout });
             s.Ships.Add(new Ship { Id = s.NextId++, Role = ShipRole.Hauler });
