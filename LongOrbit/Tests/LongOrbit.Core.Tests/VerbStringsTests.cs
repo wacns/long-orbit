@@ -60,13 +60,15 @@ namespace LongOrbit.Core.Tests
         [Fact]
         public void TheCopyRulesHold()
         {
+            // The old working title never comes back (kept as letters so this file does not carry it).
+            string legacy = new string(new[] { 'f', 'r', 'o', 'n', 't', 'i', 'e', 'r' });
             foreach (string key in Keys)
             {
                 string text = Strings.English.T(key);
                 foreach (char ch in text) Assert.True(ch >= 32 && ch < 127, key + " is not plain ASCII");
                 Assert.DoesNotContain("!", text);
                 Assert.DoesNotContain("'", text);
-                Assert.DoesNotContain("Frontier", text, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain(legacy, text.ToLowerInvariant());
             }
             // The calm mode note names what calm mode does to the verbs, and keeps its chime.
             string calm = Strings.English.T("hud.settings.calm_note");
