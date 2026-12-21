@@ -120,6 +120,7 @@ namespace LongOrbit.Client
             public Material Mat;           // this ship's own copy of the ship material, with its paint and ground light (WorldView.Hardware)
             public List<EngineFx> Engines;
             public float Speed;            // smoothed world units per second, for the plume length
+            public bool Amber;             // the trail wears the Overdrive burn's colours (WorldView.Transients)
         }
 
         public const float StationOrbit = 2.5f;
@@ -264,6 +265,7 @@ namespace LongOrbit.Client
             // Pulse objects live under the globes and go with the old root; their materials do not.
             foreach (var p in _pulses) Destroy(p.Mat);
             _pulses.Clear();
+            ResetTransientViews();     // WorldView.Transients: the Transient and the station ring went with the old root
 
             var game = _app.Game;
             _builtSystem = _app.ViewSystem;
@@ -508,8 +510,10 @@ namespace LongOrbit.Client
             }
             UpdateMegaLandmarks(game, seconds, force);   // WorldView.Mega
             UpdateAnomalies(game, seconds, force);       // WorldView.Anomaly
+            UpdateTransient(game, seconds);              // WorldView.Transients
 
             UpdateShips(game, seconds);
+            UpdateOverdriveLook(game);                   // WorldView.Transients: amber trails and the station ring during a burn
             UpdateSelection(cam);
             UpdateGuideRing(cam);
             UpdateCamera(seconds);
@@ -1071,6 +1075,9 @@ namespace LongOrbit.Client
                         view.Line.SetPosition(0, from);
                         view.Line.SetPosition(1, to);
                     }
+                    // WorldView.Transients: the hauler sent to catch a Transient swings out to it and back.
+                    pos = TransientDetour(ship, pos);
+                    if (_detourShip == ship.Id) { visible = true; engines = true; }
                     haulerIndex++;
                 }
 
@@ -1231,6 +1238,14 @@ namespace LongOrbit.Client
             int bestBody = -1, bestSlot = -1;
             bool station = false;
             float minPixels = Mathf.Max(44f, Screen.width * 0.06f);
+
+            // WorldView.Transients: a live Transient within reach wins over worlds and the station.
+            float transientBest = float.MaxValue;
+            if (_app.FocusedBody < 0 && PickTransient(cam, screen, minPixels, ref transientBest))
+            {
+                _app.Run(_app.Game.CatchTransient(_app.NowMs), Sfx.Launch);
+                return;
+            }
 
             if (_app.FocusedBody >= 0)
             {
