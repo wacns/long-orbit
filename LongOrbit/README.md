@@ -1,18 +1,27 @@
 # Long Orbit — the game
 
-The game described in
-[SPACE_EXPLORATION_IDLE_GAME_MASTER_SPEC.md](../SPACE_EXPLORATION_IDLE_GAME_MASTER_SPEC.md):
-stylized low-poly 3D, portrait, Unity 6 + URP, with the whole
-scan → discover → colonize → produce → haul → research → unlock loop and its late game running
-locally on the device. It is developed as a production game and released in small increments
-(see [CHANGELOG.md](../CHANGELOG.md)); the release pipeline is described under "Releasing" below.
+<!-- The opening as a GIF (tools/store-gif.ps1 makes it from a store-shots run); shown once docs/media/opening.gif is committed:
+<p><img src="../docs/media/opening.gif" width="270" alt="The first minute of Long Orbit: a world fades in from the dark, the first hauler launches and docks with a pop, and Twin Drills lands with its banner"></p>
+-->
+
+**Send a scout into the dark, watch an unknown world fade in, and grow a colony empire that keeps
+working while your phone is in your pocket.**
+
+- **No ads.** Not one, ever.
+- **No purchases.** Nothing to buy, no premium currency, no timers you pay to skip.
+- **Nothing lost while away.** Every timer finishes while the game is closed, and mines,
+  refineries and haulers keep working for up to 12 hours (36 after research). A summary greets you
+  when you come back.
 
 ## What is in it
 
 - **3D diorama:** a star, orbiting worlds, a station, a scout and haulers, all built from code
-  (no imported art, so there are no asset licences to track). Planets are smooth spheres
-  shaded per pixel (per-type surface detail, palettes, seas, lava, clouds, atmosphere halo) with
-  no texture files; the app icon is rendered from the same assets. Orbit, pan and pinch/scroll zoom.
+  (no imported models). Planets are smooth spheres shaded per pixel (per-type surface detail,
+  palettes, seas, lava, clouds, atmosphere halo); their fine surface grain and the ships' hull
+  detail come from nine public-domain (CC0) textures, and the text is set in two SIL Open Font
+  License fonts, all credited in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and on the
+  in-game Credits & licences screen. The app icon is rendered from the same assets. Orbit, pan and
+  pinch/scroll zoom.
 - **Exploration:** send the scout to an unknown world; it reveals the world's type, ore richness,
   sunlight and building sites. Six world types with different trade-offs.
 - **Colonies:** establish an outpost, build on fixed sites (Generator, Extractor, Refinery,
@@ -20,12 +29,12 @@ locally on the device. It is developed as a production game and released in smal
 - **Logistics:** assign haulers to routes between colonies and the station. The HUD says in plain
   words what is limiting each colony and route (storage full, hauler at capacity, short of ore,
   short of power).
-- **Research:** twenty-three projects in three branches. Propulsion: hauler capacity and speed, faster
+- **Research:** 24 research projects in three branches. Propulsion: hauler capacity and speed, faster
   surveys, the Jump Drive, faster and cheaper jumps, a fourth scout, the sector gate. Industry: power, extraction and
-  refining in two tiers, faster and cheaper construction. Development: storage, laboratories,
-  market prices, longer offline accrual, a seventh colony, orbital platforms and research
-  vessels. One project runs at a time.
-- **Command station:** ten levels, upgraded from the Command tab on a timer. Each level adds 50%
+  refining in two tiers, faster and cheaper construction, deep-core drills and arc furnaces, and
+  planetary engineering. Development: storage, laboratories, market prices, longer offline accrual,
+  a seventh colony, orbital platforms and research vessels. One project runs at a time.
+- **Command station:** ten levels, upgraded from the Command tab's Station view on a timer. Each level adds 50%
   station storage, 3% shorter round trips to and from the station and a 2% higher market bonus
   (exact for ore; alloy's price is whole internal units, so it rises in 10% steps); levels 3, 6
   and 9 each add a hauler bay. The station model grows at levels 4 and 7.
@@ -35,15 +44,21 @@ locally on the device. It is developed as a production game and released in smal
   Initiative, Scientific Breakthrough and Colony Development, with three tiers of goals measured
   from the player's own empire when the week starts. Unclaimed rewards are granted automatically
   after a grace week.
-- **Sound and settings:** procedural sound effects and ambience, volume, reduced motion, graphics
-  quality, and accessibility options (larger text, high contrast, status markers).
-- **Empire and milestones:** an Empire card on the Command tab with headline figures (systems
-  open, colonies, worlds surveyed, credits earned, time since founding) and 36 permanent
-  milestones in three tiers (surveys, systems, sectors, colonies, facilities, the station,
-  credits, ore, alloy, contracts, commissions, research, anomalies). Each is reached once, announced with a
+- **Sound and settings:** procedural sound effects, layered ambience and a generative music bed, each
+  with its own volume; reduced motion, graphics quality, Smooth (60 frames a second while you touch
+  the screen), Calm mode and accessibility options (larger text, high contrast, status markers).
+  Settings, the Handbook and About sit behind the gear in the top bar.
+- **Save codes:** Settings copies the whole game as one line of text (`LO1:` and a checksum) to keep
+  or to move to another phone, and loads one back after showing what would change. No account, no
+  network; the game it replaces is kept as the backup save.
+- **Empire and milestones:** an Empire card in the Command tab's Goals view, next to Collect all
+  and the weekly event, with headline figures (systems open, colonies, worlds surveyed, credits
+  earned, time since founding) and 44 milestones in three tiers (surveys, systems, sectors,
+  colonies, facilities, the station, credits, ore, alloy, contracts, commissions, research,
+  anomalies; the four for catches stay hidden until catches are switched on). Each is reached once, announced with a
   toast, and pays a small credits and data reward when claimed. Older saves unlock what they
   already meet when loaded.
-- **Megaprojects:** six great works built at the home star from the Command tab (Orbital Ring,
+- **Megaprojects:** six great works built at the home star from the Command tab's Station view (Orbital Ring,
   Dyson Lattice, Deep-Space Array, Trade Concourse, Stellar Foundry, Hyperlane Beacon), five
   stages each, one stage at a time. Each stage costs millions of credits plus alloy and data,
   takes 2-10 hours and adds a permanent, capped empire-wide bonus; finished stages grow a landmark
@@ -69,8 +84,9 @@ LongOrbit/
     Assets/LongOrbit/Core/       Game rules. Pure C#, no UnityEngine reference.
     Assets/LongOrbit/Client/     3D view, camera, HUD, save file, smoke runner.
     Assets/LongOrbit/Editor/     Creates the scene and assets from code; builds the player.
-    Assets/LongOrbit/Shaders/    Six small URP shaders (planet, atmosphere, lit toon, unlit/glow,
-                                nebula sky, star corona). All procedural, no textures.
+    Assets/LongOrbit/Shaders/    Small URP shaders (planet, atmosphere, lit toon, unlit/glow, nebula
+                                sky, star corona). Procedural, with the CC0 detail textures from Art/.
+    Assets/LongOrbit/Art/        The CC0 detail textures and the OFL fonts, with their credits.
     Assets/LongOrbit/UI/         UI Toolkit stylesheet and theme.
   Tests/LongOrbit.Core.Tests/    xUnit tests that compile the Core sources unchanged.
   Build/Windows/                Built player (generated, not source).
@@ -108,6 +124,22 @@ window opens and closes by itself; the screen does not need to be on:
 ```
 
 Screenshots and results land in `Logs/smoke` and `Logs/smoke-save`.
+
+Store frames and the opening GIF (not part of `verify.ps1`; run after a build). The whole-loop run
+with `-store-shots` also writes six 1080x1920 portrait frames to `Logs/store` (01_opening_reveal,
+02_docking_pops, 03_breakpoint_banner, 04_upgrades_view, 05_transient_catch, 06_late_system) and
+about 8 seconds of the opening at 12 frames a second to `Logs/store/gif`; `tools/store-gif.ps1`
+turns those into `Logs/store/opening.gif` (540 px wide) when ffmpeg is on the PATH, and otherwise
+says the frames are left as they are:
+
+```powershell
+New-Item -ItemType Directory -Force Logs\smoke-store | Out-Null
+Start-Process -Wait Build\Windows\LongOrbit.exe -ArgumentList '-smoke', "`"$PWD\Logs\smoke-store`"", '-store-shots', '-screen-width', '1080', '-screen-height', '1920', '-screen-fullscreen', '0', '-logFile', "`"$PWD\Logs\smoke-store\player.log`""
+.\tools\store-gif.ps1
+```
+
+A 540x960 window works too (the frames are captured at twice its size); with the screen off the
+window keeps its size and the log says what size the frames have.
 
 ### Android
 

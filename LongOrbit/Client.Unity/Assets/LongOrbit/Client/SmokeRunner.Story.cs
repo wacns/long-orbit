@@ -91,10 +91,10 @@ namespace LongOrbit.Client
             Check(Story.NextBeat(G) < 0, "no story card is left pending");
             Check(!hud.OverlayOpen && hud.ModalPicking == PickingMode.Ignore, "nothing covers the HUD after the last story card");
 
-            // --- 2. the Handbook and its expedition log
+            // --- 2. the Handbook and its expedition log (v0.32.0: opened from the Settings overlay, no longer from the Command tab)
             _app.SetTab(Tab.Command);
-            yield return Frames(2);
-            Check(hud.Click("help-open"), "the Handbook opens from the Command tab");
+            yield return OpenSettings();
+            Check(hud.Click("help-open"), "the Handbook opens from the Settings overlay");
             yield return Frames(3);
             int logged = 0;
             for (int id = Story.FirstCard; id <= Story.LastCard; id++) if (G.IsStoryShown(id)) logged++;
@@ -104,7 +104,10 @@ namespace LongOrbit.Client
             yield return Shot("31c_handbook");
             Check(hud.Click("help-close"), "Close leaves the Handbook");
             yield return Frames(2);
-            Check(!hud.OverlayOpen && hud.ModalPicking == PickingMode.Ignore, "the overlay slot lets taps through again after the Handbook");
+            Check(!hud.HandbookOpen && hud.SettingsOpen, "closing the Handbook goes back to the Settings overlay it was opened from");
+            hud.CloseSettings();
+            yield return Frames(2);
+            Check(!hud.OverlayOpen && hud.ModalPicking == PickingMode.Ignore, "the overlay slot lets taps through again after the Handbook and Settings close");
             yield return StoryOff();
 
             yield return RunFeel();
@@ -218,18 +221,21 @@ namespace LongOrbit.Client
             Check(hud.Click("offline-ok"), "Continue closes the second welcome-back summary");
             yield return Frames(2);
 
-            // --- 8. Settings replays the introduction and changes nothing saved
+            // --- 8. Settings replays the introduction and changes nothing saved (v0.32.0: from the Settings overlay)
             _app.SetTab(Tab.Command);
-            yield return Frames(2);
-            hud.ScrollTo("settings-card");
+            yield return OpenSettings();
+            hud.ScrollTo("intro-replay");
             int tips = G.State.TipsSeen;
             string story = string.Join(",", G.State.StoryShown);
-            Check(hud.Click("intro-replay"), "Replay the introduction is on the Settings card");
+            Check(hud.Click("intro-replay"), "Replay the introduction is on the Settings card in the Settings overlay");
             yield return Frames(3);
             Check(hud.IntroOpen && _app.Tab == Tab.Map && _app.ViewSystem == 0, "the replay opens on the home system's map");
             Check(hud.OverlayText().Contains(Strings.T("intro.replay.note")), "the replay is marked as the expedition record");
             Check(hud.Has("intro-close") && !hud.Has("intro-begin"), "the replay is the same one card, with Close instead of Begin");
             Check(hud.Click("intro-skip"), "Skip closes the replay");
+            yield return Frames(2);
+            Check(!hud.IntroOpen, "the replay is closed");
+            hud.CloseSettings();   // the overlay the replay was started from, if it is still open under it
             yield return Frames(2);
             Check(!hud.OverlayOpen && G.State.TipsSeen == tips && string.Join(",", G.State.StoryShown) == story, "the replay changed nothing in the save");
 
@@ -343,10 +349,10 @@ namespace LongOrbit.Client
                 // v0.28.0 review: the ladder now wraps to the bottom after its top step (and an earlier
                 // docking within AudioDirector.DockLadderSeconds may already have climbed it).
                 Check(step1 >= 0 && step2 == (step1 + 1) % SoundBank.DockSteps, "dockings close together climb the chime's ladder, starting again after the top (step " + step1 + " then " + step2 + ")");
-                _app.SetTab(Tab.Command);
-                yield return Frames(2);
-                hud.ScrollTo("settings-card");
-                Check(hud.Has("set-calm"), "the Settings card has the Calm mode button");
+                // v0.32.0: Calm mode is pressed in the Settings overlay.
+                yield return OpenSettings();
+                hud.ScrollTo("set-calm");
+                Check(hud.Has("set-calm"), "the Settings card in the Settings overlay has the Calm mode button");
                 Check(hud.Click("set-calm") && Settings.CalmMode, "Calm mode button turns calm mode on");
                 yield return new WaitForSecondsRealtime(0.25f);
                 AudioDirector.Dock();
@@ -357,6 +363,7 @@ namespace LongOrbit.Client
                 Check(calm1 == 0 && calm2 == 0, "in calm mode the chime stays at its base pitch (step " + calm1 + " then " + calm2 + ")");
                 Check(hud.Click("set-calm") && !Settings.CalmMode, "a second press turns calm mode off");
                 CheckNoMissingKeys("on the Settings card with the calm mode button");
+                hud.CloseSettings();
                 _app.SetTab(Tab.Map);
                 yield return Frames(2);
 

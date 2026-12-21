@@ -752,15 +752,20 @@ namespace LongOrbit.Client
 
         // ------------------------------------------------------------------ 12-13. Settings and the Handbook
 
+        /// <summary>
+        /// Steps 12 and 13, in the Settings overlay since v0.32.0 (the Settings card and the Handbook
+        /// were on the Command tab). Auto-fire waits while an overlay covers the HUD, so the overlay is
+        /// closed for the fire and opened again for the second press.
+        /// </summary>
         private IEnumerator VerbsSettingsAndHandbook()
         {
             var hud = _app.Hud;
             EndBoosts();
             _app.SetTab(Tab.Command);
-            yield return Frames(2);
+            yield return OpenSettings();
             if (!hud.ScrollTo("set-music")) hud.ScrollTo("settings-card");
             yield return Frames(2);
-            Check(hud.Has("set-music") || (hud.Has("set-music-up") && hud.Has("set-music-down")), "the Settings card has the Music volume row");
+            Check(hud.Has("set-music") || (hud.Has("set-music-up") && hud.Has("set-music-down")), "the Settings card in the Settings overlay has the Music volume row");
             int music0 = Settings.MusicVolume;
             Check(music0 < 100 ? hud.Click("set-music-up") && Settings.MusicVolume > music0 : hud.Click("set-music-down") && Settings.MusicVolume < music0,
                   "the music volume buttons change the music volume");
@@ -773,14 +778,17 @@ namespace LongOrbit.Client
 
             bool fire0 = Settings.OverdriveAutoFire;
             Check(hud.Click("set-autofire") && Settings.OverdriveAutoFire != fire0, "the auto-fire button switches auto-fire");
+            hud.CloseSettings();   // auto-fire waits while an overlay covers the HUD
+            yield return Frames(2);
             G.State.OverdriveCharge = G.OverdriveChargePerCharge;
             yield return PollFrames(() => G.OverdriveActive, 3);
-            Check(_polled, "with auto-fire on a ready charge fires within 3 frames");
+            Check(_polled, "with auto-fire on and the Settings overlay closed, a ready charge fires within 3 frames");
+            yield return OpenSettings();
             Check(hud.Click("set-autofire") && Settings.OverdriveAutoFire == fire0, "a second press puts auto-fire back");
             EndBoosts();
 
-            // --- 13. the Handbook's verbs section: the true odds
-            Check(hud.Click("help-open"), "the Handbook opens");
+            // --- 13. the Handbook's verbs section: the true odds (from the Settings overlay since v0.32.0)
+            Check(hud.Click("help-open"), "the Handbook opens from the Settings overlay");
             yield return Frames(3);
             var inv = System.Globalization.CultureInfo.InvariantCulture;
             int odds = 0;
@@ -794,6 +802,9 @@ namespace LongOrbit.Client
             Check(VerbShowsAll(Strings.T("verb.tier.2"), Strings.T("verb.tier.3"), "x" + mult[mult.Length - 1]), "the Handbook gives the size tiers and their odds");
             CheckNoMissingKeys("in the Handbook with the verbs section");
             Check(hud.Click("help-close"), "the Handbook closes");
+            yield return Frames(2);
+            Check(!hud.HandbookOpen && hud.SettingsOpen, "closing the Handbook goes back to the Settings overlay");
+            hud.CloseSettings();
             yield return Frames(2);
             VerbsHome();
             yield return Frames(2);

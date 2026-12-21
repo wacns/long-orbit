@@ -82,15 +82,16 @@ namespace LongOrbit.Client
             yield return Frames(3);
         }
 
-        /// <summary>The Credits &amp; licences screen, opened from the Settings card, and back.</summary>
+        /// <summary>The Credits &amp; licences screen, opened from the Settings overlay (v0.32.0; the Settings card before), and back.</summary>
         private IEnumerator RunCredits()
         {
             var hud = _app.Hud;
             _app.SetTab(Tab.Command);
             _app.ClearSelection();
-            yield return Frames(2);
-            hud.ScrollTo("settings-card");
-            Check(hud.Click("credits-open"), "Credits & licences is on the Settings card");
+            yield return OnCommandView(CommandView.Station);
+            yield return OpenSettings();
+            hud.ScrollTo("credits-open");
+            Check(hud.Click("credits-open"), "Credits & licences is in the Settings overlay");
             yield return Frames(3);
             Check(hud.CreditsOpen && hud.Has("credits") && hud.ModalPicking == PickingMode.Position, "the Credits screen is showing");
             CheckNoMissingKeys("on the Credits screen");
@@ -112,7 +113,10 @@ namespace LongOrbit.Client
             Check(hud.CreditsOpen && hud.CreditsEntriesShown() >= 13, "the credits list is showing again");
             Check(hud.Click("credits-close"), "Close leaves the Credits screen");
             yield return Frames(2);
-            Check(!hud.OverlayOpen && hud.ModalPicking == PickingMode.Ignore, "the overlay slot lets taps through again after the Credits screen");
+            Check(!hud.CreditsOpen && hud.SettingsOpen, "closing the Credits screen goes back to the Settings overlay it was opened from");
+            hud.CloseSettings();
+            yield return Frames(2);
+            Check(!hud.OverlayOpen && hud.ModalPicking == PickingMode.Ignore, "the overlay slot lets taps through again after the Credits screen and Settings close");
             _app.SetTab(Tab.Map);
             _app.ClearSelection();
             _app.StructureVersion++;

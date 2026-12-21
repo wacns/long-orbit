@@ -3,6 +3,34 @@
 Every release is listed here, newest first. The text under a version heading becomes that
 release's notes on GitHub.
 
+## v0.32.0 - 2026-12-21
+
+Clean deck: Settings behind a gear, a Command tab in two views, cards that lead with numbers, and save codes. No change to the rules or to saves.
+
+### What's Changed
+
+- A gear in the top bar opens Settings over the game, wherever you are. Besides the settings it has Help (the Handbook), Your game (save codes and Start over) and About (the version, and credits and licences). Close it with its button or the back gesture. Settings, the Handbook and About are no longer at the bottom of the Command tab.
+- The Command tab has two views. Station: the station, your stock with Sell and the auto-sell reserves, megaprojects, the build queue, the away rules and your star systems. Goals: Collect all, this week's event, and the Empire card with its milestones. It opens on Goals when something is waiting to be claimed, otherwise on Station.
+- Cards lead with numbers and buttons. The longer explanations are behind the Details (i) button on each card, and stay open while you look elsewhere. Demolish is behind a ... button on the building card, still with its confirm.
+- Rates are per second everywhere (they were per minute), and stocks below 1,000 show whole units, with K, M, B and T above.
+- Tidier colony close-ups: an empty building site shows only its ring until you select it, the labels that matter most stay on top and are kept apart, and the guide's label shows only on what it points at.
+- Save codes: Copy save code puts your whole game on the clipboard as one line of text, to keep it safe or move it to another phone. Load save code (paste the code into the field) first shows what would change, now and in the code: credits, station level, colonies, systems and time since the start. Your current game is kept as a backup on this phone. A damaged code, or one from a newer version of Long Orbit, is refused with a message saying so. No account, and nothing is sent anywhere.
+- Smooth (60 fps), in Settings: on phones the game runs at 60 frames a second while you touch the screen and for 2 seconds after, then at 30 (20 in Calm mode) to save battery. It starts on for phones that use High graphics; off, phones run at 30 as before. On Windows, Low graphics now runs at 30 frames a second (High stays at 60).
+- The start-up timings in About are now developer details, hidden unless you tap the version line seven times.
+- Clearer wording on many everyday lines, and commissions say who is asking and where.
+- Saves from earlier versions load as before.
+
+### Scripted checks
+
+A new section of the scripted play-through checks the Command tab's two views and which cards each holds, the gear (at least 88 x 88 units at normal text) and the Settings overlay with the Handbook over it, the back gesture and larger text, the developer details, the Details buttons and the ... button, the close-up labels, a save code copied, loaded into a new game and found to be the same game field for field (a damaged code and a newer-version code refused, no file written), and Smooth's frame rate rule. New shots: 39a_command_station, 39b_command_goals and 39c_settings_overlay. With `-store-shots` the run also writes six 1080x1920 store frames and the frames of the opening GIF (`LongOrbit/tools/store-gif.ps1`). A rules test checks the research project and milestone counts in both READMEs against the rules. The full list is in `LongOrbit/docs/CHECKS.md` in the repository.
+
+### Checks changed on purpose
+
+To confirm against the verify run before release:
+- Checks that pressed a Settings control, the Handbook, Replay the introduction, Calm mode or Credits now open the Settings overlay first and close it after; closing the Handbook or Credits goes back to Settings. Auto-fire is checked with the overlay closed, as it waits while an overlay is open.
+- Checks that look for a Command card first show the view that holds it (Station or Goals); the Larger text fit checks run on the Station view with the overlay closed.
+- Shots: the gear is in every shot with the top bar, and stocks below 1,000 read whole. The segment control and views change 17_command, 22a_station_card_upgrading, 22_station_upgraded, 22b_station_scaffold, 24_empire_milestones, 26a_megaproject_card, 28_weekly_event, 30_build_queue, 33b_collect_all and art_hud_command, and 25_accessibility_larger_text and 25c_accessibility_full_sheet show the Station view instead of the Settings card. Settings in the overlay changes 37d_settings_music, and what is behind 31c_handbook, 32_credits, 32b_credits_licence and art_credits. Details behind (i), the ... button and per-second rates change 11_facility_panel, 21_upgraded_facility, 23c_harvester_panel, 06_build_menu, 06b_second_site, 23b_orbital_build_menu, art_hud_build_menu, 10_colony_running, 14_second_colony, 05a_colony_peek, 23a_gas_giant_drawer, 29a_terraform_card, art_hud_colony_sheet, 08_route_editor, 08c_buy_amounts, 08d_buy_fleet, 09_fleet_running, 15_colonies, 16_research and 35b_upgrades_view. The label declutter changes the colony close-ups 05_colony_empty, 06_build_menu, 06b_second_site, 07_under_construction, 10_colony_running, 11_facility_panel, 14_second_colony, 20_upgraded_colony, 21_upgraded_facility, 23_orbital_platforms, 29_terraformed_world, 33b_closeup_after_skip, 35a_breakpoint_banner and the art colony shots (art_colony_rocky, art_colony_ocean_terminator, art_colony_day, art_colony_night, art_orbital_platforms, art_construction, art_terraformed_mid). The copy pass changes any shot with a rewritten line, such as 34_commission_ready.
+
 ## v0.30.0 - 2026-12-21
 
 Sound and touch: music, a fuller soundscape, Android vibrations and a launch on the ship itself.

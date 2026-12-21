@@ -122,6 +122,31 @@ namespace LongOrbit.Client
 
         private IEnumerator Frames(int n) { for (int i = 0; i < n; i++) yield return null; }
 
+        /// <summary>
+        /// v0.32.0: opens the Settings overlay the way the gear in the top bar does. The overlay is
+        /// built on a later frame, so this waits two frames before a check presses anything inside.
+        /// Every check that presses a Settings control or opens the Handbook comes through here, and
+        /// closes the overlay with hud.CloseSettings() when it is done.
+        /// </summary>
+        private IEnumerator OpenSettings()
+        {
+            _app.Hud.OpenSettingsForCheck();
+            yield return Frames(2);
+        }
+
+        /// <summary>
+        /// v0.32.0: the Command tab has two views, Station and Goals, and opens on Goals when anything
+        /// can be claimed, else on Station. A check that looks for a card on the Command tab lets the
+        /// tab be entered first (two frames: the view is chosen as the tab is built), then shows the
+        /// view that holds the card and waits two more frames for it to be built.
+        /// </summary>
+        private IEnumerator OnCommandView(CommandView view)
+        {
+            yield return Frames(2);
+            _app.Hud.ShowCommandView(view);
+            yield return Frames(2);
+        }
+
         private IEnumerator Shot(string name)
         {
             yield return Frames(3);
@@ -575,8 +600,8 @@ namespace LongOrbit.Client
 
             // --- the galaxy map with several systems open
             Check(hud.Click("tab-command"), "Command tab opens");
-            yield return Frames(2);   // the HUD builds the new tab's panel on the next frame
-            Check(hud.Click("cmd-galaxy"), "Galaxy map opens from the Command tab");
+            yield return OnCommandView(CommandView.Station);   // v0.32.0: the systems list is in the Station view
+            Check(hud.Click("cmd-galaxy"), "Galaxy map opens from the Command tab's Station view");
             yield return new WaitForSecondsRealtime(1.2f);
             yield return Shot("12b_galaxy_late");
             int far = -1;
@@ -640,6 +665,11 @@ namespace LongOrbit.Client
             Check(hud.Shown("tab-research") && hud.Click("tab-research"), "Research tab is shown and opens");
             yield return Shot("16_research");
             Check(hud.Click("tab-command"), "Command tab opens");
+            yield return Frames(2);   // the HUD builds the new tab's panel, and chooses its view, on the next frame
+            // v0.32.0: the tab opens on Goals when anything can be claimed, else on Station; the shot shows the view it chose.
+            int waitingAt17 = hud.CommandWaiting;
+            Check(hud.CommandViewShown == (waitingAt17 > 0 ? CommandView.Goals : CommandView.Station) && hud.Has("cmd-seg"),
+                  "the Command tab opens on its " + hud.CommandViewShown + " view with the Station and Goals control (" + waitingAt17 + " to claim)");
             yield return Shot("17_command");
             yield return CheckSettings();
             yield return CheckAccessibility();
@@ -693,8 +723,8 @@ namespace LongOrbit.Client
             // --- command station upgrades, pressed on the Command tab's Station card
             // (test grant of each step's price: scripted run only, in-memory game)
             Check(hud.Click("tab-command"), "Command tab opens for the station card");
-            yield return Frames(2);   // the HUD builds the new tab's panel on the next frame
-            Check(hud.Has("station-card") && hud.Has("act-station-upgrade"), "Station card with an Upgrade button is on the Command tab");
+            yield return OnCommandView(CommandView.Station);   // v0.32.0: the station card is in the Station view
+            Check(hud.Has("station-card") && hud.Has("act-station-upgrade"), "Station card with an Upgrade button is in the Command tab's Station view");
             int stationStart = G.StationLevel();
             const int stationGoal = 7;   // the top look (levels 7-10)
             for (int guardStation = 0; guardStation < 12 && G.StationLevel() < stationGoal; guardStation++)
@@ -724,6 +754,7 @@ namespace LongOrbit.Client
             _app.SetTab(Tab.Map);
             _app.SelectStation();
             Check(_app.StationSelected, "the station can be selected");
+            yield return OnCommandView(CommandView.Station);   // v0.32.0: selecting the station opens the Command tab; its Station view is shown
             for (float until = Time.realtimeSinceStartup + 1.4f; Time.realtimeSinceStartup < until; )
             {
                 Vector3 stationAt = _app.World.StationWorld();
@@ -757,8 +788,8 @@ namespace LongOrbit.Client
 
             // --- empire overview and milestones on the Command tab
             Check(hud.Click("tab-command"), "Command tab opens for the Empire card");
-            yield return Frames(2);   // the HUD builds the new tab's panel on the next frame
-            Check(hud.Has("empire-card"), "Empire card is on the Command tab");
+            yield return OnCommandView(CommandView.Goals);   // v0.32.0: the Empire card and its milestones are in the Goals view
+            Check(hud.Has("empire-card"), "Empire card is in the Command tab's Goals view");
             Check(G.State.MilestonesUnlocked.Count > 0, "milestones were reached during the run (" + G.State.MilestonesUnlocked.Count + " of " + Milestones.All.Count + ")");
             int milestone = -1;
             foreach (var def in Milestones.All) if (milestone < 0 && G.MilestoneClaimable(def.Id)) milestone = def.Id;
@@ -805,7 +836,9 @@ namespace LongOrbit.Client
             Check(missingKeys.Count == 0, "no missing string keys on the final screen" + (missingKeys.Count > 0 ? " (" + string.Join(", ", missingKeys) + ")" : ""));
 
             yield return RunVerbs();          // SmokeRunner.Verbs (v0.30.0): Transients and Overdrive on the late game, after the closing checks
-            yield return RunStoryOpening();   // SmokeRunner.Story: Start over and the introduction, on a new game
+            yield return RunClean();          // SmokeRunner.Clean (v0.32.0): the gear and Settings overlay, Station and Goals, details, save code, Smooth
+            yield return RunStoreShots();     // SmokeRunner.Store (v0.32.0): the store frames, only with -store-shots (otherwise nothing)
+            yield return RunStoryOpening();  // SmokeRunner.Story: Start over and the introduction, on a new game
             yield return RunTapLaunch();      // SmokeRunner.Buy (v0.29.0 review): "Launch now" on that new game
             yield return RunSceneLaunch();    // SmokeRunner.Verbs (v0.30.0, Audit 17): hold to launch on the ship, on a fresh fixed-seed game
             yield return RunAudioRouting();   // SmokeRunner.Audio (v0.30.0 review): the sound priority, the buy sound and its pitch, Calm stingers
@@ -918,7 +951,7 @@ namespace LongOrbit.Client
             Check(G.CountBuiltKinds(FacilityType.Harvester) > 0, "the Gas Harvester finished building");
             var plan = G.Plan.FindColony(colony.Id);
             long rate = plan != null ? plan.HarvestRate : 0;
-            Check(rate > 0, "the harvester sells gas (" + Format.PerMinute(rate, Res.Credits) + " credits)");
+            Check(rate > 0, "the harvester sells gas (" + Format.PerSecond(rate, Res.Credits) + " credits)");
             long income = G.State.Stats.CreditsIncome;
             // 97.5 s: a minute and a half of sales, and with the 150 s build wait the harvester's
             // platform is a quarter orbit on from where it was tapped, side on to the camera for the shot.
@@ -955,11 +988,11 @@ namespace LongOrbit.Client
         {
             var hud = _app.Hud;
             Check(hud.Click("tab-command"), "Command tab opens for the Megaprojects card");
-            yield return Frames(2);   // the HUD builds the new tab's panel on the next frame
+            yield return OnCommandView(CommandView.Station);   // v0.32.0: stock, reserves and megaprojects are in the Station view
 
             // --- auto-sell above a reserve: one press moves the alloy reserve to the next option
             long reserve0 = G.SellReserve(Res.Alloy), reserveNext = G.NextSellReserve(Res.Alloy);
-            Check(hud.Has("auto-ore-reserve") && hud.Has("auto-alloy-reserve"), "the auto-sell reserve buttons are on the Command tab");
+            Check(hud.Has("auto-ore-reserve") && hud.Has("auto-alloy-reserve"), "the auto-sell reserve buttons are in the Command tab's Station view");
             Check(hud.Click("auto-alloy-reserve"), "the alloy reserve button can be pressed");
             Check(G.SellReserve(Res.Alloy) == reserveNext && reserveNext != reserve0,
                   "the alloy reserve moved to the next option (" + reserve0 + " -> " + G.SellReserve(Res.Alloy) + ", expected " + reserveNext + ")");
@@ -1006,7 +1039,7 @@ namespace LongOrbit.Client
             long cap0 = G.StationCap(Res.Ore, level);
             _app.StructureVersion++;
             yield return Frames(2);   // the rebuilt card enables the Start button on its first update
-            Check(hud.Has("mega-card"), "Megaprojects card is on the Command tab");
+            Check(hud.Has("mega-card"), "Megaprojects card is in the Command tab's Station view");
             Check(hud.Has(start), "the Orbital Ring has a Start button (" + start + ")");
             Check(hud.Click(start), "Start button begins stage " + stage + " of the Orbital Ring");
             var active = G.ActiveMegaproject();
@@ -1261,11 +1294,11 @@ namespace LongOrbit.Client
         {
             var hud = _app.Hud;
             _app.SetTab(Tab.Command);
-            yield return Frames(2);
+            yield return OnCommandView(CommandView.Goals);   // v0.32.0: the This week card is in the Goals view
             var e = G.CurrentEvent();
             Check(e != null, "a weekly event is running (week " + WeeklyEvents.WeekOf(G.State.LastSettledMs) + ")");
             if (e == null) yield break;
-            Check(hud.Has("event-card"), "the This week card is on the Command tab");
+            Check(hud.Has("event-card"), "the This week card is in the Command tab's Goals view");
 
             // --- an action the event counts: its progress moves
             long p0 = 0, p1 = 0;
@@ -1283,7 +1316,7 @@ namespace LongOrbit.Client
             Check(p1 > p0, "progress of " + Strings.EventName(e.Kind) + " moved after an action (" + action + ": " + Strings.EventProgress(e.Kind, p0, Game.EventGoal(e, 3))
                   + " -> " + Strings.EventProgress(e.Kind, p1, Game.EventGoal(e, 3)) + ")");
             _app.SetTab(Tab.Command);
-            yield return Frames(2);
+            yield return OnCommandView(CommandView.Goals);
 
             // --- the first tier reached and claimed through its button
             long goal = Game.EventGoal(e, 1), progress = G.EventProgress(e);
@@ -1397,8 +1430,8 @@ namespace LongOrbit.Client
             var plan = G.Plan.FindColony(colonyId);
             Check(bonus == TerraformCatalog.StageCount * G.Config.TerraformStageBonusPermille && plan != null
                   && (plan.ExtractRate > extract0 || plan.LabRate > lab0 || extract0 + lab0 == 0),
-                  "the environment bonus is " + Format.Percent(bonus) + " (extraction " + Format.PerMinute(extract0, Res.Ore) + " -> "
-                  + Format.PerMinute(plan != null ? plan.ExtractRate : 0, Res.Ore) + ")");
+                  "the environment bonus is " + Format.Percent(bonus) + " (extraction " + Format.PerSecond(extract0, Res.Ore) + " -> "
+                  + Format.PerSecond(plan != null ? plan.ExtractRate : 0, Res.Ore) + ")");
             int extra = sites;   // the new site comes after the world's own
             Check(G.UnlockedSlots(colony) == sites + 1 && G.ColonySites(colony) == sites + 1, "one more building site is open (" + G.UnlockedSlots(colony) + " of " + G.ColonySites(colony) + ")");
             yield return Frames(3);
@@ -1423,10 +1456,14 @@ namespace LongOrbit.Client
             _app.BackToSystem();
             _app.SwitchSystem(0);
             _app.SetTab(Tab.Command);
-            yield return Frames(2);
+            yield return OnCommandView(CommandView.Station);
             Check(G.IsMilestoneUnlocked(39), "the First Breath milestone was reached");
             var command = hud.FindMissingKeys();
-            Check(command.Count == 0, "no missing string keys on the Command tab with terraforming" + (command.Count > 0 ? " (" + string.Join(", ", command) + ")" : ""));
+            // v0.32.0: the Command tab has two views; both are read.
+            hud.ShowCommandView(CommandView.Goals);
+            yield return Frames(2);
+            foreach (string key in hud.FindMissingKeys()) if (!command.Contains(key)) command.Add(key);
+            Check(command.Count == 0, "no missing string keys in either view of the Command tab with terraforming" + (command.Count > 0 ? " (" + string.Join(", ", command) + ")" : ""));
             _app.SetTab(Tab.Map);
             yield return Frames(2);
         }
@@ -1445,7 +1482,7 @@ namespace LongOrbit.Client
         {
             var hud = _app.Hud;
             _app.SetTab(Tab.Command);
-            yield return Frames(2);
+            yield return OnCommandView(CommandView.Station);   // v0.32.0: megaprojects and the build queue are in the Station view
 
             // A stage under way: the project with the most stages left (test grant of its price).
             if (G.ActiveMegaproject() == null)
@@ -1652,6 +1689,7 @@ namespace LongOrbit.Client
         private bool _contrast0, _markers0;
         private bool _calm0, _autoFire0;   // v0.30.0
         private int _music0;
+        private bool _smooth0;   // v0.32.0
 
         /// <summary>The ambience loops the director layers (v0.30.0): three, of 7, 11 and 13 seconds.</summary>
         private const int AmbienceLoopCount = 3;
@@ -1684,13 +1722,15 @@ namespace LongOrbit.Client
         }
 
         /// <summary>
-        /// Presses the settings buttons on the Command tab (which must be showing). Device preferences
-        /// live in PlayerPrefs, so every value is put back afterwards, and again in Finish if the run stops early.
+        /// Presses the settings buttons on the Settings card, in the Settings overlay behind the gear
+        /// since v0.32.0 (it was at the bottom of the Command tab). Device preferences live in
+        /// PlayerPrefs, so every value is put back afterwards, and again in Finish if the run stops early.
         /// </summary>
         private IEnumerator CheckSettings()
         {
             var hud = _app.Hud;
-            Check(hud.Has("settings-card"), "Settings card is on the Command tab");
+            yield return OpenSettings();
+            Check(hud.SettingsOpen && hud.Has("settings-card"), "Settings card is in the Settings overlay");
             TakeSettings();
 
             Check(hud.Click("set-sound") && Settings.Sound != _sound0, "Sound button toggles sound");
@@ -1717,28 +1757,37 @@ namespace LongOrbit.Client
             Check(Settings.Sound == _sound0 && Settings.EffectsVolume == _effects0 && Settings.AmbienceVolume == _ambience0
                   && Settings.ReducedMotion == _motion0 && Settings.Quality == _quality0, "device settings are back as they were");
             _app.StructureVersion++;   // the card shows the restored values
+            hud.CloseSettings();
             yield return Frames(2);
         }
 
         /// <summary>
-        /// v0.15.0 accessibility settings, pressed on the Command tab's Settings card: status markers on
-        /// and off (checked on the world labels behind the sheet), then the largest text with high
-        /// contrast, where the layout must still fit a 9:16 screen and the text must stay legible.
+        /// v0.15.0 accessibility settings, pressed on the Settings card (in the Settings overlay since
+        /// v0.32.0): status markers on and off (checked on the world labels behind the sheet, with the
+        /// overlay closed), then the largest text with high contrast, where the layout must still fit a
+        /// 9:16 screen and the text must stay legible (measured on the Command tab with the overlay
+        /// closed: an open overlay holds the toasts back and dims the resource bar).
         /// Everything is put back afterwards, and again in Finish if the run stops early.
         /// </summary>
         private IEnumerator CheckAccessibility()
         {
             var hud = _app.Hud;
-            Check(hud.Has("set-text-size") && hud.Has("set-contrast") && hud.Has("set-markers"), "text size, contrast and status marker buttons are on the Settings card");
+            yield return OpenSettings();
+            Check(hud.Has("set-text-size") && hud.Has("set-contrast") && hud.Has("set-markers"), "text size, contrast and status marker buttons are on the Settings card in the Settings overlay");
             TakeSettings();
 
-            // Status markers: the home system's colony labels (good) carry a mark only while the setting is on.
+            // Status markers: the home system's colony labels (good) carry a mark only while the setting
+            // is on. Each press is made in the overlay; the labels are read with it closed.
             if (!Settings.StatusMarkers) hud.Click("set-markers");
+            hud.CloseSettings();
             yield return Frames(2);
             Check(Settings.StatusMarkers && hud.MarkedLabelCount() > 0, "with status markers on, world labels carry a status mark (" + hud.MarkedLabelCount() + ")");
+            yield return OpenSettings();
             Check(hud.Click("set-markers") && !Settings.StatusMarkers, "Status markers button turns the marks off");
+            hud.CloseSettings();
             yield return Frames(2);
             Check(hud.MarkedLabelCount() == 0, "with status markers off, no world label carries a mark");
+            yield return OpenSettings();
             Check(hud.Click("set-markers") && Settings.StatusMarkers, "a second press on Status markers turns them back on");
 
             // Text size cycles Normal, Large, Larger: press until Larger, whatever the device had.
@@ -1748,7 +1797,11 @@ namespace LongOrbit.Client
             Check(Settings.TextSize == TextSize.Larger, "Text size button reaches Larger");
             if (!Settings.HighContrast) hud.Click("set-contrast");
             Check(Settings.HighContrast, "High contrast button turns high contrast on");
-            hud.ScrollTo("settings-card");
+            // v0.32.0: the fit is measured on the Command tab's Station view (the Settings card is no
+            // longer in the sheet), with the overlay closed so the toasts below are drawn.
+            hud.CloseSettings();
+            yield return OnCommandView(CommandView.Station);
+            hud.ScrollTo("station-card");
             // Three long messages at once: the toast stack is the tallest the top area gets.
             hud.Toast(Strings.T("app.save_restored"));
             hud.Toast(Strings.T("app.save_unreadable"));
@@ -1854,6 +1907,7 @@ namespace LongOrbit.Client
             _calm0 = Settings.CalmMode;
             _autoFire0 = Settings.OverdriveAutoFire;
             _music0 = Settings.MusicVolume;
+            _smooth0 = Settings.Smooth;
             _settingsTaken = true;
         }
 
@@ -1872,6 +1926,8 @@ namespace LongOrbit.Client
             Settings.CalmMode = _calm0;
             Settings.OverdriveAutoFire = _autoFire0;
             Settings.MusicVolume = _music0;
+            // v0.32.0: Smooth follows the graphics quality until it is set, so it is set only when it differs.
+            if (Settings.Smooth != _smooth0) Settings.Smooth = _smooth0;
         }
 
         // ------------------------------------------------------------------ save, quit, relaunch

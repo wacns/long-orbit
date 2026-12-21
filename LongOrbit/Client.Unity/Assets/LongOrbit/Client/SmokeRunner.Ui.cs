@@ -127,6 +127,7 @@ namespace LongOrbit.Client
             var hud = _app.Hud;
             yield return UiPlainMap();
             Check(hud.Click("tab-command"), "the Command tab opens for its HUD shot");
+            yield return OnCommandView(CommandView.Station);   // v0.32.0: the Station view, so the shot does not depend on what can be claimed
             yield return new WaitForSecondsRealtime(UiSettleSeconds);
             yield return HiShot("hud_command");
             CheckNoMissingKeys("on the Command tab");
@@ -412,7 +413,10 @@ namespace LongOrbit.Client
             _app.SetTab(Tab.Command);
             yield return Frames(3);
             int waiting = hud.CommandWaiting;
-            Check(waiting >= 2 && hud.Shown("collect-all"), "Collect all is at the top of the Command tab with " + waiting + " rewards waiting");
+            // v0.32.0: with rewards waiting the Command tab opens on its Goals view, where Collect all is.
+            Check(waiting >= 2 && hud.CommandViewShown == CommandView.Goals, "with " + waiting + " rewards waiting the Command tab opens on its Goals view (" + hud.CommandViewShown + ")");
+            yield return OnCommandView(CommandView.Goals);
+            Check(waiting >= 2 && hud.Shown("collect-all"), "Collect all is at the top of the Command tab's Goals view with " + waiting + " rewards waiting");
             yield return Shot("33b_collect_all");
             G.Settle(_app.NowMs, true);
             long credits0 = G.State.Credits, rewardCredits = 0;
