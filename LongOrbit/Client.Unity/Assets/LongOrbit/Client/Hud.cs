@@ -1182,7 +1182,7 @@ namespace LongOrbit.Client
             _sheetKeyDetails = _detailsOpen;
             _sheetKeySegment = segment;
             // A new sheet opens with the default buy amount until the player has chosen one (Hud.Buy).
-            if (_sheetNew) DefaultBuyAmount();
+            DefaultBuyAmount(_sheetNew);
             switch (_app.Tab)
             {
                 case Tab.Colonies: BuildColonies(Sheet()); break;

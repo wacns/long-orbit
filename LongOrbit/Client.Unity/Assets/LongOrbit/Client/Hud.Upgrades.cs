@@ -13,8 +13,8 @@ namespace LongOrbit.Client
     /// The Colonies tab starts with two segments, "colonies-seg-list" (the colony cards, as before)
     /// and "colonies-seg-upgrades". The choice is a HUD field, never saved. Until the player picks a
     /// segment in this session the tab opens on Upgrades whenever an upgrade can be paid at x1, and
-    /// never while a guide step is up (the guide points at the colony cards); a guide target among
-    /// the colony cards ("colony-open-N") switches the view back to the list.
+    /// never while a guide step is up (the guide points at the colony cards); until then a guide
+    /// target among the colony cards ("colony-open-N") also switches the view back to the list.
     ///
     /// The Upgrades view: the shared amount row (x1 / Next / Max, "buy-amount-*", a plain "Next"
     /// here), then one row ("upgrade-row-{i}") per finished facility in every colony (orbital
@@ -504,8 +504,9 @@ namespace LongOrbit.Client
             if (_app == null || _app.Game == null || _app.Tab != Tab.Colonies || _coloniesSegment != ColoniesSegment.Upgrades) return;
             // A rebuild is on its way anyway.
             if (_builtVersion != _app.StructureVersion) return;
+            // Only when the view was not the player's own pick: a tap on Upgrades always shows it.
             string target = GuideButtonNow;
-            if (target != null && target.StartsWith("colony-open-", StringComparison.Ordinal))
+            if (!_coloniesSegmentChosen && target != null && target.StartsWith("colony-open-", StringComparison.Ordinal))
             {
                 _coloniesSegment = ColoniesSegment.List;
                 _app.StructureVersion++;

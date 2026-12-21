@@ -97,12 +97,15 @@ namespace LongOrbit.Client
         /// for and the whole Next quote can be paid now (Next is all or nothing, so an unaffordable
         /// default would stall the first upgrade); x1 everywhere else. Never Next while a guide step
         /// is up (its instructions assume x1) or in the scripted checks (they set the amount
-        /// themselves). Called by BuildSheet for a new sheet key; writes the backing field, so it
-        /// is not taken for the player's choice. Not saved.
+        /// themselves). Called by BuildSheet with <paramref name="newSheet"/> for a new sheet key;
+        /// on a rebuild of the same sheet it only takes a default Next back to x1 once Next no longer
+        /// qualifies (its breakpoint bought, or no longer affordable), never the other way. Writes
+        /// the backing field, so it is not taken for the player's choice. Not saved.
         /// </summary>
-        private void DefaultBuyAmount()
+        private void DefaultBuyAmount(bool newSheet)
         {
             if (_buyAmountChosen) return;
+            if (!newSheet && _buyAmountValue != BuyAmount.Next) return;
             var pick = BuyAmount.One;
             var guide = GuideNow;
             bool guided = guide != null && (guide.Kind != GuideKind.None || !string.IsNullOrEmpty(guide.Hint));
@@ -117,7 +120,7 @@ namespace LongOrbit.Client
                     if (bp > 0 && bp - paid <= DefaultNextWithin && G.QuoteFacilityBuy(colony.Id, f.Slot, BuyAmount.Next).Affordable) pick = BuyAmount.Next;
                 }
             }
-            _buyAmountValue = pick;
+            if (newSheet || pick == BuyAmount.One) _buyAmountValue = pick;
         }
 
         /// <summary>True when two quotes would draw the same button (title, price and time).</summary>
